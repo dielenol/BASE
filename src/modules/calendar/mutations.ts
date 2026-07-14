@@ -3,7 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import { addMinutes } from "date-fns";
-import { and, eq, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, isNull, lte } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import {
@@ -13,7 +13,7 @@ import {
   tasks,
   timeBlocks,
 } from "@/db/schema";
-import { PublicHttpError } from "@/lib/http";
+import { PublicHttpError } from "@/lib/errors";
 import { GoogleCalendarApiError } from "@/modules/calendar/errors";
 import { calendarPath, googleCalendarRequest } from "@/modules/calendar/google-client";
 import { normalizeGoogleEvent, toGoogleEventBody } from "@/modules/calendar/normalization";
@@ -23,6 +23,7 @@ import {
   getLifeOsCalendar,
   getOwnedCalendar,
   getOwnedEvent,
+  getOwnedTimeBlock,
 } from "@/modules/calendar/repository";
 import type { CalendarEventInput, GoogleCalendarEvent } from "@/modules/calendar/types";
 
@@ -64,6 +65,9 @@ async function persistRemoteEvent(
       .set({
         externalCalendarId: calendar.id,
         externalEventId: event.id,
+        startsAt: normalized.startsAt,
+        endsAt: normalized.endsAt,
+        timeZone: normalized.timeZone,
         syncState: "synced",
         syncError: null,
         updatedAt: new Date(),
@@ -279,6 +283,7 @@ export async function deleteCalendarEvent(
       payload: {},
       expectedEtag,
     });
+    await markEventDeleted(event.id);
     return { queued: true as const, queueId };
   }
 }
@@ -349,6 +354,154 @@ export async function createTimeBlock(
   }
 }
 
+export async function updateTimeBlock(
+  userId: string,
+  timeBlockId: string,
+  input: { startsAt: Date; endsAt: Date; timeZone: string; force: boolean },
+) {
+  const block = await getOwnedTimeBlock(userId, timeBlockId);
+  if (!block) {
+    throw new PublicHttpError(404, "TIME_BLOCK_NOT_FOUND", "시간 블록을 찾을 수 없습니다.");
+  }
+  const conflicts = await findSchedulingConflicts(userId, input.startsAt, input.endsAt);
+  if (conflicts.length > 0 && !input.force) {
+    throw new PublicHttpError(
+      409,
+      "FAMILY_SCHEDULE_CONFLICT",
+      "가족 일정과 시간이 겹칩니다. 확인 후 강제로 배치할 수 있습니다.",
+      conflicts,
+    );
+  }
+
+  const eventInput: CalendarEventInput = {
+    summary: `🎯 ${block.taskTitle}`,
+    description: block.taskNotes,
+    startsAt: input.startsAt.toISOString(),
+    endsAt: input.endsAt.toISOString(),
+    timeZone: input.timeZone,
+    extendedProperties: {
+      private: { lifeOsTaskId: block.taskId, lifeOsTimeBlockId: block.id },
+    },
+  };
+
+  if (block.externalEventId && block.eventEtag) {
+    const result = await updateCalendarEvent(userId, block.externalEventId, {
+      ...eventInput,
+      expectedEtag: block.eventEtag,
+    });
+    await getDb()
+      .update(timeBlocks)
+      .set({
+        startsAt: input.startsAt,
+        endsAt: input.endsAt,
+        timeZone: input.timeZone,
+        syncState: result.queued ? "pending" : "synced",
+        syncError: result.queued ? "Google update queued" : null,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(timeBlocks.id, block.id), eq(timeBlocks.userId, userId)));
+    return { ...result, conflicts, timeBlockId: block.id };
+  }
+
+  if (block.externalEventId && block.eventSyncState === "pending") {
+    const queueId = await updatePendingTimeBlock(userId, block.externalEventId, block.id, eventInput);
+    return { queued: true as const, queueId, conflicts, timeBlockId: block.id };
+  }
+
+  throw new PublicHttpError(
+    409,
+    "TIME_BLOCK_NOT_SYNCED",
+    "시간 블록의 Google 일정 연결을 확인한 뒤 다시 시도하세요.",
+  );
+}
+
+export async function deleteTimeBlock(userId: string, timeBlockId: string) {
+  const block = await getOwnedTimeBlock(userId, timeBlockId);
+  if (!block) {
+    throw new PublicHttpError(404, "TIME_BLOCK_NOT_FOUND", "시간 블록을 찾을 수 없습니다.");
+  }
+  if (block.externalEventId && block.eventEtag) {
+    return deleteCalendarEvent(userId, block.externalEventId, block.eventEtag);
+  }
+  if (block.externalEventId && block.eventSyncState === "pending") {
+    await getDb().transaction(async (tx) => {
+      await tx
+        .delete(calendarMutationQueue)
+        .where(
+          and(
+            eq(calendarMutationQueue.userId, userId),
+            eq(calendarMutationQueue.externalEventId, block.externalEventId!),
+            isNull(calendarMutationQueue.completedAt),
+          ),
+        );
+      await tx.delete(timeBlocks).where(eq(timeBlocks.id, block.id));
+      await tx.delete(externalEvents).where(eq(externalEvents.id, block.externalEventId!));
+    });
+    return { queued: false as const, canceledPendingCreate: true };
+  }
+  await getDb()
+    .delete(timeBlocks)
+    .where(and(eq(timeBlocks.id, block.id), eq(timeBlocks.userId, userId)));
+  return { queued: false as const };
+}
+
+async function updatePendingTimeBlock(
+  userId: string,
+  externalEventId: string,
+  timeBlockId: string,
+  eventInput: CalendarEventInput,
+) {
+  return getDb().transaction(async (tx) => {
+    const [queuedCreate] = await tx
+      .select()
+      .from(calendarMutationQueue)
+      .where(
+        and(
+          eq(calendarMutationQueue.userId, userId),
+          eq(calendarMutationQueue.externalEventId, externalEventId),
+          eq(calendarMutationQueue.operation, "create_event"),
+          isNull(calendarMutationQueue.completedAt),
+        ),
+      )
+      .limit(1);
+    if (!queuedCreate) {
+      throw new PublicHttpError(
+        409,
+        "TIME_BLOCK_QUEUE_MISSING",
+        "대기 중인 Google 생성 요청을 찾을 수 없습니다.",
+      );
+    }
+    const payload = queuedCreate.payload as CalendarEventInput;
+    await tx
+      .update(calendarMutationQueue)
+      .set({ payload: { ...payload, ...eventInput }, updatedAt: new Date() })
+      .where(eq(calendarMutationQueue.id, queuedCreate.id));
+    await tx
+      .update(externalEvents)
+      .set({
+        title: eventInput.summary,
+        description: eventInput.description ?? null,
+        startsAt: new Date(eventInput.startsAt),
+        endsAt: new Date(eventInput.endsAt),
+        timeZone: eventInput.timeZone ?? "Asia/Seoul",
+        updatedAt: new Date(),
+      })
+      .where(and(eq(externalEvents.id, externalEventId), eq(externalEvents.userId, userId)));
+    await tx
+      .update(timeBlocks)
+      .set({
+        startsAt: new Date(eventInput.startsAt),
+        endsAt: new Date(eventInput.endsAt),
+        timeZone: eventInput.timeZone ?? "Asia/Seoul",
+        syncState: "pending",
+        syncError: "Google create queued",
+        updatedAt: new Date(),
+      })
+      .where(and(eq(timeBlocks.id, timeBlockId), eq(timeBlocks.userId, userId)));
+    return queuedCreate.id;
+  });
+}
+
 export async function processCalendarMutationQueue(limit = 25) {
   const db = getDb();
   const queued = await db
@@ -360,6 +513,7 @@ export async function processCalendarMutationQueue(limit = 25) {
         lte(calendarMutationQueue.availableAt, new Date()),
       ),
     )
+    .orderBy(asc(calendarMutationQueue.createdAt))
     .limit(limit);
   const results: Array<{ id: string; status: string }> = [];
 

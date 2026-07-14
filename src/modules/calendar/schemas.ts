@@ -35,14 +35,26 @@ export const updateCalendarEventSchema = calendarEventObject
   .extend({ expectedEtag: z.string().min(1) })
   .superRefine(validateEventRange);
 
-export const timeBlockSchema = z
-  .object({
-    taskId: z.string().uuid(),
-    startsAt: z.coerce.date(),
-    endsAt: z.coerce.date(),
-    timeZone: z.string().default("Asia/Seoul"),
-    force: z.boolean().default(false),
-  })
+const timeBlockObject = z.object({
+  taskId: z.string().uuid(),
+  startsAt: z.coerce.date(),
+  endsAt: z.coerce.date(),
+  timeZone: z.string().default("Asia/Seoul"),
+  force: z.boolean().default(false),
+});
+
+const validTimeBlockRange = {
+  path: ["endsAt"],
+  message: "종료 시각은 시작 시각보다 뒤여야 합니다.",
+};
+
+export const timeBlockSchema = timeBlockObject.refine(
+  (value) => value.endsAt > value.startsAt,
+  validTimeBlockRange,
+);
+
+export const timeBlockUpdateSchema = timeBlockObject
+  .omit({ taskId: true })
   .refine((value) => value.endsAt > value.startsAt, {
     path: ["endsAt"],
     message: "종료 시각은 시작 시각보다 뒤여야 합니다.",

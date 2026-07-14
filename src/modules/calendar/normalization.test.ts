@@ -102,4 +102,16 @@ describe("calendar normalization and sync policy", () => {
       }),
     ).toMatchObject({ start: { date: "2026-07-14" }, end: { date: "2026-07-16" } });
   });
+
+  it("keeps zoned all-day dates when the client sends UTC instants", () => {
+    expect(
+      toGoogleEventBody({
+        summary: "가족 여행",
+        startsAt: "2026-07-13T15:00:00.000Z",
+        endsAt: "2026-07-15T15:00:00.000Z",
+        allDay: true,
+        timeZone: "Asia/Seoul",
+      }),
+    ).toMatchObject({ start: { date: "2026-07-14" }, end: { date: "2026-07-16" } });
+  });
 });

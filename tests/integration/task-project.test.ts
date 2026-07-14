@@ -13,6 +13,7 @@ import {
   getTaskDetail,
   hardDeleteTask,
   listProjects,
+  reorderTasks,
   softDeleteProject,
   softDeleteTask,
   updateProject,
@@ -95,6 +96,26 @@ describe("task and project persistence", () => {
     await softDeleteTask(ownerId, task.id);
     expect(await hardDeleteTask(ownerId, task.id)).toEqual({ id: task.id });
     await expect(getTaskDetail(ownerId, task.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("persists an owned task order and rejects cross-user reorder requests", async () => {
+    const first = await createTask(ownerId, {
+      title: "순서 테스트 1",
+      status: "active",
+      priority: 0,
+      tagIds: [],
+    });
+    const second = await createTask(ownerId, {
+      title: "순서 테스트 2",
+      status: "active",
+      priority: 0,
+      tagIds: [],
+    });
+
+    expect(await reorderTasks(ownerId, [second.id, first.id])).toEqual([second.id, first.id]);
+    expect(await getTaskDetail(ownerId, second.id)).toMatchObject({ position: 0 });
+    expect(await getTaskDetail(ownerId, first.id)).toMatchObject({ position: 1 });
+    await expect(reorderTasks(strangerId, [first.id])).rejects.toMatchObject({ status: 404 });
   });
 
   it("detaches tasks when a project is deleted", async () => {

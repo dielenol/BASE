@@ -6,6 +6,7 @@ import { getDb } from "@/db/client";
 import {
   externalCalendars,
   externalEvents,
+  tasks,
   timeBlocks,
 } from "@/db/schema";
 
@@ -22,7 +23,7 @@ export async function listCalendarEvents(
   startsAt: Date,
   endsAt: Date,
 ) {
-  return getDb()
+  const rows = await getDb()
     .select({
       id: externalEvents.id,
       googleEventId: externalEvents.googleEventId,
@@ -40,9 +41,21 @@ export async function listCalendarEvents(
       calendarName: externalCalendars.name,
       calendarKind: externalCalendars.kind,
       calendarColor: externalCalendars.color,
+      calendarAccessRole: externalCalendars.accessRole,
+      timeBlockId: timeBlocks.id,
+      taskId: timeBlocks.taskId,
+      timeBlockSyncState: timeBlocks.syncState,
+      timeBlockSyncError: timeBlocks.syncError,
     })
     .from(externalEvents)
     .innerJoin(externalCalendars, eq(externalEvents.externalCalendarId, externalCalendars.id))
+    .leftJoin(
+      timeBlocks,
+      and(
+        eq(timeBlocks.externalEventId, externalEvents.id),
+        eq(timeBlocks.userId, userId),
+      ),
+    )
     .where(
       and(
         eq(externalEvents.userId, userId),
@@ -53,6 +66,12 @@ export async function listCalendarEvents(
       ),
     )
     .orderBy(asc(externalEvents.startsAt));
+  return rows.map((event) => ({
+    ...event,
+    editable:
+      (event.calendarAccessRole === "writer" || event.calendarAccessRole === "owner") &&
+      (Boolean(event.etag) || Boolean(event.timeBlockId)),
+  }));
 }
 
 export async function findSchedulingConflicts(
@@ -110,4 +129,30 @@ export async function getOwnedEvent(userId: string, id: string) {
     .where(and(eq(externalEvents.userId, userId), eq(externalEvents.id, id)))
     .limit(1);
   return event;
+}
+
+export async function getOwnedTimeBlock(userId: string, id: string) {
+  const [timeBlock] = await getDb()
+    .select({
+      id: timeBlocks.id,
+      userId: timeBlocks.userId,
+      taskId: timeBlocks.taskId,
+      taskTitle: tasks.title,
+      taskNotes: tasks.notes,
+      externalCalendarId: timeBlocks.externalCalendarId,
+      externalEventId: timeBlocks.externalEventId,
+      startsAt: timeBlocks.startsAt,
+      endsAt: timeBlocks.endsAt,
+      timeZone: timeBlocks.timeZone,
+      syncState: timeBlocks.syncState,
+      eventEtag: externalEvents.etag,
+      eventSyncState: externalEvents.syncState,
+      eventGoogleId: externalEvents.googleEventId,
+    })
+    .from(timeBlocks)
+    .innerJoin(tasks, eq(timeBlocks.taskId, tasks.id))
+    .leftJoin(externalEvents, eq(timeBlocks.externalEventId, externalEvents.id))
+    .where(and(eq(timeBlocks.userId, userId), eq(timeBlocks.id, id)))
+    .limit(1);
+  return timeBlock;
 }

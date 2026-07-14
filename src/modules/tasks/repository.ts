@@ -396,6 +396,31 @@ export async function updateTasksBulk(
   });
 }
 
+export async function reorderTasks(userId: string, taskIds: string[]) {
+  return getDb().transaction(async (tx) => {
+    const owned = await tx
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.userId, userId),
+          inArray(tasks.id, taskIds),
+          isNull(tasks.deletedAt),
+        ),
+      );
+    if (owned.length !== taskIds.length) {
+      throw new PublicHttpError(404, "TASK_NOT_FOUND", "하나 이상의 작업을 찾을 수 없습니다.");
+    }
+    for (const [position, taskId] of taskIds.entries()) {
+      await tx
+        .update(tasks)
+        .set({ position, updatedAt: new Date() })
+        .where(and(eq(tasks.userId, userId), eq(tasks.id, taskId)));
+    }
+    return taskIds;
+  });
+}
+
 export async function listProjects(userId: string) {
   return getDb()
     .select({

@@ -67,3 +67,28 @@ export type CalendarEventInput = {
     private?: Record<string, string>;
   };
 };
+
+export type CalendarDisplayEvent = {
+  id: string;
+  googleEventId: string;
+  etag: string | null;
+  title: string;
+  description: string | null;
+  location: string | null;
+  startsAt: string;
+  endsAt: string;
+  allDay: boolean;
+  timeZone: string;
+  syncState: string;
+  htmlLink: string | null;
+  calendarId: string;
+  calendarName: string;
+  calendarKind: "family" | "life_os" | "visible";
+  calendarColor: string;
+  calendarAccessRole: string;
+  editable: boolean;
+  timeBlockId: string | null;
+  taskId: string | null;
+  timeBlockSyncState: string | null;
+  timeBlockSyncError: string | null;
+};

@@ -4,7 +4,8 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
-import { externalCalendars, externalEvents, taskSeries, tasks, timeBlocks, users } from "@/db/schema";
+import { calendarMutationQueue, externalCalendars, externalEvents, taskSeries, tasks, timeBlocks, users } from "@/db/schema";
+import { deleteTimeBlock, updateTimeBlock } from "@/modules/calendar/mutations";
 import { releaseTimeBlocksForEvents } from "@/modules/calendar/repository";
 import { generateRecurringTasks } from "@/modules/tasks/recurrence";
 
@@ -80,6 +81,86 @@ describe("calendar mirror persistence", () => {
     await releaseTimeBlocksForEvents([event.id]);
     expect(await getDb().select().from(timeBlocks).where(eq(timeBlocks.taskId, task.id))).toHaveLength(0);
     expect(await getDb().select().from(tasks).where(eq(tasks.id, task.id))).toHaveLength(1);
+  });
+
+  it("updates and cancels a pending time block without duplicating its queue item", async () => {
+    const [task] = await getDb()
+      .insert(tasks)
+      .values({ userId, title: "pending block", status: "active" })
+      .returning();
+    const [block] = await getDb()
+      .insert(timeBlocks)
+      .values({
+        userId,
+        taskId: task.id,
+        externalCalendarId: calendarId,
+        startsAt: new Date("2026-07-16T00:00:00.000Z"),
+        endsAt: new Date("2026-07-16T01:00:00.000Z"),
+        syncState: "pending",
+      })
+      .returning();
+    const [event] = await getDb()
+      .insert(externalEvents)
+      .values({
+        userId,
+        externalCalendarId: calendarId,
+        googleEventId: `pending-${randomUUID()}`,
+        title: task.title,
+        startsAt: block.startsAt,
+        endsAt: block.endsAt,
+        syncState: "pending",
+      })
+      .returning();
+    await getDb()
+      .update(timeBlocks)
+      .set({ externalEventId: event.id })
+      .where(eq(timeBlocks.id, block.id));
+    const [queued] = await getDb()
+      .insert(calendarMutationQueue)
+      .values({
+        userId,
+        externalCalendarId: calendarId,
+        externalEventId: event.id,
+        operation: "create_event",
+        payload: {
+          summary: task.title,
+          startsAt: block.startsAt.toISOString(),
+          endsAt: block.endsAt.toISOString(),
+        },
+      })
+      .returning();
+
+    const startsAt = new Date("2026-07-16T02:30:00.000Z");
+    const endsAt = new Date("2026-07-16T04:00:00.000Z");
+    expect(
+      await updateTimeBlock(userId, block.id, {
+        startsAt,
+        endsAt,
+        timeZone: "Asia/Seoul",
+        force: false,
+      }),
+    ).toMatchObject({ queued: true, queueId: queued.id });
+    const [updatedQueue] = await getDb()
+      .select()
+      .from(calendarMutationQueue)
+      .where(eq(calendarMutationQueue.id, queued.id));
+    expect(updatedQueue.payload).toMatchObject({
+      startsAt: startsAt.toISOString(),
+      endsAt: endsAt.toISOString(),
+    });
+    expect(await getDb().select().from(timeBlocks).where(eq(timeBlocks.id, block.id))).toEqual([
+      expect.objectContaining({ startsAt, endsAt }),
+    ]);
+
+    expect(await deleteTimeBlock(userId, block.id)).toMatchObject({
+      queued: false,
+      canceledPendingCreate: true,
+    });
+    expect(await getDb().select().from(timeBlocks).where(eq(timeBlocks.id, block.id))).toEqual([]);
+    expect(await getDb().select().from(externalEvents).where(eq(externalEvents.id, event.id))).toEqual([]);
+    expect(
+      await getDb().select().from(calendarMutationQueue).where(eq(calendarMutationQueue.id, queued.id)),
+    ).toEqual([]);
   });
 });
 

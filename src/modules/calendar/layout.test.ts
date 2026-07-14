@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  buildFreeTimeSlots,
+  eventOccursOnDay,
+  getBusyMinutes,
+  layoutDayEvents,
+} from "@/modules/calendar/layout";
+
+const events = [
+  { id: "a", startsAt: "2026-07-14T00:00:00.000Z", endsAt: "2026-07-14T02:00:00.000Z" },
+  { id: "b", startsAt: "2026-07-14T00:30:00.000Z", endsAt: "2026-07-14T01:30:00.000Z" },
+  { id: "c", startsAt: "2026-07-14T03:00:00.000Z", endsAt: "2026-07-14T04:00:00.000Z" },
+];
+
+describe("calendar layout", () => {
+  it("positions minute-accurate events and assigns overlap columns", () => {
+    const positioned = layoutDayEvents(events, "2026-07-14", "Asia/Seoul");
+    expect(positioned).toEqual([
+      { id: "a", topMinutes: 180, durationMinutes: 120, column: 0, columnCount: 2 },
+      { id: "b", topMinutes: 210, durationMinutes: 60, column: 1, columnCount: 2 },
+      { id: "c", topMinutes: 360, durationMinutes: 60, column: 0, columnCount: 1 },
+    ]);
+  });
+
+  it("merges overlap when calculating capacity and free slots", () => {
+    expect(getBusyMinutes(events, "2026-07-14", "Asia/Seoul")).toBe(180);
+    expect(buildFreeTimeSlots(events, "2026-07-14", "Asia/Seoul")).toEqual([
+      expect.objectContaining({ startMinute: 480, endMinute: 540, durationMinutes: 60 }),
+      expect.objectContaining({ startMinute: 660, endMinute: 720, durationMinutes: 60 }),
+      expect.objectContaining({ startMinute: 780, endMinute: 1200, durationMinutes: 420 }),
+    ]);
+  });
+
+  it("includes events crossing midnight and respects a DST-length day", () => {
+    expect(
+      eventOccursOnDay(
+        { startsAt: "2026-07-13T14:30:00.000Z", endsAt: "2026-07-13T16:00:00.000Z" },
+        "2026-07-14",
+        "Asia/Seoul",
+      ),
+    ).toBe(true);
+    expect(
+      getBusyMinutes(
+        [{ id: "dst", startsAt: "2026-03-08T06:30:00.000Z", endsAt: "2026-03-08T07:30:00.000Z" }],
+        "2026-03-08",
+        "America/New_York",
+        0,
+        24 * 60,
+      ),
+    ).toBe(60);
+  });
+});

@@ -76,6 +76,13 @@ export const taskBulkUpdateSchema = z.object({
     .refine((value) => Object.keys(value).length > 0, "변경할 값을 선택해주세요."),
 });
 
+export const taskReorderSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(200).refine(
+    (ids) => new Set(ids).size === ids.length,
+    "중복되지 않은 작업 순서를 보내주세요.",
+  ),
+});
+
 export const areaSchema = z.object({
   name: z.string().trim().min(1).max(80),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#7c3aed"),
