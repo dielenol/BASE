@@ -1,45 +1,171 @@
 "use client";
 
-import { CalendarClock, CircleDashed, Folder, RotateCcw, Trash2 } from "lucide-react";
+import {
+  CalendarClock,
+  CircleDashed,
+  Folder,
+  Loader2,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 
+import { TaskDetailSheet } from "@/components/task-detail-sheet";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import type { ProjectSummary, TaskStatus, TaskSummary } from "@/modules/tasks/types";
 
-export type TaskListItem = {
-  id: string;
-  title: string;
-  notes: string | null;
-  status: "inbox" | "active" | "waiting" | "someday" | "done" | "canceled";
-  priority: number;
-  plannedOn: string | null;
-  dueOn: string | null;
-  durationMinutes: number | null;
-  waitingFor: string | null;
-  projectId: string | null;
-  projectName: string | null;
-  projectColor: string | null;
-  areaId: string | null;
-  areaName: string | null;
-  parentTaskId: string | null;
-  completedAt: Date | null;
-  deletedAt: Date | null;
-  createdAt: Date;
+export type TaskListItem = TaskSummary;
+
+type TaskListProps = {
+  tasks: TaskSummary[];
+  compact?: boolean;
+  selectable?: boolean;
+  projects?: ProjectSummary[];
+  groupBy?: "none" | "project" | "status" | "planned";
+  sortBy?: "priority" | "planned" | "due" | "created" | "title";
 };
 
-export function TaskList({ tasks, compact = false }: { tasks: TaskListItem[]; compact?: boolean }) {
+export function TaskList({
+  tasks,
+  compact = false,
+  selectable = false,
+  projects = [],
+  groupBy = "none",
+  sortBy = "priority",
+}: TaskListProps) {
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkStatus, setBulkStatus] = useState<TaskStatus | "keep">("keep");
+  const [bulkProjectId, setBulkProjectId] = useState("keep");
+  const [bulkPlannedOn, setBulkPlannedOn] = useState("");
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
+  const groupedTasks = useMemo(
+    () => groupTasks(sortTasks(tasks, sortBy), groupBy),
+    [groupBy, sortBy, tasks],
+  );
+  const selectableIds = tasks.filter((task) => !task.deletedAt).map((task) => task.id);
+
+  function applyBulk() {
+    const patch = {
+      ...(bulkStatus === "keep" ? {} : { status: bulkStatus }),
+      ...(bulkProjectId === "keep"
+        ? {}
+        : { projectId: bulkProjectId === "none" ? null : bulkProjectId }),
+      ...(bulkPlannedOn ? { plannedOn: bulkPlannedOn } : {}),
+    };
+    if (selectedIds.length === 0 || Object.keys(patch).length === 0) {
+      toast.error("선택한 작업과 변경할 항목을 확인해주세요.");
+      return;
+    }
+    startTransition(async () => {
+      const response = await fetch("/api/v1/tasks/bulk", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids: selectedIds, patch }),
+      });
+      if (!response.ok) {
+        toast.error("작업을 일괄 변경하지 못했습니다.");
+        return;
+      }
+      toast.success(`${selectedIds.length}개 작업을 정리했습니다.`);
+      setSelectedIds([]);
+      setBulkStatus("keep");
+      setBulkProjectId("keep");
+      setBulkPlannedOn("");
+      router.refresh();
+    });
+  }
+
   return (
-    <div className="divide-y">
-      {tasks.map((task) => <TaskRow key={task.id} task={task} compact={compact} />)}
+    <div>
+      {selectable && selectableIds.length > 0 && (
+        <div className="border-b py-3">
+          <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
+            <Checkbox
+              checked={
+                selectableIds.length > 0 &&
+                selectableIds.every((id) => selectedIds.includes(id))
+              }
+              onCheckedChange={(checked) =>
+                setSelectedIds(checked === true ? selectableIds : [])
+              }
+            />
+            전체 선택 · {selectedIds.length}개 선택
+          </div>
+          {selectedIds.length > 0 && (
+            <div className="grid gap-2 rounded-lg bg-muted p-2 sm:grid-cols-2 lg:grid-cols-[140px_180px_160px_auto]">
+              <Select value={bulkStatus} onValueChange={(value) => setBulkStatus(value as TaskStatus | "keep")}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="keep">상태 유지</SelectItem><SelectItem value="active">진행</SelectItem><SelectItem value="someday">언젠가</SelectItem><SelectItem value="done">완료</SelectItem><SelectItem value="canceled">취소</SelectItem></SelectContent>
+              </Select>
+              <Select value={bulkProjectId} onValueChange={setBulkProjectId}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="keep">프로젝트 유지</SelectItem><SelectItem value="none">프로젝트 없음</SelectItem>{projects.map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}</SelectContent>
+              </Select>
+              <Input type="date" aria-label="일괄 계획일" value={bulkPlannedOn} onChange={(event) => setBulkPlannedOn(event.target.value)} />
+              <Button size="sm" onClick={applyBulk} disabled={pending}>{pending && <Loader2 className="animate-spin" />}일괄 적용</Button>
+            </div>
+          )}
+        </div>
+      )}
+      {groupedTasks.map(([group, groupTasks]) => (
+        <section key={group}>
+          {groupBy !== "none" && <div className="sticky top-0 z-10 border-b bg-card/95 py-2 text-xs font-semibold backdrop-blur">{group} <span className="font-normal text-muted-foreground">{groupTasks.length}</span></div>}
+          <div className="divide-y">
+            {groupTasks.map((task) => (
+              <TaskRow
+                key={task.id}
+                task={task}
+                compact={compact}
+                selectable={selectable}
+                selected={selectedIds.includes(task.id)}
+                onSelectedChange={(checked) =>
+                  setSelectedIds((current) =>
+                    checked
+                      ? [...new Set([...current, task.id])]
+                      : current.filter((id) => id !== task.id),
+                  )
+                }
+              />
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
 
-function TaskRow({ task, compact }: { task: TaskListItem; compact: boolean }) {
+function TaskRow({
+  task,
+  compact,
+  selectable,
+  selected,
+  onSelectedChange,
+}: {
+  task: TaskSummary;
+  compact: boolean;
+  selectable: boolean;
+  selected: boolean;
+  onSelectedChange: (checked: boolean) => void;
+}) {
   const router = useRouter();
   const [optimisticStatus, setOptimisticStatus] = useState(task.status);
   const [pending, startTransition] = useTransition();
@@ -62,38 +188,28 @@ function TaskRow({ task, compact }: { task: TaskListItem; compact: boolean }) {
     });
   }
 
-  function remove() {
+  function remove(permanent = false) {
     startTransition(async () => {
-      const response = await fetch(`/api/v1/tasks/${task.id}`, { method: "DELETE" });
+      const response = await fetch(
+        `/api/v1/tasks/${task.id}${permanent ? "?permanent=true" : ""}`,
+        { method: "DELETE" },
+      );
       if (response.ok) {
-        toast.success("휴지통으로 이동했습니다.");
+        toast.success(permanent ? "작업을 영구 삭제했습니다." : "휴지통으로 이동했습니다.");
         router.refresh();
-      } else toast.error("작업을 삭제하지 못했습니다.");
+      } else {
+        toast.error("작업을 삭제하지 못했습니다.");
+      }
     });
   }
 
   return (
-    <div className={cn("group flex gap-3 py-3", compact ? "px-0" : "px-1", pending && "opacity-60")}>
+    <div className={cn("group flex gap-2 py-3", compact ? "px-0" : "px-1", pending && "opacity-60")}>
+      {selectable && !task.deletedAt && <Checkbox className="mt-0.5" checked={selected} aria-label={`${task.title} 선택`} onCheckedChange={(checked) => onSelectedChange(checked === true)} />}
       {task.deletedAt ? (
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label={`${task.title} 복원`}
-          onClick={() => patch({ restore: true }, "작업을 복원했습니다.")}
-        >
-          <RotateCcw />
-        </Button>
+        <Button size="icon-sm" variant="ghost" aria-label={`${task.title} 복원`} onClick={() => patch({ restore: true }, "작업을 복원했습니다.")}><RotateCcw /></Button>
       ) : (
-        <Checkbox
-          className="mt-0.5 size-5 rounded-full"
-          checked={done}
-          aria-label={`${task.title} 완료 상태`}
-          onCheckedChange={(checked) => {
-            const status = checked ? "done" : "active";
-            setOptimisticStatus(status);
-            patch({ status });
-          }}
-        />
+        <Checkbox className="mt-0.5 size-5 rounded-full" checked={done} aria-label={`${task.title} 완료 상태`} onCheckedChange={(checked) => { const status = checked ? "done" : "active"; setOptimisticStatus(status); patch({ status }); }} />
       )}
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-start gap-2">
@@ -102,26 +218,56 @@ function TaskRow({ task, compact }: { task: TaskListItem; compact: boolean }) {
         </div>
         {!compact && task.notes && <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">{task.notes}</p>}
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-          {task.projectName && (
-            <span className="inline-flex items-center gap-1"><Folder className="size-3" style={{ color: task.projectColor ?? undefined }} />{task.projectName}</span>
-          )}
+          {task.projectName && <span className="inline-flex items-center gap-1"><Folder className="size-3" style={{ color: task.projectColor ?? undefined }} />{task.projectName}</span>}
+          {task.areaName && <span>{task.areaName}</span>}
           {task.plannedOn && <span className="inline-flex items-center gap-1"><CalendarClock className="size-3" />{task.plannedOn}</span>}
           {task.dueOn && <Badge variant="outline" className="h-5 px-1.5 text-[10px]">마감 {task.dueOn}</Badge>}
           {task.durationMinutes && <span>{task.durationMinutes}분</span>}
           {task.status === "waiting" && <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300"><CircleDashed className="size-3" />{task.waitingFor}</span>}
         </div>
       </div>
-      {!task.deletedAt && (
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label={`${task.title} 휴지통으로 이동`}
-          onClick={remove}
-          className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-        >
-          <Trash2 />
-        </Button>
-      )}
+      <div className="flex shrink-0 items-start">
+        {!task.deletedAt && <TaskDetailSheet task={task} />}
+        {!task.deletedAt ? (
+          <Button size="icon-sm" variant="ghost" aria-label={`${task.title} 휴지통으로 이동`} onClick={() => remove()} className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"><Trash2 /></Button>
+        ) : (
+          <AlertDialog>
+            <AlertDialogTrigger asChild><Button size="icon-sm" variant="ghost" aria-label={`${task.title} 영구 삭제`}><Trash2 /></Button></AlertDialogTrigger>
+            <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>작업을 영구 삭제할까요?</AlertDialogTitle><AlertDialogDescription>하위 작업과 연결 정보도 삭제되며 되돌릴 수 없습니다.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>취소</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => remove(true)}>영구 삭제</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
+          </AlertDialog>
+        )}
+      </div>
     </div>
   );
+}
+
+function sortTasks(tasks: TaskSummary[], sortBy: NonNullable<TaskListProps["sortBy"]>) {
+  return [...tasks].sort((left, right) => {
+    if (sortBy === "title") return left.title.localeCompare(right.title, "ko-KR");
+    if (sortBy === "planned") return compareNullable(left.plannedOn, right.plannedOn);
+    if (sortBy === "due") return compareNullable(left.dueOn, right.dueOn);
+    if (sortBy === "created") return String(right.createdAt).localeCompare(String(left.createdAt));
+    return right.priority - left.priority || compareNullable(left.plannedOn, right.plannedOn);
+  });
+}
+
+function groupTasks(tasks: TaskSummary[], groupBy: NonNullable<TaskListProps["groupBy"]>) {
+  if (groupBy === "none") return [["all", tasks]] as Array<[string, TaskSummary[]]>;
+  const groups = new Map<string, TaskSummary[]>();
+  for (const task of tasks) {
+    const key = groupBy === "project" ? task.projectName ?? "프로젝트 없음" : groupBy === "status" ? statusLabel(task.status) : task.plannedOn ?? "계획일 없음";
+    groups.set(key, [...(groups.get(key) ?? []), task]);
+  }
+  return [...groups.entries()];
+}
+
+function statusLabel(status: TaskStatus) {
+  return { inbox: "인박스", active: "진행", waiting: "대기", someday: "언젠가", done: "완료", canceled: "취소" }[status];
+}
+
+function compareNullable(left: string | null, right: string | null) {
+  if (left === right) return 0;
+  if (!left) return 1;
+  if (!right) return -1;
+  return left.localeCompare(right);
 }

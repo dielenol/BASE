@@ -1,0 +1,178 @@
+"use client";
+
+import { ArrowLeft, Check, Loader2, Pause, Plus, Save, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+
+import { PageHeader } from "@/components/page-header";
+import { TaskList } from "@/components/task-list";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { getProjectNextReviewAt } from "@/modules/tasks/domain";
+import type { ProjectSummary, TaskSummary } from "@/modules/tasks/types";
+
+type ProjectDetailValue = ProjectSummary & { tasks: TaskSummary[] };
+type Area = { id: string; name: string };
+
+const STATUS_LABELS = {
+  active: "진행",
+  on_hold: "보류",
+  completed: "완료",
+  archived: "보관",
+} as const;
+
+export function ProjectDetail({ project, areas }: { project: ProjectDetailValue; areas: Area[] }) {
+  const [status, setStatus] = useState(project.status);
+  const [taskTitle, setTaskTitle] = useState("");
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
+  const progress = project.totalTaskCount > 0 ? project.completedTaskCount / project.totalTaskCount : 0;
+  const nextReviewAt = getProjectNextReviewAt(
+    project.lastReviewedAt,
+    project.reviewIntervalDays,
+    project.createdAt,
+  );
+
+  function patchProject(payload: Record<string, unknown>, message: string) {
+    startTransition(async () => {
+      const response = await fetch(`/api/v1/projects/${project.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) {
+        toast.error("프로젝트를 변경하지 못했습니다.");
+        return;
+      }
+      toast.success(message);
+      router.refresh();
+    });
+  }
+
+  function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    patchProject({
+      name: String(data.get("name") ?? "").trim(),
+      description: String(data.get("description") ?? "").trim() || null,
+      areaId: nullableSelect(data.get("areaId")),
+      dueOn: nullableValue(data.get("dueOn")),
+      color: String(data.get("color")),
+      reviewIntervalDays: Number(data.get("reviewIntervalDays")),
+      status,
+    }, "프로젝트를 저장했습니다.");
+  }
+
+  function createTask() {
+    const title = taskTitle.trim();
+    if (!title) return;
+    startTransition(async () => {
+      const response = await fetch("/api/v1/tasks", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title, status: "active", projectId: project.id, areaId: project.areaId }),
+      });
+      if (!response.ok) {
+        toast.error("프로젝트 작업을 만들지 못했습니다.");
+        return;
+      }
+      setTaskTitle("");
+      toast.success("프로젝트 작업을 만들었습니다.");
+      router.refresh();
+    });
+  }
+
+  function deleteProject() {
+    startTransition(async () => {
+      const response = await fetch(`/api/v1/projects/${project.id}`, { method: "DELETE" });
+      if (!response.ok) {
+        toast.error("프로젝트를 삭제하지 못했습니다.");
+        return;
+      }
+      toast.success("프로젝트를 삭제했습니다. 작업은 프로젝트 없음으로 유지됩니다.");
+      router.push("/projects");
+      router.refresh();
+    });
+  }
+
+  return (
+    <>
+      <PageHeader
+        eyebrow={project.areaName ?? "Project"}
+        title={project.name}
+        description={project.description ?? "완료 기준을 설정해 프로젝트의 끝을 명확히 하세요."}
+        actions={<Button variant="outline" asChild><Link href="/projects"><ArrowLeft />목록</Link></Button>}
+      />
+      <div className="mb-4 grid gap-3 sm:grid-cols-3">
+        <Metric label="진행률" value={`${Math.round(progress * 100)}%`} note={`${project.completedTaskCount}/${project.totalTaskCount} 완료`} />
+        <Metric label="열린 작업" value={`${project.openTaskCount}개`} note={project.dueOn ? `마감 ${project.dueOn}` : "마감 없음"} />
+        <Metric label="다음 검토" value={formatDate(nextReviewAt)} note={project.lastReviewedAt ? `마지막 ${formatDate(project.lastReviewedAt)}` : "아직 검토 안 함"} />
+      </div>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <Card>
+          <CardHeader><CardTitle>프로젝트 작업</CardTitle><CardDescription>실제 완료 작업 수로 진행률을 계산합니다.</CardDescription></CardHeader>
+          <CardContent className="px-5">
+            <div className="mb-3 flex gap-2"><Input value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="다음 행동 추가" maxLength={240} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); createTask(); } }} /><Button onClick={createTask} disabled={pending || !taskTitle.trim()}><Plus />추가</Button></div>
+            <Progress value={progress * 100} className="mb-3" />
+            {project.tasks.length > 0 ? <TaskList tasks={project.tasks} projects={[project]} selectable groupBy="status" /> : <p className="py-12 text-center text-sm text-muted-foreground">프로젝트의 첫 다음 행동을 추가하세요.</p>}
+          </CardContent>
+        </Card>
+        <Card className="h-fit">
+          <CardHeader><CardTitle>프로젝트 설정</CardTitle><CardDescription>상태·영역·검토 주기를 관리합니다.</CardDescription></CardHeader>
+          <CardContent>
+            <form onSubmit={save} className="space-y-4">
+              <Field label="이름" id="project-name"><Input id="project-name" name="name" required defaultValue={project.name} /></Field>
+              <Field label="완료 기준" id="project-description"><Textarea id="project-description" name="description" defaultValue={project.description ?? ""} /></Field>
+              <Field label="영역" id="project-area"><Select name="areaId" defaultValue={project.areaId ?? "none"}><SelectTrigger id="project-area" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">영역 없음</SelectItem>{areas.map((area) => <SelectItem key={area.id} value={area.id}>{area.name}</SelectItem>)}</SelectContent></Select></Field>
+              <div className="grid grid-cols-2 gap-3"><Field label="마감일" id="project-due"><Input id="project-due" name="dueOn" type="date" defaultValue={project.dueOn ?? ""} /></Field><Field label="색상" id="project-color"><Input id="project-color" name="color" type="color" defaultValue={project.color} /></Field></div>
+              <Field label="검토 주기(일)" id="project-review"><Input id="project-review" name="reviewIntervalDays" type="number" min="1" max="365" defaultValue={project.reviewIntervalDays} /></Field>
+              <Field label="상태" id="project-status"><Select value={status} onValueChange={(value) => setStatus(value as ProjectSummary["status"])}><SelectTrigger id="project-status" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(STATUS_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></Field>
+              <div className="grid grid-cols-2 gap-2"><Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : <Save />}저장</Button><Button type="button" variant="outline" onClick={() => patchProject({ reviewed: true }, "프로젝트 검토를 완료했습니다.")} disabled={pending}><Check />검토 완료</Button></div>
+              <div className="grid grid-cols-2 gap-2"><Button type="button" variant="outline" onClick={() => { setStatus(status === "on_hold" ? "active" : "on_hold"); patchProject({ status: status === "on_hold" ? "active" : "on_hold" }, status === "on_hold" ? "프로젝트를 재개했습니다." : "프로젝트를 보류했습니다."); }} disabled={pending}><Pause />{status === "on_hold" ? "재개" : "보류"}</Button><AlertDialog><AlertDialogTrigger asChild><Button type="button" variant="destructive"><Trash2 />삭제</Button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>프로젝트를 삭제할까요?</AlertDialogTitle><AlertDialogDescription>작업 자체는 삭제되지 않고 프로젝트 연결만 해제됩니다.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>취소</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={deleteProject}>삭제</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog></div>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+function Metric({ label, value, note }: { label: string; value: string; note: string }) {
+  return <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold">{value}</p><p className="mt-1 text-[11px] text-muted-foreground">{note}</p></CardContent></Card>;
+}
+
+function Field({ label, id, children }: { label: string; id: string; children: React.ReactNode }) {
+  return <div className="space-y-2"><Label htmlFor={id}>{label}</Label>{children}</div>;
+}
+
+function formatDate(value: Date | string) {
+  return new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeZone: "Asia/Seoul" }).format(new Date(value));
+}
+
+function nullableValue(value: FormDataEntryValue | null) {
+  const text = String(value ?? "").trim();
+  return text || null;
+}
+
+function nullableSelect(value: FormDataEntryValue | null) {
+  const text = String(value ?? "");
+  return text && text !== "none" ? text : null;
+}

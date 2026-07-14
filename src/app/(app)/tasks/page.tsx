@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { requirePageUser } from "@/modules/auth/page";
-import { listTasks } from "@/modules/tasks/repository";
+import { listProjects, listTasks } from "@/modules/tasks/repository";
 
 export const metadata: Metadata = { title: "할 일" };
 
@@ -27,21 +27,30 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
   const params = await searchParams;
   const view = views.some(([key]) => key === params.view) ? (params.view as (typeof views)[number][0]) : "all";
   const query = typeof params.q === "string" ? params.q : undefined;
-  const taskRows = await listTasks(user.id, { view, query, limit: 200 });
+  const projectId = typeof params.projectId === "string" ? params.projectId : undefined;
+  const group = params.group === "project" || params.group === "status" || params.group === "planned" ? params.group : "none";
+  const sort = params.sort === "planned" || params.sort === "due" || params.sort === "created" || params.sort === "title" ? params.sort : "priority";
+  const [taskRows, projectRows] = await Promise.all([
+    listTasks(user.id, { view, query, projectId, limit: 200 }),
+    listProjects(user.id),
+  ]);
   return (
     <>
       <PageHeader eyebrow="GTD" title="할 일" description="계획일, 마감일, 상태를 분리해 지금 할 수 있는 다음 행동을 선명하게 봅니다." />
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
         {views.map(([key, label]) => <Button key={key} variant={view === key ? "default" : "outline"} size="sm" asChild><Link href={`/tasks?view=${key}`}>{label}</Link></Button>)}
       </div>
-      <form className="mb-4 flex max-w-md gap-2">
+      <form className="mb-4 grid gap-2 md:grid-cols-[minmax(180px,1fr)_180px_140px_140px_auto]">
         <input type="hidden" name="view" value={view} />
         <Input name="q" defaultValue={query} placeholder="제목과 메모 검색" aria-label="작업 검색" />
+        <select name="projectId" defaultValue={projectId ?? ""} aria-label="프로젝트 필터" className="h-9 rounded-lg border border-input bg-transparent px-3 text-sm"><option value="">전체 프로젝트</option>{projectRows.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select>
+        <select name="group" defaultValue={group} aria-label="그룹" className="h-9 rounded-lg border border-input bg-transparent px-3 text-sm"><option value="none">그룹 없음</option><option value="project">프로젝트별</option><option value="status">상태별</option><option value="planned">계획일별</option></select>
+        <select name="sort" defaultValue={sort} aria-label="정렬" className="h-9 rounded-lg border border-input bg-transparent px-3 text-sm"><option value="priority">우선순위</option><option value="planned">계획일</option><option value="due">마감일</option><option value="created">등록순</option><option value="title">제목</option></select>
         <Button type="submit" variant="outline" aria-label="검색"><Search /></Button>
       </form>
       <Card>
         <CardContent className="px-5">
-          {taskRows.length > 0 ? <TaskList tasks={taskRows} /> : <EmptyState icon={ListTodo} title="표시할 작업이 없습니다" description="오른쪽 아래 + 버튼으로 인박스에 먼저 추가하세요." />}
+          {taskRows.length > 0 ? <TaskList tasks={taskRows} projects={projectRows} selectable groupBy={group} sortBy={sort} /> : <EmptyState icon={ListTodo} title="표시할 작업이 없습니다" description="오른쪽 아래 + 버튼으로 인박스에 먼저 추가하세요." />}
         </CardContent>
       </Card>
     </>
