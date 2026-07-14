@@ -1,0 +1,104 @@
+"use client";
+
+import { FileSearch, Loader2, Upload } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { formatCurrency, type LedgerEntry } from "@/modules/ledger/domain";
+import type { LedgerImportSource } from "@/modules/ledger/imports";
+
+type Preview = {
+  fileName: string;
+  statementName: string;
+  totalCount: number;
+  newCount: number;
+  duplicateCount: number;
+  reviewCount: number;
+  omittedCount: number;
+  entries: Array<LedgerEntry & { duplicate: boolean }>;
+};
+
+export function LedgerImportDialog() {
+  const [open, setOpen] = useState(false);
+  const [source, setSource] = useState<LedgerImportSource>("hyundai-card");
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
+
+  function buildFormData(confirmed = false) {
+    if (!file) return null;
+    const data = new FormData();
+    data.set("source", source);
+    data.set("file", file);
+    if (confirmed) data.set("confirmed", "true");
+    return data;
+  }
+
+  function requestPreview() {
+    const data = buildFormData();
+    if (!data) {
+      toast.error("가져올 파일을 선택해주세요.");
+      return;
+    }
+    startTransition(async () => {
+      const response = await fetch("/api/v1/ledger/imports/preview", { method: "POST", body: data });
+      const payload = await response.json() as { preview?: Preview; message?: string };
+      if (!response.ok || !payload.preview) {
+        toast.error(payload.message ?? "파일 미리보기에 실패했습니다.");
+        return;
+      }
+      setPreview(payload.preview);
+    });
+  }
+
+  function commit() {
+    const data = buildFormData(true);
+    if (!data || !preview) return;
+    startTransition(async () => {
+      const response = await fetch("/api/v1/ledger/imports/commit", { method: "POST", body: data });
+      const payload = await response.json() as { sync?: { importedCount: number; skippedCount: number }; message?: string };
+      if (!response.ok || !payload.sync) {
+        toast.error(payload.message ?? "파일 가져오기에 실패했습니다.");
+        return;
+      }
+      toast.success(`${payload.sync.importedCount}건을 가져오고 ${payload.sync.skippedCount}건을 건너뛰었습니다.`);
+      setOpen(false);
+      setPreview(null);
+      setFile(null);
+      router.refresh();
+    });
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setPreview(null); }}>
+      <DialogTrigger asChild><Button variant="outline"><Upload />파일 가져오기</Button></DialogTrigger>
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader><DialogTitle>카드·계좌 파일 가져오기</DialogTitle><DialogDescription>미리보기는 원장을 변경하지 않습니다. 확정할 때 같은 파일을 서버에서 다시 해석하고 중복을 건너뜁니다.</DialogDescription></DialogHeader>
+        <div className="grid gap-3 sm:grid-cols-[180px_1fr]">
+          <div className="space-y-2"><Label>종류</Label><Select value={source} onValueChange={(value) => { setSource(value as LedgerImportSource); setPreview(null); setFile(null); }}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="hyundai-card">현대카드</SelectItem><SelectItem value="kb-bank">KB국민은행</SelectItem></SelectContent></Select></div>
+          <div className="space-y-2"><Label htmlFor="ledger-import-file">파일</Label><Input id="ledger-import-file" type="file" accept={source === "hyundai-card" ? ".html,.htm,.xls" : ".xls,.xlsx"} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setPreview(null); }} /></div>
+        </div>
+        {!preview ? (
+          <div className="rounded-lg border border-dashed p-8 text-center"><FileSearch className="mx-auto mb-2 size-8 text-muted-foreground" /><p className="text-sm text-muted-foreground">10MB 이하 파일을 선택한 뒤 미리보기를 실행하세요.</p></div>
+        ) : (
+          <div className="space-y-3">
+            <div className="rounded-lg bg-muted p-3"><p className="font-medium">{preview.statementName}</p><p className="mt-1 text-xs text-muted-foreground">{preview.fileName}</p><div className="mt-3 flex flex-wrap gap-2"><Badge>신규 {preview.newCount}</Badge><Badge variant="outline">중복 {preview.duplicateCount}</Badge><Badge variant={preview.reviewCount ? "destructive" : "outline"}>검토 {preview.reviewCount}</Badge></div></div>
+            <div className="max-h-72 divide-y overflow-y-auto rounded-lg border">
+              {preview.entries.slice(0, 50).map((entry) => <div key={`${entry.id}-${entry.sourceKey}`} className="flex items-center gap-3 p-3"><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{entry.title}</p><p className="text-xs text-muted-foreground">{entry.date} · {entry.category}</p></div><div className="text-right"><p className="text-sm tabular-nums">{formatCurrency(entry.amount)}</p>{entry.duplicate && <Badge variant="outline" className="mt-1">중복</Badge>}</div></div>)}
+            </div>
+            {(preview.entries.length > 50 || preview.omittedCount > 0) && <p className="text-xs text-muted-foreground">화면에는 일부만 표시하며 확정 시 전체 {preview.totalCount}건을 다시 검사합니다.</p>}
+          </div>
+        )}
+        <DialogFooter>{preview ? <><Button variant="outline" onClick={requestPreview} disabled={pending}>다시 미리보기</Button><Button onClick={commit} disabled={pending || preview.newCount === 0}>{pending && <Loader2 className="animate-spin" />}신규 {preview.newCount}건 가져오기</Button></> : <Button onClick={requestPreview} disabled={pending || !file}>{pending && <Loader2 className="animate-spin" />}미리보기</Button>}</DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

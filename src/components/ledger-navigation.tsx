@@ -1,0 +1,40 @@
+"use client";
+
+import { BarChart3, CalendarRange, Repeat2 } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+import { cn } from "@/lib/utils";
+
+const items = [
+  { href: "/ledger", label: "원장·분석", icon: BarChart3 },
+  { href: "/ledger/recurring", label: "반복·대출", icon: Repeat2 },
+  { href: "/ledger/cashflow", label: "가용현금", icon: CalendarRange },
+] as const;
+
+export function LedgerNavigation() {
+  const pathname = usePathname();
+  return (
+    <nav aria-label="가계부 메뉴" className="mb-6 flex flex-wrap gap-1 rounded-xl bg-muted p-1">
+      {items.map(({ href, label, icon: Icon }) => {
+        const active = pathname === href;
+        return (
+          <Link
+            key={href}
+            href={href}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              "flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors",
+              active
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon className="size-4" />
+            {label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}

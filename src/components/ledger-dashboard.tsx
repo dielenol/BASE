@@ -1,0 +1,275 @@
+"use client";
+
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  CircleDollarSign,
+  ClipboardCopy,
+  CreditCard,
+  Landmark,
+  Loader2,
+  ReceiptText,
+  Search,
+  TrendingUp,
+} from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useMemo, useState, useTransition } from "react";
+import { toast } from "sonner";
+
+import { LedgerEntryDialog } from "@/components/ledger-entry-dialog";
+import { LedgerImportDialog } from "@/components/ledger-import-dialog";
+import { LedgerSettingsDialog } from "@/components/ledger-settings-dialog";
+import { PageHeader } from "@/components/page-header";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  AGGREGATION_STATUS_LABELS,
+  CATEGORIES,
+  PAYMENT_METHOD_LABELS,
+  addMonths,
+  buildLedgerAnalytics,
+  buildLoanSummary,
+  formatCurrency,
+  getEntryAggregationStatus,
+  getInstallmentProgress,
+  monthLabel,
+  monthPeriodLabel,
+  type Category,
+  type EntryAggregationStatus,
+  type EntryPaymentMethod,
+  type LedgerOccurrence,
+  type LedgerState,
+} from "@/modules/ledger/domain";
+
+type LedgerDashboardProps = {
+  state: LedgerState;
+  selectedMonth: string;
+  periodStart: string;
+  periodEnd: string;
+  today: string;
+};
+
+export function LedgerDashboard({
+  state,
+  selectedMonth,
+  periodStart,
+  periodEnd,
+  today,
+}: LedgerDashboardProps) {
+  const analytics = useMemo(
+    () => buildLedgerAnalytics(state, selectedMonth, periodStart, periodEnd),
+    [periodEnd, periodStart, selectedMonth, state],
+  );
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState("all");
+  const [category, setCategory] = useState("all");
+  const [aggregation, setAggregation] = useState("all");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkCategory, setBulkCategory] = useState<Category>("기타");
+  const [bulkAggregation, setBulkAggregation] = useState<EntryAggregationStatus>("included");
+  const [bulkPaymentMethod, setBulkPaymentMethod] = useState<EntryPaymentMethod | "keep">("keep");
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
+
+  const filtered = analytics.monthlyOccurrences.filter((entry) => {
+    const normalizedQuery = query.trim().toLowerCase();
+    const matchesQuery =
+      !normalizedQuery ||
+      `${entry.title} ${entry.account} ${entry.memo ?? ""}`.toLowerCase().includes(normalizedQuery);
+    return (
+      matchesQuery &&
+      (kind === "all" || entry.kind === kind) &&
+      (category === "all" || entry.category === category) &&
+      (aggregation === "all" || getEntryAggregationStatus(entry) === aggregation)
+    );
+  });
+  const uniqueFilteredIds = [...new Set(filtered.map((entry) => entry.sourceId))];
+  const reviewEntries = analytics.monthlyOccurrences.filter(
+    (entry) => getEntryAggregationStatus(entry) === "review",
+  );
+  const loans = state.entries.flatMap((entry) => {
+    const summary = buildLoanSummary(entry, today);
+    return summary ? [{ entry, summary }] : [];
+  });
+  const installments = analytics.monthlyOccurrences.flatMap((entry) => {
+    const progress = getInstallmentProgress(entry, selectedMonth);
+    return progress ? [{ entry, progress }] : [];
+  });
+
+  function toggleSelected(entryId: string, checked: boolean) {
+    setSelectedIds((current) =>
+      checked ? [...new Set([...current, entryId])] : current.filter((id) => id !== entryId),
+    );
+  }
+
+  function applyBulkUpdate() {
+    const ids = [...new Set(selectedIds)];
+    if (ids.length === 0) return;
+    startTransition(async () => {
+      const response = await fetch("/api/v1/ledger/bulk", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ids,
+          patch: {
+              category: bulkCategory,
+              aggregationStatus: bulkAggregation,
+              ...(bulkPaymentMethod === "keep" ? {} : { paymentMethod: bulkPaymentMethod }),
+          },
+        }),
+      });
+      if (!response.ok) {
+        toast.error("원장 항목을 일괄 수정하지 못했습니다.");
+        return;
+      }
+      toast.success(`${ids.length}개 원장 항목을 정리했습니다.`);
+      setSelectedIds([]);
+      router.refresh();
+    });
+  }
+
+  async function copyMonthlySummary() {
+    const rows = analytics.categoryMonthly.filter((item) => item.amount > 0);
+    const text = [
+      `# ${monthLabel(selectedMonth)} 지출 요약`,
+      "",
+      `총 지출: ${formatCurrency(analytics.monthlyExpense)}`,
+      "",
+      "| 카테고리 | 금액 | 예산 | 잔여 |",
+      "| --- | ---: | ---: | ---: |",
+      ...rows.map((item) =>
+        `| ${item.category} | ${formatCurrency(item.amount)} | ${formatCurrency(item.budget)} | ${formatCurrency(item.remaining)} |`,
+      ),
+    ].join("\n");
+    await navigator.clipboard.writeText(text);
+    toast.success("월별 지출 요약을 복사했습니다.");
+  }
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Household ledger"
+        title="가계"
+        description="전월 14일~당월 13일 회계월 기준으로 거래를 검토하고 예산·현금흐름을 관리합니다."
+        actions={<><LedgerImportDialog /><LedgerSettingsDialog state={state} /><LedgerEntryDialog /></>}
+      />
+      <div className="mb-4 flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-1">
+          <Button variant="outline" size="icon-sm" asChild><Link href={monthHref(addMonths(selectedMonth, -1), periodStart, periodEnd)} aria-label="이전 회계월"><ChevronLeft /></Link></Button>
+          <div className="min-w-40 text-center"><p className="text-sm font-semibold">{monthLabel(selectedMonth)}</p><p className="text-[11px] text-muted-foreground">{monthPeriodLabel(selectedMonth)}</p></div>
+          <Button variant="outline" size="icon-sm" asChild><Link href={monthHref(addMonths(selectedMonth, 1), periodStart, periodEnd)} aria-label="다음 회계월"><ChevronRight /></Link></Button>
+        </div>
+        <form className="flex flex-wrap items-end gap-2" method="get">
+          <input type="hidden" name="month" value={selectedMonth} />
+          <DateField label="기간 시작" name="periodStart" value={periodStart} />
+          <DateField label="기간 끝" name="periodEnd" value={periodEnd} />
+          <Button type="submit" variant="outline"><CalendarDays />기간 분석</Button>
+        </form>
+      </div>
+
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Metric icon={TrendingUp} label="수입" value={formatCurrency(analytics.monthlyIncome)} detail={`고정 ${formatCurrency(analytics.fixedIncome)}`} />
+        <Metric icon={ReceiptText} label="지출" value={formatCurrency(analytics.monthlyExpense)} detail={`일평균 ${formatCurrency(analytics.dailyBurn)}`} />
+        <Metric icon={CircleDollarSign} label="현금흐름" value={formatCurrency(analytics.monthlyCashFlow)} detail={`저축률 ${(analytics.savingsRate * 100).toFixed(1)}%`} />
+        <Metric icon={Landmark} label="예상 보유액" value={formatCurrency(analytics.projectedReserve)} detail={analytics.runwayDays === null ? "runway 계산 불가" : `약 ${Math.floor(analytics.runwayDays)}일`} />
+      </div>
+
+      <div className="mb-4 grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(320px,0.7fr)]">
+        <Card>
+          <CardHeader><CardTitle>최근 6개 회계월</CardTitle><CardDescription>집계 포함 수입과 지출</CardDescription></CardHeader>
+          <CardContent><TrendChart trend={analytics.trend} /></CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle>선택 기간</CardTitle><CardDescription>{periodStart} ~ {periodEnd}</CardDescription></CardHeader>
+          <CardContent className="grid grid-cols-3 gap-2 text-center"><PeriodMetric label="수입" value={analytics.periodIncome} /><PeriodMetric label="지출" value={analytics.periodExpense} /><PeriodMetric label="흐름" value={analytics.periodCashFlow} /></CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <Card>
+          <CardHeader>
+            <CardTitle>원장</CardTitle>
+            <CardDescription>{filtered.length}개 발생 항목 · 검토 필요 {reviewEntries.length}개</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid gap-2 md:grid-cols-[minmax(180px,1fr)_130px_170px_130px]">
+              <div className="relative"><Search className="pointer-events-none absolute left-2.5 top-2 size-4 text-muted-foreground" /><Input className="pl-8" placeholder="항목·계좌·메모 검색" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+              <FilterSelect value={kind} onChange={setKind} options={{ all: "전체 구분", expense: "지출", income: "수입" }} />
+              <FilterSelect value={category} onChange={setCategory} options={{ all: "전체 카테고리", ...Object.fromEntries(CATEGORIES.map((item) => [item, item])) }} />
+              <FilterSelect value={aggregation} onChange={setAggregation} options={{ all: "전체 집계", ...AGGREGATION_STATUS_LABELS }} />
+            </div>
+            {selectedIds.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted p-2">
+                <Badge>{selectedIds.length}개 선택</Badge>
+                <FilterSelect value={bulkCategory} onChange={(value) => setBulkCategory(value as Category)} options={Object.fromEntries(CATEGORIES.map((item) => [item, item]))} />
+                <FilterSelect value={bulkAggregation} onChange={(value) => setBulkAggregation(value as EntryAggregationStatus)} options={AGGREGATION_STATUS_LABELS} />
+                <FilterSelect value={bulkPaymentMethod} onChange={(value) => setBulkPaymentMethod(value as EntryPaymentMethod | "keep")} options={{ keep: "결제수단 유지", ...PAYMENT_METHOD_LABELS }} />
+                <Button size="sm" onClick={applyBulkUpdate} disabled={pending}>{pending && <Loader2 className="animate-spin" />}일괄 적용</Button>
+                <Button size="sm" variant="ghost" onClick={() => setSelectedIds([])}>선택 해제</Button>
+              </div>
+            )}
+            <div className="flex items-center gap-2 border-b pb-2 text-xs text-muted-foreground">
+              <Checkbox checked={uniqueFilteredIds.length > 0 && uniqueFilteredIds.every((id) => selectedIds.includes(id))} onCheckedChange={(checked) => setSelectedIds(checked === true ? uniqueFilteredIds : [])} />
+              현재 결과 전체 선택
+            </div>
+            <div className="divide-y">
+              {filtered.length === 0 ? <p className="py-12 text-center text-sm text-muted-foreground">조건에 맞는 항목이 없습니다.</p> : filtered.map((entry) => (
+                <LedgerRow key={`${entry.sourceId}-${entry.occurrenceDate}`} entry={entry} selected={selectedIds.includes(entry.sourceId)} onSelectedChange={(checked) => toggleSelected(entry.sourceId, checked)} />
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        <div className="grid h-fit gap-4">
+          <Card>
+            <CardHeader><CardTitle>카테고리 예산</CardTitle><CardDescription>집계 포함 지출 기준</CardDescription></CardHeader>
+            <CardContent className="space-y-4">
+              {analytics.categoryMonthly.filter((item) => item.amount > 0 || item.budget > 0).slice(0, 10).map((item) => <div key={item.category}><div className="mb-1.5 flex justify-between gap-3 text-xs"><span className="truncate">{item.category}{item.isBudgetExcluded && " · 제외"}</span><span className="shrink-0 tabular-nums text-muted-foreground">{formatCurrency(item.amount)} / {formatCurrency(item.budget)}</span></div><Progress value={item.isBudgetExcluded || !item.budget ? 0 : Math.min(100, item.ratio * 100)} /></div>)}
+              <Button variant="outline" size="sm" className="w-full" onClick={copyMonthlySummary}><ClipboardCopy />지출 요약 복사</Button>
+            </CardContent>
+          </Card>
+          {(installments.length > 0 || loans.length > 0) && <Card><CardHeader><CardTitle>할부·대출 진행</CardTitle></CardHeader><CardContent className="space-y-4">{installments.slice(0, 4).map(({ entry, progress }) => <div key={`${entry.sourceId}-${entry.occurrenceDate}`}><div className="flex justify-between text-xs"><span className="truncate">{entry.title}</span><span>{progress.paidMonths}/{progress.totalMonths}개월</span></div><Progress className="mt-1.5" value={(progress.paidMonths / progress.totalMonths) * 100} /><p className="mt-1 text-[11px] text-muted-foreground">잔여 {formatCurrency(progress.remainingAmount)}</p></div>)}{loans.slice(0, 4).map(({ entry, summary }) => <div key={entry.id}><div className="flex justify-between text-xs"><span className="truncate">{entry.title}</span><span>{formatCurrency(summary.remainingPrincipal)}</span></div><Progress className="mt-1.5" value={(summary.repaymentRate ?? 0) * 100} /></div>)}</CardContent></Card>}
+          {state.cardSyncs.length > 0 && <Card><CardHeader><CardTitle>최근 가져오기</CardTitle></CardHeader><CardContent className="space-y-3">{state.cardSyncs.slice(0, 5).map((sync) => <div key={sync.id} className="flex gap-2 text-xs"><CreditCard className="mt-0.5 size-3.5" /><div className="min-w-0"><p className="truncate font-medium">{sync.statementName}</p><p className="text-muted-foreground">신규 {sync.importedCount} · 중복 {sync.skippedCount}</p></div></div>)}</CardContent></Card>}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function LedgerRow({ entry, selected, onSelectedChange }: { entry: LedgerOccurrence; selected: boolean; onSelectedChange: (checked: boolean) => void }) {
+  const status = getEntryAggregationStatus(entry);
+  return <div className="flex items-center gap-3 py-3"><Checkbox checked={selected} onCheckedChange={(value) => onSelectedChange(value === true)} /><div className={`grid size-8 shrink-0 place-items-center rounded-lg text-xs font-semibold ${entry.kind === "income" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300"}`}>{entry.kind === "income" ? "+" : "−"}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{entry.title}</p><p className="mt-0.5 truncate text-[11px] text-muted-foreground">{entry.occurrenceDate} · {entry.category} · {entry.account}</p></div><div className="text-right"><p className="text-sm font-semibold tabular-nums">{formatCurrency(entry.amount)}</p>{status !== "included" && <Badge variant={status === "review" ? "destructive" : "outline"} className="mt-1">{AGGREGATION_STATUS_LABELS[status]}</Badge>}</div><LedgerEntryDialog entry={entry} trigger={<Button variant="ghost" size="icon-sm" aria-label={`${entry.title} 수정`}><ReceiptText /></Button>} /></div>;
+}
+
+function Metric({ icon: Icon, label, value, detail }: { icon: typeof TrendingUp; label: string; value: string; detail: string }) {
+  return <Card><CardContent className="flex items-start justify-between p-4"><div className="min-w-0"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 truncate text-lg font-semibold tracking-tight">{value}</p><p className="mt-1 text-[11px] text-muted-foreground">{detail}</p></div><div className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted"><Icon className="size-4" /></div></CardContent></Card>;
+}
+
+function PeriodMetric({ label, value }: { label: string; value: number }) {
+  return <div className="rounded-lg bg-muted p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 truncate text-sm font-semibold tabular-nums">{formatCurrency(value)}</p></div>;
+}
+
+function TrendChart({ trend }: { trend: ReturnType<typeof buildLedgerAnalytics>["trend"] }) {
+  const maximum = Math.max(1, ...trend.flatMap((item) => [item.income, item.expense]));
+  return <div className="grid grid-cols-6 gap-2" aria-label="최근 6개 회계월 수입 지출 차트">{trend.map((item) => <div key={item.monthKey} className="grid gap-2 text-center"><div className="flex h-36 items-end justify-center gap-1 rounded-lg bg-muted/50 px-1"><div className="w-3 rounded-t bg-emerald-500" style={{ height: `${Math.max(2, (item.income / maximum) * 100)}%` }} title={`수입 ${formatCurrency(item.income)}`} /><div className="w-3 rounded-t bg-orange-500" style={{ height: `${Math.max(2, (item.expense / maximum) * 100)}%` }} title={`지출 ${formatCurrency(item.expense)}`} /></div><p className="text-[10px] text-muted-foreground">{monthLabel(item.monthKey).slice(5)}</p></div>)}</div>;
+}
+
+function DateField({ label, name, value }: { label: string; name: string; value: string }) {
+  return <div><Label htmlFor={name} className="text-[11px]">{label}</Label><Input id={name} name={name} type="date" defaultValue={value} className="mt-1 w-36" /></div>;
+}
+
+function FilterSelect({ value, onChange, options }: { value: string; onChange: (value: string) => void; options: Record<string, string> }) {
+  return <Select value={value} onValueChange={onChange}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(options).map(([option, label]) => <SelectItem key={option} value={option}>{label}</SelectItem>)}</SelectContent></Select>;
+}
+
+function monthHref(month: string, periodStart: string, periodEnd: string) {
+  return `/ledger?month=${month}&periodStart=${periodStart}&periodEnd=${periodEnd}`;
+}
