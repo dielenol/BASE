@@ -11,13 +11,41 @@ import {
   taskTags,
   tasks,
 } from "@/db/schema";
-import { PublicHttpError } from "@/lib/http";
+import { PublicHttpError } from "@/lib/errors";
 import { canTransitionTask, getDateKey, getUpcomingDateKey, taskCompletionPatch } from "@/modules/tasks/domain";
-import type { CreateTaskInput, UpdateTaskInput } from "@/modules/tasks/schemas";
+import type {
+  CreateTaskInput,
+  UpdateProjectInput,
+  UpdateTaskInput,
+  UpdateTaskSeriesInput,
+} from "@/modules/tasks/schemas";
 
-export class TaskNotFoundError extends Error {
+const taskSummaryColumns = {
+  id: tasks.id,
+  title: tasks.title,
+  notes: tasks.notes,
+  status: tasks.status,
+  priority: tasks.priority,
+  plannedOn: tasks.plannedOn,
+  dueOn: tasks.dueOn,
+  durationMinutes: tasks.durationMinutes,
+  waitingFor: tasks.waitingFor,
+  projectId: tasks.projectId,
+  projectName: projects.name,
+  projectColor: projects.color,
+  areaId: tasks.areaId,
+  areaName: areas.name,
+  parentTaskId: tasks.parentTaskId,
+  seriesId: tasks.seriesId,
+  position: tasks.position,
+  completedAt: tasks.completedAt,
+  deletedAt: tasks.deletedAt,
+  createdAt: tasks.createdAt,
+};
+
+export class TaskNotFoundError extends PublicHttpError {
   constructor() {
-    super("Task not found.");
+    super(404, "TASK_NOT_FOUND", "작업을 찾을 수 없습니다.");
     this.name = "TaskNotFoundError";
   }
 }
@@ -67,32 +95,69 @@ export async function listTasks(
   }
 
   return getDb()
-    .select({
-      id: tasks.id,
-      title: tasks.title,
-      notes: tasks.notes,
-      status: tasks.status,
-      priority: tasks.priority,
-      plannedOn: tasks.plannedOn,
-      dueOn: tasks.dueOn,
-      durationMinutes: tasks.durationMinutes,
-      waitingFor: tasks.waitingFor,
-      projectId: tasks.projectId,
-      projectName: projects.name,
-      projectColor: projects.color,
-      areaId: tasks.areaId,
-      areaName: areas.name,
-      parentTaskId: tasks.parentTaskId,
-      completedAt: tasks.completedAt,
-      deletedAt: tasks.deletedAt,
-      createdAt: tasks.createdAt,
-    })
+    .select(taskSummaryColumns)
     .from(tasks)
     .leftJoin(projects, eq(tasks.projectId, projects.id))
     .leftJoin(areas, eq(tasks.areaId, areas.id))
     .where(and(...conditions))
     .orderBy(desc(tasks.priority), asc(tasks.plannedOn), asc(tasks.dueOn), desc(tasks.createdAt))
     .limit(input.limit);
+}
+
+export async function getTaskDetail(userId: string, taskId: string) {
+  const [task] = await getDb()
+    .select(taskSummaryColumns)
+    .from(tasks)
+    .leftJoin(projects, eq(tasks.projectId, projects.id))
+    .leftJoin(areas, eq(tasks.areaId, areas.id))
+    .where(and(eq(tasks.userId, userId), eq(tasks.id, taskId)))
+    .limit(1);
+
+  if (!task) throw new TaskNotFoundError();
+
+  const [tagRows, childRows, parentRows, seriesRows] = await Promise.all([
+    getDb()
+      .select({ id: tags.id, name: tags.name, color: tags.color })
+      .from(taskTags)
+      .innerJoin(tags, eq(taskTags.tagId, tags.id))
+      .where(and(eq(taskTags.taskId, taskId), eq(tags.userId, userId)))
+      .orderBy(asc(tags.name)),
+    getDb()
+      .select(taskSummaryColumns)
+      .from(tasks)
+      .leftJoin(projects, eq(tasks.projectId, projects.id))
+      .leftJoin(areas, eq(tasks.areaId, areas.id))
+      .where(
+        and(
+          eq(tasks.userId, userId),
+          eq(tasks.parentTaskId, taskId),
+          isNull(tasks.deletedAt),
+        ),
+      )
+      .orderBy(asc(tasks.position), asc(tasks.createdAt)),
+    task.parentTaskId
+      ? getDb()
+          .select({ id: tasks.id, title: tasks.title })
+          .from(tasks)
+          .where(and(eq(tasks.userId, userId), eq(tasks.id, task.parentTaskId)))
+          .limit(1)
+      : Promise.resolve([]),
+    task.seriesId
+      ? getDb()
+          .select()
+          .from(taskSeries)
+          .where(and(eq(taskSeries.userId, userId), eq(taskSeries.id, task.seriesId)))
+          .limit(1)
+      : Promise.resolve([]),
+  ]);
+
+  return {
+    ...task,
+    tags: tagRows,
+    children: childRows,
+    parent: parentRows[0] ?? null,
+    series: seriesRows[0] ?? null,
+  };
 }
 
 export async function createTask(userId: string, input: CreateTaskInput) {
@@ -254,6 +319,83 @@ export async function softDeleteTask(userId: string, taskId: string) {
   return deleted;
 }
 
+export async function hardDeleteTask(userId: string, taskId: string) {
+  const [deleted] = await getDb()
+    .delete(tasks)
+    .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId), isNotNull(tasks.deletedAt)))
+    .returning({ id: tasks.id });
+
+  if (!deleted) throw new TaskNotFoundError();
+  return deleted;
+}
+
+export async function updateTasksBulk(
+  userId: string,
+  taskIds: string[],
+  patch: {
+    status?: UpdateTaskInput["status"];
+    projectId?: string | null;
+    areaId?: string | null;
+    plannedOn?: string | null;
+    dueOn?: string | null;
+  },
+) {
+  const uniqueIds = [...new Set(taskIds)];
+  return getDb().transaction(async (tx) => {
+    const ownedTasks = await tx
+      .select({ id: tasks.id, status: tasks.status, waitingFor: tasks.waitingFor })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.userId, userId),
+          inArray(tasks.id, uniqueIds),
+          isNull(tasks.deletedAt),
+        ),
+      );
+    if (ownedTasks.length !== uniqueIds.length) {
+      throw new PublicHttpError(404, "TASK_NOT_FOUND", "하나 이상의 작업을 찾을 수 없습니다.");
+    }
+    if (patch.status) {
+      const invalid = ownedTasks.find(
+        (task) =>
+          !canTransitionTask(task.status, patch.status!) ||
+          (patch.status === "waiting" && !task.waitingFor?.trim()),
+      );
+      if (invalid) {
+        throw new PublicHttpError(
+          409,
+          "INVALID_TASK_TRANSITION",
+          "선택한 작업 중 해당 상태로 변경할 수 없는 항목이 있습니다.",
+        );
+      }
+    }
+    if (patch.projectId) {
+      const [project] = await tx
+        .select({ id: projects.id })
+        .from(projects)
+        .where(and(eq(projects.id, patch.projectId), eq(projects.userId, userId)))
+        .limit(1);
+      if (!project) throw new PublicHttpError(400, "INVALID_PROJECT", "프로젝트를 사용할 수 없습니다.");
+    }
+    if (patch.areaId) {
+      const [area] = await tx
+        .select({ id: areas.id })
+        .from(areas)
+        .where(and(eq(areas.id, patch.areaId), eq(areas.userId, userId)))
+        .limit(1);
+      if (!area) throw new PublicHttpError(400, "INVALID_AREA", "영역을 사용할 수 없습니다.");
+    }
+
+    const statusPatch = patch.status ? taskCompletionPatch(patch.status) : {};
+    const updated = await tx
+      .update(tasks)
+      .set({ ...patch, ...statusPatch, updatedAt: new Date() })
+      .where(and(eq(tasks.userId, userId), inArray(tasks.id, uniqueIds)))
+      .returning({ id: tasks.id });
+    return updated.map((task) => task.id);
+  });
+}
+
 export async function listProjects(userId: string) {
   return getDb()
     .select({
@@ -265,6 +407,11 @@ export async function listProjects(userId: string) {
       dueOn: projects.dueOn,
       areaId: projects.areaId,
       areaName: areas.name,
+      lastReviewedAt: projects.lastReviewedAt,
+      reviewIntervalDays: projects.reviewIntervalDays,
+      createdAt: projects.createdAt,
+      completedTaskCount: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'done' and ${tasks.deletedAt} is null)::int`,
+      totalTaskCount: sql<number>`count(${tasks.id}) filter (where ${tasks.deletedAt} is null)::int`,
       openTaskCount: sql<number>`count(${tasks.id}) filter (where ${tasks.status} not in ('done', 'canceled') and ${tasks.deletedAt} is null)::int`,
     })
     .from(projects)
@@ -277,7 +424,14 @@ export async function listProjects(userId: string) {
 
 export async function createProject(
   userId: string,
-  input: { name: string; description?: string | null; areaId?: string | null; dueOn?: string | null; color: string },
+  input: {
+    name: string;
+    description?: string | null;
+    areaId?: string | null;
+    dueOn?: string | null;
+    color: string;
+    reviewIntervalDays: number;
+  },
 ) {
   return getDb().transaction(async (tx) => {
     if (input.areaId) {
@@ -296,12 +450,115 @@ export async function createProject(
   });
 }
 
+export async function getProjectDetail(userId: string, projectId: string) {
+  const projectRows = await listProjects(userId);
+  const project = projectRows.find((item) => item.id === projectId);
+  if (!project) {
+    throw new PublicHttpError(404, "PROJECT_NOT_FOUND", "프로젝트를 찾을 수 없습니다.");
+  }
+  const taskRows = await listTasks(userId, { view: "all", projectId, limit: 200 });
+  return { ...project, tasks: taskRows };
+}
+
+export async function updateProject(
+  userId: string,
+  projectId: string,
+  input: UpdateProjectInput,
+) {
+  return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(projects)
+      .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
+      .limit(1);
+    if (!existing) {
+      throw new PublicHttpError(404, "PROJECT_NOT_FOUND", "프로젝트를 찾을 수 없습니다.");
+    }
+    if (input.areaId) {
+      const [area] = await tx
+        .select({ id: areas.id })
+        .from(areas)
+        .where(and(eq(areas.id, input.areaId), eq(areas.userId, userId)))
+        .limit(1);
+      if (!area) throw new PublicHttpError(400, "INVALID_AREA", "영역을 사용할 수 없습니다.");
+    }
+    const { reviewed, restore, ...patch } = input;
+    const [updated] = await tx
+      .update(projects)
+      .set({
+        ...patch,
+        ...(patch.status
+          ? { completedAt: patch.status === "completed" ? new Date() : null }
+          : {}),
+        ...(reviewed ? { lastReviewedAt: new Date() } : {}),
+        ...(restore ? { deletedAt: null } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
+      .returning();
+    return updated;
+  });
+}
+
+export async function softDeleteProject(userId: string, projectId: string) {
+  return getDb().transaction(async (tx) => {
+    const [project] = await tx
+      .update(projects)
+      .set({ deletedAt: new Date(), updatedAt: new Date() })
+      .where(
+        and(
+          eq(projects.id, projectId),
+          eq(projects.userId, userId),
+          isNull(projects.deletedAt),
+        ),
+      )
+      .returning({ id: projects.id });
+    if (!project) {
+      throw new PublicHttpError(404, "PROJECT_NOT_FOUND", "프로젝트를 찾을 수 없습니다.");
+    }
+    await tx
+      .update(tasks)
+      .set({ projectId: null, updatedAt: new Date() })
+      .where(and(eq(tasks.userId, userId), eq(tasks.projectId, projectId)));
+    return project;
+  });
+}
+
 export function listAreas(userId: string) {
-  return getDb().select().from(areas).where(eq(areas.userId, userId)).orderBy(asc(areas.position));
+  return getDb()
+    .select()
+    .from(areas)
+    .where(and(eq(areas.userId, userId), isNull(areas.archivedAt)))
+    .orderBy(asc(areas.position));
 }
 
 export async function createArea(userId: string, input: { name: string; color: string }) {
   const [area] = await getDb().insert(areas).values({ userId, ...input }).returning();
+  return area;
+}
+
+export async function updateArea(
+  userId: string,
+  areaId: string,
+  input: { name?: string; color?: string; restore?: boolean },
+) {
+  const { restore, ...patch } = input;
+  const [area] = await getDb()
+    .update(areas)
+    .set({ ...patch, ...(restore ? { archivedAt: null } : {}), updatedAt: new Date() })
+    .where(and(eq(areas.id, areaId), eq(areas.userId, userId)))
+    .returning();
+  if (!area) throw new PublicHttpError(404, "AREA_NOT_FOUND", "영역을 찾을 수 없습니다.");
+  return area;
+}
+
+export async function archiveArea(userId: string, areaId: string) {
+  const [area] = await getDb()
+    .update(areas)
+    .set({ archivedAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(areas.id, areaId), eq(areas.userId, userId), isNull(areas.archivedAt)))
+    .returning({ id: areas.id });
+  if (!area) throw new PublicHttpError(404, "AREA_NOT_FOUND", "영역을 찾을 수 없습니다.");
   return area;
 }
 
@@ -350,4 +607,118 @@ export async function createSeries(
       .returning();
     return series;
   });
+}
+
+export async function getTaskSeries(userId: string, seriesId: string) {
+  const [series] = await getDb()
+    .select()
+    .from(taskSeries)
+    .where(and(eq(taskSeries.id, seriesId), eq(taskSeries.userId, userId)))
+    .limit(1);
+  if (!series) {
+    throw new PublicHttpError(404, "TASK_SERIES_NOT_FOUND", "반복 작업을 찾을 수 없습니다.");
+  }
+  return series;
+}
+
+export async function updateTaskSeries(
+  userId: string,
+  seriesId: string,
+  input: UpdateTaskSeriesInput,
+) {
+  return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(taskSeries)
+      .where(and(eq(taskSeries.id, seriesId), eq(taskSeries.userId, userId)))
+      .limit(1);
+    if (!existing) {
+      throw new PublicHttpError(404, "TASK_SERIES_NOT_FOUND", "반복 작업을 찾을 수 없습니다.");
+    }
+
+    const template = input.taskTemplate;
+    const areaId = typeof template?.areaId === "string" ? template.areaId : null;
+    const projectId = typeof template?.projectId === "string" ? template.projectId : null;
+    if (areaId) {
+      const [area] = await tx
+        .select({ id: areas.id })
+        .from(areas)
+        .where(and(eq(areas.id, areaId), eq(areas.userId, userId)))
+        .limit(1);
+      if (!area) throw new PublicHttpError(400, "INVALID_AREA", "선택한 영역을 사용할 수 없습니다.");
+    }
+    if (projectId) {
+      const [project] = await tx
+        .select({ id: projects.id })
+        .from(projects)
+        .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
+        .limit(1);
+      if (!project) throw new PublicHttpError(400, "INVALID_PROJECT", "선택한 프로젝트를 사용할 수 없습니다.");
+    }
+
+    const now = new Date();
+    if (input.rrule) {
+      await tx
+        .delete(tasks)
+        .where(
+          and(
+            eq(tasks.userId, userId),
+            eq(tasks.seriesId, seriesId),
+            gt(tasks.seriesOccurrenceAt, now),
+            sql`${tasks.status} not in ('done', 'canceled')`,
+          ),
+        );
+    } else if (input.title || template) {
+      const futurePatch = {
+        ...(input.title ? { title: input.title } : {}),
+        ...(template && Object.hasOwn(template, "notes") ? { notes: template.notes ?? null } : {}),
+        ...(template && Object.hasOwn(template, "status") && template.status ? { status: template.status } : {}),
+        ...(template && Object.hasOwn(template, "priority") ? { priority: template.priority ?? 0 } : {}),
+        ...(template && Object.hasOwn(template, "durationMinutes") ? { durationMinutes: template.durationMinutes ?? null } : {}),
+        ...(template && Object.hasOwn(template, "waitingFor") ? { waitingFor: template.waitingFor ?? null } : {}),
+        ...(template && Object.hasOwn(template, "areaId") ? { areaId: template.areaId ?? null } : {}),
+        ...(template && Object.hasOwn(template, "projectId") ? { projectId: template.projectId ?? null } : {}),
+        updatedAt: now,
+      };
+      await tx
+        .update(tasks)
+        .set(futurePatch)
+        .where(
+          and(
+            eq(tasks.userId, userId),
+            eq(tasks.seriesId, seriesId),
+            gt(tasks.seriesOccurrenceAt, now),
+            sql`${tasks.status} not in ('done', 'canceled')`,
+          ),
+        );
+    }
+
+    const [series] = await tx
+      .update(taskSeries)
+      .set({
+        ...input,
+        ...(input.rrule
+          ? {
+              generatedThrough: null,
+              nextOccurrenceAt: existing.startsAt,
+            }
+          : {}),
+        updatedAt: now,
+      })
+      .where(and(eq(taskSeries.id, seriesId), eq(taskSeries.userId, userId)))
+      .returning();
+    return series;
+  });
+}
+
+export async function deactivateTaskSeries(userId: string, seriesId: string) {
+  const [series] = await getDb()
+    .update(taskSeries)
+    .set({ isActive: false, updatedAt: new Date() })
+    .where(and(eq(taskSeries.id, seriesId), eq(taskSeries.userId, userId)))
+    .returning();
+  if (!series) {
+    throw new PublicHttpError(404, "TASK_SERIES_NOT_FOUND", "반복 작업을 찾을 수 없습니다.");
+  }
+  return series;
 }

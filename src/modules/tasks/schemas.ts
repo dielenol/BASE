@@ -54,6 +54,26 @@ export const projectSchema = z.object({
   areaId: z.string().uuid().optional().nullable(),
   dueOn: dateKeySchema.optional().nullable(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#2563eb"),
+  reviewIntervalDays: z.number().int().min(1).max(365).default(7),
+});
+
+export const updateProjectSchema = projectSchema.partial().extend({
+  status: z.enum(["active", "on_hold", "completed", "archived"]).optional(),
+  reviewed: z.boolean().optional(),
+  restore: z.boolean().optional(),
+});
+
+export const taskBulkUpdateSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(200),
+  patch: z
+    .object({
+      status: z.enum(taskStatuses).optional(),
+      projectId: z.string().uuid().optional().nullable(),
+      areaId: z.string().uuid().optional().nullable(),
+      plannedOn: dateKeySchema.optional().nullable(),
+      dueOn: dateKeySchema.optional().nullable(),
+    })
+    .refine((value) => Object.keys(value).length > 0, "변경할 값을 선택해주세요."),
 });
 
 export const areaSchema = z.object({
@@ -97,5 +117,23 @@ export const taskSeriesSchema = z
     }
   });
 
+export const updateTaskSeriesSchema = z.object({
+  title: z.string().trim().min(1).max(240).optional(),
+  rrule: z.string().trim().min(1).max(1_000).optional(),
+  timeZone: z.string().optional(),
+  generationHorizonDays: z.number().int().min(7).max(365).optional(),
+  taskTemplate: taskSeriesTemplate.optional(),
+  isActive: z.boolean().optional(),
+}).superRefine((value, context) => {
+  if (!value.rrule) return;
+  try {
+    rrulestr(value.rrule);
+  } catch {
+    context.addIssue({ code: "custom", path: ["rrule"], message: "유효한 RRULE이 아닙니다." });
+  }
+});
+
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
+export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
+export type UpdateTaskSeriesInput = z.infer<typeof updateTaskSeriesSchema>;

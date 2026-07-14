@@ -1,0 +1,133 @@
+import { randomUUID } from "node:crypto";
+
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { getDb, getPool } from "@/db/client";
+import { tags, taskTags, users } from "@/db/schema";
+import {
+  createProject,
+  createSeries,
+  createTask,
+  deactivateTaskSeries,
+  getTaskDetail,
+  hardDeleteTask,
+  listProjects,
+  softDeleteProject,
+  softDeleteTask,
+  updateProject,
+  updateTask,
+  updateTasksBulk,
+} from "@/modules/tasks/repository";
+
+let ownerId: string;
+let strangerId: string;
+
+beforeAll(async () => {
+  const rows = await getDb()
+    .insert(users)
+    .values([
+      { email: `task-owner-${randomUUID()}@life-os.local` },
+      { email: `task-stranger-${randomUUID()}@life-os.local` },
+    ])
+    .returning();
+  ownerId = rows[0].id;
+  strangerId = rows[1].id;
+});
+
+afterAll(async () => {
+  await getDb().delete(users).where(eq(users.id, ownerId));
+  await getDb().delete(users).where(eq(users.id, strangerId));
+  await getPool().end();
+});
+
+describe("task and project persistence", () => {
+  it("returns task detail relations and real project progress", async () => {
+    const project = await createProject(ownerId, {
+      name: "통합 테스트 프로젝트",
+      color: "#2563eb",
+      reviewIntervalDays: 7,
+    });
+    const parent = await createTask(ownerId, {
+      title: "상위 작업",
+      status: "active",
+      priority: 1,
+      projectId: project.id,
+      tagIds: [],
+    });
+    const child = await createTask(ownerId, {
+      title: "하위 작업",
+      status: "active",
+      priority: 0,
+      projectId: project.id,
+      parentTaskId: parent.id,
+      tagIds: [],
+    });
+    const [tag] = await getDb()
+      .insert(tags)
+      .values({ userId: ownerId, name: `태그-${randomUUID()}`, color: "#64748b" })
+      .returning();
+    await getDb().insert(taskTags).values({ taskId: parent.id, tagId: tag.id });
+    await updateTask(ownerId, child.id, { status: "done" });
+
+    const detail = await getTaskDetail(ownerId, parent.id);
+    expect(detail.tags).toEqual([expect.objectContaining({ id: tag.id })]);
+    expect(detail.children).toEqual([expect.objectContaining({ id: child.id, status: "done" })]);
+
+    const summary = (await listProjects(ownerId)).find((item) => item.id === project.id);
+    expect(summary).toMatchObject({ totalTaskCount: 2, completedTaskCount: 1, openTaskCount: 1 });
+
+    const reviewed = await updateProject(ownerId, project.id, { reviewed: true });
+    expect(reviewed.lastReviewedAt).toBeInstanceOf(Date);
+  });
+
+  it("rejects cross-user bulk updates and permanently deletes only trashed tasks", async () => {
+    const task = await createTask(ownerId, {
+      title: "소유권 테스트",
+      status: "active",
+      priority: 0,
+      tagIds: [],
+    });
+    await expect(updateTasksBulk(strangerId, [task.id], { status: "done" })).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(hardDeleteTask(ownerId, task.id)).rejects.toMatchObject({ status: 404 });
+    await softDeleteTask(ownerId, task.id);
+    expect(await hardDeleteTask(ownerId, task.id)).toEqual({ id: task.id });
+    await expect(getTaskDetail(ownerId, task.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("detaches tasks when a project is deleted", async () => {
+    const project = await createProject(ownerId, {
+      name: `삭제 테스트-${randomUUID()}`,
+      color: "#2563eb",
+      reviewIntervalDays: 7,
+    });
+    const task = await createTask(ownerId, {
+      title: "프로젝트 연결 유지 테스트",
+      status: "active",
+      priority: 0,
+      projectId: project.id,
+      tagIds: [],
+    });
+    await softDeleteProject(ownerId, project.id);
+    expect(await getTaskDetail(ownerId, task.id)).toMatchObject({
+      projectId: null,
+      projectName: null,
+    });
+  });
+
+  it("deactivates only the owner's recurring series", async () => {
+    const startsAt = new Date("2026-07-14T00:00:00.000Z");
+    const series = await createSeries(ownerId, {
+      title: "반복 테스트",
+      rrule: "FREQ=WEEKLY",
+      startsAt,
+      timeZone: "Asia/Seoul",
+      generationHorizonDays: 45,
+      taskTemplate: { status: "active" },
+    });
+    await expect(deactivateTaskSeries(strangerId, series.id)).rejects.toMatchObject({ status: 404 });
+    expect(await deactivateTaskSeries(ownerId, series.id)).toMatchObject({ isActive: false });
+  });
+});

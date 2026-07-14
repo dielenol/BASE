@@ -40,6 +40,34 @@ export function getUpcomingDateKey(date = new Date(), days = 7, timeZone = "Asia
   return getDateKey(addDays(date, days), timeZone);
 }
 
+export function getProjectNextReviewAt(
+  lastReviewedAt: Date | string | null,
+  reviewIntervalDays: number,
+  createdAt: Date | string,
+) {
+  const base = new Date(lastReviewedAt ?? createdAt);
+  return addDays(base, Math.max(1, Math.round(reviewIntervalDays)));
+}
+
+export function isProjectReviewDue(
+  project: {
+    lastReviewedAt: Date | string | null;
+    reviewIntervalDays: number;
+    createdAt: Date | string;
+    status: string;
+  },
+  now = new Date(),
+) {
+  return (
+    (project.status === "active" || project.status === "on_hold") &&
+    getProjectNextReviewAt(
+      project.lastReviewedAt,
+      project.reviewIntervalDays,
+      project.createdAt,
+    ) <= now
+  );
+}
+
 export function expandSeriesOccurrences(input: {
   rrule: string;
   startsAt: Date;

@@ -1,0 +1,57 @@
+export type TaskStatus = "inbox" | "active" | "waiting" | "someday" | "done" | "canceled";
+
+export type TaskSummary = {
+  id: string;
+  title: string;
+  notes: string | null;
+  status: TaskStatus;
+  priority: number;
+  plannedOn: string | null;
+  dueOn: string | null;
+  durationMinutes: number | null;
+  waitingFor: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  projectColor: string | null;
+  areaId: string | null;
+  areaName: string | null;
+  parentTaskId: string | null;
+  seriesId: string | null;
+  position: number;
+  completedAt: Date | string | null;
+  deletedAt: Date | string | null;
+  createdAt: Date | string;
+};
+
+export type TaskDetail = TaskSummary & {
+  tags: Array<{ id: string; name: string; color: string }>;
+  children: TaskSummary[];
+  parent: { id: string; title: string } | null;
+  series: {
+    id: string;
+    title: string;
+    rrule: string;
+    timeZone: string;
+    startsAt: Date | string;
+    generationHorizonDays: number;
+    taskTemplate: Record<string, unknown>;
+    isActive: boolean;
+  } | null;
+};
+
+export type ProjectSummary = {
+  id: string;
+  name: string;
+  description: string | null;
+  status: "active" | "on_hold" | "completed" | "archived";
+  color: string;
+  dueOn: string | null;
+  areaId: string | null;
+  areaName: string | null;
+  lastReviewedAt: Date | string | null;
+  reviewIntervalDays: number;
+  createdAt: Date | string;
+  completedTaskCount: number;
+  totalTaskCount: number;
+  openTaskCount: number;
+};

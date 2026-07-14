@@ -118,6 +118,8 @@ export const projects = pgTable(
     color: text("color").default("#2563eb").notNull(),
     dueOn: date("due_on"),
     position: integer("position").default(0).notNull(),
+    lastReviewedAt: timestamp("last_reviewed_at", { withTimezone: true }),
+    reviewIntervalDays: integer("review_interval_days").default(7).notNull(),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps,

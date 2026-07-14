@@ -1,18 +1,9 @@
 import { ZodError } from "zod";
 
+import { PublicHttpError } from "@/lib/errors";
 import { AuthenticationError } from "@/modules/auth/session";
 
-export class PublicHttpError extends Error {
-  constructor(
-    public readonly status: number,
-    public readonly code: string,
-    message: string,
-    public readonly details?: unknown,
-  ) {
-    super(message);
-    this.name = "PublicHttpError";
-  }
-}
+export { PublicHttpError } from "@/lib/errors";
 
 export function jsonError(error: unknown) {
   if (error instanceof AuthenticationError) {
