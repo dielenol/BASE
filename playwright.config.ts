@@ -1,0 +1,44 @@
+import { defineConfig, devices } from "@playwright/test";
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+if (!process.env.CI && !isDedicatedTestDatabase(testDatabaseUrl)) {
+  throw new Error(
+    "Set TEST_DATABASE_URL to a PostgreSQL database whose name ends in _test or _e2e before running E2E tests.",
+  );
+}
+if (testDatabaseUrl) process.env.DATABASE_URL = testDatabaseUrl;
+
+const port = Number(process.env.E2E_PORT ?? 3100);
+const baseURL = `http://127.0.0.1:${port}`;
+
+export default defineConfig({
+  testDir: "./tests/e2e",
+  fullyParallel: false,
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? "github" : "list",
+  use: {
+    baseURL,
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+  },
+  projects: [
+    { name: "desktop-chromium", use: { ...devices["Desktop Chrome"] } },
+    { name: "mobile-chromium", use: { ...devices["Pixel 7"] } },
+  ],
+  webServer: {
+    command: `pnpm dev --hostname 127.0.0.1 --port ${port}`,
+    url: `${baseURL}/today`,
+    reuseExistingServer: !process.env.CI,
+    timeout: 120_000,
+  },
+});
+
+function isDedicatedTestDatabase(connectionString: string | undefined) {
+  if (!connectionString) return false;
+  try {
+    const databaseName = new URL(connectionString).pathname.split("/").filter(Boolean).at(-1) ?? "";
+    return databaseName.endsWith("_test") || databaseName.endsWith("_e2e");
+  } catch {
+    return false;
+  }
+}

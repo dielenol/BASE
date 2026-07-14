@@ -1,0 +1,67 @@
+"use client";
+
+import { Bell, BellOff, Loader2 } from "lucide-react";
+import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
+import { toast } from "sonner";
+
+import { Button } from "@/components/ui/button";
+
+export function PushSettings() {
+  const supported = useSyncExternalStore(
+    () => () => undefined,
+    () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window,
+    () => false,
+  );
+  const [subscribed, setSubscribed] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    navigator.serviceWorker?.ready.then((registration) => registration.pushManager.getSubscription()).then((value) => setSubscribed(Boolean(value))).catch(() => undefined);
+  }, []);
+
+  function enable() {
+    startTransition(async () => {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        toast.error("브라우저 알림 권한이 필요합니다.");
+        return;
+      }
+      const key = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+      if (!key) {
+        toast.error("VAPID public key가 설정되지 않았습니다.");
+        return;
+      }
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToUint8Array(key) });
+      const response = await fetch("/api/v1/push/subscriptions", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(subscription) });
+      if (!response.ok) {
+        toast.error("알림 구독을 저장하지 못했습니다.");
+        return;
+      }
+      setSubscribed(true);
+      toast.success("작업 마감과 시간 블록 알림을 켰습니다.");
+    });
+  }
+
+  function disable() {
+    startTransition(async () => {
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.getSubscription();
+      if (subscription) {
+        await fetch("/api/v1/push/subscriptions", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ endpoint: subscription.endpoint }) });
+        await subscription.unsubscribe();
+      }
+      setSubscribed(false);
+      toast.success("Life OS 알림을 껐습니다.");
+    });
+  }
+
+  if (!supported) return <p className="text-sm text-muted-foreground">이 브라우저는 Web Push를 지원하지 않습니다.</p>;
+  return <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-medium">{subscribed ? "알림 사용 중" : "알림 꺼짐"}</p><p className="mt-1 text-xs text-muted-foreground">가족 일정 알림은 Google Calendar 설정을 따릅니다.</p></div><Button variant={subscribed ? "outline" : "default"} onClick={subscribed ? disable : enable} disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : subscribed ? <BellOff /> : <Bell />}{subscribed ? "알림 끄기" : "알림 켜기"}</Button></div>;
+}
+
+function base64UrlToUint8Array(value: string) {
+  const padding = "=".repeat((4 - (value.length % 4)) % 4);
+  const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+}

@@ -1,0 +1,113 @@
+import "server-only";
+
+import { and, asc, eq, gt, inArray, isNull, lt } from "drizzle-orm";
+
+import { getDb } from "@/db/client";
+import {
+  externalCalendars,
+  externalEvents,
+  timeBlocks,
+} from "@/db/schema";
+
+export function listCalendars(userId: string) {
+  return getDb()
+    .select()
+    .from(externalCalendars)
+    .where(eq(externalCalendars.userId, userId))
+    .orderBy(asc(externalCalendars.name));
+}
+
+export async function listCalendarEvents(
+  userId: string,
+  startsAt: Date,
+  endsAt: Date,
+) {
+  return getDb()
+    .select({
+      id: externalEvents.id,
+      googleEventId: externalEvents.googleEventId,
+      etag: externalEvents.etag,
+      title: externalEvents.title,
+      description: externalEvents.description,
+      location: externalEvents.location,
+      startsAt: externalEvents.startsAt,
+      endsAt: externalEvents.endsAt,
+      allDay: externalEvents.allDay,
+      timeZone: externalEvents.timeZone,
+      syncState: externalEvents.syncState,
+      htmlLink: externalEvents.htmlLink,
+      calendarId: externalCalendars.id,
+      calendarName: externalCalendars.name,
+      calendarKind: externalCalendars.kind,
+      calendarColor: externalCalendars.color,
+    })
+    .from(externalEvents)
+    .innerJoin(externalCalendars, eq(externalEvents.externalCalendarId, externalCalendars.id))
+    .where(
+      and(
+        eq(externalEvents.userId, userId),
+        eq(externalCalendars.isSelected, true),
+        isNull(externalEvents.deletedAt),
+        lt(externalEvents.startsAt, endsAt),
+        gt(externalEvents.endsAt, startsAt),
+      ),
+    )
+    .orderBy(asc(externalEvents.startsAt));
+}
+
+export async function findSchedulingConflicts(
+  userId: string,
+  startsAt: Date,
+  endsAt: Date,
+) {
+  return getDb()
+    .select({
+      id: externalEvents.id,
+      title: externalEvents.title,
+      startsAt: externalEvents.startsAt,
+      endsAt: externalEvents.endsAt,
+    })
+    .from(externalEvents)
+    .innerJoin(externalCalendars, eq(externalEvents.externalCalendarId, externalCalendars.id))
+    .where(
+      and(
+        eq(externalEvents.userId, userId),
+        eq(externalCalendars.kind, "family"),
+        isNull(externalEvents.deletedAt),
+        lt(externalEvents.startsAt, endsAt),
+        gt(externalEvents.endsAt, startsAt),
+      ),
+    );
+}
+
+export async function releaseTimeBlocksForEvents(eventIds: string[]) {
+  if (eventIds.length === 0) return;
+  await getDb().delete(timeBlocks).where(inArray(timeBlocks.externalEventId, eventIds));
+}
+
+export async function getOwnedCalendar(userId: string, id: string) {
+  const [calendar] = await getDb()
+    .select()
+    .from(externalCalendars)
+    .where(and(eq(externalCalendars.userId, userId), eq(externalCalendars.id, id)))
+    .limit(1);
+  return calendar;
+}
+
+export async function getLifeOsCalendar(userId: string) {
+  const [calendar] = await getDb()
+    .select()
+    .from(externalCalendars)
+    .where(and(eq(externalCalendars.userId, userId), eq(externalCalendars.kind, "life_os")))
+    .limit(1);
+  return calendar;
+}
+
+export async function getOwnedEvent(userId: string, id: string) {
+  const [event] = await getDb()
+    .select()
+    .from(externalEvents)
+    .where(and(eq(externalEvents.userId, userId), eq(externalEvents.id, id)))
+    .limit(1);
+  return event;
+}

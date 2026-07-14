@@ -1,0 +1,116 @@
+import { addDays } from "date-fns";
+import { ArrowRight, CalendarDays, CheckCircle2, CircleDollarSign, Inbox, Landmark, Sparkles, Users } from "lucide-react";
+import type { Metadata } from "next";
+import Link from "next/link";
+
+import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
+import { TaskList } from "@/components/task-list";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import { requirePageUser } from "@/modules/auth/page";
+import { listCalendarEvents } from "@/modules/calendar/repository";
+import { buildLedgerAnalytics, formatCurrency, getAccountingMonthKey, getOccurrences } from "@/modules/ledger/domain";
+import { readAvailableItems, readLedgerState } from "@/modules/ledger/repository";
+import { startOfZonedDay } from "@/lib/time-zone";
+import { getDateKey } from "@/modules/tasks/domain";
+import { listTasks } from "@/modules/tasks/repository";
+
+export const metadata: Metadata = { title: "Today" };
+
+export default async function TodayPage() {
+  const user = await requirePageUser();
+  const now = new Date();
+  const todayKey = getDateKey(now, user.timeZone);
+  const tomorrowKey = getDateKey(addDays(now, 1), user.timeZone);
+  const dayStart = startOfZonedDay(todayKey, user.timeZone);
+  const dayEnd = startOfZonedDay(tomorrowKey, user.timeZone);
+  const [todayTasks, inboxTasks, events, ledgerState, available] = await Promise.all([
+    listTasks(user.id, { view: "today", limit: 100 }),
+    listTasks(user.id, { view: "inbox", limit: 5 }),
+    listCalendarEvents(user.id, dayStart, dayEnd),
+    readLedgerState(user.id),
+    readAvailableItems(user.id),
+  ]);
+  const analytics = buildLedgerAnalytics(ledgerState, getAccountingMonthKey(todayKey));
+  const availableCash =
+    ledgerState.cashReserve +
+    available.reduce((sum, item) => sum + (item.kind === "expense" ? -item.amount : item.amount), 0);
+  const futureFixed = getOccurrences(ledgerState.entries, todayKey, getDateKey(addDays(now, 30), user.timeZone))
+    .filter((entry) => entry.kind === "expense" && entry.cadence === "fixed" && entry.occurrenceDate >= todayKey)
+    .reduce((sum, entry) => sum + entry.amount, 0);
+  const hour = Number(new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", hour12: false, timeZone: user.timeZone }).format(now));
+  const greeting = hour < 12 ? "좋은 아침이에요" : hour < 18 ? "좋은 오후예요" : "오늘도 수고했어요";
+  const dayLabel = new Intl.DateTimeFormat("ko-KR", {
+    dateStyle: "full",
+    timeZone: user.timeZone,
+  }).format(now);
+  const timeFormatter = new Intl.DateTimeFormat("ko-KR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: user.timeZone,
+  });
+
+  return (
+    <>
+      <PageHeader
+        eyebrow={dayLabel}
+        title={`${greeting}, ${user.displayName?.split(" ")[0] ?? "오늘"}`}
+        description="할 일, 가족 일정, 시간 블록과 가계 흐름을 한 화면에서 계획하고 마무리하세요."
+        actions={<Button variant="outline" asChild><Link href="/review"><Sparkles />주간 리뷰</Link></Button>}
+      />
+
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard icon={CheckCircle2} label="오늘 할 일" value={`${todayTasks.length}개`} note={todayTasks.length ? "하나씩 끝내기" : "깨끗한 하루"} />
+        <StatCard icon={CalendarDays} label="오늘 일정" value={`${events.length}개`} note={`${events.filter((event) => event.calendarKind === "family").length}개 가족 일정`} />
+        <StatCard icon={CircleDollarSign} label="이번 회계월 지출" value={formatCurrency(analytics.monthlyExpense)} note={`수입 대비 ${analytics.monthlyIncome ? Math.round((analytics.monthlyExpense / analytics.monthlyIncome) * 100) : 0}%`} />
+        <StatCard icon={Landmark} label="가용 현금" value={formatCurrency(availableCash)} note={`30일 고정지출 ${formatCurrency(futureFixed)}`} />
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)]">
+        <Card>
+          <CardHeader className="flex-row items-center justify-between space-y-0"><div><CardTitle>오늘의 다음 행동</CardTitle><CardDescription>계획일이 오늘이거나 마감이 지난 작업입니다.</CardDescription></div><Button variant="ghost" size="sm" asChild><Link href="/tasks?view=today">전체 <ArrowRight /></Link></Button></CardHeader>
+          <CardContent className="px-5">{todayTasks.length ? <TaskList tasks={todayTasks} /> : <EmptyState icon={CheckCircle2} title="오늘 계획한 작업이 없습니다" description="Calendar에서 작업을 시간 블록으로 배치해 보세요." />}</CardContent>
+        </Card>
+
+        <div className="grid gap-4">
+          <Card>
+            <CardHeader className="flex-row items-center justify-between space-y-0"><div><CardTitle>오늘 일정</CardTitle><CardDescription>Google Calendar 기준</CardDescription></div><Button variant="ghost" size="sm" asChild><Link href="/calendar">열기 <ArrowRight /></Link></Button></CardHeader>
+            <CardContent className="space-y-2">
+              {events.length === 0 ? <EmptyState icon={CalendarDays} title="오늘 일정이 없습니다" description="가족 일정 또는 시간 블록을 추가하세요." /> : events.map((event) => (
+                <div key={event.id} className="flex items-start gap-3 rounded-lg border bg-background p-3">
+                  <div className="mt-0.5 h-9 w-1 rounded-full" style={{ backgroundColor: event.calendarColor }} />
+                  <div className="min-w-0 flex-1"><div className="flex items-center gap-1.5"><p className="truncate text-sm font-medium">{event.title}</p>{event.calendarKind === "family" && <Users className="size-3.5 text-pink-500" />}</div><p className="mt-1 text-xs text-muted-foreground">{event.allDay ? "종일" : timeFormatter.format(event.startsAt)} · {event.calendarName}</p></div>
+                  {event.syncState !== "synced" && <Badge variant="outline">{event.syncState}</Badge>}
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex-row items-center justify-between space-y-0"><div><CardTitle>가계 스냅샷</CardTitle><CardDescription>{getAccountingMonthKey(todayKey)} 회계월</CardDescription></div><Button variant="ghost" size="sm" asChild><Link href="/ledger">열기 <ArrowRight /></Link></Button></CardHeader>
+            <CardContent className="space-y-4">
+              <div><div className="mb-2 flex justify-between text-xs"><span className="text-muted-foreground">고정비 이후 여유</span><span className="font-medium">{formatCurrency(analytics.freeCashAfterFixed)}</span></div><Progress value={analytics.monthlyIncome ? Math.max(0, Math.min(100, (analytics.freeCashAfterFixed / analytics.monthlyIncome) * 100)) : 0} /></div>
+              <div className="grid grid-cols-2 gap-3"><MiniMetric label="수입" value={formatCurrency(analytics.monthlyIncome)} /><MiniMetric label="현금흐름" value={formatCurrency(analytics.monthlyCashFlow)} /></div>
+            </CardContent>
+          </Card>
+
+          {inboxTasks.length > 0 && (
+            <Card><CardHeader className="flex-row items-center justify-between space-y-0"><div><CardTitle>정리 대기</CardTitle><CardDescription>인박스 {inboxTasks.length}개 미리보기</CardDescription></div><Inbox className="size-4 text-muted-foreground" /></CardHeader><CardContent className="px-5"><TaskList tasks={inboxTasks} compact /></CardContent></Card>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function StatCard({ icon: Icon, label, value, note }: { icon: typeof CheckCircle2; label: string; value: string; note: string }) {
+  return <Card><CardContent className="flex items-start justify-between p-4"><div><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold tracking-tight">{value}</p><p className="mt-1 text-[11px] text-muted-foreground">{note}</p></div><div className="grid size-8 place-items-center rounded-lg bg-muted"><Icon className="size-4" /></div></CardContent></Card>;
+}
+
+function MiniMetric({ label, value }: { label: string; value: string }) {
+  return <div className="rounded-lg bg-muted/60 p-3"><p className="text-[11px] text-muted-foreground">{label}</p><p className="mt-1 truncate text-sm font-semibold">{value}</p></div>;
+}

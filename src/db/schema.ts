@@ -1,0 +1,659 @@
+import { sql } from "drizzle-orm";
+import {
+  AnyPgColumn,
+  boolean,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+};
+
+export const projectStatusEnum = pgEnum("project_status", [
+  "active",
+  "on_hold",
+  "completed",
+  "archived",
+]);
+export const taskStatusEnum = pgEnum("task_status", [
+  "inbox",
+  "active",
+  "waiting",
+  "someday",
+  "done",
+  "canceled",
+]);
+export const calendarKindEnum = pgEnum("calendar_kind", [
+  "family",
+  "life_os",
+  "visible",
+]);
+export const syncStateEnum = pgEnum("sync_state", [
+  "synced",
+  "pending",
+  "conflict",
+  "failed",
+  "deleted",
+]);
+export const knowledgeDocumentStatusEnum = pgEnum("knowledge_document_status", [
+  "draft",
+  "published",
+  "archived",
+]);
+export const notionImportStatusEnum = pgEnum("notion_import_status", [
+  "preview",
+  "confirmed",
+  "completed",
+  "failed",
+]);
+
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    email: text("email").notNull(),
+    displayName: text("display_name"),
+    avatarUrl: text("avatar_url"),
+    timeZone: text("time_zone").default("Asia/Seoul").notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [uniqueIndex("users_email_unique").on(sql`lower(${table.email})`)],
+);
+
+export const googleConnections = pgTable("google_connections", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  accessTokenEncrypted: text("access_token_encrypted").notNull(),
+  refreshTokenEncrypted: text("refresh_token_encrypted"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  scope: text("scope").notNull(),
+  tokenType: text("token_type").default("Bearer").notNull(),
+  lastRefreshAt: timestamp("last_refresh_at", { withTimezone: true }),
+  ...timestamps,
+});
+
+export const areas = pgTable(
+  "areas",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    color: text("color").default("#7c3aed").notNull(),
+    position: integer("position").default(0).notNull(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("areas_user_name_unique").on(table.userId, table.name),
+    index("areas_user_position_idx").on(table.userId, table.position),
+  ],
+);
+
+export const projects = pgTable(
+  "projects",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    areaId: uuid("area_id").references(() => areas.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    status: projectStatusEnum("status").default("active").notNull(),
+    color: text("color").default("#2563eb").notNull(),
+    dueOn: date("due_on"),
+    position: integer("position").default(0).notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    index("projects_user_status_idx").on(table.userId, table.status),
+    index("projects_area_idx").on(table.areaId),
+  ],
+);
+
+export const taskSeries = pgTable(
+  "task_series",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    rrule: text("rrule").notNull(),
+    timeZone: text("time_zone").default("Asia/Seoul").notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    nextOccurrenceAt: timestamp("next_occurrence_at", { withTimezone: true }),
+    generatedThrough: timestamp("generated_through", { withTimezone: true }),
+    generationHorizonDays: integer("generation_horizon_days").default(45).notNull(),
+    taskTemplate: jsonb("task_template").$type<Record<string, unknown>>().default({}).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
+    ...timestamps,
+  },
+  (table) => [index("task_series_generation_idx").on(table.userId, table.isActive)],
+);
+
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    areaId: uuid("area_id").references(() => areas.id, { onDelete: "set null" }),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    parentTaskId: uuid("parent_task_id").references((): AnyPgColumn => tasks.id, {
+      onDelete: "cascade",
+    }),
+    seriesId: uuid("series_id").references(() => taskSeries.id, { onDelete: "set null" }),
+    seriesOccurrenceAt: timestamp("series_occurrence_at", { withTimezone: true }),
+    title: text("title").notNull(),
+    notes: text("notes"),
+    status: taskStatusEnum("status").default("inbox").notNull(),
+    priority: integer("priority").default(0).notNull(),
+    plannedOn: date("planned_on"),
+    dueOn: date("due_on"),
+    durationMinutes: integer("duration_minutes"),
+    waitingFor: text("waiting_for"),
+    position: integer("position").default(0).notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    canceledAt: timestamp("canceled_at", { withTimezone: true }),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    index("tasks_user_status_idx").on(table.userId, table.status),
+    index("tasks_user_planned_idx").on(table.userId, table.plannedOn),
+    index("tasks_user_due_idx").on(table.userId, table.dueOn),
+    index("tasks_project_idx").on(table.projectId),
+    index("tasks_parent_idx").on(table.parentTaskId),
+    uniqueIndex("tasks_series_occurrence_unique")
+      .on(table.seriesId, table.seriesOccurrenceAt)
+      .where(sql`${table.seriesId} is not null`),
+  ],
+);
+
+export const tags = pgTable(
+  "tags",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    color: text("color").default("#64748b").notNull(),
+    ...timestamps,
+  },
+  (table) => [uniqueIndex("tags_user_name_unique").on(table.userId, table.name)],
+);
+
+export const taskTags = pgTable(
+  "task_tags",
+  {
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    tagId: uuid("tag_id")
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+  },
+  (table) => [primaryKey({ columns: [table.taskId, table.tagId] })],
+);
+
+export const externalCalendars = pgTable(
+  "external_calendars",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    googleCalendarId: text("google_calendar_id").notNull(),
+    name: text("name").notNull(),
+    description: text("description"),
+    kind: calendarKindEnum("kind").default("visible").notNull(),
+    accessRole: text("access_role").notNull(),
+    color: text("color").default("#64748b").notNull(),
+    timeZone: text("time_zone").default("Asia/Seoul").notNull(),
+    isSelected: boolean("is_selected").default(true).notNull(),
+    isPrimary: boolean("is_primary").default(false).notNull(),
+    syncToken: text("sync_token"),
+    syncState: syncStateEnum("sync_state").default("pending").notNull(),
+    syncError: text("sync_error"),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    lastFullSyncAt: timestamp("last_full_sync_at", { withTimezone: true }),
+    permissionLostAt: timestamp("permission_lost_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("external_calendars_google_unique").on(
+      table.userId,
+      table.googleCalendarId,
+    ),
+    index("external_calendars_user_selected_idx").on(table.userId, table.isSelected),
+  ],
+);
+
+export const externalEvents = pgTable(
+  "external_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    externalCalendarId: uuid("external_calendar_id")
+      .notNull()
+      .references(() => externalCalendars.id, { onDelete: "cascade" }),
+    googleEventId: text("google_event_id").notNull(),
+    etag: text("etag"),
+    iCalUid: text("ical_uid"),
+    recurringEventId: text("recurring_event_id"),
+    originalStartAt: timestamp("original_start_at", { withTimezone: true }),
+    title: text("title").default("(제목 없음)").notNull(),
+    description: text("description"),
+    location: text("location"),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    allDay: boolean("all_day").default(false).notNull(),
+    timeZone: text("time_zone").default("Asia/Seoul").notNull(),
+    googleStatus: text("google_status").default("confirmed").notNull(),
+    htmlLink: text("html_link"),
+    syncState: syncStateEnum("sync_state").default("synced").notNull(),
+    syncError: text("sync_error"),
+    raw: jsonb("raw").$type<Record<string, unknown>>(),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }).defaultNow().notNull(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("external_events_google_unique").on(
+      table.externalCalendarId,
+      table.googleEventId,
+    ),
+    index("external_events_user_start_idx").on(table.userId, table.startsAt),
+    index("external_events_calendar_start_idx").on(table.externalCalendarId, table.startsAt),
+  ],
+);
+
+export const timeBlocks = pgTable(
+  "time_blocks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    externalCalendarId: uuid("external_calendar_id").references(() => externalCalendars.id, {
+      onDelete: "set null",
+    }),
+    externalEventId: uuid("external_event_id").references(() => externalEvents.id, {
+      onDelete: "set null",
+    }),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    timeZone: text("time_zone").default("Asia/Seoul").notNull(),
+    syncState: syncStateEnum("sync_state").default("pending").notNull(),
+    syncError: text("sync_error"),
+    ...timestamps,
+  },
+  (table) => [
+    index("time_blocks_user_start_idx").on(table.userId, table.startsAt),
+    index("time_blocks_task_idx").on(table.taskId),
+  ],
+);
+
+export const calendarSyncChannels = pgTable(
+  "calendar_sync_channels",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    externalCalendarId: uuid("external_calendar_id")
+      .notNull()
+      .references(() => externalCalendars.id, { onDelete: "cascade" }),
+    channelId: text("channel_id").notNull(),
+    resourceId: text("resource_id").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("calendar_sync_channels_channel_unique").on(table.channelId),
+    index("calendar_sync_channels_expiry_idx").on(table.expiresAt),
+  ],
+);
+
+export const calendarMutationQueue = pgTable(
+  "calendar_mutation_queue",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    externalCalendarId: uuid("external_calendar_id")
+      .notNull()
+      .references(() => externalCalendars.id, { onDelete: "cascade" }),
+    externalEventId: uuid("external_event_id").references(() => externalEvents.id, {
+      onDelete: "cascade",
+    }),
+    operation: text("operation").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    expectedEtag: text("expected_etag"),
+    attempts: integer("attempts").default(0).notNull(),
+    availableAt: timestamp("available_at", { withTimezone: true }).defaultNow().notNull(),
+    lastError: text("last_error"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [index("calendar_mutation_queue_due_idx").on(table.completedAt, table.availableAt)],
+);
+
+export const ledgerEntries = pgTable(
+  "ledger_entries",
+  {
+    id: text("id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    amount: integer("amount").notNull(),
+    kind: text("kind").notNull(),
+    cadence: text("cadence").notNull(),
+    category: text("category").notNull(),
+    date: date("date").notNull(),
+    repeat: text("repeat").notNull(),
+    occurrenceDay: integer("occurrence_day"),
+    endDate: date("end_date"),
+    account: text("account").notNull(),
+    memo: text("memo"),
+    settled: boolean("settled").default(false).notNull(),
+    paymentMethod: text("payment_method"),
+    aggregationStatus: text("aggregation_status"),
+    source: text("source"),
+    sourceKey: text("source_key"),
+    sourceFileName: text("source_file_name"),
+    syncedAt: timestamp("synced_at", { withTimezone: true }),
+    installment: jsonb("installment").$type<Record<string, unknown>>(),
+    loan: jsonb("loan").$type<Record<string, unknown>>(),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    uniqueIndex("ledger_entries_source_key_unique")
+      .on(table.userId, table.sourceKey)
+      .where(sql`${table.sourceKey} is not null`),
+    index("ledger_entries_user_date_idx").on(table.userId, table.date),
+  ],
+);
+
+export const ledgerSettings = pgTable(
+  "ledger_settings",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    value: jsonb("value").notNull(),
+    ...timestamps,
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.key] })],
+);
+
+export const cardSyncs = pgTable(
+  "card_syncs",
+  {
+    id: text("id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    source: text("source").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+    fileName: text("file_name").notNull(),
+    statementName: text("statement_name").notNull(),
+    importedCount: integer("imported_count").notNull(),
+    skippedCount: integer("skipped_count").notNull(),
+    latestApprovedDate: date("latest_approved_date"),
+    ...timestamps,
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.id] })],
+);
+
+export const availableItems = pgTable(
+  "available_items",
+  {
+    id: text("id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    date: date("date"),
+    name: text("name").notNull(),
+    amount: integer("amount").notNull(),
+    kind: text("kind"),
+    paymentMethod: text("payment_method"),
+    memo: text("memo"),
+    position: integer("position").default(0).notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    index("available_items_user_position_idx").on(table.userId, table.position),
+  ],
+);
+
+export const games = pgTable(
+  "games",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    description: text("description"),
+    coverAssetId: uuid("cover_asset_id"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}).notNull(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [uniqueIndex("games_user_slug_unique").on(table.userId, table.slug)],
+);
+
+export const documents = pgTable(
+  "documents",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    gameId: uuid("game_id").references(() => games.id, { onDelete: "set null" }),
+    parentId: uuid("parent_id").references((): AnyPgColumn => documents.id, {
+      onDelete: "set null",
+    }),
+    title: text("title").notNull(),
+    slug: text("slug").notNull(),
+    status: knowledgeDocumentStatusEnum("status").default("draft").notNull(),
+    body: jsonb("body").$type<Record<string, unknown>>().default({}).notNull(),
+    plainText: text("plain_text").default("").notNull(),
+    sourceUrl: text("source_url"),
+    sourceType: text("source_type"),
+    sourceUpdatedAt: timestamp("source_updated_at", { withTimezone: true }),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("documents_user_slug_unique").on(table.userId, table.slug),
+    index("documents_game_idx").on(table.gameId),
+  ],
+);
+
+export const collections = pgTable(
+  "collections",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    gameId: uuid("game_id").references(() => games.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    schema: jsonb("schema").$type<Record<string, unknown>>().default({}).notNull(),
+    ...timestamps,
+  },
+  (table) => [index("collections_game_idx").on(table.gameId)],
+);
+
+export const collectionRecords = pgTable(
+  "collection_records",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    collectionId: uuid("collection_id")
+      .notNull()
+      .references(() => collections.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    values: jsonb("values").$type<Record<string, unknown>>().default({}).notNull(),
+    position: integer("position").default(0).notNull(),
+    sourceId: text("source_id"),
+    ...timestamps,
+  },
+  (table) => [
+    index("collection_records_collection_idx").on(table.collectionId, table.position),
+    uniqueIndex("collection_records_source_unique")
+      .on(table.collectionId, table.sourceId)
+      .where(sql`${table.sourceId} is not null`),
+  ],
+);
+
+export const notionImports = pgTable(
+  "notion_imports",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sourcePageId: text("source_page_id").notNull(),
+    sourceUrl: text("source_url").notNull(),
+    title: text("title").notNull(),
+    status: notionImportStatusEnum("status").default("preview").notNull(),
+    preview: jsonb("preview").$type<Record<string, unknown>>().notNull(),
+    result: jsonb("result").$type<Record<string, unknown>>(),
+    error: text("error"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [index("notion_imports_user_status_idx").on(table.userId, table.status)],
+);
+
+export const blobAssets = pgTable(
+  "blob_assets",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    pathname: text("pathname").notNull(),
+    contentType: text("content_type").notNull(),
+    size: integer("size").notNull(),
+    sourceUrl: text("source_url"),
+    downloadUrl: text("download_url").notNull(),
+    ...timestamps,
+  },
+  (table) => [uniqueIndex("blob_assets_path_unique").on(table.pathname)],
+);
+
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [uniqueIndex("push_subscriptions_endpoint_unique").on(table.userId, table.endpoint)],
+);
+
+export const notificationDeliveries = pgTable(
+  "notification_deliveries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    dedupeKey: text("dedupe_key").notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).defaultNow().notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("notification_deliveries_dedupe_unique").on(table.userId, table.dedupeKey),
+  ],
+);
+
+export const backups = pgTable(
+  "backups",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    pathname: text("pathname").notNull(),
+    sha256: text("sha256").notNull(),
+    byteLength: integer("byte_length").notNull(),
+    recordCounts: jsonb("record_counts").$type<Record<string, number>>().notNull(),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [index("backups_user_created_idx").on(table.userId, table.createdAt)],
+);
+
+export const sideProjects = pgTable(
+  "side_projects",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    url: text("url"),
+    healthUrl: text("health_url"),
+    kind: text("kind").default("link").notNull(),
+    isLocalOnly: boolean("is_local_only").default(false).notNull(),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}).notNull(),
+    ...timestamps,
+  },
+  (table) => [uniqueIndex("side_projects_user_slug_unique").on(table.userId, table.slug)],
+);
+
+export type User = typeof users.$inferSelect;
+export type Task = typeof tasks.$inferSelect;
+export type Project = typeof projects.$inferSelect;
+export type ExternalCalendar = typeof externalCalendars.$inferSelect;
+export type ExternalEvent = typeof externalEvents.$inferSelect;
