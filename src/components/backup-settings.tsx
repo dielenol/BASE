@@ -1,32 +1,146 @@
 "use client";
 
-import { FileCheck2, FileDown, Loader2 } from "lucide-react";
-import { useRef, useTransition } from "react";
+import {
+  DatabaseZap,
+  FileCheck2,
+  FileDown,
+  History,
+  Loader2,
+  RefreshCw,
+  ShieldAlert,
+  Upload,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
-export function BackupSettings() {
-  const inputRef = useRef<HTMLInputElement>(null);
+type BackupItem = {
+  id: string;
+  byteLength: number;
+  recordCounts: Record<string, number>;
+  verifiedAt: Date | string | null;
+  createdAt: Date | string;
+};
+
+type RestorePreview = {
+  sha256: string;
+  exportedAt: string;
+  timeZone: string;
+  totals: { create: number; update: number; delete: number; unchanged: number };
+  changes: Record<string, { create: number; update: number; delete: number; unchanged: number }>;
+};
+
+export function BackupSettings({ backups, timeZone }: { backups: BackupItem[]; timeZone: string }) {
+  const verifyInputRef = useRef<HTMLInputElement>(null);
+  const previewInputRef = useRef<HTMLInputElement>(null);
+  const commitInputRef = useRef<HTMLInputElement>(null);
+  const [preview, setPreview] = useState<RestorePreview>();
+  const [previewName, setPreviewName] = useState("");
+  const [commitFile, setCommitFile] = useState<File>();
+  const [confirmation, setConfirmation] = useState("");
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
 
   function verify(file: File | undefined) {
     if (!file) return;
     startTransition(async () => {
-      const response = await fetch("/api/v1/backups/verify", {
-        method: "POST",
-        headers: { "content-type": "application/octet-stream" },
-        body: await file.text(),
-      });
+      const response = await sendBackupFile("/api/v1/backups/verify", file);
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
         toast.error(payload.message ?? "백업을 검증하지 못했습니다.");
         return;
       }
-      toast.success(`${Object.keys(payload.recordCounts ?? {}).length}개 데이터 묶음의 복원 가능성을 검증했습니다.`);
-      if (inputRef.current) inputRef.current.value = "";
+      toast.success(`${Object.keys(payload.recordCounts ?? {}).length}개 데이터 묶음의 암호와 소유권을 검증했습니다.`);
+      if (verifyInputRef.current) verifyInputRef.current.value = "";
     });
   }
 
-  return <div className="flex flex-wrap gap-2"><Button variant="outline" asChild><a href="/api/v1/backups/export"><FileDown />전체 JSON 내보내기</a></Button><input ref={inputRef} className="hidden" type="file" accept=".enc,application/octet-stream" onChange={(event) => verify(event.target.files?.[0])} /><Button variant="outline" onClick={() => inputRef.current?.click()} disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : <FileCheck2 />}암호화 백업 검증</Button></div>;
+  function runManualBackup() {
+    startTransition(async () => {
+      const response = await fetch("/api/v1/backups/run", { method: "POST" });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        toast.error(payload.message ?? "수동 백업을 실행하지 못했습니다. Blob과 암호화 키 설정을 확인하세요.");
+        return;
+      }
+      toast.success("암호화 백업을 만들고 검증했습니다.");
+      router.refresh();
+    });
+  }
+
+  function createPreview(file: File | undefined) {
+    if (!file) return;
+    if (file.size > 50 * 1024 * 1024) {
+      toast.error("백업 파일은 50MB 이하여야 합니다.");
+      return;
+    }
+    startTransition(async () => {
+      setPreview(undefined);
+      const response = await sendBackupFile("/api/v1/backups/restore/preview", file);
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        toast.error(payload.message ?? "복원 미리보기를 만들지 못했습니다.");
+        return;
+      }
+      setPreview(payload);
+      setPreviewName(file.name);
+      setCommitFile(undefined);
+      setConfirmation("");
+      if (previewInputRef.current) previewInputRef.current.value = "";
+      if (commitInputRef.current) commitInputRef.current.value = "";
+      toast.success("DB를 변경하지 않고 복원 차이를 계산했습니다.");
+    });
+  }
+
+  function commitRestore() {
+    if (!preview || !commitFile || confirmation !== "복원") return;
+    startTransition(async () => {
+      const response = await sendBackupFile("/api/v1/backups/restore/commit", commitFile, {
+        "x-backup-preview-sha256": preview.sha256,
+        "x-restore-confirmation": "RESTORE",
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        toast.error(payload.message ?? "백업을 복원하지 못했습니다. 모든 변경은 rollback됐습니다.");
+        return;
+      }
+      toast.success(`복원을 완료했습니다. ${payload.calendarResyncRequired ?? 0}개 캘린더는 전체 재동기화 대기 상태입니다.`);
+      setPreview(undefined);
+      setPreviewName("");
+      setCommitFile(undefined);
+      setConfirmation("");
+      if (commitInputRef.current) commitInputRef.current.value = "";
+      router.refresh();
+    });
+  }
+
+  const changedDatasets = preview
+    ? Object.entries(preview.changes).filter(([, change]) => change.create + change.update + change.delete > 0)
+    : [];
+
+  return <div className="space-y-5"><div className="flex flex-wrap gap-2"><Button variant="outline" asChild><a href="/api/v1/backups/export"><FileDown />전체 JSON 내보내기</a></Button><Button variant="outline" onClick={runManualBackup} disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : <RefreshCw />}지금 암호화 백업</Button><input ref={verifyInputRef} className="hidden" type="file" accept=".enc,application/octet-stream" onChange={(event) => verify(event.target.files?.[0])} /><Button variant="outline" onClick={() => verifyInputRef.current?.click()} disabled={pending}><FileCheck2 />암호화 백업 검증</Button></div><div className="space-y-2"><div className="flex items-center gap-2"><History className="size-4" /><p className="text-sm font-medium">최근 백업</p></div>{backups.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">저장된 백업 이력이 없습니다.</p> : <div className="divide-y rounded-lg border">{backups.map((backup) => <div key={backup.id} className="flex items-center gap-3 p-3"><div className="min-w-0 flex-1"><p className="text-sm font-medium">{new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone }).format(new Date(backup.createdAt))}</p><p className="mt-1 text-xs text-muted-foreground">{formatBytes(backup.byteLength)} · {sumCounts(backup.recordCounts)}건</p></div><Badge variant={backup.verifiedAt ? "secondary" : "destructive"}>{backup.verifiedAt ? "검증됨" : "미검증"}</Badge></div>)}</div>}</div><div className="space-y-3 border-t pt-5"><div><p className="text-sm font-medium">안전한 복원</p><p className="mt-1 text-xs leading-5 text-muted-foreground">1차 파일은 차이 계산에만 사용합니다. 확정 시 같은 파일을 다시 선택해야 하며 인증·Push·백업 이력은 덮어쓰지 않습니다.</p></div><input ref={previewInputRef} className="hidden" type="file" accept=".enc,application/octet-stream" onChange={(event) => createPreview(event.target.files?.[0])} /><Button variant="outline" onClick={() => previewInputRef.current?.click()} disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : <DatabaseZap />}복원 파일 미리보기</Button>{preview && <div className="space-y-4 rounded-xl border border-amber-300 bg-amber-50/40 p-4 dark:border-amber-900 dark:bg-amber-950/20"><Alert><ShieldAlert /><AlertTitle>삭제 {preview.totals.delete}건을 포함한 복원 계획</AlertTitle><AlertDescription>{previewName} · {new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone }).format(new Date(preview.exportedAt))} · {preview.timeZone}<br />생성 {preview.totals.create} · 수정 {preview.totals.update} · 삭제 {preview.totals.delete} · 동일 {preview.totals.unchanged}</AlertDescription></Alert>{changedDatasets.length > 0 ? <div className="max-h-64 overflow-auto rounded-lg border bg-background"><Table><TableHeader><TableRow><TableHead>데이터</TableHead><TableHead>생성</TableHead><TableHead>수정</TableHead><TableHead>삭제</TableHead></TableRow></TableHeader><TableBody>{changedDatasets.map(([name, change]) => <TableRow key={name}><TableCell className="font-medium">{name}</TableCell><TableCell>{change.create}</TableCell><TableCell>{change.update}</TableCell><TableCell>{change.delete}</TableCell></TableRow>)}</TableBody></Table></div> : <p className="text-sm text-muted-foreground">현재 DB와 다른 레코드가 없습니다.</p>}<div className="grid gap-3 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="restore-file-confirm">같은 파일 다시 선택</Label><Input ref={commitInputRef} id="restore-file-confirm" type="file" accept=".enc,application/octet-stream" onChange={(event) => setCommitFile(event.target.files?.[0])} /></div><div className="space-y-2"><Label htmlFor="restore-confirmation">확인 문구: 복원</Label><Input id="restore-confirmation" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} placeholder="복원" /></div></div><Button variant="destructive" onClick={commitRestore} disabled={pending || !commitFile || confirmation !== "복원"}>{pending ? <Loader2 className="animate-spin" /> : <Upload />}단일 트랜잭션으로 복원 확정</Button></div>}</div></div>;
+}
+
+async function sendBackupFile(path: string, file: File, headers: Record<string, string> = {}) {
+  return fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/octet-stream", ...headers },
+    body: await file.text(),
+  });
+}
+
+function sumCounts(counts: Record<string, number>) {
+  return Object.values(counts).reduce((sum, count) => sum + count, 0).toLocaleString();
+}
+
+function formatBytes(value: number) {
+  if (value < 1024 * 1024) return `${Math.max(1, Math.round(value / 1024))}KB`;
+  return `${(value / 1024 / 1024).toFixed(1)}MB`;
 }

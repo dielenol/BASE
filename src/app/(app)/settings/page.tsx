@@ -1,4 +1,4 @@
-import { Archive, Bell, CalendarDays, DatabaseBackup, Palette, ShieldCheck } from "lucide-react";
+import { Archive, Bell, CalendarDays, Clock3, DatabaseBackup, Palette, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 
 import { BackupSettings } from "@/components/backup-settings";
@@ -6,25 +6,64 @@ import { CalendarSettings } from "@/components/calendar-settings";
 import { PageHeader } from "@/components/page-header";
 import { PushSettings } from "@/components/push-settings";
 import { ThemeSettings } from "@/components/theme-settings";
+import { TimeZoneSettings } from "@/components/time-zone-settings";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requirePageUser } from "@/modules/auth/page";
+import { listBackups } from "@/modules/backups/service";
 import { listCalendars } from "@/modules/calendar/repository";
+import { getSettingsDiagnostics } from "@/modules/settings/repository";
 
 export const metadata: Metadata = { title: "설정" };
 
 export default async function SettingsPage() {
   const user = await requirePageUser();
-  const calendars = await listCalendars(user.id);
+  const [calendars, diagnostics, backups] = await Promise.all([
+    listCalendars(user.id),
+    getSettingsDiagnostics(user.id),
+    listBackups(user.id, 8),
+  ]);
+  const calendarErrors = calendars.filter((calendar) => calendar.syncError || calendar.permissionLostAt).length;
+  const latestCalendarSync = calendars
+    .map((calendar) => calendar.lastSyncedAt)
+    .filter((value): value is Date => Boolean(value))
+    .sort((left, right) => right.getTime() - left.getTime())[0];
+  const latestBackup = backups[0];
+  const calendarNeedsAttention =
+    calendarErrors > 0 ||
+    diagnostics.failedCalendarMutations > 0 ||
+    diagnostics.expiringCalendarChannels > 0;
   return (
     <>
       <PageHeader eyebrow="Control center" title="설정" description={`${user.email} · ${user.timeZone} · 단일 사용자`} />
       <div className="space-y-4">
+        <div className="grid gap-3 md:grid-cols-3">
+          <StatusCard
+            title="캘린더"
+            status={!diagnostics.googleConnected ? "연결 필요" : calendarNeedsAttention ? "조치 필요" : "정상"}
+            healthy={diagnostics.googleConnected && !calendarNeedsAttention}
+            note={!diagnostics.googleConnected ? "Google OAuth 연결이 없습니다." : `${calendars.length}개 · 대기 mutation ${diagnostics.pendingCalendarMutations} · webhook ${diagnostics.activeCalendarChannels}${diagnostics.expiringCalendarChannels ? ` · 만료 임박 ${diagnostics.expiringCalendarChannels}` : ""}${latestCalendarSync ? ` · 최근 ${formatDate(latestCalendarSync, user.timeZone)}` : ""}`}
+          />
+          <StatusCard
+            title="알림"
+            status={diagnostics.pushSubscriptions > 0 ? "구독 중" : "꺼짐"}
+            healthy={diagnostics.pushSubscriptions > 0}
+            note={`${diagnostics.pushSubscriptions}개 브라우저 구독${diagnostics.pushLastUsedAt ? ` · 최근 사용 ${formatDate(diagnostics.pushLastUsedAt, user.timeZone)}` : ""}`}
+          />
+          <StatusCard
+            title="백업"
+            status={latestBackup?.verifiedAt ? "검증됨" : latestBackup ? "미검증" : "이력 없음"}
+            healthy={Boolean(latestBackup?.verifiedAt)}
+            note={latestBackup ? `${formatDate(latestBackup.createdAt, user.timeZone)} · ${formatBytes(latestBackup.byteLength)}` : "수동 백업을 실행해 첫 복구 지점을 만드세요."}
+          />
+        </div>
         <SettingsCard icon={CalendarDays} title="Google Calendar" description="캘린더 선택, 증분 동기화와 webhook을 관리합니다."><CalendarSettings calendars={calendars} /></SettingsCard>
         <div className="grid gap-4 lg:grid-cols-2">
           <SettingsCard icon={Bell} title="알림" description="작업 마감과 시간 블록은 Life OS Web Push로 보냅니다."><PushSettings /></SettingsCard>
+          <SettingsCard icon={Clock3} title="시간대" description="Calendar·Today·날짜 계산의 표시 기준입니다."><TimeZoneSettings currentTimeZone={user.timeZone} /></SettingsCard>
           <SettingsCard icon={Palette} title="화면" description="PWA와 웹에서 같은 테마를 사용합니다."><ThemeSettings /></SettingsCard>
-          <SettingsCard icon={DatabaseBackup} title="백업" description="JSON 내보내기와 AES-256-GCM 정기 백업을 제공합니다."><BackupSettings /></SettingsCard>
+          <SettingsCard icon={DatabaseBackup} title="백업" description="AES-256-GCM 백업 이력, 수동 실행과 preview 기반 복원을 관리합니다."><BackupSettings backups={backups} timeZone={user.timeZone} /></SettingsCard>
           <SettingsCard icon={ShieldCheck} title="보안" description="운영 로그에는 제목, 설명, 금액이나 메모를 기록하지 않습니다."><p className="text-xs leading-5 text-muted-foreground">OAuth 토큰은 서버에서 암호화해 저장하고, API마다 사용자 소유권을 다시 확인합니다. 다른 Google 계정은 allowlist에서 거부됩니다.</p></SettingsCard>
         </div>
         <Alert><Archive /><AlertTitle>TimeTree는 기록 보관용입니다</AlertTitle><AlertDescription>새 가족 일정은 Google Calendar 또는 Life OS에서만 작성합니다. 과거 TimeTree 일정은 가져오거나 스크래핑하지 않습니다.</AlertDescription></Alert>
@@ -33,6 +72,19 @@ export default async function SettingsPage() {
   );
 }
 
+function StatusCard({ title, status, healthy, note }: { title: string; status: string; healthy: boolean; note: string }) {
+  return <Card><CardContent className="p-4"><div className="flex items-center justify-between"><p className="text-sm font-medium">{title}</p><Badge variant={healthy ? "secondary" : "outline"}>{status}</Badge></div><p className="mt-2 text-xs leading-5 text-muted-foreground">{note}</p></CardContent></Card>;
+}
+
 function SettingsCard({ icon: Icon, title, description, children }: { icon: typeof CalendarDays; title: string; description: string; children: React.ReactNode }) {
   return <Card><CardHeader><div className="flex items-start gap-3"><div className="grid size-9 place-items-center rounded-xl bg-muted"><Icon className="size-4" /></div><div><CardTitle>{title}</CardTitle><CardDescription className="mt-1">{description}</CardDescription></div></div></CardHeader><CardContent>{children}</CardContent></Card>;
+}
+
+function formatDate(value: Date, timeZone: string) {
+  return new Intl.DateTimeFormat("ko-KR", { dateStyle: "short", timeStyle: "short", timeZone }).format(value);
+}
+
+function formatBytes(value: number) {
+  if (value < 1024 * 1024) return `${Math.max(1, Math.round(value / 1024))}KB`;
+  return `${(value / 1024 / 1024).toFixed(1)}MB`;
 }
