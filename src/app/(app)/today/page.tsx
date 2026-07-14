@@ -6,11 +6,13 @@ import Link from "next/link";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { TaskList } from "@/components/task-list";
+import { TodayPlanner } from "@/components/today-planner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { requirePageUser } from "@/modules/auth/page";
+import { buildFreeTimeSlots, getBusyMinutes } from "@/modules/calendar/layout";
 import { listCalendarEvents } from "@/modules/calendar/repository";
 import { buildLedgerAnalytics, formatCurrency, getAccountingMonthKey, getOccurrences } from "@/modules/ledger/domain";
 import { readAvailableItems, readLedgerState } from "@/modules/ledger/repository";
@@ -35,6 +37,8 @@ export default async function TodayPage() {
     readAvailableItems(user.id),
   ]);
   const analytics = buildLedgerAnalytics(ledgerState, getAccountingMonthKey(todayKey));
+  const busyMinutes = getBusyMinutes(events, todayKey, user.timeZone);
+  const freeSlots = buildFreeTimeSlots(events, todayKey, user.timeZone);
   const availableCash =
     ledgerState.cashReserve +
     available.reduce((sum, item) => sum + (item.kind === "expense" ? -item.amount : item.amount), 0);
@@ -71,10 +75,15 @@ export default async function TodayPage() {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)]">
-        <Card>
-          <CardHeader className="flex-row items-center justify-between space-y-0"><div><CardTitle>오늘의 다음 행동</CardTitle><CardDescription>계획일이 오늘이거나 마감이 지난 작업입니다.</CardDescription></div><Button variant="ghost" size="sm" asChild><Link href="/tasks?view=today">전체 <ArrowRight /></Link></Button></CardHeader>
-          <CardContent className="px-5">{todayTasks.length ? <TaskList tasks={todayTasks} /> : <EmptyState icon={CheckCircle2} title="오늘 계획한 작업이 없습니다" description="Calendar에서 작업을 시간 블록으로 배치해 보세요." />}</CardContent>
-        </Card>
+        <TodayPlanner
+          tasks={todayTasks}
+          freeSlots={freeSlots}
+          busyMinutes={busyMinutes}
+          workMinutes={12 * 60}
+          today={todayKey}
+          tomorrow={tomorrowKey}
+          timeZone={user.timeZone}
+        />
 
         <div className="grid gap-4">
           <Card>
