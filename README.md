@@ -25,6 +25,17 @@ pnpm dev
 
 Google 자격증명 없이 UI를 확인할 때만 `.env.local`에서 `AUTH_DEV_BYPASS=true`와 `AUTH_DEV_EMAIL`을 설정합니다. 이 우회는 production에서 무시됩니다.
 
+## 운영 데이터로 로컬 DB 갱신
+
+`.env.production.local`의 운영 DB를 읽기 전용 원본으로 사용해 `.env.local`의 개발 DB를 갱신할 수 있습니다. 먼저 변경 예정 건수를 확인한 뒤 명시적으로 적용합니다.
+
+```bash
+pnpm db:clone:production
+pnpm db:clone:production -- --apply
+```
+
+복제는 운영 계정 한 명의 코어 데이터를 트랜잭션으로 교체하며, 운영 연동을 실수로 실행하지 않도록 Google OAuth 토큰, Calendar sync token·webhook·mutation queue, Push 구독·발송 이력, 백업 메타데이터는 복사하지 않습니다. 운영과 로컬이 같은 DB이거나 스키마가 다르면 실행을 중단합니다.
+
 ## 필수 환경 변수
 
 `DATABASE_URL`, `AUTH_SECRET`, `AUTH_URL`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `ALLOWED_GOOGLE_EMAIL`, `TOKEN_ENCRYPTION_KEY`, `APP_URL`을 Vercel 환경별로 설정합니다. 비밀값은 `.env.local` 또는 Vercel 환경변수에만 저장하며 `NEXT_PUBLIC_` 접두사를 사용하지 않습니다. 전체 목록은 `.env.example`을 참고하세요.
