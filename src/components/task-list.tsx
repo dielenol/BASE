@@ -5,6 +5,7 @@ import {
   CircleDashed,
   Folder,
   Loader2,
+  PanelRightOpen,
   RotateCcw,
   Trash2,
 } from "lucide-react";
@@ -61,6 +62,10 @@ export function TaskList({
     () => groupTasks(sortTasks(tasks, sortBy), groupBy),
     [groupBy, sortBy, tasks],
   );
+  const navigableTasks = groupedTasks.flatMap(([, items]) => items).filter((task) => !task.deletedAt);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const activeTaskIndex = navigableTasks.findIndex((task) => task.id === activeTaskId);
+  const activeTask = activeTaskIndex >= 0 ? navigableTasks[activeTaskIndex] : undefined;
   const selectableIds = tasks.filter((task) => !task.deletedAt).map((task) => task.id);
 
   function applyBulk() {
@@ -144,11 +149,23 @@ export function TaskList({
                       : current.filter((id) => id !== task.id),
                   )
                 }
+                onOpenDetail={() => setActiveTaskId(task.id)}
               />
             ))}
           </div>
         </section>
       ))}
+      {activeTask && (
+        <TaskDetailSheet
+          key={activeTask.id}
+          task={activeTask}
+          open
+          onOpenChange={(next) => { if (!next) setActiveTaskId(null); }}
+          previousTask={navigableTasks[activeTaskIndex - 1]}
+          nextTask={navigableTasks[activeTaskIndex + 1]}
+          onNavigate={(nextTask) => setActiveTaskId(nextTask.id)}
+        />
+      )}
     </div>
   );
 }
@@ -159,12 +176,14 @@ function TaskRow({
   selectable,
   selected,
   onSelectedChange,
+  onOpenDetail,
 }: {
   task: TaskSummary;
   compact: boolean;
   selectable: boolean;
   selected: boolean;
   onSelectedChange: (checked: boolean) => void;
+  onOpenDetail: () => void;
 }) {
   const router = useRouter();
   const [optimisticStatus, setOptimisticStatus] = useState(task.status);
@@ -227,7 +246,7 @@ function TaskRow({
         </div>
       </div>
       <div className="flex shrink-0 items-start">
-        {!task.deletedAt && <TaskDetailSheet task={task} />}
+        {!task.deletedAt && <Button variant="ghost" size="icon-sm" aria-label={`${task.title} 상세 열기`} onClick={onOpenDetail}><PanelRightOpen /></Button>}
         {!task.deletedAt ? (
           <Button size="icon-sm" variant="ghost" aria-label={`${task.title} 휴지통으로 이동`} onClick={() => remove()} className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"><Trash2 /></Button>
         ) : (

@@ -2,6 +2,8 @@
 
 import {
   CalendarClock,
+  ChevronDown,
+  ChevronUp,
   Loader2,
   PanelRightOpen,
   Plus,
@@ -45,11 +47,22 @@ const STATUS_LABELS: Record<TaskStatus, string> = {
 export function TaskDetailSheet({
   task,
   trigger,
+  open: controlledOpen,
+  onOpenChange,
+  previousTask,
+  nextTask,
+  onNavigate,
 }: {
   task: TaskSummary;
   trigger?: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  previousTask?: TaskSummary;
+  nextTask?: TaskSummary;
+  onNavigate?: (task: TaskSummary) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
   const [detail, setDetail] = useState<TaskDetail | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [areas, setAreas] = useState<AreaOption[]>([]);
@@ -60,6 +73,11 @@ export function TaskDetailSheet({
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [pending, startTransition] = useTransition();
   const router = useRouter();
+
+  function setOpen(next: boolean) {
+    if (controlledOpen === undefined) setInternalOpen(next);
+    onOpenChange?.(next);
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -87,6 +105,19 @@ export function TaskDetailSheet({
       active = false;
     };
   }, [open, task.id]);
+
+  useEffect(() => {
+    if (!open || !onNavigate) return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (!event.altKey) return;
+      const target = event.key === "ArrowUp" ? previousTask : event.key === "ArrowDown" ? nextTask : undefined;
+      if (!target) return;
+      event.preventDefault();
+      onNavigate?.(target);
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [nextTask, onNavigate, open, previousTask]);
 
   function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -151,24 +182,33 @@ export function TaskDetailSheet({
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
-        {trigger ?? (
+      {(trigger || controlledOpen === undefined) && (
+        <SheetTrigger asChild>
+          {trigger ?? (
           <Button variant="ghost" size="icon-sm" aria-label={`${task.title} 상세 열기`}>
             <PanelRightOpen />
           </Button>
-        )}
-      </SheetTrigger>
-      <SheetContent className="gap-0 data-[side=right]:w-full sm:data-[side=right]:max-w-xl">
-        <SheetHeader className="border-b pr-12">
+          )}
+        </SheetTrigger>
+      )}
+      <SheetContent className="gap-0 overflow-hidden data-[side=right]:w-full sm:data-[side=right]:max-w-xl">
+        <SheetHeader className="shrink-0 border-b pr-12">
           <SheetTitle>작업 상세</SheetTitle>
           <SheetDescription>프로젝트·상태·일정·태그·반복을 한곳에서 관리합니다.</SheetDescription>
+          {onNavigate && (
+            <div className="flex items-center gap-2 pt-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => previousTask && onNavigate(previousTask)} disabled={!previousTask} aria-label="이전 작업"><ChevronUp />이전</Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => nextTask && onNavigate(nextTask)} disabled={!nextTask} aria-label="다음 작업"><ChevronDown />다음</Button>
+              <span className="text-[11px] text-muted-foreground">⌥↑ / ⌥↓</span>
+            </div>
+          )}
         </SheetHeader>
         {!detail ? (
           <div className="grid flex-1 place-items-center">
             <Loader2 className="size-5 animate-spin text-muted-foreground" />
           </div>
         ) : (
-          <form key={`${detail.id}-${String(detail.completedAt)}`} onSubmit={save} className="flex min-h-0 flex-1 flex-col">
+          <form key={`${detail.id}-${String(detail.completedAt)}`} onSubmit={save} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="flex-1 space-y-5 overflow-y-auto p-4">
               <Field label="제목" id={`task-title-${detail.id}`}>
                 <Input id={`task-title-${detail.id}`} name="title" required maxLength={240} defaultValue={detail.title} />
@@ -219,7 +259,7 @@ export function TaskDetailSheet({
               </div>
               <SeriesEditor detail={detail} pending={pending} startTransition={startTransition} />
             </div>
-            <SheetFooter className="border-t sm:flex-row sm:justify-end">
+            <SheetFooter className="shrink-0 border-t sm:flex-row sm:justify-end">
               <Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : <Save />}저장</Button>
             </SheetFooter>
           </form>
@@ -305,7 +345,8 @@ function SeriesEditor({
 }
 
 function OptionSelect({ name, label, defaultValue, options }: { name: string; label: string; defaultValue: string | null; options: Array<{ id: string; name: string }> }) {
-  return <div className="space-y-2"><Label>{label}</Label><Select name={name} defaultValue={defaultValue ?? "none"}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">없음</SelectItem>{options.map((option) => <SelectItem key={option.id} value={option.id}>{option.name}</SelectItem>)}</SelectContent></Select></div>;
+  const id = `task-${name}`;
+  return <div className="space-y-2"><Label htmlFor={id}>{label}</Label><Select name={name} defaultValue={defaultValue ?? "none"}><SelectTrigger id={id} className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">없음</SelectItem>{options.map((option) => <SelectItem key={option.id} value={option.id}>{option.name}</SelectItem>)}</SelectContent></Select></div>;
 }
 
 function Field({ label, id, children }: { label: string; id: string; children: ReactNode }) {
