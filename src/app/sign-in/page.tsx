@@ -55,9 +55,6 @@ export default function SignInPage() {
               <Button type="submit" size="lg" className="w-full">Google로 계속</Button>
             </form>
           )}
-          <p className="mt-5 text-center text-[11px] leading-5 text-muted-foreground">
-            TimeTree 연동이나 비공식 API는 사용하지 않습니다.
-          </p>
         </div>
       </section>
     </main>
