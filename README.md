@@ -21,11 +21,13 @@ pnpm db:seed
 pnpm dev
 ```
 
+로컬 앱은 다른 프로젝트와 겹치지 않도록 `http://127.0.0.1:43117`에서 실행합니다. E2E 서버는 별도 포트 `43118`을 사용합니다.
+
 Google 자격증명 없이 UI를 확인할 때만 `.env.local`에서 `AUTH_DEV_BYPASS=true`와 `AUTH_DEV_EMAIL`을 설정합니다. 이 우회는 production에서 무시됩니다.
 
 ## 필수 환경 변수
 
-`DATABASE_URL`, `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `ALLOWED_GOOGLE_EMAIL`, `TOKEN_ENCRYPTION_KEY`, `APP_URL`을 Vercel 환경별로 설정합니다. 비밀값은 `.env.local` 또는 Vercel 환경변수에만 저장하며 `NEXT_PUBLIC_` 접두사를 사용하지 않습니다. 전체 목록은 `.env.example`을 참고하세요.
+`DATABASE_URL`, `AUTH_SECRET`, `AUTH_URL`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `ALLOWED_GOOGLE_EMAIL`, `TOKEN_ENCRYPTION_KEY`, `APP_URL`을 Vercel 환경별로 설정합니다. 비밀값은 `.env.local` 또는 Vercel 환경변수에만 저장하며 `NEXT_PUBLIC_` 접두사를 사용하지 않습니다. 전체 목록은 `.env.example`을 참고하세요.
 
 ## Google Calendar 준비
 

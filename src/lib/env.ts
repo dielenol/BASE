@@ -9,7 +9,7 @@ const serverEnvSchema = z.object({
   AUTH_GOOGLE_SECRET: z.string().optional(),
   ALLOWED_GOOGLE_EMAIL: z.string().email().optional(),
   TOKEN_ENCRYPTION_KEY: z.string().optional(),
-  APP_URL: z.string().url().default("http://localhost:3000"),
+  APP_URL: z.string().url().default("http://127.0.0.1:43117"),
   APP_TIME_ZONE: z.string().default("Asia/Seoul"),
   AUTH_DEV_BYPASS: z.enum(["true", "false"]).default("false"),
   AUTH_DEV_EMAIL: z.string().email().default("owner@example.com"),

@@ -8,7 +8,7 @@ if (!process.env.CI && !isDedicatedTestDatabase(testDatabaseUrl)) {
 }
 if (testDatabaseUrl) process.env.DATABASE_URL = testDatabaseUrl;
 
-const port = Number(process.env.E2E_PORT ?? 3100);
+const port = Number(process.env.E2E_PORT ?? 43118);
 const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
