@@ -23,6 +23,61 @@ export type EntryRepeat = "none" | "monthly" | "daily";
 export type EntrySource = "manual" | "hyundai-card" | "kb-bank";
 export type EntryPaymentMethod = "cash" | "bank-account" | "credit-card";
 export type EntryAggregationStatus = "included" | "excluded" | "review";
+export type ClassificationRuleTarget = "all" | "title" | "account" | "memo";
+export type ClassificationRuleKind = "all" | EntryKind;
+export type LoanKind = "amortized" | "credit-line";
+
+export const PAYMENT_METHODS = ["cash", "bank-account", "credit-card"] as const;
+export const PAYMENT_METHOD_LABELS: Record<EntryPaymentMethod, string> = {
+  cash: "현금",
+  "bank-account": "계좌",
+  "credit-card": "신용카드",
+};
+export const AGGREGATION_STATUS_LABELS: Record<EntryAggregationStatus, string> = {
+  included: "집계포함",
+  excluded: "집계제외",
+  review: "검토필요",
+};
+export const CLASSIFICATION_RULE_TARGETS = ["all", "title", "account", "memo"] as const;
+export const CLASSIFICATION_RULE_TARGET_LABELS: Record<ClassificationRuleTarget, string> = {
+  all: "전체",
+  title: "항목명",
+  account: "계좌/수단",
+  memo: "메모",
+};
+export const CLASSIFICATION_RULE_KINDS = ["all", "income", "expense"] as const;
+export const CLASSIFICATION_RULE_KIND_LABELS: Record<ClassificationRuleKind, string> = {
+  all: "전체",
+  income: "수입",
+  expense: "지출",
+};
+
+export type CardInstallment = {
+  totalAmount: number;
+  totalMonths: number;
+};
+
+export type LoanDetails = {
+  loanKind?: LoanKind;
+  principalAmount: number;
+  annualInterestRate: number;
+  totalPaymentMonths?: number;
+  monthlyPaymentAmount: number;
+  paymentDay?: number;
+  paidPaymentCount?: number;
+  paidPrincipalAmount?: number;
+};
+
+export type ClassificationRule = {
+  id: string;
+  keyword: string;
+  target: ClassificationRuleTarget;
+  kind: ClassificationRuleKind;
+  category: Category;
+  aggregationStatus: EntryAggregationStatus;
+  paymentMethod?: EntryPaymentMethod;
+  createdAt: string;
+};
 
 export type LedgerEntry = {
   id: string;
@@ -44,17 +99,19 @@ export type LedgerEntry = {
   sourceKey?: string | null;
   sourceFileName?: string | null;
   syncedAt?: Date | null;
-  installment?: { totalAmount: number; totalMonths: number } | null;
-  loan?: {
-    loanKind?: "amortized" | "credit-line";
-    principalAmount: number;
-    annualInterestRate: number;
-    totalPaymentMonths?: number;
-    monthlyPaymentAmount: number;
-    paymentDay?: number;
-    paidPaymentCount?: number;
-    paidPrincipalAmount?: number;
-  } | null;
+  installment?: CardInstallment | null;
+  loan?: LoanDetails | null;
+};
+
+export type CardSyncRecord = {
+  id: string;
+  source: Exclude<EntrySource, "manual">;
+  syncedAt: Date | string;
+  fileName: string;
+  statementName: string;
+  importedCount: number;
+  skippedCount: number;
+  latestApprovedDate?: string | null;
 };
 
 export type LedgerOccurrence = LedgerEntry & {
@@ -68,8 +125,58 @@ export type LedgerState = {
   budgets: Record<Category, number>;
   budgetExcludedCategories: Category[];
   cashReserve: number;
-  cardSyncs: Array<Record<string, unknown>>;
-  classificationRules: Array<Record<string, unknown>>;
+  cardSyncs: CardSyncRecord[];
+  classificationRules: ClassificationRule[];
+};
+
+export type CategorySummary = {
+  category: Category;
+  amount: number;
+  budget: number;
+  isBudgetExcluded: boolean;
+  ratio: number;
+  remaining: number;
+};
+
+export type MonthTrend = {
+  monthKey: string;
+  income: number;
+  expense: number;
+  cashFlow: number;
+};
+
+export type LedgerAnalytics = {
+  selectedMonth: string;
+  monthlyOccurrences: LedgerOccurrence[];
+  periodOccurrences: LedgerOccurrence[];
+  monthlyIncome: number;
+  monthlyExpense: number;
+  monthlyCashFlow: number;
+  fixedIncome: number;
+  fixedExpense: number;
+  variableIncome: number;
+  variableExpense: number;
+  freeCashAfterFixed: number;
+  projectedReserve: number;
+  savingsRate: number;
+  dailyBurn: number;
+  runwayDays: number | null;
+  periodIncome: number;
+  periodExpense: number;
+  periodCashFlow: number;
+  categoryMonthly: CategorySummary[];
+  categoryPeriod: CategorySummary[];
+  trend: MonthTrend[];
+};
+
+export type InstallmentProgress = {
+  totalAmount: number;
+  totalMonths: number;
+  paidMonths: number;
+  remainingMonths: number;
+  paidAmount: number;
+  remainingAmount: number;
+  currentAmount: number;
 };
 
 export const DEFAULT_BUDGETS = Object.fromEntries(
@@ -86,7 +193,45 @@ export const EMPTY_LEDGER_STATE: LedgerState = {
 };
 
 export function formatCurrency(amount: number) {
-  return new Intl.NumberFormat("ko-KR", { style: "currency", currency: "KRW" }).format(amount);
+  return new Intl.NumberFormat("ko-KR", {
+    style: "currency",
+    currency: "KRW",
+    maximumFractionDigits: 0,
+  }).format(Math.round(amount));
+}
+
+export function normalizePaymentMethod(value: unknown): EntryPaymentMethod | undefined {
+  return typeof value === "string" && PAYMENT_METHODS.includes(value as EntryPaymentMethod)
+    ? (value as EntryPaymentMethod)
+    : undefined;
+}
+
+export function normalizeAggregationStatus(
+  value: unknown,
+): EntryAggregationStatus | undefined {
+  return value === "included" || value === "excluded" || value === "review"
+    ? value
+    : undefined;
+}
+
+export function getEntryPaymentMethod(
+  entry: Pick<LedgerEntry, "account" | "source"> & { paymentMethod?: unknown },
+): EntryPaymentMethod {
+  const explicitMethod = normalizePaymentMethod(entry.paymentMethod);
+  if (explicitMethod) return explicitMethod;
+  if (entry.source === "hyundai-card") return "credit-card";
+  if (entry.source === "kb-bank") return "bank-account";
+
+  const account = entry.account.toLowerCase();
+  if (/계좌|통장|자동이체|체크|kb|국민/.test(account)) return "bank-account";
+  if (/신용|카드/.test(account)) return "credit-card";
+  return "cash";
+}
+
+export function getEntryAggregationStatus(
+  entry: Pick<LedgerEntry, "source"> & { aggregationStatus?: unknown },
+): EntryAggregationStatus {
+  return normalizeAggregationStatus(entry.aggregationStatus) ?? "included";
 }
 
 export function getAccountingMonthKey(date: Date | string = new Date()) {
@@ -100,12 +245,25 @@ export function getCurrentMonthKey(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
+export function toMonthKey(date: string) {
+  return date.slice(0, 7);
+}
+
+export function monthLabel(monthKey: string) {
+  const [year, month] = monthKey.split("-");
+  return `${year}.${month}`;
+}
+
 export function getMonthStart(monthKey: string) {
   return `${addMonths(monthKey, -1)}-14`;
 }
 
 export function getMonthEnd(monthKey: string) {
   return `${monthKey}-13`;
+}
+
+export function monthPeriodLabel(monthKey: string) {
+  return `${getMonthStart(monthKey)} ~ ${getMonthEnd(monthKey)}`;
 }
 
 export function addMonths(monthKey: string, amount: number) {
@@ -119,12 +277,61 @@ export function getOccurrences(entries: LedgerEntry[], startDate: string, endDat
     .sort((a, b) => b.occurrenceDate.localeCompare(a.occurrenceDate));
 }
 
+export function createEntryId() {
+  return `entry-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function createClassificationRuleId() {
+  return `rule-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function applyClassificationRulesToEntries(
+  entries: LedgerEntry[],
+  rules: readonly ClassificationRule[],
+) {
+  return rules.length === 0
+    ? entries
+    : entries.map((entry) => applyClassificationRulesToEntry(entry, rules));
+}
+
+export function applyClassificationRulesToEntry(
+  entry: LedgerEntry,
+  rules: readonly ClassificationRule[],
+): LedgerEntry {
+  const matchingRule = rules.find((rule) => entryMatchesClassificationRule(entry, rule));
+  if (!matchingRule) return entry;
+
+  return {
+    ...entry,
+    category: matchingRule.category,
+    aggregationStatus: matchingRule.aggregationStatus,
+    ...(matchingRule.paymentMethod ? { paymentMethod: matchingRule.paymentMethod } : {}),
+  };
+}
+
+export function entryMatchesClassificationRule(
+  entry: LedgerEntry,
+  rule: ClassificationRule,
+) {
+  const keyword = normalizeClassificationText(rule.keyword);
+  if (!keyword || (rule.kind !== "all" && entry.kind !== rule.kind)) return false;
+  return getClassificationTargetText(entry, rule.target).includes(keyword);
+}
+
+export function normalizeClassificationRules(value: unknown): ClassificationRule[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((rule) => {
+    const normalized = normalizeClassificationRule(rule);
+    return normalized ? [normalized] : [];
+  });
+}
+
 export function buildLedgerAnalytics(
   state: LedgerState,
   selectedMonth: string,
   periodStart = getMonthStart(selectedMonth),
   periodEnd = getMonthEnd(selectedMonth),
-) {
+): LedgerAnalytics {
   const monthlyStart = getMonthStart(selectedMonth);
   const monthlyEnd = getMonthEnd(selectedMonth);
   const normalizedPeriodStart = periodStart <= periodEnd ? periodStart : periodEnd;
@@ -135,7 +342,22 @@ export function buildLedgerAnalytics(
   const monthlyExpense = sumByKind(monthlyOccurrences, "expense");
   const fixedIncome = sumMatching(monthlyOccurrences, "income", "fixed");
   const fixedExpense = sumMatching(monthlyOccurrences, "expense", "fixed");
+  const variableIncome = sumMatching(monthlyOccurrences, "income", "variable");
+  const variableExpense = sumMatching(monthlyOccurrences, "expense", "variable");
   const monthlyCashFlow = monthlyIncome - monthlyExpense;
+  const dailyBurn = monthlyExpense / getInclusiveDayCount(monthlyStart, monthlyEnd);
+  const trend = Array.from({ length: 6 }, (_, index) => {
+    const monthKey = addMonths(selectedMonth, index - 5);
+    const occurrences = getOccurrences(
+      state.entries,
+      getMonthStart(monthKey),
+      getMonthEnd(monthKey),
+    );
+    const income = sumByKind(occurrences, "income");
+    const expense = sumByKind(occurrences, "expense");
+    return { monthKey, income, expense, cashFlow: income - expense };
+  });
+
   return {
     selectedMonth,
     monthlyOccurrences,
@@ -145,18 +367,54 @@ export function buildLedgerAnalytics(
     monthlyCashFlow,
     fixedIncome,
     fixedExpense,
-    variableIncome: sumMatching(monthlyOccurrences, "income", "variable"),
-    variableExpense: sumMatching(monthlyOccurrences, "expense", "variable"),
+    variableIncome,
+    variableExpense,
     freeCashAfterFixed: monthlyIncome - fixedExpense,
     projectedReserve: state.cashReserve + monthlyCashFlow,
     savingsRate: monthlyIncome > 0 ? monthlyCashFlow / monthlyIncome : 0,
+    dailyBurn,
+    runwayDays: dailyBurn > 0 ? state.cashReserve / dailyBurn : null,
     periodIncome: sumByKind(periodOccurrences, "income"),
     periodExpense: sumByKind(periodOccurrences, "expense"),
+    periodCashFlow:
+      sumByKind(periodOccurrences, "income") - sumByKind(periodOccurrences, "expense"),
     categoryMonthly: summarizeCategories(
       monthlyOccurrences,
       state.budgets,
       state.budgetExcludedCategories,
     ),
+    categoryPeriod: summarizeCategories(
+      periodOccurrences,
+      state.budgets,
+      state.budgetExcludedCategories,
+    ),
+    trend,
+  };
+}
+
+export function getInstallmentProgress(
+  entry: LedgerEntry,
+  selectedMonth: string,
+): InstallmentProgress | null {
+  if (!entry.installment) return null;
+  const totalAmount = Math.max(0, Math.round(entry.installment.totalAmount));
+  const totalMonths = Math.max(1, Math.round(entry.installment.totalMonths));
+  if (totalAmount <= 0 || totalMonths <= 1) return null;
+
+  const firstMonth = getAccountingMonthKey(entry.date);
+  const paidMonths = clamp(getMonthDistance(firstMonth, selectedMonth) + 1, 0, totalMonths);
+  const paidAmount = getInstallmentPaidAmount(totalAmount, totalMonths, paidMonths);
+  const currentAmount =
+    paidMonths > 0 ? getInstallmentMonthAmount(totalAmount, totalMonths, paidMonths) : 0;
+
+  return {
+    totalAmount,
+    totalMonths,
+    paidMonths,
+    remainingMonths: totalMonths - paidMonths,
+    paidAmount,
+    remainingAmount: totalAmount - paidAmount,
+    currentAmount,
   };
 }
 
@@ -234,7 +492,7 @@ function expandEntry(entry: LedgerEntry, startDate: string, endDate: string): Le
   for (let month = firstMonth; month <= lastMonth; month = addMonths(month, 1)) {
     const day = entry.occurrenceDay ?? Number(entry.date.slice(8, 10));
     const [year, monthNumber] = parseMonthKey(month);
-    const adjusted = Math.min(day, new Date(year, monthNumber, 0).getDate());
+    const adjusted = Math.max(1, Math.min(day, new Date(year, monthNumber, 0).getDate()));
     const date = `${month}-${String(adjusted).padStart(2, "0")}`;
     if (date >= entry.date && date <= (entry.endDate ?? endDate) && between(date, startDate, endDate)) {
       occurrences.push(toOccurrence(entry, date));
@@ -318,4 +576,98 @@ function max(left: string, right: string) {
 
 function min(left: string, right: string) {
   return left < right ? left : right;
+}
+
+function getInclusiveDayCount(startDate: string, endDate: string) {
+  const start = dateKeyToDate(startDate);
+  const end = dateKeyToDate(endDate);
+  const millisecondsPerDay = 24 * 60 * 60 * 1000;
+  return Math.max(1, Math.round((end.getTime() - start.getTime()) / millisecondsPerDay) + 1);
+}
+
+function getMonthDistance(startMonth: string, endMonth: string) {
+  const [startYear, start] = parseMonthKey(startMonth);
+  const [endYear, end] = parseMonthKey(endMonth);
+  return (endYear - startYear) * 12 + (end - start);
+}
+
+function getInstallmentPaidAmount(
+  totalAmount: number,
+  totalMonths: number,
+  paidMonths: number,
+) {
+  const baseAmount = Math.floor(totalAmount / totalMonths);
+  const remainder = totalAmount % totalMonths;
+  return baseAmount * paidMonths + Math.min(remainder, paidMonths);
+}
+
+function getInstallmentMonthAmount(
+  totalAmount: number,
+  totalMonths: number,
+  installmentMonth: number,
+) {
+  const baseAmount = Math.floor(totalAmount / totalMonths);
+  const remainder = totalAmount % totalMonths;
+  return baseAmount + (installmentMonth <= remainder ? 1 : 0);
+}
+
+function clamp(value: number, minimum: number, maximum: number) {
+  return Math.min(maximum, Math.max(minimum, value));
+}
+
+function getClassificationTargetText(
+  entry: LedgerEntry,
+  target: ClassificationRuleTarget,
+) {
+  return normalizeClassificationText(
+    {
+      all: `${entry.title} ${entry.account} ${entry.memo ?? ""}`,
+      title: entry.title,
+      account: entry.account,
+      memo: entry.memo ?? "",
+    }[target],
+  );
+}
+
+function normalizeClassificationText(value: string) {
+  return value.trim().toLowerCase().replace(/\s+/g, "");
+}
+
+function normalizeClassificationRule(value: unknown): ClassificationRule | null {
+  if (!value || typeof value !== "object") return null;
+  const rule = value as Partial<ClassificationRule>;
+  const keyword = typeof rule.keyword === "string" ? rule.keyword.trim() : "";
+  if (!keyword) return null;
+
+  const target = CLASSIFICATION_RULE_TARGETS.includes(
+    rule.target as ClassificationRuleTarget,
+  )
+    ? (rule.target as ClassificationRuleTarget)
+    : "all";
+  const kind = CLASSIFICATION_RULE_KINDS.includes(rule.kind as ClassificationRuleKind)
+    ? (rule.kind as ClassificationRuleKind)
+    : "all";
+  const category = CATEGORIES.includes(rule.category as Category)
+    ? (rule.category as Category)
+    : "기타";
+  const aggregationStatus = normalizeAggregationStatus(rule.aggregationStatus) ?? "included";
+  const paymentMethod = normalizePaymentMethod(rule.paymentMethod);
+  const createdAt =
+    typeof rule.createdAt === "string" && rule.createdAt.trim()
+      ? rule.createdAt
+      : new Date().toISOString();
+
+  return {
+    id:
+      typeof rule.id === "string" && rule.id.trim()
+        ? rule.id
+        : createClassificationRuleId(),
+    keyword,
+    target,
+    kind,
+    category,
+    aggregationStatus,
+    ...(paymentMethod ? { paymentMethod } : {}),
+    createdAt,
+  };
 }

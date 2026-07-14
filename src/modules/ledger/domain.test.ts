@@ -1,11 +1,26 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  applyClassificationRulesToEntries,
+  applyClassificationRulesToEntry,
   buildLedgerAnalytics,
   buildLoanSummary,
+  createClassificationRuleId,
+  createEntryId,
   EMPTY_LEDGER_STATE,
+  entryMatchesClassificationRule,
+  formatCurrency,
   getAccountingMonthKey,
+  getEntryAggregationStatus,
+  getEntryPaymentMethod,
+  getInstallmentProgress,
   getOccurrences,
+  monthLabel,
+  monthPeriodLabel,
+  normalizeAggregationStatus,
+  normalizeClassificationRules,
+  normalizePaymentMethod,
+  toMonthKey,
   type LedgerEntry,
 } from "@/modules/ledger/domain";
 
@@ -25,6 +40,36 @@ const expense: LedgerEntry = {
 };
 
 describe("ledger domain", () => {
+  it("normalizes display helpers and imported payment metadata", () => {
+    expect(formatCurrency(1_234.6)).toContain("1,235");
+    expect(normalizePaymentMethod("credit-card")).toBe("credit-card");
+    expect(normalizePaymentMethod("wire")).toBeUndefined();
+    expect(normalizePaymentMethod(null)).toBeUndefined();
+    expect(normalizeAggregationStatus("review")).toBe("review");
+    expect(normalizeAggregationStatus("pending")).toBeUndefined();
+
+    expect(getEntryPaymentMethod({ account: "직접 입력", paymentMethod: "cash" })).toBe("cash");
+    expect(getEntryPaymentMethod({ account: "현대", source: "hyundai-card" })).toBe(
+      "credit-card",
+    );
+    expect(getEntryPaymentMethod({ account: "KB", source: "kb-bank" })).toBe("bank-account");
+    expect(getEntryPaymentMethod({ account: "급여 통장" })).toBe("bank-account");
+    expect(getEntryPaymentMethod({ account: "신용 카드" })).toBe("credit-card");
+    expect(getEntryPaymentMethod({ account: "용돈" })).toBe("cash");
+    expect(getEntryAggregationStatus({ source: "manual", aggregationStatus: "excluded" })).toBe(
+      "excluded",
+    );
+    expect(getEntryAggregationStatus({ source: "manual" })).toBe("included");
+  });
+
+  it("formats accounting month labels and generates namespaced identifiers", () => {
+    expect(toMonthKey("2026-07-14")).toBe("2026-07");
+    expect(monthLabel("2026-07")).toBe("2026.07");
+    expect(monthPeriodLabel("2026-07")).toBe("2026-06-14 ~ 2026-07-13");
+    expect(createEntryId()).toMatch(/^entry-/);
+    expect(createClassificationRuleId()).toMatch(/^rule-/);
+  });
+
   it("rolls the accounting month on the 14th", () => {
     expect(getAccountingMonthKey("2026-07-13")).toBe("2026-07");
     expect(getAccountingMonthKey("2026-07-14")).toBe("2026-08");
@@ -34,6 +79,10 @@ describe("ledger domain", () => {
     expect(getOccurrences([expense], "2026-02-01", "2026-02-28")[0].occurrenceDate).toBe(
       "2026-02-28",
     );
+    expect(
+      getOccurrences([{ ...expense, occurrenceDay: 0 }], "2026-02-01", "2026-02-28")[0]
+        .occurrenceDate,
+    ).toBe("2026-02-01");
   });
 
   it("expands one-off and bounded daily entries", () => {
@@ -58,6 +107,176 @@ describe("ledger domain", () => {
       "2026-03",
     );
     expect(analytics.monthlyExpense).toBe(100_000);
+    expect(analytics.periodCashFlow).toBe(-100_000);
+    expect(analytics.trend).toHaveLength(6);
+    expect(analytics.dailyBurn).toBeGreaterThan(0);
+  });
+
+  it("calculates income, budgets, reverse periods, and an empty runway", () => {
+    const income: LedgerEntry = {
+      ...expense,
+      id: "income",
+      title: "급여",
+      amount: 300_000,
+      kind: "income",
+      cadence: "variable",
+      category: "기타",
+    };
+    const state = {
+      ...EMPTY_LEDGER_STATE,
+      entries: [income],
+      budgets: { ...EMPTY_LEDGER_STATE.budgets, 기타: 200_000 },
+      budgetExcludedCategories: ["대출" as const],
+      cashReserve: 500_000,
+    };
+    const analytics = buildLedgerAnalytics(state, "2026-03", "2026-03-13", "2026-02-14");
+
+    expect(analytics).toMatchObject({
+      monthlyIncome: 300_000,
+      monthlyExpense: 0,
+      variableIncome: 300_000,
+      savingsRate: 1,
+      dailyBurn: 0,
+      runwayDays: null,
+      periodIncome: 300_000,
+    });
+    expect(analytics.categoryMonthly.find((item) => item.category === "기타")).toMatchObject({
+      budget: 200_000,
+      ratio: 0,
+      remaining: 200_000,
+    });
+    expect(analytics.categoryMonthly.find((item) => item.category === "대출")).toMatchObject({
+      isBudgetExcluded: true,
+      remaining: 0,
+    });
+  });
+
+  it("applies the first matching classification rule", () => {
+    expect(
+      applyClassificationRulesToEntry(
+        { ...expense, title: "정기 넷플릭스" },
+        [
+          {
+            id: "rule-1",
+            keyword: "넷플릭스",
+            target: "title",
+            kind: "expense",
+            category: "개인 문화비",
+            aggregationStatus: "included",
+            paymentMethod: "credit-card",
+            createdAt: "2026-07-14T00:00:00.000Z",
+          },
+        ],
+      ),
+    ).toMatchObject({ category: "개인 문화비", paymentMethod: "credit-card" });
+  });
+
+  it("matches classification targets, kind constraints, and default normalization", () => {
+    const rule = {
+      id: "rule-1",
+      keyword: " 자동 이체 ",
+      target: "memo" as const,
+      kind: "expense" as const,
+      category: "보험" as const,
+      aggregationStatus: "excluded" as const,
+      createdAt: "2026-07-14T00:00:00.000Z",
+    };
+    const entry = { ...expense, memo: "보험 자동이체" };
+
+    expect(entryMatchesClassificationRule(entry, rule)).toBe(true);
+    expect(entryMatchesClassificationRule({ ...entry, kind: "income" }, rule)).toBe(false);
+    expect(entryMatchesClassificationRule(entry, { ...rule, keyword: " " })).toBe(false);
+    expect(
+      entryMatchesClassificationRule(entry, { ...rule, target: "account", keyword: "계좌" }),
+    ).toBe(true);
+    expect(
+      entryMatchesClassificationRule(entry, { ...rule, target: "all", keyword: "고정지출" }),
+    ).toBe(true);
+    expect(applyClassificationRulesToEntry(entry, [{ ...rule, keyword: "없음" }])).toBe(entry);
+    expect(applyClassificationRulesToEntries([entry], [])).toEqual([entry]);
+    expect(applyClassificationRulesToEntries([entry], [rule])[0]).toMatchObject({
+      category: "보험",
+      aggregationStatus: "excluded",
+    });
+
+    expect(normalizeClassificationRules(null)).toEqual([]);
+    expect(normalizeClassificationRules([null, "rule", { keyword: " " }])).toEqual([]);
+    const [normalized] = normalizeClassificationRules([
+      {
+        keyword: "  카페  ",
+        target: "invalid",
+        kind: "invalid",
+        category: "invalid",
+        aggregationStatus: "invalid",
+        paymentMethod: "invalid",
+      },
+    ]);
+    expect(normalized).toMatchObject({
+      keyword: "카페",
+      target: "all",
+      kind: "all",
+      category: "기타",
+      aggregationStatus: "included",
+    });
+    expect(normalized.id).toMatch(/^rule-/);
+    expect(normalized.paymentMethod).toBeUndefined();
+    expect(normalized.createdAt).toEqual(expect.any(String));
+
+    expect(
+      normalizeClassificationRules([
+        {
+          id: "kept",
+          keyword: "급여",
+          target: "title",
+          kind: "income",
+          category: "기타",
+          aggregationStatus: "review",
+          paymentMethod: "bank-account",
+          createdAt: "2026-07-01T00:00:00.000Z",
+        },
+      ])[0],
+    ).toEqual({
+      id: "kept",
+      keyword: "급여",
+      target: "title",
+      kind: "income",
+      category: "기타",
+      aggregationStatus: "review",
+      paymentMethod: "bank-account",
+      createdAt: "2026-07-01T00:00:00.000Z",
+    });
+  });
+
+  it("rejects missing and invalid installment metadata", () => {
+    expect(getInstallmentProgress(expense, "2026-03")).toBeNull();
+    expect(
+      getInstallmentProgress(
+        { ...expense, installment: { totalAmount: 0, totalMonths: 1 } },
+        "2026-03",
+      ),
+    ).toBeNull();
+    expect(
+      getInstallmentProgress(
+        { ...expense, installment: { totalAmount: 90_000, totalMonths: 3 } },
+        "2025-12",
+      ),
+    ).toMatchObject({ paidMonths: 0, currentAmount: 0 });
+  });
+
+  it("distributes installment remainders without losing one won", () => {
+    const progress = getInstallmentProgress(
+      {
+        ...expense,
+        date: "2026-01-14",
+        installment: { totalAmount: 100_001, totalMonths: 3 },
+      },
+      "2026-03",
+    );
+    expect(progress).toMatchObject({
+      paidMonths: 2,
+      paidAmount: 66_668,
+      remainingAmount: 33_333,
+    });
   });
 
   it("matches the legacy amortized-loan progress rule", () => {
@@ -96,5 +315,25 @@ describe("ledger domain", () => {
       "2026-03-14",
     );
     expect(summary).toMatchObject({ paidMonths: null, remainingPrincipal: 750_000, repaymentRate: 0.25 });
+  });
+
+  it("handles missing loans and amortized payments before their first due date", () => {
+    expect(buildLoanSummary(expense, "2026-03-14")).toBeNull();
+    expect(
+      buildLoanSummary(
+        {
+          ...expense,
+          date: "2026-03-31",
+          loan: {
+            principalAmount: 0,
+            annualInterestRate: 5,
+            totalPaymentMonths: 12,
+            monthlyPaymentAmount: 10_000,
+            paymentDay: 31,
+          },
+        },
+        "2026-03-01",
+      ),
+    ).toMatchObject({ paidMonths: 0, repaymentRate: 0 });
   });
 });

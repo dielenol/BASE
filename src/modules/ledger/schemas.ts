@@ -1,7 +1,23 @@
 import { z } from "zod";
 
 import { dateKeySchema } from "@/lib/validation";
-import { CATEGORIES } from "@/modules/ledger/domain";
+import {
+  CATEGORIES,
+  CLASSIFICATION_RULE_KINDS,
+  CLASSIFICATION_RULE_TARGETS,
+  PAYMENT_METHODS,
+} from "@/modules/ledger/domain";
+
+export const classificationRuleSchema = z.object({
+  id: z.string().trim().min(1).max(200),
+  keyword: z.string().trim().min(1).max(200),
+  target: z.enum(CLASSIFICATION_RULE_TARGETS),
+  kind: z.enum(CLASSIFICATION_RULE_KINDS),
+  category: z.enum(CATEGORIES),
+  aggregationStatus: z.enum(["included", "excluded", "review"]),
+  paymentMethod: z.enum(PAYMENT_METHODS).optional(),
+  createdAt: z.iso.datetime(),
+});
 
 export const ledgerEntrySchema = z.object({
   id: z.string().trim().min(1).max(200).optional(),
@@ -17,7 +33,7 @@ export const ledgerEntrySchema = z.object({
   account: z.string().trim().min(1).max(200),
   memo: z.string().trim().max(2_000).optional().nullable(),
   settled: z.boolean().default(false),
-  paymentMethod: z.enum(["cash", "bank-account", "credit-card"]).optional().nullable(),
+  paymentMethod: z.enum(PAYMENT_METHODS).optional().nullable(),
   aggregationStatus: z.enum(["included", "excluded", "review"]).default("included"),
   source: z.enum(["manual", "hyundai-card", "kb-bank"]).default("manual"),
   sourceKey: z.string().max(500).optional().nullable(),
@@ -45,7 +61,16 @@ export const ledgerSettingsSchema = z.object({
   cashReserve: z.number().int().nonnegative(),
   budgets: z.record(z.enum(CATEGORIES), z.number().int().nonnegative()),
   budgetExcludedCategories: z.array(z.enum(CATEGORIES)),
-  classificationRules: z.array(z.record(z.string(), z.unknown())).max(500),
+  classificationRules: z.array(classificationRuleSchema).max(500),
+});
+
+export const ledgerBulkUpdateSchema = z.object({
+  ids: z.array(z.string().trim().min(1).max(200)).min(1).max(500),
+  patch: z.object({
+    category: z.enum(CATEGORIES).optional(),
+    aggregationStatus: z.enum(["included", "excluded", "review"]).optional(),
+    paymentMethod: z.enum(PAYMENT_METHODS).optional().nullable(),
+  }).refine((value) => Object.keys(value).length > 0, "변경할 값을 선택해주세요."),
 });
 
 export const availableItemSchema = z.object({

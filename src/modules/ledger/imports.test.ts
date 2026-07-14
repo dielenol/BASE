@@ -1,0 +1,67 @@
+import * as XLSX from "xlsx";
+import { describe, expect, it } from "vitest";
+
+import { parseHyundaiCardStatement } from "@/modules/ledger/hyundai-card";
+import { parseKbBankStatement } from "@/modules/ledger/kb-bank";
+
+describe("ledger statement parsers", () => {
+  it("parses Hyundai Card HTML, skips canceled rows, and keeps installment data", () => {
+    const html = `
+      <table>
+        <tr><td>2026년 7월 이용내역</td></tr>
+        <tr>
+          <th>승인일</th><th>승인시각</th><th>카드종류</th><th>가맹점명</th>
+          <th>승인금액</th><th>이용구분</th><th>할부개월</th><th>승인번호</th>
+          <th>취소일</th><th>승인구분</th>
+        </tr>
+        <tr>
+          <td>2026.07.14</td><td>12:30</td><td>M Edition</td><td>동네 카페</td>
+          <td>120,000</td><td>할부</td><td>3</td><td>001234</td><td>-</td><td>승인</td>
+        </tr>
+        <tr>
+          <td>2026.07.13</td><td>09:10</td><td>M Edition</td><td>취소 상점</td>
+          <td>10,000</td><td>일시불</td><td>0</td><td>009999</td><td>2026.07.14</td><td>취소</td>
+        </tr>
+      </table>`;
+
+    const parsed = parseHyundaiCardStatement(Buffer.from(html), "hyundai.xls");
+    expect(parsed.entries).toHaveLength(1);
+    expect(parsed.entries[0]).toMatchObject({
+      title: "동네 카페",
+      amount: 120_000,
+      category: "개인 식비/카페",
+      source: "hyundai-card",
+      installment: { totalAmount: 120_000, totalMonths: 3 },
+    });
+    expect(parsed.entries[0].sourceKey).toContain("hyundai-card:2026-07-14");
+    expect(parsed.latestApprovedDate).toBe("2026-07-14");
+  });
+
+  it("parses KB workbook rows and flags card payment duplication", () => {
+    const rows = [
+      ["계좌번호", "123-456"],
+      [],
+      ["거래일시", "적요", "보낸분/받는분", "송금메모", "출금액", "입금액", "잔액", "거래점"],
+      ["2026.07.14 08:00", "카드대금", "현대카드", "", "300,000", "", "1,000,000", "인터넷"],
+      ["2026.07.14 09:00", "급여", "회사", "7월 급여", "", "4,000,000", "5,000,000", "본점"],
+    ];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "거래내역");
+    const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
+
+    const parsed = parseKbBankStatement(buffer, "kb.xlsx");
+    expect(parsed.entries).toHaveLength(2);
+    expect(parsed.entries[0]).toMatchObject({
+      kind: "expense",
+      aggregationStatus: "excluded",
+      source: "kb-bank",
+    });
+    expect(parsed.entries[1]).toMatchObject({
+      kind: "income",
+      aggregationStatus: "included",
+      title: "회사",
+      amount: 4_000_000,
+    });
+    expect(parsed.statementName).toContain("123-456");
+  });
+});

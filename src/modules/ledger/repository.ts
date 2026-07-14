@@ -1,12 +1,15 @@
 import "server-only";
 
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import { availableItems, cardSyncs, ledgerEntries, ledgerSettings } from "@/db/schema";
 import {
   DEFAULT_BUDGETS,
+  applyClassificationRulesToEntry,
   type Category,
+  type CardSyncRecord,
+  type ClassificationRule,
   type EntryAggregationStatus,
   type EntryCadence,
   type EntryKind,
@@ -14,6 +17,7 @@ import {
   type EntryRepeat,
   type EntrySource,
   type LedgerEntry,
+  normalizeClassificationRules,
 } from "@/modules/ledger/domain";
 
 export async function readLedgerState(userId: string) {
@@ -30,40 +34,18 @@ export async function readLedgerState(userId: string) {
     budgetExcludedCategories: Array.isArray(settings.budgetExcludedCategories)
       ? (settings.budgetExcludedCategories as Category[])
       : [],
-    classificationRules: Array.isArray(settings.classificationRules)
-      ? (settings.classificationRules as Array<Record<string, unknown>>)
-      : [],
-    cardSyncs: syncRows,
+    classificationRules: normalizeClassificationRules(settings.classificationRules),
+    cardSyncs: syncRows.map((row) => ({
+      ...row,
+      source: row.source as CardSyncRecord["source"],
+    })),
   };
 }
 
 export async function createLedgerEntry(userId: string, input: LedgerEntry) {
   const [entry] = await getDb()
     .insert(ledgerEntries)
-    .values({
-      userId,
-      id: input.id,
-      title: input.title,
-      amount: input.amount,
-      kind: input.kind,
-      cadence: input.cadence,
-      category: input.category,
-      date: input.date,
-      repeat: input.repeat,
-      occurrenceDay: input.occurrenceDay,
-      endDate: input.endDate,
-      account: input.account,
-      memo: input.memo,
-      settled: input.settled,
-      paymentMethod: input.paymentMethod,
-      aggregationStatus: input.aggregationStatus,
-      source: input.source,
-      sourceKey: input.sourceKey,
-      sourceFileName: input.sourceFileName,
-      syncedAt: input.syncedAt,
-      installment: input.installment as Record<string, unknown> | null | undefined,
-      loan: input.loan as Record<string, unknown> | null | undefined,
-    })
+    .values(toInsertEntry(userId, input))
     .returning();
   return toDomainEntry(entry);
 }
@@ -86,25 +68,123 @@ export async function deleteLedgerEntry(userId: string, entryId: string) {
   return entry;
 }
 
+export async function updateLedgerEntriesBulk(
+  userId: string,
+  entryIds: string[],
+  patch: Pick<Partial<LedgerEntry>, "category" | "aggregationStatus" | "paymentMethod">,
+) {
+  const uniqueIds = [...new Set(entryIds)];
+  return getDb().transaction(async (tx) => {
+    const updated = await tx
+      .update(ledgerEntries)
+      .set({ ...toStorageEntry(patch), updatedAt: new Date() })
+      .where(and(eq(ledgerEntries.userId, userId), inArray(ledgerEntries.id, uniqueIds)))
+      .returning({ id: ledgerEntries.id });
+    return updated.map((entry) => entry.id);
+  });
+}
+
 export async function saveLedgerSettings(
   userId: string,
   input: {
     cashReserve: number;
     budgets: Record<Category, number>;
     budgetExcludedCategories: Category[];
-    classificationRules: Array<Record<string, unknown>>;
+    classificationRules: ClassificationRule[];
   },
 ) {
-  for (const [key, value] of Object.entries(input)) {
-    await getDb()
-      .insert(ledgerSettings)
-      .values({ userId, key, value })
-      .onConflictDoUpdate({
-        target: [ledgerSettings.userId, ledgerSettings.key],
-        set: { value, updatedAt: new Date() },
-      });
-  }
+  await getDb().transaction(async (tx) => {
+    for (const [key, value] of Object.entries(input)) {
+      await tx
+        .insert(ledgerSettings)
+        .values({ userId, key, value })
+        .onConflictDoUpdate({
+          target: [ledgerSettings.userId, ledgerSettings.key],
+          set: { value, updatedAt: new Date() },
+        });
+    }
+  });
   return readLedgerState(userId);
+}
+
+export async function findExistingLedgerSourceKeys(userId: string, sourceKeys: string[]) {
+  const uniqueKeys = [...new Set(sourceKeys.filter(Boolean))];
+  const existing = new Set<string>();
+
+  for (let offset = 0; offset < uniqueKeys.length; offset += 1_000) {
+    const chunk = uniqueKeys.slice(offset, offset + 1_000);
+    if (chunk.length === 0) continue;
+    const rows = await getDb()
+      .select({ sourceKey: ledgerEntries.sourceKey })
+      .from(ledgerEntries)
+      .where(and(eq(ledgerEntries.userId, userId), inArray(ledgerEntries.sourceKey, chunk)));
+    for (const row of rows) {
+      if (row.sourceKey) existing.add(row.sourceKey);
+    }
+  }
+
+  return existing;
+}
+
+export async function commitLedgerImport(
+  userId: string,
+  source: Exclude<EntrySource, "manual">,
+  input: {
+    fileName: string;
+    statementName: string;
+    latestApprovedDate?: string;
+    entries: LedgerEntry[];
+  },
+) {
+  return getDb().transaction(async (tx) => {
+    const [settingsRow] = await tx
+      .select({ value: ledgerSettings.value })
+      .from(ledgerSettings)
+      .where(
+        and(
+          eq(ledgerSettings.userId, userId),
+          eq(ledgerSettings.key, "classificationRules"),
+        ),
+      );
+    const rules = normalizeClassificationRules(settingsRow?.value);
+    const syncedAt = new Date();
+    let importedCount = 0;
+    let skippedCount = 0;
+
+    for (const entry of input.entries) {
+      const classified = applyClassificationRulesToEntry(
+        {
+          ...entry,
+          source,
+          sourceFileName: input.fileName,
+          syncedAt,
+        },
+        rules,
+      );
+      const [inserted] = await tx
+        .insert(ledgerEntries)
+        .values(toInsertEntry(userId, classified))
+        .onConflictDoNothing()
+        .returning({ id: ledgerEntries.id });
+
+      if (inserted) importedCount += 1;
+      else skippedCount += 1;
+    }
+
+    const syncRecord = {
+      id: `sync-${crypto.randomUUID()}`,
+      source,
+      syncedAt,
+      fileName: input.fileName,
+      statementName: input.statementName,
+      importedCount,
+      skippedCount,
+      latestApprovedDate: input.latestApprovedDate,
+    } satisfies CardSyncRecord;
+
+    await tx.insert(cardSyncs).values({ userId, ...syncRecord });
+    return syncRecord;
+  });
 }
 
 export function readAvailableItems(userId: string) {
@@ -181,6 +261,37 @@ function toStorageEntry(input: Partial<LedgerEntry>) {
     ...(input.syncedAt !== undefined ? { syncedAt: input.syncedAt } : {}),
     ...(input.installment !== undefined ? { installment: input.installment } : {}),
     ...(input.loan !== undefined ? { loan: input.loan } : {}),
+  };
+}
+
+function toInsertEntry(userId: string, input: LedgerEntry) {
+  return {
+    userId,
+    id: input.id,
+    title: input.title,
+    amount: input.amount,
+    kind: input.kind,
+    cadence: input.cadence,
+    category: input.category,
+    date: input.date,
+    repeat: input.repeat,
+    occurrenceDay: input.occurrenceDay,
+    endDate: input.endDate,
+    account: input.account,
+    memo: input.memo,
+    settled: input.settled,
+    paymentMethod: input.paymentMethod,
+    aggregationStatus: input.aggregationStatus,
+    source: input.source,
+    sourceKey: input.sourceKey,
+    sourceFileName: input.sourceFileName,
+    syncedAt: input.syncedAt instanceof Date
+      ? input.syncedAt
+      : input.syncedAt
+        ? new Date(input.syncedAt)
+        : undefined,
+    installment: input.installment as Record<string, unknown> | null | undefined,
+    loan: input.loan as Record<string, unknown> | null | undefined,
   };
 }
 
