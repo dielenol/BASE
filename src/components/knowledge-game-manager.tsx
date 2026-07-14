@@ -1,0 +1,95 @@
+"use client";
+
+import { Archive, Gamepad2, Loader2, Pencil, Plus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+
+type GameItem = { id: string; name: string; description: string | null };
+
+export function KnowledgeGameManager({ games }: { games: GameItem[] }) {
+  const [editing, setEditing] = useState<GameItem>();
+  const [open, setOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
+
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const payload = {
+      name: String(data.get("name") ?? "").trim(),
+      description: String(data.get("description") ?? "").trim() || null,
+    };
+    startTransition(async () => {
+      const response = await fetch(
+        editing ? `/api/v1/knowledge/games/${editing.id}` : "/api/v1/knowledge/games",
+        {
+          method: editing ? "PATCH" : "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      );
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        toast.error(result.message ?? "게임을 저장하지 못했습니다.");
+        return;
+      }
+      toast.success(editing ? "게임 정보를 수정했습니다." : "게임 공간을 만들었습니다.");
+      setEditing(undefined);
+      setOpen(false);
+      router.refresh();
+    });
+  }
+
+  function archive(game: GameItem) {
+    startTransition(async () => {
+      const response = await fetch(`/api/v1/knowledge/games/${game.id}`, { method: "DELETE" });
+      if (!response.ok) {
+        toast.error("게임을 보관하지 못했습니다.");
+        return;
+      }
+      toast.success("게임과 연결된 자료를 보관함에서 숨겼습니다.");
+      router.refresh();
+    });
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setEditing(undefined); }}>
+      <DialogTrigger asChild><Button variant="outline"><Gamepad2 />게임 관리</Button></DialogTrigger>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <form key={editing?.id ?? "new"} onSubmit={submit} className="space-y-5">
+          <DialogHeader><DialogTitle>{editing ? "게임 수정" : "게임 공간 만들기"}</DialogTitle><DialogDescription>문서와 컬렉션을 묶을 탐색 단위입니다. 보관해도 자료는 삭제되지 않습니다.</DialogDescription></DialogHeader>
+          <div className="space-y-2"><Label htmlFor="knowledge-game-name">이름</Label><Input id="knowledge-game-name" name="name" defaultValue={editing?.name} required maxLength={120} autoFocus /></div>
+          <div className="space-y-2"><Label htmlFor="knowledge-game-description">설명</Label><Textarea id="knowledge-game-description" name="description" defaultValue={editing?.description ?? ""} maxLength={2_000} /></div>
+          <DialogFooter><Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : editing ? <Pencil /> : <Plus />}{editing ? "변경 저장" : "게임 추가"}</Button></DialogFooter>
+        </form>
+        {games.length > 0 && <div className="space-y-2 border-t pt-4"><p className="text-xs font-medium text-muted-foreground">현재 게임</p>{games.map((game) => <div key={game.id} className="flex items-center gap-2 rounded-lg border p-2"><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{game.name}</p><p className="truncate text-xs text-muted-foreground">{game.description || "설명 없음"}</p></div><Button type="button" size="icon-sm" variant="ghost" onClick={() => setEditing(game)} aria-label={`${game.name} 수정`}><Pencil /></Button><AlertDialog><AlertDialogTrigger asChild><Button type="button" size="icon-sm" variant="ghost" aria-label={`${game.name} 보관`}><Archive /></Button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{game.name}을 보관할까요?</AlertDialogTitle><AlertDialogDescription>홈과 검색에서 숨기지만 연결된 문서와 표는 삭제하지 않습니다.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>취소</AlertDialogCancel><AlertDialogAction onClick={() => archive(game)}>보관</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog></div>)}</div>}
+      </DialogContent>
+    </Dialog>
+  );
+}

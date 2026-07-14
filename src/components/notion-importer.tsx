@@ -14,6 +14,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 type Preview = {
   title: string;
   counts: { blocks: number; collections: number; records: number; attachments: number };
+  changes: {
+    document: "create" | "update" | "unchanged";
+    collections: { create: number; update: number; delete: number; unchanged: number };
+    records: { create: number; update: number; delete: number; unchanged: number };
+  };
 };
 
 const knownPages = [
@@ -34,7 +39,7 @@ export function NotionImporter({ games }: { games: Array<{ id: string; name: str
       const response = await fetch("/api/v1/knowledge/notion/preview", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ sourceUrl }),
+        body: JSON.stringify({ sourceUrl, gameId }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -70,11 +75,16 @@ export function NotionImporter({ games }: { games: Array<{ id: string; name: str
 
   return (
     <div className="space-y-4">
-      <div className="space-y-2"><Label htmlFor="notion-url">Notion 페이지 URL</Label><div className="flex gap-2"><Input id="notion-url" value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} placeholder="https://app.notion.com/p/..." /><Button onClick={requestPreview} disabled={pending || !sourceUrl}><ScanSearch />미리보기</Button></div></div>
+      <div className="space-y-2"><Label htmlFor="notion-game">가져올 게임</Label><Select value={gameId} onValueChange={(value) => { setGameId(value); setPreview(undefined); setImportId(undefined); }}><SelectTrigger id="notion-game"><SelectValue placeholder="게임 선택" /></SelectTrigger><SelectContent>{games.map((game) => <SelectItem key={game.id} value={game.id}>{game.name}</SelectItem>)}</SelectContent></Select></div>
+      <div className="space-y-2"><Label htmlFor="notion-url">Notion 페이지 URL</Label><div className="flex gap-2"><Input id="notion-url" value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} placeholder="https://app.notion.com/p/..." /><Button onClick={requestPreview} disabled={pending || !sourceUrl || !gameId}><ScanSearch />미리보기</Button></div></div>
       <div className="flex flex-wrap gap-2">{knownPages.map((page) => <Button key={page.label} type="button" size="sm" variant="outline" onClick={() => setSourceUrl(page.url)}>{page.label}</Button>)}</div>
       {preview && (
-        <Card className="border-violet-200 bg-violet-50/40 dark:border-violet-900 dark:bg-violet-950/20"><CardContent className="space-y-4 p-4"><div className="flex items-start gap-3"><CheckCircle2 className="mt-0.5 size-5 text-violet-600" /><div><p className="text-sm font-semibold">{preview.title}</p><p className="mt-1 text-xs text-muted-foreground">블록 {preview.counts.blocks} · 표 {preview.counts.collections} · 레코드 {preview.counts.records} · 첨부 {preview.counts.attachments}</p></div></div><div className="grid gap-3 sm:grid-cols-[1fr_auto]"><Select value={gameId} onValueChange={setGameId}><SelectTrigger aria-label="가져올 게임"><SelectValue placeholder="게임 선택" /></SelectTrigger><SelectContent>{games.map((game) => <SelectItem key={game.id} value={game.id}>{game.name}</SelectItem>)}</SelectContent></Select><Button onClick={confirm} disabled={pending || !gameId}>{pending && <Loader2 className="animate-spin" />}확인하고 가져오기 <ArrowRight /></Button></div></CardContent></Card>
+        <Card className="border-violet-200 bg-violet-50/40 dark:border-violet-900 dark:bg-violet-950/20"><CardContent className="space-y-4 p-4"><div className="flex items-start gap-3"><CheckCircle2 className="mt-0.5 size-5 text-violet-600" /><div><p className="text-sm font-semibold">{preview.title}</p><p className="mt-1 text-xs text-muted-foreground">블록 {preview.counts.blocks} · 표 {preview.counts.collections} · 레코드 {preview.counts.records} · 첨부 {preview.counts.attachments}</p></div></div><div className="grid grid-cols-3 gap-2 text-center text-xs"><ChangeMetric label="문서" value={preview.changes.document === "create" ? "+1" : preview.changes.document === "update" ? "수정 1" : "동일"} /><ChangeMetric label="표" value={`+${preview.changes.collections.create} · ~${preview.changes.collections.update} · -${preview.changes.collections.delete}`} /><ChangeMetric label="레코드" value={`+${preview.changes.records.create} · ~${preview.changes.records.update} · -${preview.changes.records.delete}`} /></div><Button className="w-full" onClick={confirm} disabled={pending || !gameId}>{pending && <Loader2 className="animate-spin" />}변경 내용 확인 후 가져오기 <ArrowRight /></Button></CardContent></Card>
       )}
     </div>
   );
+}
+
+function ChangeMetric({ label, value }: { label: string; value: string }) {
+  return <div className="rounded-lg bg-background p-2"><p className="text-muted-foreground">{label}</p><p className="mt-1 font-medium">{value}</p></div>;
 }
