@@ -1,11 +1,13 @@
 # Tasks / Upcoming 기능 명세
 
-## 현재 기능
+> 구현 상태: **Complete** (2026-07-14). 아래 기능·누락 목록은 계획 수립 당시 기준이다.
+
+## 계획 수립 당시 기능
 
 - active/waiting/someday/done/canceled/trash/upcoming 보기를 제공한다.
 - 생성·완료·soft delete 일부와 반복 series 생성 API가 있다.
 
-## 누락 및 보완
+## 계획 수립 당시 누락 및 보완
 
 - `Disconnected/P0`: 전체 작업 필드, 태그, 하위 작업, 반복 series가 목록 UI와 연결되지 않았다.
 - `Partial/P0`: 정렬·그룹·필터와 일괄 이동/일정 변경이 부족하다.
@@ -32,12 +34,14 @@
 
 ## 체크리스트
 
-- [ ] 상세/요약 타입 분리
-- [ ] 필터·정렬·그룹
-- [ ] 하위 작업
-- [ ] 반복 series 관리
-- [ ] 일괄 작업 및 trash 수명주기
-- [ ] Tasks E2E
+- [x] 상세/요약 타입 분리
+- [x] 필터·정렬·그룹
+- [x] 하위 작업
+- [x] 반복 series 관리
+- [x] 일괄 작업 및 trash 수명주기
+- [x] Tasks E2E
+
+`/upcoming`은 별도 화면 없이 `/tasks?view=upcoming`으로 307 전환되며 같은 결과를 렌더링한다.
 
 ## 비범위
 

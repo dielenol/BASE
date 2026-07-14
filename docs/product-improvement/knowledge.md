@@ -1,11 +1,13 @@
 # Knowledge 기능 명세
 
-## 현재 기능
+> 구현 상태: **Complete** (2026-07-14). 아래 기능·누락 목록은 계획 수립 당시 기준이다.
+
+## 계획 수립 당시 기능
 
 - Notion URL preview/confirm 가져오기와 게임·문서·컬렉션 카드 요약을 제공한다.
 - 문서 본문과 컬렉션 레코드는 DB에 있으나 클릭해 탐색할 route가 없다.
 
-## 누락 및 보완
+## 계획 수립 당시 누락 및 보완
 
 - `Disconnected/P0`: 문서 본문과 컬렉션 레코드를 열람할 수 없다.
 - `Missing/P1`: 제목·본문·레코드 검색, 게임별 필터/상세, 컬렉션 정렬·필터가 없다.
@@ -32,12 +34,14 @@
 
 ## 체크리스트
 
-- [ ] 검색과 게임 상세
-- [ ] 문서 renderer/상세
-- [ ] 컬렉션 표·필터·정렬
-- [ ] 게임 관리
-- [ ] 재가져오기 diff/history
-- [ ] Knowledge E2E
+- [x] 검색과 게임 상세
+- [x] 문서 renderer/상세
+- [x] 컬렉션 표·필터·정렬
+- [x] 게임 관리
+- [x] 재가져오기 diff/history
+- [x] Knowledge E2E
+
+제목·본문·레코드 검색, 소유권 차단과 stable reimport는 integration test와 상세 route browser smoke로 검증했다.
 
 ## 비범위
 

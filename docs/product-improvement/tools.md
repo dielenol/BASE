@@ -1,10 +1,12 @@
 # Tools 기능 명세
 
-## 현재 기능
+> 구현 상태: **Complete** (2026-07-14). 아래 기능·누락 목록은 계획 수립 당시 기준이다.
+
+## 계획 수립 당시 기능
 
 - loopback Toolbox 상태 확인, 단일 배경 제거, 기본 포맷 변환을 제공한다.
 
-## 누락 및 보완
+## 계획 수립 당시 누락 및 보완
 
 - `Partial/P0`: 단일·벌크 누끼와 처리 진행률/결과 묶음 저장이 없다.
 - `Disconnected/P1`: 원본 API의 model/quality/edge, resize, WebP 최적화, PNG/JPG/WebP/BMP/TIFF/ICO 옵션이 UI에 없다.
@@ -30,12 +32,14 @@
 
 ## 체크리스트
 
-- [ ] loopback API 계약 정리
-- [ ] drag/drop·다중 파일 큐
-- [ ] 누끼/WebP/변환 전체 옵션
-- [ ] 미리보기·진행률·부분 실패
-- [ ] 개별/ZIP/로컬 저장
-- [ ] mock E2E와 실제 smoke test
+- [x] loopback API 계약 정리
+- [x] drag/drop·다중 파일 큐
+- [x] 누끼/WebP/변환 전체 옵션
+- [x] 미리보기·진행률·부분 실패
+- [x] 개별/ZIP/로컬 저장
+- [x] mock E2E와 실제 smoke test
+
+브라우저 요청이 `127.0.0.1:8000`에만 전달됨을 mock으로 확인하고 실제 `../toolbox`에서 health/model/format/PNG→WebP smoke test를 통과했다.
 
 ## 비범위
 

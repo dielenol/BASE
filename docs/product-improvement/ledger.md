@@ -1,12 +1,14 @@
 # Ledger 기능 명세
 
-## 현재 기능
+> 구현 상태: **Complete** (2026-07-14). 아래 기능·누락 목록은 계획 수립 당시 기준이다.
+
+## 계획 수립 당시 기능
 
 - PostgreSQL에 거래, 예산 설정, 카드 sync 메타데이터, 가용현금 항목을 저장한다.
 - `/ledger`에서 회계월 요약·원장 목록·예산 진행률·대출 진행률과 최소 거래 추가를 제공한다.
 - 회계월은 전월 14일~당월 13일, 통화는 KRW, 시간대는 Asia/Seoul이다.
 
-## 누락 및 보완
+## 계획 수립 당시 누락 및 보완
 
 - `Disconnected/P0`: 거래 수정·삭제·검색·필터, 검토함, 일괄 분류, 예산 편집이 API/데이터와 연결되지 않았다.
 - `Missing/P0`: 현대카드 HTML과 KB Excel 미리보기/확정 가져오기가 없다.
@@ -39,14 +41,16 @@
 
 ## 체크리스트
 
-- [ ] 전체 도메인 타입/분석 복구
-- [ ] 분류 규칙 검증/적용
-- [ ] 현대카드·KB parser와 fixture test
-- [ ] preview/commit API와 transaction/idempotency test
-- [ ] `/ledger` 거래·분석·예산·검토 UI
-- [ ] `/ledger/recurring` 반복·대출·계산기 UI
-- [ ] `/ledger/cashflow` 누적잔액·달력 UI
-- [ ] `ledger:verify`, lint, typecheck, build, E2E
+- [x] 전체 도메인 타입/분석 복구
+- [x] 분류 규칙 검증/적용
+- [x] 현대카드·KB parser와 fixture test
+- [x] preview/commit API와 transaction/idempotency test
+- [x] `/ledger` 거래·분석·예산·검토 UI
+- [x] `/ledger/recurring` 반복·대출·계산기 UI
+- [x] `/ledger/cashflow` 누적잔액·달력 UI
+- [x] `ledger:verify`, lint, typecheck, build, E2E
+
+`ledger:verify`는 원본 385건, 설정 4건, card sync 5건, 가용현금 5건과 26개 회계월 집계 일치를 확인했다.
 
 ## 비범위
 

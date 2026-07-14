@@ -1,11 +1,13 @@
 # Calendar 기능 명세
 
-## 현재 기능
+> 구현 상태: **Complete** (2026-07-14). 아래 기능·누락 목록은 계획 수립 당시 기준이다.
+
+## 계획 수립 당시 기능
 
 - 일/주/월 보기, Google mirror 일정 표시, 작업 드래그로 시간 블록 생성을 제공한다.
 - 외부 일정 PATCH/DELETE API와 mutation queue가 있으나 화면에서 사용할 수 없다.
 
-## 누락 및 보완
+## 계획 수립 당시 누락 및 보완
 
 - `Partial/P0`: 시간축이 시간 단위 칩이라 분 단위 위치·길이·겹침을 표현하지 못한다.
 - `Disconnected/P0`: 일정 상세·수정·삭제 API가 UI에 연결되지 않았다.
@@ -32,11 +34,13 @@
 
 ## 체크리스트
 
-- [ ] 분 단위 grid/overlap layout
-- [ ] 종일 영역과 캘린더 필터
-- [ ] 일정 상세 CRUD
-- [ ] 시간 블록 PATCH/DELETE
-- [ ] DST/충돌/실패 통합 테스트
+- [x] 분 단위 grid/overlap layout
+- [x] 종일 영역과 캘린더 필터
+- [x] 일정 상세 CRUD
+- [x] 시간 블록 PATCH/DELETE
+- [x] DST/충돌/실패 통합 테스트
+
+시간 블록은 drag 이동과 상세 시각 편집으로 길이를 조정하며, 해제까지 동일한 Google mutation queue를 사용한다.
 
 ## 비범위
 
