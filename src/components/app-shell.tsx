@@ -1,4 +1,5 @@
 import { AppNavigation } from "@/components/app-navigation";
+import { BrandMark } from "@/components/brand-mark";
 import { MobileNavigation } from "@/components/mobile-navigation";
 import { QuickAdd } from "@/components/quick-add";
 import { SignOutButton } from "@/components/sign-out-button";
@@ -9,9 +10,7 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
     <div className="min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col border-r bg-sidebar lg:flex">
         <div className="flex h-20 items-center gap-3 px-6">
-          <div className="grid size-9 place-items-center rounded-xl bg-foreground text-xs font-bold tracking-tight text-background">
-            LO
-          </div>
+          <BrandMark className="size-9" />
           <div>
             <div className="font-heading text-sm font-semibold tracking-tight">Life OS</div>
             <div className="text-[11px] text-muted-foreground">나만의 운영체제</div>

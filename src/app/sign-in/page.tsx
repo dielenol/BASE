@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { signIn } from "@/auth";
+import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
 import { isDevelopmentBypassEnabled } from "@/lib/env";
 
@@ -14,7 +15,7 @@ export default function SignInPage() {
     <main className="grid min-h-dvh lg:grid-cols-[1.1fr_0.9fr]">
       <section className="hidden bg-[#171717] p-12 text-white lg:flex lg:flex-col lg:justify-between">
         <div className="flex items-center gap-3 text-sm font-semibold">
-          <span className="grid size-9 place-items-center rounded-xl bg-white text-xs text-black">LO</span>
+          <BrandMark className="size-9" />
           Life OS
         </div>
         <div className="max-w-xl">
@@ -33,7 +34,7 @@ export default function SignInPage() {
       <section className="grid place-items-center p-6">
         <div className="w-full max-w-sm">
           <div className="mb-8 lg:hidden">
-            <span className="grid size-10 place-items-center rounded-xl bg-foreground text-xs font-bold text-background">LO</span>
+            <BrandMark className="size-10" />
           </div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-violet-600">Welcome home</p>
           <h2 className="mt-2 text-3xl font-semibold tracking-[-0.04em]">내 Life OS 열기</h2>
