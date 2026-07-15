@@ -19,7 +19,6 @@ export function SignOutButton() {
         );
       }
       indexedDB.deleteDatabase("life-os-offline");
-      localStorage.removeItem("life-os:toolbox-token");
       await signOut({ redirectTo: "/sign-in" });
     });
   }

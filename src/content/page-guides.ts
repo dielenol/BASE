@@ -264,22 +264,22 @@ export const pageGuides = {
     note: "모바일에서는 표를 가로로 스크롤해 모든 속성을 볼 수 있습니다.",
   },
   tools: {
-    summary: "로컬 Toolbox에서 파일을 처리하고 결과를 원하는 위치에 저장합니다.",
+    summary: "독립 실행한 로컬 Toolbox를 새 탭에서 열어 이미지 작업을 처리합니다.",
     steps: [
       {
-        title: "Toolbox 연결",
-        description: "Mac에서 로컬 Toolbox를 실행하고 토큰을 연결해 처리 준비를 마치세요.",
+        title: "Toolbox 실행",
+        description: "Toolbox 프로젝트에서 pnpm dev를 실행해 로컬 앱을 켜세요.",
       },
       {
-        title: "처리 방식 선택",
-        description: "작업 탭과 세부 옵션을 고른 뒤 처리할 파일을 선택하세요.",
+        title: "새 탭에서 열기",
+        description: "Toolbox 열기 버튼을 눌러 독립 로컬 앱으로 이동하세요.",
       },
       {
-        title: "결과 저장",
-        description: "처리가 끝나면 결과를 개별 파일, ZIP 또는 로컬 저장 방식으로 내려받으세요.",
+        title: "로컬에서 처리",
+        description: "누끼, WebP 최적화와 형식 변환은 Toolbox 화면에서 진행하세요.",
       },
     ],
-    note: "선택한 파일은 Life OS 서버에 업로드되지 않습니다.",
+    note: "Life OS는 Toolbox의 연결 상태를 확인하거나 파일을 전송하지 않습니다.",
   },
   review: {
     summary: "정해진 순서대로 시스템을 점검해 다음 주에도 신뢰할 수 있는 상태로 만듭니다.",

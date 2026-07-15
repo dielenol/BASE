@@ -23,14 +23,14 @@ Life OS의 현재 데이터 모델과 화면을 유지하면서, 화면에 연�
 | 3 | Today | Partial | Complete | P1 | 작업 상세, 캘린더 | 용량 계획, 순서·연기·시간 배치, 하루 마감 |
 | 3 | Review | Partial | Complete | P1 | 프로젝트 검토 필드 | 단계형 주간 검토와 완료 저장 |
 | 4 | Knowledge | Disconnected | Complete | P1 | 기존 Notion importer, knowledge repository | 문서·컬렉션 열람/검색과 재가져오기 |
-| 4 | Tools | Partial | Complete | P1 | loopback Toolbox API | 원본 Toolbox의 단일·벌크 처리와 저장 |
+| 4 | Tools | Partial | Complete | P1 | side project catalog | 독립 Toolbox 실행과 사이드 프로젝트 링크 |
 | 5 | Settings | Partial | Complete | P1 | 백업·캘린더·알림 모듈 | 상태 진단, 시간대, 백업 이력·안전 복원 |
 
 ## 구현 결과 (2026-07-14)
 
 - 페이지별 체크리스트는 모두 구현됐으며 아래 명세의 `현재 기능`과 `누락`은 계획 수립 당시 기준을 보존한다.
 - 검증 결과: unit 48개, integration 14개, desktop/mobile E2E 6개, 주요 14개 route 브라우저 순회, lint, typecheck, production build를 통과했다.
-- Household Ledger 원본 385건과 26개 회계월 집계가 일치했고, Toolbox는 mock 브라우저 흐름과 실제 loopback 서비스 smoke test를 분리해 통과했다.
+- Household Ledger 원본 385건과 26개 회계월 집계가 일치했고, Toolbox는 Life OS와 분리된 로컬 앱으로 실행한다.
 - Google/Notion의 외부 API 성공 여부는 실제 계정·토큰 상태에 의존한다. 소유권, queue, 충돌, 재가져오기와 rollback은 로컬·통합 테스트로 검증했다.
 
 ## 구현 원칙
@@ -40,7 +40,7 @@ Life OS의 현재 데이터 모델과 화면을 유지하면서, 화면에 연�
 3. 금융 가져오기·백업 복원은 `preview → confirm/commit` 두 단계로 분리하며 preview는 DB를 쓰지 않는다.
 4. destructive action은 확인 UI와 서버 트랜잭션을 사용한다.
 5. `/upcoming`은 `/tasks?view=upcoming`으로 유지해 중복 구현하지 않는다.
-6. Toolbox 파일은 Life OS 서버나 Blob에 저장하지 않고 브라우저와 `127.0.0.1` loopback 서비스 사이에서만 이동한다.
+6. Toolbox 작업은 독립 로컬 앱에서 수행하며 Life OS는 실행 링크만 제공한다.
 
 ## 커밋 및 검증 단위
 
