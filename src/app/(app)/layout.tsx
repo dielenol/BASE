@@ -1,12 +1,11 @@
-import { after } from "next/server";
+import { after, connection } from "next/server";
 
 import { AppShell } from "@/components/app-shell";
 import { requirePageUser } from "@/modules/auth/page";
 import { reconcileStaleCalendars } from "@/modules/calendar/sync";
 
-export const dynamic = "force-dynamic";
-
 export default async function ProtectedLayout({ children }: { children: React.ReactNode }) {
+  await connection();
   const user = await requirePageUser();
 
   after(async () => {

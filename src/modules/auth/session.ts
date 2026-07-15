@@ -1,5 +1,7 @@
 import "server-only";
 
+import { cache } from "react";
+
 import { auth } from "@/auth";
 import { getServerEnv, isDevelopmentBypassEnabled } from "@/lib/env";
 import { ensureUser } from "@/modules/auth/repository";
@@ -11,7 +13,7 @@ export class AuthenticationError extends Error {
   }
 }
 
-export async function requireUser() {
+export const requireUser = cache(async () => {
   if (isDevelopmentBypassEnabled()) {
     return ensureUser({
       email: getServerEnv().AUTH_DEV_EMAIL,
@@ -30,4 +32,4 @@ export async function requireUser() {
     displayName: session.user.name,
     avatarUrl: session.user.image,
   });
-}
+});

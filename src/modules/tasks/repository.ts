@@ -104,6 +104,21 @@ export async function listTasks(
     .limit(input.limit);
 }
 
+export async function getReviewTaskCounts(userId: string) {
+  const today = getDateKey();
+  const [counts] = await getDb()
+    .select({
+      inbox: sql<number>`count(*) filter (where ${tasks.status} = 'inbox')::int`,
+      today: sql<number>`count(*) filter (where (${tasks.plannedOn} = ${today} or ${tasks.dueOn} <= ${today}) and ${tasks.status} not in ('done', 'canceled'))::int`,
+      waiting: sql<number>`count(*) filter (where ${tasks.status} = 'waiting')::int`,
+      someday: sql<number>`count(*) filter (where ${tasks.status} = 'someday')::int`,
+    })
+    .from(tasks)
+    .where(and(eq(tasks.userId, userId), isNull(tasks.deletedAt)));
+
+  return counts ?? { inbox: 0, today: 0, waiting: 0, someday: 0 };
+}
+
 export async function getTaskDetail(userId: string, taskId: string) {
   const [task] = await getDb()
     .select(taskSummaryColumns)

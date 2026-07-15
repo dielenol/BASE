@@ -1,9 +1,9 @@
 import "server-only";
 
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
-import { getDb } from "@/db/client";
-import { googleConnections, users } from "@/db/schema";
+import { getDb, getPool } from "@/db/client";
+import { googleConnections, type User } from "@/db/schema";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { getServerEnv, requireEnv } from "@/lib/env";
 
@@ -22,35 +22,43 @@ type GoogleTokenInput = {
 };
 
 export async function ensureUser(profile: UserProfile) {
-  const db = getDb();
   const email = profile.email.trim().toLowerCase();
-
-  await db
-    .insert(users)
-    .values({
+  const { rows: [user] } = await getPool().query<User>(
+    `
+      insert into users (
+        email,
+        display_name,
+        avatar_url,
+        time_zone,
+        last_seen_at
+      )
+      values ($1, $2, $3, $4, now())
+      on conflict (lower(email)) do update set
+        display_name = coalesce(excluded.display_name, users.display_name),
+        avatar_url = coalesce(excluded.avatar_url, users.avatar_url),
+        last_seen_at = now(),
+        updated_at = now()
+      returning
+        id,
+        email,
+        display_name as "displayName",
+        avatar_url as "avatarUrl",
+        time_zone as "timeZone",
+        last_seen_at as "lastSeenAt",
+        created_at as "createdAt",
+        updated_at as "updatedAt"
+    `,
+    [
       email,
-      displayName: profile.displayName ?? null,
-      avatarUrl: profile.avatarUrl ?? null,
-      timeZone: getServerEnv().APP_TIME_ZONE,
-      lastSeenAt: new Date(),
-    })
-    .onConflictDoNothing();
-
-  const [user] = await db.select().from(users).where(sql`lower(${users.email}) = ${email}`).limit(1);
+      profile.displayName ?? null,
+      profile.avatarUrl ?? null,
+      getServerEnv().APP_TIME_ZONE,
+    ],
+  );
 
   if (!user) {
     throw new Error("Unable to create or load the Life OS user.");
   }
-
-  await db
-    .update(users)
-    .set({
-      displayName: profile.displayName ?? user.displayName,
-      avatarUrl: profile.avatarUrl ?? user.avatarUrl,
-      lastSeenAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .where(eq(users.id, user.id));
 
   return user;
 }

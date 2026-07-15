@@ -1,0 +1,75 @@
+import { randomUUID } from "node:crypto";
+
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { getDb, getPool } from "@/db/client";
+import { tasks, users } from "@/db/schema";
+import { getDateKey } from "@/modules/tasks/domain";
+import { ensureUser } from "@/modules/auth/repository";
+import { getReviewTaskCounts } from "@/modules/tasks/repository";
+
+const createdUserIds = new Set<string>();
+
+afterAll(async () => {
+  if (createdUserIds.size > 0) {
+    await getDb().delete(users).where(inArray(users.id, [...createdUserIds]));
+  }
+  await getPool().end();
+});
+
+describe("authentication and review query performance paths", () => {
+  it("atomically returns one user for simultaneous case-insensitive upserts", async () => {
+    const localPart = `Concurrent-${randomUUID()}`;
+    const profiles = Array.from({ length: 8 }, (_, index) => ensureUser({
+      email: index % 2 === 0
+        ? `${localPart}@life-os.local`
+        : `${localPart.toUpperCase()}@LIFE-OS.LOCAL`,
+      displayName: "동시 로그인 사용자",
+    }));
+
+    const results = await Promise.all(profiles);
+    results.forEach((user) => createdUserIds.add(user.id));
+    expect(new Set(results.map((user) => user.id))).toEqual(new Set([results[0].id]));
+
+    const storedUsers = await getDb()
+      .select({ id: users.id, email: users.email })
+      .from(users)
+      .where(sql`lower(${users.email}) = ${`${localPart}@life-os.local`.toLowerCase()}`);
+    expect(storedUsers).toEqual([{
+      id: results[0].id,
+      email: `${localPart}@life-os.local`.toLowerCase(),
+    }]);
+  });
+
+  it("counts all weekly-review buckets with one conditional aggregate", async () => {
+    const [owner] = await getDb()
+      .insert(users)
+      .values({ email: `review-counts-${randomUUID()}@life-os.local` })
+      .returning();
+    createdUserIds.add(owner.id);
+    const today = getDateKey();
+
+    await getDb().insert(tasks).values([
+      { userId: owner.id, title: "인박스", status: "inbox" },
+      { userId: owner.id, title: "오늘", status: "active", plannedOn: today },
+      { userId: owner.id, title: "대기이자 오늘", status: "waiting", dueOn: today },
+      { userId: owner.id, title: "언젠가이자 오늘", status: "someday", plannedOn: today },
+      { userId: owner.id, title: "완료", status: "done", dueOn: today, completedAt: new Date() },
+      { userId: owner.id, title: "삭제", status: "active", plannedOn: today, deletedAt: new Date() },
+    ]);
+
+    await expect(getReviewTaskCounts(owner.id)).resolves.toEqual({
+      inbox: 1,
+      today: 3,
+      waiting: 1,
+      someday: 1,
+    });
+
+    const [deletedCount] = await getDb()
+      .select({ count: sql<number>`count(*)::int` })
+      .from(tasks)
+      .where(and(eq(tasks.userId, owner.id), eq(tasks.title, "삭제")));
+    expect(deletedCount.count).toBe(1);
+  });
+});
