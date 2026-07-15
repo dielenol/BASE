@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/page-header";
 import { ReviewFlow } from "@/components/review-flow";
+import { pageGuides } from "@/content/page-guides";
 import { requirePageUser } from "@/modules/auth/page";
 import { isProjectReviewDue } from "@/modules/tasks/domain";
 import { listProjects, listTasks } from "@/modules/tasks/repository";
@@ -27,7 +28,7 @@ export default async function ReviewPage() {
   ];
   return (
     <>
-      <PageHeader eyebrow="Weekly reset" title="주간 리뷰" description="인박스부터 프로젝트와 언젠가 목록까지 순서대로 시스템을 다시 신뢰할 수 있게 만듭니다." />
+      <PageHeader eyebrow="Weekly reset" title="주간 리뷰" description="인박스부터 프로젝트와 언젠가 목록까지 순서대로 시스템을 다시 신뢰할 수 있게 만듭니다." guide={pageGuides.review} />
       <ReviewFlow steps={steps} projects={reviewProjects} />
     </>
   );

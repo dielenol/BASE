@@ -26,6 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { pageGuides } from "@/content/page-guides";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
@@ -159,6 +160,7 @@ export function LedgerDashboard({
         eyebrow="Household ledger"
         title="가계"
         description="전월 14일~당월 13일 회계월 기준으로 거래를 검토하고 예산·현금흐름을 관리합니다."
+        guide={pageGuides.ledger}
         actions={<><LedgerImportDialog /><LedgerSettingsDialog state={state} /><LedgerEntryDialog /></>}
       />
       <div className="mb-4 flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between">

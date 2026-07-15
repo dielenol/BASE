@@ -17,6 +17,7 @@ import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { pageGuides } from "@/content/page-guides";
 import {
   PAYMENT_METHOD_LABELS,
   buildLoanSummary,
@@ -57,6 +58,7 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
         eyebrow="Recurring & loans"
         title="반복·대출"
         description="고정 수입·지출의 발생일과 종료일, 대출 상환 진행을 관리합니다."
+        guide={pageGuides.ledgerRecurring}
         actions={<><LoanDialog today={today} /><LedgerEntryDialog defaultCadence="fixed" defaultRepeat="monthly" /></>}
       />
       <Tabs defaultValue="recurring">

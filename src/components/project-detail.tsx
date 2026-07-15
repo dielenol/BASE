@@ -26,6 +26,7 @@ import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { pageGuides } from "@/content/page-guides";
 import { getProjectNextReviewAt } from "@/modules/tasks/domain";
 import type { ProjectSummary, TaskSummary } from "@/modules/tasks/types";
 
@@ -119,6 +120,7 @@ export function ProjectDetail({ project, areas }: { project: ProjectDetailValue;
         eyebrow={project.areaName ?? "Project"}
         title={project.name}
         description={project.description ?? "완료 기준을 설정해 프로젝트의 끝을 명확히 하세요."}
+        guide={pageGuides.projectDetail}
         actions={<Button variant="outline" asChild><Link href="/projects"><ArrowLeft />목록</Link></Button>}
       />
       <div className="mb-4 grid gap-3 sm:grid-cols-3">

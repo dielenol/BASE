@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { pageGuides } from "@/content/page-guides";
 import { requirePageUser } from "@/modules/auth/page";
 import { buildFreeTimeSlots, getBusyMinutes } from "@/modules/calendar/layout";
 import { listCalendarEvents } from "@/modules/calendar/repository";
@@ -64,6 +65,7 @@ export default async function TodayPage() {
         eyebrow={dayLabel}
         title={`${greeting}, ${user.displayName?.split(" ")[0] ?? "오늘"}`}
         description="할 일, 가족 일정, 시간 블록과 가계 흐름을 한 화면에서 계획하고 마무리하세요."
+        guide={pageGuides.today}
         actions={<Button variant="outline" asChild><Link href="/review"><Sparkles />주간 리뷰</Link></Button>}
       />
 

@@ -1,12 +1,17 @@
+import { PageGuideDialog } from "@/components/page-guide-dialog";
+import type { PageGuideConfig } from "@/content/page-guides";
+
 export function PageHeader({
   eyebrow,
   title,
   description,
+  guide,
   actions,
 }: {
   eyebrow?: string;
   title: string;
   description?: string;
+  guide?: PageGuideConfig;
   actions?: React.ReactNode;
 }) {
   return (
@@ -16,7 +21,12 @@ export function PageHeader({
         <h1 className="font-heading text-2xl font-semibold tracking-[-0.035em] sm:text-3xl">{title}</h1>
         {description && <p className="mt-1.5 max-w-2xl text-sm leading-6 text-muted-foreground">{description}</p>}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      {(guide || actions) && (
+        <div className="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2 self-end sm:self-auto">
+          {guide && <PageGuideDialog pageTitle={title} description={description} guide={guide} />}
+          {actions}
+        </div>
+      )}
     </header>
   );
 }

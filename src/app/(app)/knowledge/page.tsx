@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { pageGuides } from "@/content/page-guides";
 import { requirePageUser } from "@/modules/auth/page";
 import { listKnowledge, listNotionImports } from "@/modules/knowledge/repository";
 
@@ -33,6 +34,7 @@ export default async function KnowledgePage({ searchParams }: PageProps<"/knowle
         eyebrow="Personal wiki"
         title="지식"
         description="가져온 문서와 표를 게임별로 탐색하고, 제목·본문·레코드를 한 번에 검색합니다."
+        guide={pageGuides.knowledge}
         actions={<KnowledgeGameManager games={knowledge.games} />}
       />
       <form className="mb-4 grid gap-2 rounded-xl border bg-card p-3 sm:grid-cols-[minmax(0,1fr)_180px_160px_auto]">

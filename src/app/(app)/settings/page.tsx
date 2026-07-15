@@ -10,6 +10,7 @@ import { TimeZoneSettings } from "@/components/time-zone-settings";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { pageGuides } from "@/content/page-guides";
 import { requirePageUser } from "@/modules/auth/page";
 import { listBackups } from "@/modules/backups/service";
 import { listCalendars } from "@/modules/calendar/repository";
@@ -36,7 +37,7 @@ export default async function SettingsPage() {
     diagnostics.expiringCalendarChannels > 0;
   return (
     <>
-      <PageHeader eyebrow="Control center" title="설정" description={`${user.email} · ${user.timeZone} · 단일 사용자`} />
+      <PageHeader eyebrow="Control center" title="설정" description="캘린더·알림·시간대·화면·백업의 연결 상태와 설정을 관리합니다." guide={pageGuides.settings} />
       <div className="space-y-4">
         <div className="grid gap-3 md:grid-cols-3">
           <StatusCard

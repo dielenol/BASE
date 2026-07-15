@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { pageGuides } from "@/content/page-guides";
 import {
   buildAvailableCashflowRows,
   buildCashflowCalendarDays,
@@ -119,6 +120,7 @@ export function LedgerCashflowPlanner({
         eyebrow="Available cash"
         title="가용현금"
         description="원장 예정 항목과 수기 계획을 합쳐 날짜별 실제 현금 잔액과 카드 포함 약정 잔액을 계산합니다."
+        guide={pageGuides.ledgerCashflow}
         actions={<AvailableItemDialog today={today} onSave={saveItem} pending={pending} />}
       />
       <Card className="mb-4">

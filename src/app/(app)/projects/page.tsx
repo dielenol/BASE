@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { pageGuides } from "@/content/page-guides";
 import { requirePageUser } from "@/modules/auth/page";
 import { listAreas, listProjects } from "@/modules/tasks/repository";
 
@@ -19,7 +20,7 @@ export default async function ProjectsPage() {
   const [projectRows, areaRows] = await Promise.all([listProjects(user.id), listAreas(user.id)]);
   return (
     <>
-      <PageHeader eyebrow="Outcomes" title="프로젝트" description="완료 가능한 결과물과 다음 행동을 영역별로 관리합니다." actions={<><AreaManagerDialog areas={areaRows} /><CreateProjectDialog areas={areaRows} /></>} />
+      <PageHeader eyebrow="Outcomes" title="프로젝트" description="완료 가능한 결과물과 다음 행동을 영역별로 관리합니다." guide={pageGuides.projects} actions={<><AreaManagerDialog areas={areaRows} /><CreateProjectDialog areas={areaRows} /></>} />
       {projectRows.length === 0 ? <EmptyState icon={FolderKanban} title="활성 프로젝트가 없습니다" description="완료 기준이 있는 결과물을 하나 만들어 보세요." /> : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {projectRows.map((project) => (

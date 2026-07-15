@@ -8,6 +8,7 @@ import { TaskList } from "@/components/task-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { pageGuides } from "@/content/page-guides";
 import { requirePageUser } from "@/modules/auth/page";
 import { listProjects, listTasks } from "@/modules/tasks/repository";
 
@@ -36,7 +37,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
   ]);
   return (
     <>
-      <PageHeader eyebrow="GTD" title="할 일" description="계획일, 마감일, 상태를 분리해 지금 할 수 있는 다음 행동을 선명하게 봅니다." />
+      <PageHeader eyebrow="GTD" title="할 일" description="계획일, 마감일, 상태를 분리해 지금 할 수 있는 다음 행동을 선명하게 봅니다." guide={pageGuides.tasks} />
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
         {views.map(([key, label]) => <Button key={key} variant={view === key ? "default" : "outline"} size="sm" asChild><Link href={`/tasks?view=${key}`}>{label}</Link></Button>)}
       </div>
