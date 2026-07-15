@@ -1,4 +1,4 @@
-import { Archive, Bell, CalendarDays, Clock3, DatabaseBackup, Palette, ShieldCheck } from "lucide-react";
+import { Bell, CalendarDays, Clock3, DatabaseBackup, Palette, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 
 import { BackupSettings } from "@/components/backup-settings";
@@ -7,7 +7,6 @@ import { PageHeader } from "@/components/page-header";
 import { PushSettings } from "@/components/push-settings";
 import { ThemeSettings } from "@/components/theme-settings";
 import { TimeZoneSettings } from "@/components/time-zone-settings";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { pageGuides } from "@/content/page-guides";
@@ -67,7 +66,6 @@ export default async function SettingsPage() {
           <SettingsCard icon={DatabaseBackup} title="백업" description="AES-256-GCM 백업 이력, 수동 실행과 preview 기반 복원을 관리합니다."><BackupSettings backups={backups} timeZone={user.timeZone} /></SettingsCard>
           <SettingsCard icon={ShieldCheck} title="보안" description="운영 로그에는 제목, 설명, 금액이나 메모를 기록하지 않습니다."><p className="text-xs leading-5 text-muted-foreground">OAuth 토큰은 서버에서 암호화해 저장하고, API마다 사용자 소유권을 다시 확인합니다. 다른 Google 계정은 allowlist에서 거부됩니다.</p></SettingsCard>
         </div>
-        <Alert><Archive /><AlertTitle>TimeTree는 기록 보관용입니다</AlertTitle><AlertDescription>새 가족 일정은 Google Calendar 또는 Life OS에서만 작성합니다. 과거 TimeTree 일정은 가져오거나 스크래핑하지 않습니다.</AlertDescription></Alert>
       </div>
     </>
   );
