@@ -15,6 +15,7 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { cn } from "@/lib/utils";
 
 export const navigationItems = [
@@ -49,7 +50,9 @@ export function AppNavigation() {
                 : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
             )}
           >
-            <Icon className={cn("size-4", active && "stroke-[2.4]")} />
+            <PendingLinkIndicator
+              fallback={<Icon className={cn("size-4", active && "stroke-[2.4]")} />}
+            />
             <span>{item.label}</span>
           </Link>
         );

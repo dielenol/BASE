@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { navigationItems } from "@/components/app-navigation";
+import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { SignOutButton } from "@/components/sign-out-button";
 import {
   Sheet,
@@ -72,7 +73,7 @@ export function MobileNavigation() {
                       active && "border-violet-300 bg-violet-50 text-violet-800 dark:bg-violet-950 dark:text-violet-200",
                     )}
                   >
-                    <Icon className="size-5" />
+                    <PendingLinkIndicator fallback={<Icon className="size-5" />} className="size-5" />
                     <span>{item.label}</span>
                   </Link>
                 </SheetClose>
@@ -106,7 +107,10 @@ function MobileLink({
         active ? "text-violet-700 dark:text-violet-300" : "text-muted-foreground",
       )}
     >
-      <Icon className={cn("size-5", active && "stroke-[2.4]")} />
+      <PendingLinkIndicator
+        fallback={<Icon className={cn("size-5", active && "stroke-[2.4]")} />}
+        className="size-5"
+      />
       <span>{item.label}</span>
     </Link>
   );

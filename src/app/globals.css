@@ -134,6 +134,41 @@
 }
 
 @layer utilities {
+  @keyframes pending-link-fallback-hide {
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes pending-link-spinner-fade {
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes pending-link-spinner-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .pending-link-fallback[data-pending="true"] {
+    animation: pending-link-fallback-hide 0s linear 120ms forwards;
+  }
+
+  .pending-link-spinner {
+    opacity: 0;
+    animation:
+      pending-link-spinner-fade 0s linear 120ms forwards,
+      pending-link-spinner-spin 1s linear 120ms infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pending-link-spinner {
+      animation: pending-link-spinner-fade 0s linear 120ms forwards;
+    }
+  }
+
   .safe-bottom {
     padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
   }

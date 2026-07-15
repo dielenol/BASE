@@ -19,6 +19,7 @@ import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { LedgerEntryDialog } from "@/components/ledger-entry-dialog";
+import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { LedgerImportDialog } from "@/components/ledger-import-dialog";
 import { LedgerSettingsDialog } from "@/components/ledger-settings-dialog";
 import { PageHeader } from "@/components/page-header";
@@ -165,9 +166,9 @@ export function LedgerDashboard({
       />
       <div className="mb-4 flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-1">
-          <Button variant="outline" size="icon-sm" asChild><Link href={monthHref(addMonths(selectedMonth, -1), periodStart, periodEnd)} aria-label="이전 회계월"><ChevronLeft /></Link></Button>
+          <Button variant="outline" size="icon-sm" asChild><Link href={monthHref(addMonths(selectedMonth, -1), periodStart, periodEnd)} aria-label="이전 회계월"><PendingLinkIndicator fallback={<ChevronLeft />} /></Link></Button>
           <div className="min-w-40 text-center"><p className="text-sm font-semibold">{monthLabel(selectedMonth)}</p><p className="text-[11px] text-muted-foreground">{monthPeriodLabel(selectedMonth)}</p></div>
-          <Button variant="outline" size="icon-sm" asChild><Link href={monthHref(addMonths(selectedMonth, 1), periodStart, periodEnd)} aria-label="다음 회계월"><ChevronRight /></Link></Button>
+          <Button variant="outline" size="icon-sm" asChild><Link href={monthHref(addMonths(selectedMonth, 1), periodStart, periodEnd)} aria-label="다음 회계월"><PendingLinkIndicator fallback={<ChevronRight />} /></Link></Button>
         </div>
         <form className="flex flex-wrap items-end gap-2" method="get">
           <input type="hidden" name="month" value={selectedMonth} />

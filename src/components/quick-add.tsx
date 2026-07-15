@@ -1,10 +1,10 @@
 "use client";
 
 import { Loader2, Plus } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
+import { useInboxSync } from "@/components/inbox-sync-provider";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,10 +17,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { queueInboxTask } from "@/lib/offline-queue";
 
 export function QuickAdd() {
-  const router = useRouter();
+  const { captureTask } = useInboxSync();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [pending, startTransition] = useTransition();
@@ -28,33 +27,23 @@ export function QuickAdd() {
   function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!title.trim()) return;
+    const submittedTitle = title.trim();
+    const capture = captureTask(submittedTitle);
+    setTitle("");
+    setOpen(false);
     startTransition(async () => {
-      let stored = false;
       try {
-        const response = await fetch("/api/v1/tasks", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ title: title.trim(), status: "inbox" }),
-        });
-        if (response.ok) {
-          toast.success("인박스에 추가했습니다.");
-          stored = true;
-        } else if (response.status >= 500 || response.status === 408 || response.status === 429) {
-          await queueInboxTask(title.trim());
+        const result = await capture;
+        if (result.outcome === "queued") {
           toast.info("오프라인 인박스에 저장했습니다. 연결되면 자동 동기화됩니다.");
-          stored = true;
         } else {
-          toast.error(response.status === 401 ? "로그인 세션을 다시 확인하세요." : "빠른 추가에 실패했습니다.");
+          toast.success("인박스에 추가했습니다.");
         }
-      } catch {
-        await queueInboxTask(title.trim());
-        toast.info("오프라인 인박스에 저장했습니다. 연결되면 자동 동기화됩니다.");
-        stored = true;
+      } catch (error) {
+        setTitle(submittedTitle);
+        setOpen(true);
+        toast.error(error instanceof Error ? error.message : "빠른 추가에 실패했습니다.");
       }
-      if (!stored) return;
-      setTitle("");
-      setOpen(false);
-      router.refresh();
     });
   }
 
@@ -63,6 +52,7 @@ export function QuickAdd() {
       <DialogTrigger asChild>
         <Button
           size="icon-lg"
+          disabled={pending}
           aria-label="인박스에 빠르게 추가"
           className="fixed bottom-20 right-4 z-50 size-12 rounded-full shadow-xl shadow-black/20 lg:bottom-7 lg:right-7"
         >

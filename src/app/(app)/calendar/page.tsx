@@ -6,6 +6,7 @@ import Link from "next/link";
 import { CalendarBoard } from "@/components/calendar-board";
 import { CalendarEventDialog } from "@/components/calendar-event-dialog";
 import { PageHeader } from "@/components/page-header";
+import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { Button } from "@/components/ui/button";
 import { pageGuides } from "@/content/page-guides";
 import { requirePageUser } from "@/modules/auth/page";
@@ -43,8 +44,8 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
     <>
       <PageHeader eyebrow="Google Calendar" title={title} description="가족 일정은 분홍색, Life OS 시간 블록은 보라색입니다. 작업을 30분 단위 시간축으로 끌어 놓으세요." guide={pageGuides.calendar} actions={<><Button variant="outline" size="icon" asChild><Link href="/settings" aria-label="캘린더 설정"><Settings /></Link></Button><CalendarEventDialog calendars={calendarRows} timeZone={user.timeZone} /></>} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1"><Button variant="outline" size="icon-sm" asChild><Link href={`/calendar?view=${view}&date=${format(previous, "yyyy-MM-dd")}`} aria-label="이전"><ChevronLeft /></Link></Button><Button variant="outline" size="sm" asChild><Link href={`/calendar?view=${view}`}>오늘</Link></Button><Button variant="outline" size="icon-sm" asChild><Link href={`/calendar?view=${view}&date=${format(next, "yyyy-MM-dd")}`} aria-label="다음"><ChevronRight /></Link></Button></div>
-        <div className="flex rounded-lg border bg-card p-0.5">{(["day", "week", "month"] as const).map((item) => <Button key={item} size="sm" variant={view === item ? "default" : "ghost"} asChild><Link href={`/calendar?view=${item}&date=${format(anchor, "yyyy-MM-dd")}`}>{item === "day" ? "일" : item === "week" ? "주" : "월"}</Link></Button>)}</div>
+        <div className="flex items-center gap-1"><Button variant="outline" size="icon-sm" asChild><Link href={`/calendar?view=${view}&date=${format(previous, "yyyy-MM-dd")}`} aria-label="이전"><PendingLinkIndicator fallback={<ChevronLeft />} /></Link></Button><Button variant="outline" size="sm" asChild><Link href={`/calendar?view=${view}`}>오늘<PendingLinkIndicator className="size-3.5" /></Link></Button><Button variant="outline" size="icon-sm" asChild><Link href={`/calendar?view=${view}&date=${format(next, "yyyy-MM-dd")}`} aria-label="다음"><PendingLinkIndicator fallback={<ChevronRight />} /></Link></Button></div>
+        <div className="flex rounded-lg border bg-card p-0.5">{(["day", "week", "month"] as const).map((item) => <Button key={item} size="sm" variant={view === item ? "default" : "ghost"} asChild><Link href={`/calendar?view=${item}&date=${format(anchor, "yyyy-MM-dd")}`}>{item === "day" ? "일" : item === "week" ? "주" : "월"}<PendingLinkIndicator className="size-3.5" /></Link></Button>)}</div>
       </div>
       <CalendarBoard
         view={view}

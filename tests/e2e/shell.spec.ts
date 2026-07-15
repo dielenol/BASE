@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { Client } from "pg";
 
 test("opens Today and creates an inbox task", async ({ page }, testInfo) => {
@@ -11,6 +11,121 @@ test("opens Today and creates an inbox task", async ({ page }, testInfo) => {
   await expect(page.getByText("인박스에 추가했습니다.")).toBeVisible();
   await page.goto("/inbox");
   await expect(page.getByText(title)).toBeVisible();
+});
+
+test("shows a pending inbox row until delayed creation is reflected", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Inbox synchronization flow is viewport-independent");
+  const title = `E2E_PENDING_${Date.now()}`;
+  const postGate = createDeferred();
+  const refreshGate = createDeferred();
+  let delayRefresh = false;
+
+  await page.route("**/api/v1/tasks", async (route) => {
+    if (route.request().method() === "POST") await postGate.promise;
+    await route.continue();
+  });
+  await page.route("**/inbox*", async (route) => {
+    if (delayRefresh && route.request().headers().rsc === "1") await refreshGate.promise;
+    await route.continue();
+  });
+
+  await page.goto("/inbox");
+  delayRefresh = true;
+  await page.getByRole("button", { name: "인박스에 빠르게 추가" }).click();
+  await page.getByLabel("작업 제목").fill(title);
+  await page.getByRole("button", { name: "인박스에 추가" }).click();
+
+  const pendingRow = page.locator('[data-inbox-pending-state="saving"]');
+  await expect(pendingRow).toContainText(title);
+  await expect(pendingRow).toContainText("저장 중");
+  await expect(pendingRow.locator("[data-inbox-sync-spinner=true]")).toBeVisible();
+
+  const creationResponse = page.waitForResponse((response) =>
+    response.request().method() === "POST" && response.url().includes("/api/v1/tasks"),
+  );
+  postGate.resolve();
+  expect((await creationResponse).status()).toBe(201);
+  await expect(page.locator('[data-inbox-pending-state="refreshing"]')).toContainText("목록 반영 중");
+
+  refreshGate.resolve();
+  await expect(page.locator("[data-inbox-pending-state]")).toHaveCount(0);
+  await expect(page.getByText(title, { exact: true })).toBeVisible();
+  await cleanupTasksByTitle(title);
+});
+
+test("flushes one queued inbox task after reconnecting", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Offline synchronization flow is viewport-independent");
+  const title = `E2E_OFFLINE_${Date.now()}`;
+  const flushGate = createDeferred();
+  const refreshGate = createDeferred();
+
+  await page.goto("/inbox");
+  await page.context().setOffline(true);
+  await page.getByRole("button", { name: "인박스에 빠르게 추가" }).click();
+  await page.getByLabel("작업 제목").fill(title);
+  await page.getByRole("button", { name: "인박스에 추가" }).click();
+  await expect(page.locator('[data-inbox-pending-state="queued"]')).toContainText("동기화 대기");
+
+  let taskPostCount = 0;
+  await page.route("**/api/v1/tasks", async (route) => {
+    if (route.request().method() === "POST") {
+      taskPostCount += 1;
+      await flushGate.promise;
+    }
+    await route.continue();
+  });
+  await page.route("**/inbox*", async (route) => {
+    if (route.request().headers().rsc === "1") await refreshGate.promise;
+    await route.continue();
+  });
+
+  const creationResponse = page.waitForResponse((response) =>
+    response.request().method() === "POST" && response.url().includes("/api/v1/tasks"),
+  );
+  await page.context().setOffline(false);
+  await expect(page.locator('[data-inbox-pending-state="syncing"]')).toContainText("동기화 중");
+  flushGate.resolve();
+  expect((await creationResponse).status()).toBe(201);
+  await expect(page.locator('[data-inbox-pending-state="refreshing"]')).toContainText("목록 반영 중");
+
+  refreshGate.resolve();
+  await expect(page.locator("[data-inbox-pending-state]")).toHaveCount(0);
+  await expect(page.getByText(title, { exact: true })).toBeVisible();
+  expect(taskPostCount).toBe(1);
+  expect(await countTasksByTitle(title)).toBe(1);
+  await cleanupTasksByTitle(title);
+});
+
+test("shows route and link loading feedback for main and tab navigation", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Desktop navigation owns the representative link checks");
+
+  await page.goto("/today");
+  await verifyDelayedNavigation(
+    page,
+    page.getByRole("navigation", { name: "주 내비게이션" }).getByRole("link", { name: "인박스" }),
+    "/inbox",
+  );
+
+  await page.goto("/tasks?view=all");
+  await verifyDelayedNavigation(
+    page,
+    page.getByRole("link", { name: "오늘", exact: true }),
+    "/tasks?view=today",
+  );
+
+  await page.goto("/calendar?view=week");
+  await verifyDelayedNavigation(
+    page,
+    page.getByRole("link", { name: "월", exact: true }),
+    "/calendar?view=month",
+  );
+
+  await page.goto("/ledger");
+  await verifyDelayedNavigation(
+    page,
+    page.getByRole("navigation", { name: "가계부 메뉴" }).getByRole("link", { name: "가용현금" }),
+    "/ledger/cashflow",
+  );
 });
 
 test("renders calendar views and mobile navigation", async ({ page }, testInfo) => {
@@ -116,6 +231,70 @@ async function cleanupWorkflowFixture(userId: string, projectId: string, taskPre
   try {
     await client.query("delete from tasks where user_id = $1 and title like $2", [userId, `${taskPrefix}%`]);
     await client.query("delete from projects where id = $1 and user_id = $2", [projectId, userId]);
+  } finally {
+    await client.end();
+  }
+}
+
+async function verifyDelayedNavigation(page: Page, link: Locator, expectedPath: string) {
+  const responseGate = createDeferred();
+  const routeHandler = async (route: Route) => {
+    if (route.request().headers().rsc === "1" && matchesExpectedPath(route.request().url(), expectedPath)) {
+      await responseGate.promise;
+    }
+    await route.continue();
+  };
+  await page.route("**/*", routeHandler);
+
+  const startedAt = Date.now();
+  await link.click({ noWaitAfter: true });
+  const spinner = link.locator("[data-link-pending=true]");
+  await expect(spinner).toBeAttached({ timeout: 500 });
+  await expect(spinner).toHaveCSS("opacity", "1", { timeout: 500 });
+  expect(Date.now() - startedAt).toBeLessThan(500);
+  await expect(page.locator("[data-route-loading=true]")).toBeVisible({ timeout: 500 });
+
+  responseGate.resolve();
+  await expect(page).toHaveURL((url) => matchesExpectedPath(url.toString(), expectedPath));
+  await expect(page.locator("[data-route-loading=true]")).toHaveCount(0);
+  await page.unroute("**/*", routeHandler);
+}
+
+function matchesExpectedPath(actualUrl: string, expectedPath: string) {
+  const actual = new URL(actualUrl);
+  const expected = new URL(expectedPath, "http://life-os.local");
+  return actual.pathname === expected.pathname && [...expected.searchParams].every(
+    ([key, value]) => actual.searchParams.get(key) === value,
+  );
+}
+
+function createDeferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((complete) => {
+    resolve = complete;
+  });
+  return { promise, resolve };
+}
+
+async function countTasksByTitle(title: string) {
+  const client = createTestClient();
+  await client.connect();
+  try {
+    const result = await client.query<{ count: number }>(
+      "select count(*)::int as count from tasks where title = $1",
+      [title],
+    );
+    return result.rows[0]?.count ?? 0;
+  } finally {
+    await client.end();
+  }
+}
+
+async function cleanupTasksByTitle(title: string) {
+  const client = createTestClient();
+  await client.connect();
+  try {
+    await client.query("delete from tasks where title = $1", [title]);
   } finally {
     await client.end();
   }

@@ -4,6 +4,7 @@ import { BarChart3, CalendarRange, Repeat2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { cn } from "@/lib/utils";
 
 const items = [
@@ -30,7 +31,7 @@ export function LedgerNavigation() {
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
-            <Icon className="size-4" />
+            <PendingLinkIndicator fallback={<Icon className="size-4" />} />
             {label}
           </Link>
         );

@@ -5,6 +5,20 @@ import { openDB } from "idb";
 const DATABASE = "life-os-offline";
 const STORE = "outbox";
 
+export type OfflineInboxTask = {
+  id: string;
+  type: "task";
+  createdAt: string;
+  payload: { title: string; status: "inbox" };
+};
+
+export type SyncedOfflineTask = {
+  queueId: string;
+  task: { id: string; title: string };
+};
+
+let activeFlush: Promise<SyncedOfflineTask[]> | null = null;
+
 async function getOfflineDb() {
   return openDB(DATABASE, 1, {
     upgrade(database) {
@@ -15,10 +29,10 @@ async function getOfflineDb() {
   });
 }
 
-export async function queueInboxTask(title: string) {
+export async function queueInboxTask(title: string, id = crypto.randomUUID()) {
   const db = await getOfflineDb();
-  const item = {
-    id: crypto.randomUUID(),
+  const item: OfflineInboxTask = {
+    id,
     type: "task",
     createdAt: new Date().toISOString(),
     payload: { title, status: "inbox" },
@@ -31,10 +45,31 @@ export async function queueInboxTask(title: string) {
   return item;
 }
 
-export async function flushOfflineTasks() {
+export async function listOfflineTasks() {
   const db = await getOfflineDb();
-  const items = await db.getAll(STORE);
-  let synced = 0;
+  try {
+    const items = await db.getAll(STORE) as OfflineInboxTask[];
+    return items
+      .filter((item) => item.type === "task")
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  } finally {
+    db.close();
+  }
+}
+
+export function flushOfflineTasks() {
+  if (activeFlush) return activeFlush;
+
+  activeFlush = runOfflineTaskFlush().finally(() => {
+    activeFlush = null;
+  });
+  return activeFlush;
+}
+
+async function runOfflineTaskFlush() {
+  const db = await getOfflineDb();
+  const items = await db.getAll(STORE) as OfflineInboxTask[];
+  const synced: SyncedOfflineTask[] = [];
 
   try {
     for (const item of items) {
@@ -47,8 +82,17 @@ export async function flushOfflineTasks() {
           body: JSON.stringify(item.payload),
         });
         if (!response.ok) break;
+        const payload = await response.json() as {
+          task?: { id?: unknown; title?: unknown };
+        };
+        if (typeof payload.task?.id !== "string" || typeof payload.task.title !== "string") {
+          break;
+        }
         await db.delete(STORE, item.id);
-        synced += 1;
+        synced.push({
+          queueId: item.id,
+          task: { id: payload.task.id, title: payload.task.title },
+        });
       } catch {
         break;
       }
