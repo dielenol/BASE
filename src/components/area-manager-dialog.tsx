@@ -12,11 +12,13 @@ import { Label } from "@/components/ui/label";
 
 type Area = { id: string; name: string; color: string };
 
+const DEFAULT_AREA_COLOR = "#7c3aed";
+
 export function AreaManagerDialog({ areas: initialAreas }: { areas: Area[] }) {
   const [open, setOpen] = useState(false);
   const [areas, setAreas] = useState(initialAreas);
   const [name, setName] = useState("");
-  const [color, setColor] = useState("#7c3aed");
+  const [color, setColor] = useState(DEFAULT_AREA_COLOR);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
 
@@ -35,6 +37,8 @@ export function AreaManagerDialog({ areas: initialAreas }: { areas: Area[] }) {
       }
       setAreas((current) => [...current, payload.area!]);
       setName("");
+      setColor(DEFAULT_AREA_COLOR);
+      setOpen(false);
       toast.success("영역을 만들었습니다.");
       router.refresh();
     });
