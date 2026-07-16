@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { getDb, getPool } from "@/db/client";
 import { tasks, users } from "@/db/schema";
 import { getDateKey } from "@/modules/tasks/domain";
-import { ensureUser } from "@/modules/auth/repository";
+import { ensureUser, getUserBySessionIdentity } from "@/modules/auth/repository";
 import { getReviewTaskCounts } from "@/modules/tasks/repository";
 
 const createdUserIds = new Set<string>();
@@ -40,6 +40,37 @@ describe("authentication and review query performance paths", () => {
       id: results[0].id,
       email: `${localPart}@life-os.local`.toLowerCase(),
     }]);
+  });
+
+  it("loads a signed-in user without touching login metadata", async () => {
+    const email = `session-lookup-${randomUUID()}@life-os.local`;
+    const created = await ensureUser({ email, displayName: "로그인 사용자" });
+    createdUserIds.add(created.id);
+    const loginAt = new Date("2025-01-02T03:04:05.000Z");
+
+    await getDb()
+      .update(users)
+      .set({ lastSeenAt: loginAt, updatedAt: loginAt })
+      .where(eq(users.id, created.id));
+
+    await expect(getUserBySessionIdentity({
+      id: created.id,
+      email: "different-session-email@life-os.local",
+    })).resolves.toMatchObject({
+      id: created.id,
+      email,
+      lastSeenAt: loginAt,
+      updatedAt: loginAt,
+    });
+
+    await expect(getUserBySessionIdentity({
+      id: "legacy-google-subject",
+      email: email.toUpperCase(),
+    })).resolves.toMatchObject({ id: created.id, email });
+
+    const [stored] = await getDb().select().from(users).where(eq(users.id, created.id));
+    expect(stored.lastSeenAt).toEqual(loginAt);
+    expect(stored.updatedAt).toEqual(loginAt);
   });
 
   it("counts all weekly-review buckets with one conditional aggregate", async () => {

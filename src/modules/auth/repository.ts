@@ -21,6 +21,8 @@ type GoogleTokenInput = {
   tokenType?: string;
 };
 
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export async function ensureUser(profile: UserProfile) {
   const email = profile.email.trim().toLowerCase();
   const { rows: [user] } = await getPool().query<User>(
@@ -61,6 +63,37 @@ export async function ensureUser(profile: UserProfile) {
   }
 
   return user;
+}
+
+export async function getUserBySessionIdentity({
+  id,
+  email,
+}: {
+  id?: string | null;
+  email: string;
+}) {
+  const userId = id && uuidPattern.test(id) ? id : null;
+  const normalizedEmail = email.trim().toLowerCase();
+  const { rows: [user] } = await getPool().query<User>(
+    `
+      select
+        id,
+        email,
+        display_name as "displayName",
+        avatar_url as "avatarUrl",
+        time_zone as "timeZone",
+        last_seen_at as "lastSeenAt",
+        created_at as "createdAt",
+        updated_at as "updatedAt"
+      from users
+      where id = $1::uuid or lower(email) = $2
+      order by (id = $1::uuid) desc nulls last
+      limit 1
+    `,
+    [userId, normalizedEmail],
+  );
+
+  return user ?? null;
 }
 
 export async function saveGoogleConnection(userId: string, input: GoogleTokenInput) {

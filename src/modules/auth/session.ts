@@ -4,7 +4,8 @@ import { cache } from "react";
 
 import { auth } from "@/auth";
 import { getServerEnv, isDevelopmentBypassEnabled } from "@/lib/env";
-import { ensureUser } from "@/modules/auth/repository";
+import { measureServerOperation } from "@/lib/server-performance";
+import { ensureUser, getUserBySessionIdentity } from "@/modules/auth/repository";
 
 export class AuthenticationError extends Error {
   constructor() {
@@ -15,21 +16,32 @@ export class AuthenticationError extends Error {
 
 export const requireUser = cache(async () => {
   if (isDevelopmentBypassEnabled()) {
-    return ensureUser({
-      email: getServerEnv().AUTH_DEV_EMAIL,
+    const email = getServerEnv().AUTH_DEV_EMAIL;
+    const existingUser = await measureServerOperation("auth.user_lookup", () =>
+      getUserBySessionIdentity({ email }),
+    );
+
+    return existingUser ?? ensureUser({
+      email,
       displayName: "Life OS Owner",
     });
   }
 
-  const session = await auth();
+  const session = await measureServerOperation("auth.session", () => auth());
 
   if (!session?.user?.email) {
     throw new AuthenticationError();
   }
 
-  return ensureUser({
-    email: session.user.email,
-    displayName: session.user.name,
-    avatarUrl: session.user.image,
-  });
+  const email = session.user.email;
+  const user = await measureServerOperation("auth.user_lookup", () => getUserBySessionIdentity({
+    id: session.user.id,
+    email,
+  }));
+
+  if (!user) {
+    throw new AuthenticationError();
+  }
+
+  return user;
 });
