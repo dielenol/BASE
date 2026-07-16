@@ -1,10 +1,10 @@
 "use client";
 
 import { Menu } from "lucide-react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { navigationItems } from "@/components/app-navigation";
+import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { SignOutButton } from "@/components/sign-out-button";
 import {
@@ -65,7 +65,7 @@ export function MobileNavigation() {
               const Icon = item.icon;
               return (
                 <SheetClose asChild key={item.href}>
-                  <Link
+                  <IntentPrefetchLink
                     href={item.href}
                     aria-current={active ? "page" : undefined}
                     className={cn(
@@ -75,7 +75,7 @@ export function MobileNavigation() {
                   >
                     <PendingLinkIndicator fallback={<Icon className="size-5" />} className="size-5" />
                     <span>{item.label}</span>
-                  </Link>
+                  </IntentPrefetchLink>
                 </SheetClose>
               );
             })}
@@ -99,7 +99,7 @@ function MobileLink({
   const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
   const Icon = item.icon;
   return (
-    <Link
+    <IntentPrefetchLink
       href={item.href}
       aria-current={active ? "page" : undefined}
       className={cn(
@@ -112,6 +112,6 @@ function MobileLink({
         className="size-5"
       />
       <span>{item.label}</span>
-    </Link>
+    </IntentPrefetchLink>
   );
 }

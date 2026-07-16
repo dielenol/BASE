@@ -187,7 +187,8 @@ test("organizes inbox work, traverses task details, and completes project review
   await page.getByRole("option", { name: "진행" }).click();
   await sheet.getByLabel("프로젝트").click();
   await page.getByRole("option", { name: projectName }).click();
-  await sheet.getByLabel("계획일").fill("2099-01-01");
+  await sheet.getByLabel("계획일").click();
+  await page.locator("[data-date-picker-calendar]").getByRole("button", { name: "오늘", exact: true }).click();
   await sheet.getByLabel("예상 시간(분)").fill("30");
   await sheet.getByRole("button", { name: "저장" }).click();
   await expect(page.getByText("작업 상세를 저장했습니다.")).toBeVisible();

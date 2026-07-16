@@ -1,8 +1,8 @@
 import { ListTodo, Search } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 
 import { EmptyState } from "@/components/empty-state";
+import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { PageHeader } from "@/components/page-header";
 import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { TaskList } from "@/components/task-list";
@@ -40,7 +40,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
     <>
       <PageHeader eyebrow="GTD" title="할 일" description="계획일, 마감일, 상태를 분리해 지금 할 수 있는 다음 행동을 선명하게 봅니다." guide={pageGuides.tasks} />
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
-        {views.map(([key, label]) => <Button key={key} variant={view === key ? "default" : "outline"} size="sm" asChild><Link href={`/tasks?view=${key}`}>{label}<PendingLinkIndicator className="size-3.5" /></Link></Button>)}
+        {views.map(([key, label]) => <Button key={key} variant={view === key ? "default" : "outline"} size="sm" asChild><IntentPrefetchLink href={`/tasks?view=${key}`}>{label}<PendingLinkIndicator className="size-3.5" /></IntentPrefetchLink></Button>)}
       </div>
       <form className="mb-4 grid gap-2 md:grid-cols-[minmax(180px,1fr)_180px_140px_140px_auto]">
         <input type="hidden" name="view" value={view} />

@@ -1,9 +1,9 @@
 "use client";
 
 import { BarChart3, CalendarRange, Repeat2 } from "lucide-react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { cn } from "@/lib/utils";
 
@@ -20,7 +20,7 @@ export function LedgerNavigation() {
       {items.map(({ href, label, icon: Icon }) => {
         const active = pathname === href;
         return (
-          <Link
+          <IntentPrefetchLink
             key={href}
             href={href}
             aria-current={active ? "page" : undefined}
@@ -33,7 +33,7 @@ export function LedgerNavigation() {
           >
             <PendingLinkIndicator fallback={<Icon className="size-4" />} />
             {label}
-          </Link>
+          </IntentPrefetchLink>
         );
       })}
     </nav>

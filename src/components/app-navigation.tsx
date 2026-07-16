@@ -12,9 +12,9 @@ import {
   Sparkles,
   Wrench,
 } from "lucide-react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { cn } from "@/lib/utils";
 
@@ -39,7 +39,7 @@ export function AppNavigation() {
         const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
         const Icon = item.icon;
         return (
-          <Link
+          <IntentPrefetchLink
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
@@ -54,7 +54,7 @@ export function AppNavigation() {
               fallback={<Icon className={cn("size-4", active && "stroke-[2.4]")} />}
             />
             <span>{item.label}</span>
-          </Link>
+          </IntentPrefetchLink>
         );
       })}
     </nav>

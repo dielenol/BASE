@@ -1,7 +1,17 @@
 import { addDays } from "date-fns";
-import { ArrowRight, CalendarDays, CheckCircle2, CircleDollarSign, Inbox, Landmark, Sparkles, Users } from "lucide-react";
+import {
+  ArrowRight,
+  CalendarDays,
+  CheckCircle2,
+  CircleDollarSign,
+  Inbox,
+  Landmark,
+  Sparkles,
+  Users,
+} from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -11,13 +21,20 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
 import { pageGuides } from "@/content/page-guides";
+import { measureServerOperation } from "@/lib/server-performance";
+import { startOfZonedDay } from "@/lib/time-zone";
 import { requirePageUser } from "@/modules/auth/page";
 import { buildFreeTimeSlots, getBusyMinutes } from "@/modules/calendar/layout";
 import { listCalendarEvents } from "@/modules/calendar/repository";
-import { buildLedgerAnalytics, formatCurrency, getAccountingMonthKey, getOccurrences } from "@/modules/ledger/domain";
+import {
+  buildLedgerAnalytics,
+  formatCurrency,
+  getAccountingMonthKey,
+  getOccurrences,
+} from "@/modules/ledger/domain";
 import { readAvailableItems, readLedgerState } from "@/modules/ledger/repository";
-import { startOfZonedDay } from "@/lib/time-zone";
 import { getDateKey } from "@/modules/tasks/domain";
 import { listTasks } from "@/modules/tasks/repository";
 
@@ -28,36 +45,32 @@ export default async function TodayPage() {
   const now = new Date();
   const todayKey = getDateKey(now, user.timeZone);
   const tomorrowKey = getDateKey(addDays(now, 1), user.timeZone);
+  const futureKey = getDateKey(addDays(now, 30), user.timeZone);
   const dayStart = startOfZonedDay(todayKey, user.timeZone);
   const dayEnd = startOfZonedDay(tomorrowKey, user.timeZone);
-  const [todayTasks, inboxTasks, events, ledgerState, available] = await Promise.all([
-    listTasks(user.id, { view: "today", limit: 100 }),
-    listTasks(user.id, { view: "inbox", limit: 5 }),
+  const tasksPromise = measureServerOperation("today.tasks", () =>
+    loadTodayTasks(user.id),
+  );
+  const eventsPromise = measureServerOperation("today.calendar", () =>
     listCalendarEvents(user.id, dayStart, dayEnd),
-    readLedgerState(user.id),
-    readAvailableItems(user.id),
-  ]);
-  const analytics = buildLedgerAnalytics(ledgerState, getAccountingMonthKey(todayKey));
-  const busyMinutes = getBusyMinutes(events, todayKey, user.timeZone);
-  const freeSlots = buildFreeTimeSlots(events, todayKey, user.timeZone);
-  const availableCash =
-    ledgerState.cashReserve +
-    available.reduce((sum, item) => sum + (item.kind === "expense" ? -item.amount : item.amount), 0);
-  const futureFixed = getOccurrences(ledgerState.entries, todayKey, getDateKey(addDays(now, 30), user.timeZone))
-    .filter((entry) => entry.kind === "expense" && entry.cadence === "fixed" && entry.occurrenceDate >= todayKey)
-    .reduce((sum, entry) => sum + entry.amount, 0);
-  const hour = Number(new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", hour12: false, timeZone: user.timeZone }).format(now));
-  const greeting = hour < 12 ? "좋은 아침이에요" : hour < 18 ? "좋은 오후예요" : "오늘도 수고했어요";
+  );
+  const ledgerPromise = measureServerOperation("today.ledger", () =>
+    loadTodayLedger(user.id, todayKey, futureKey),
+  );
+  const hour = Number(new Intl.DateTimeFormat("ko-KR", {
+    hour: "2-digit",
+    hour12: false,
+    timeZone: user.timeZone,
+  }).format(now));
+  const greeting = hour < 12
+    ? "좋은 아침이에요"
+    : hour < 18
+      ? "좋은 오후예요"
+      : "오늘도 수고했어요";
   const dayLabel = new Intl.DateTimeFormat("ko-KR", {
     dateStyle: "full",
     timeZone: user.timeZone,
   }).format(now);
-  const timeFormatter = new Intl.DateTimeFormat("ko-KR", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZone: user.timeZone,
-  });
 
   return (
     <>
@@ -66,62 +79,326 @@ export default async function TodayPage() {
         title={`${greeting}, ${user.displayName?.split(" ")[0] ?? "오늘"}`}
         description="할 일, 가족 일정, 시간 블록과 가계 흐름을 한 화면에서 계획하고 마무리하세요."
         guide={pageGuides.today}
-        actions={<Button variant="outline" asChild><Link href="/review"><Sparkles />주간 리뷰</Link></Button>}
+        actions={(
+          <Button variant="outline" asChild>
+            <Link href="/review"><Sparkles />주간 리뷰</Link>
+          </Button>
+        )}
       />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard icon={CheckCircle2} label="오늘 할 일" value={`${todayTasks.length}개`} note={todayTasks.length ? "하나씩 끝내기" : "깨끗한 하루"} />
-        <StatCard icon={CalendarDays} label="오늘 일정" value={`${events.length}개`} note={`${events.filter((event) => event.calendarKind === "family").length}개 가족 일정`} />
-        <StatCard icon={CircleDollarSign} label="이번 회계월 지출" value={formatCurrency(analytics.monthlyExpense)} note={`수입 대비 ${analytics.monthlyIncome ? Math.round((analytics.monthlyExpense / analytics.monthlyIncome) * 100) : 0}%`} />
-        <StatCard icon={Landmark} label="가용 현금" value={formatCurrency(availableCash)} note={`30일 고정지출 ${formatCurrency(futureFixed)}`} />
-      </div>
+      <Suspense fallback={<TodayStatsSkeleton />}>
+        <TodayStats
+          tasksPromise={tasksPromise}
+          eventsPromise={eventsPromise}
+          ledgerPromise={ledgerPromise}
+        />
+      </Suspense>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)]">
-        <TodayPlanner
-          tasks={todayTasks}
-          freeSlots={freeSlots}
-          busyMinutes={busyMinutes}
-          workMinutes={12 * 60}
-          today={todayKey}
-          tomorrow={tomorrowKey}
-          timeZone={user.timeZone}
-        />
+        <Suspense fallback={<TodayPlannerSkeleton />}>
+          <TodayPlan
+            tasksPromise={tasksPromise}
+            eventsPromise={eventsPromise}
+            today={todayKey}
+            tomorrow={tomorrowKey}
+            timeZone={user.timeZone}
+          />
+        </Suspense>
 
         <div className="grid gap-4">
-          <Card>
-            <CardHeader className="flex-row items-center justify-between space-y-0"><div><CardTitle>오늘 일정</CardTitle><CardDescription>Google Calendar 기준</CardDescription></div><Button variant="ghost" size="sm" asChild><Link href="/calendar">열기 <ArrowRight /></Link></Button></CardHeader>
-            <CardContent className="space-y-2">
-              {events.length === 0 ? <EmptyState icon={CalendarDays} title="오늘 일정이 없습니다" description="가족 일정 또는 시간 블록을 추가하세요." /> : events.map((event) => (
-                <div key={event.id} className="flex items-start gap-3 rounded-lg border bg-background p-3">
-                  <div className="mt-0.5 h-9 w-1 rounded-full" style={{ backgroundColor: event.calendarColor }} />
-                  <div className="min-w-0 flex-1"><div className="flex items-center gap-1.5"><p className="truncate text-sm font-medium">{event.title}</p>{event.calendarKind === "family" && <Users className="size-3.5 text-pink-500" />}</div><p className="mt-1 text-xs text-muted-foreground">{event.allDay ? "종일" : timeFormatter.format(event.startsAt)} · {event.calendarName}</p></div>
-                  {event.syncState !== "synced" && <Badge variant="outline">{event.syncState}</Badge>}
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex-row items-center justify-between space-y-0"><div><CardTitle>가계 스냅샷</CardTitle><CardDescription>{getAccountingMonthKey(todayKey)} 회계월</CardDescription></div><Button variant="ghost" size="sm" asChild><Link href="/ledger">열기 <ArrowRight /></Link></Button></CardHeader>
-            <CardContent className="space-y-4">
-              <div><div className="mb-2 flex justify-between text-xs"><span className="text-muted-foreground">고정비 이후 여유</span><span className="font-medium">{formatCurrency(analytics.freeCashAfterFixed)}</span></div><Progress value={analytics.monthlyIncome ? Math.max(0, Math.min(100, (analytics.freeCashAfterFixed / analytics.monthlyIncome) * 100)) : 0} /></div>
-              <div className="grid grid-cols-2 gap-3"><MiniMetric label="수입" value={formatCurrency(analytics.monthlyIncome)} /><MiniMetric label="현금흐름" value={formatCurrency(analytics.monthlyCashFlow)} /></div>
-            </CardContent>
-          </Card>
-
-          {inboxTasks.length > 0 && (
-            <Card><CardHeader className="flex-row items-center justify-between space-y-0"><div><CardTitle>정리 대기</CardTitle><CardDescription>인박스 {inboxTasks.length}개 미리보기</CardDescription></div><Inbox className="size-4 text-muted-foreground" /></CardHeader><CardContent className="px-5"><TaskList tasks={inboxTasks} compact /></CardContent></Card>
-          )}
+          <Suspense fallback={<TodaySideCardSkeleton rows={3} />}>
+            <TodayEvents eventsPromise={eventsPromise} timeZone={user.timeZone} />
+          </Suspense>
+          <Suspense fallback={<TodaySideCardSkeleton rows={2} />}>
+            <TodayLedger ledgerPromise={ledgerPromise} today={todayKey} />
+          </Suspense>
+          <Suspense fallback={null}>
+            <TodayInbox tasksPromise={tasksPromise} />
+          </Suspense>
         </div>
       </div>
     </>
   );
 }
 
-function StatCard({ icon: Icon, label, value, note }: { icon: typeof CheckCircle2; label: string; value: string; note: string }) {
-  return <Card><CardContent className="flex items-start justify-between p-4"><div><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold tracking-tight">{value}</p><p className="mt-1 text-[11px] text-muted-foreground">{note}</p></div><div className="grid size-8 place-items-center rounded-lg bg-muted"><Icon className="size-4" /></div></CardContent></Card>;
+async function loadTodayTasks(userId: string) {
+  const [todayTasks, inboxTasks] = await Promise.all([
+    listTasks(userId, { view: "today", limit: 100 }),
+    listTasks(userId, { view: "inbox", limit: 5 }),
+  ]);
+
+  return { todayTasks, inboxTasks };
+}
+
+async function loadTodayLedger(userId: string, todayKey: string, futureKey: string) {
+  const [ledgerState, available] = await Promise.all([
+    readLedgerState(userId),
+    readAvailableItems(userId),
+  ]);
+  const analytics = buildLedgerAnalytics(ledgerState, getAccountingMonthKey(todayKey));
+  const availableCash = ledgerState.cashReserve + available.reduce(
+    (sum, item) => sum + (item.kind === "expense" ? -item.amount : item.amount),
+    0,
+  );
+  const futureFixed = getOccurrences(ledgerState.entries, todayKey, futureKey)
+    .filter(
+      (entry) => entry.kind === "expense"
+        && entry.cadence === "fixed"
+        && entry.occurrenceDate >= todayKey,
+    )
+    .reduce((sum, entry) => sum + entry.amount, 0);
+
+  return { analytics, availableCash, futureFixed };
+}
+
+async function TodayStats({
+  tasksPromise,
+  eventsPromise,
+  ledgerPromise,
+}: {
+  tasksPromise: ReturnType<typeof loadTodayTasks>;
+  eventsPromise: ReturnType<typeof listCalendarEvents>;
+  ledgerPromise: ReturnType<typeof loadTodayLedger>;
+}) {
+  const [{ todayTasks }, events, { analytics, availableCash, futureFixed }] = await Promise.all([
+    tasksPromise,
+    eventsPromise,
+    ledgerPromise,
+  ]);
+
+  return (
+    <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <StatCard
+        icon={CheckCircle2}
+        label="오늘 할 일"
+        value={`${todayTasks.length}개`}
+        note={todayTasks.length ? "하나씩 끝내기" : "깨끗한 하루"}
+      />
+      <StatCard
+        icon={CalendarDays}
+        label="오늘 일정"
+        value={`${events.length}개`}
+        note={`${events.filter((event) => event.calendarKind === "family").length}개 가족 일정`}
+      />
+      <StatCard
+        icon={CircleDollarSign}
+        label="이번 회계월 지출"
+        value={formatCurrency(analytics.monthlyExpense)}
+        note={`수입 대비 ${analytics.monthlyIncome
+          ? Math.round((analytics.monthlyExpense / analytics.monthlyIncome) * 100)
+          : 0}%`}
+      />
+      <StatCard
+        icon={Landmark}
+        label="가용 현금"
+        value={formatCurrency(availableCash)}
+        note={`30일 고정지출 ${formatCurrency(futureFixed)}`}
+      />
+    </div>
+  );
+}
+
+async function TodayPlan({
+  tasksPromise,
+  eventsPromise,
+  today,
+  tomorrow,
+  timeZone,
+}: {
+  tasksPromise: ReturnType<typeof loadTodayTasks>;
+  eventsPromise: ReturnType<typeof listCalendarEvents>;
+  today: string;
+  tomorrow: string;
+  timeZone: string;
+}) {
+  const [{ todayTasks }, events] = await Promise.all([tasksPromise, eventsPromise]);
+  const busyMinutes = getBusyMinutes(events, today, timeZone);
+  const freeSlots = buildFreeTimeSlots(events, today, timeZone);
+
+  return (
+    <TodayPlanner
+      tasks={todayTasks}
+      freeSlots={freeSlots}
+      busyMinutes={busyMinutes}
+      workMinutes={12 * 60}
+      today={today}
+      tomorrow={tomorrow}
+      timeZone={timeZone}
+    />
+  );
+}
+
+async function TodayEvents({
+  eventsPromise,
+  timeZone,
+}: {
+  eventsPromise: ReturnType<typeof listCalendarEvents>;
+  timeZone: string;
+}) {
+  const events = await eventsPromise;
+  const timeFormatter = new Intl.DateTimeFormat("ko-KR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone,
+  });
+
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between space-y-0">
+        <div><CardTitle>오늘 일정</CardTitle><CardDescription>Google Calendar 기준</CardDescription></div>
+        <Button variant="ghost" size="sm" asChild><Link href="/calendar">열기 <ArrowRight /></Link></Button>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {events.length === 0
+          ? <EmptyState icon={CalendarDays} title="오늘 일정이 없습니다" description="가족 일정 또는 시간 블록을 추가하세요." />
+          : events.map((event) => (
+              <div key={event.id} className="flex items-start gap-3 rounded-lg border bg-background p-3">
+                <div className="mt-0.5 h-9 w-1 rounded-full" style={{ backgroundColor: event.calendarColor }} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate text-sm font-medium">{event.title}</p>
+                    {event.calendarKind === "family" && <Users className="size-3.5 text-pink-500" />}
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {event.allDay ? "종일" : timeFormatter.format(event.startsAt)} · {event.calendarName}
+                  </p>
+                </div>
+                {event.syncState !== "synced" && <Badge variant="outline">{event.syncState}</Badge>}
+              </div>
+            ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+async function TodayLedger({
+  ledgerPromise,
+  today,
+}: {
+  ledgerPromise: ReturnType<typeof loadTodayLedger>;
+  today: string;
+}) {
+  const { analytics } = await ledgerPromise;
+
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between space-y-0">
+        <div><CardTitle>가계 스냅샷</CardTitle><CardDescription>{getAccountingMonthKey(today)} 회계월</CardDescription></div>
+        <Button variant="ghost" size="sm" asChild><Link href="/ledger">열기 <ArrowRight /></Link></Button>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div>
+          <div className="mb-2 flex justify-between text-xs">
+            <span className="text-muted-foreground">고정비 이후 여유</span>
+            <span className="font-medium">{formatCurrency(analytics.freeCashAfterFixed)}</span>
+          </div>
+          <Progress value={analytics.monthlyIncome
+            ? Math.max(0, Math.min(100, (analytics.freeCashAfterFixed / analytics.monthlyIncome) * 100))
+            : 0}
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <MiniMetric label="수입" value={formatCurrency(analytics.monthlyIncome)} />
+          <MiniMetric label="현금흐름" value={formatCurrency(analytics.monthlyCashFlow)} />
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+async function TodayInbox({
+  tasksPromise,
+}: {
+  tasksPromise: ReturnType<typeof loadTodayTasks>;
+}) {
+  const { inboxTasks } = await tasksPromise;
+  if (inboxTasks.length === 0) return null;
+
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between space-y-0">
+        <div><CardTitle>정리 대기</CardTitle><CardDescription>인박스 {inboxTasks.length}개 미리보기</CardDescription></div>
+        <Inbox className="size-4 text-muted-foreground" />
+      </CardHeader>
+      <CardContent className="px-5"><TaskList tasks={inboxTasks} compact /></CardContent>
+    </Card>
+  );
+}
+
+function TodayStatsSkeleton() {
+  return (
+    <div
+      data-today-stats-loading="true"
+      aria-label="Today 요약 불러오는 중"
+      className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+    >
+      {Array.from({ length: 4 }, (_, index) => (
+        <Card key={index}>
+          <CardContent className="space-y-2 p-4">
+            <Skeleton className="h-3 w-20" />
+            <Skeleton className="h-7 w-28" />
+            <Skeleton className="h-3 w-24" />
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function TodayPlannerSkeleton() {
+  return (
+    <Card data-today-planner-loading="true" aria-label="오늘 계획 불러오는 중">
+      <CardHeader><Skeleton className="h-5 w-32" /><Skeleton className="h-4 w-52" /></CardHeader>
+      <CardContent className="space-y-3">
+        <Skeleton className="h-14 w-full" />
+        <Skeleton className="h-14 w-full" />
+        <Skeleton className="h-14 w-full" />
+        <Skeleton className="h-64 w-full" />
+      </CardContent>
+    </Card>
+  );
+}
+
+function TodaySideCardSkeleton({ rows }: { rows: number }) {
+  return (
+    <Card aria-label="Today 카드 불러오는 중">
+      <CardHeader><Skeleton className="h-5 w-28" /><Skeleton className="h-4 w-36" /></CardHeader>
+      <CardContent className="space-y-2">
+        {Array.from({ length: rows }, (_, index) => (
+          <Skeleton key={index} className="h-14 w-full" />
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+function StatCard({
+  icon: Icon,
+  label,
+  value,
+  note,
+}: {
+  icon: typeof CheckCircle2;
+  label: string;
+  value: string;
+  note: string;
+}) {
+  return (
+    <Card>
+      <CardContent className="flex items-start justify-between p-4">
+        <div><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold tracking-tight">{value}</p><p className="mt-1 text-[11px] text-muted-foreground">{note}</p></div>
+        <div className="grid size-8 place-items-center rounded-lg bg-muted"><Icon className="size-4" /></div>
+      </CardContent>
+    </Card>
+  );
 }
 
 function MiniMetric({ label, value }: { label: string; value: string }) {
-  return <div className="rounded-lg bg-muted/60 p-3"><p className="text-[11px] text-muted-foreground">{label}</p><p className="mt-1 truncate text-sm font-semibold">{value}</p></div>;
+  return (
+    <div className="rounded-lg bg-muted/60 p-3">
+      <p className="text-[11px] text-muted-foreground">{label}</p>
+      <p className="mt-1 truncate text-sm font-semibold">{value}</p>
+    </div>
+  );
 }
