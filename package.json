@@ -29,6 +29,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@notionhq/client": "^5.23.1",
     "@vercel/blob": "^2.6.1",
+    "@vercel/functions": "3.7.5",
     "cheerio": "^1.2.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

@@ -1,4 +1,5 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { attachDatabasePool } from "@vercel/functions/db-connections";
 import { Pool } from "pg";
 
 import * as schema from "@/db/schema";
@@ -12,6 +13,19 @@ function isLoopbackDatabase(connectionString: string) {
   } catch {
     return false;
   }
+}
+
+export function resolveDatabaseConnectionString(
+  connectionString: string,
+  isProduction = process.env.NODE_ENV === "production",
+) {
+  if (!isProduction || isLoopbackDatabase(connectionString)) {
+    return connectionString;
+  }
+
+  const url = new URL(connectionString);
+  url.searchParams.set("sslmode", "verify-full");
+  return url.toString();
 }
 
 const globalForDatabase = globalThis as typeof globalThis & {
@@ -31,15 +45,13 @@ export function getPool() {
   }
 
   const pool = new Pool({
-    connectionString,
+    connectionString: resolveDatabaseConnectionString(connectionString),
     max: process.env.NODE_ENV === "production" ? 5 : 10,
     idleTimeoutMillis: 20_000,
     connectionTimeoutMillis: 10_000,
-    ssl:
-      process.env.NODE_ENV === "production" && !isLoopbackDatabase(connectionString)
-        ? { rejectUnauthorized: false }
-        : undefined,
   });
+
+  attachDatabasePool(pool);
 
   globalForDatabase.lifeOsPool = pool;
 
