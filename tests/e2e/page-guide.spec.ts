@@ -14,9 +14,18 @@ test("shows the right desktop guide and preserves existing header actions", asyn
   const dialog = page.locator("[data-page-guide-dialog]");
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("heading", { name: /사용법$/ })).toBeVisible();
-  await expect(dialog.getByText("오늘 쓸 수 있는 시간과 에너지를 확인하고, 중요한 일을 배치한 뒤 하루를 정리합니다.")).toBeVisible();
-  await expect(dialog.locator("ol > li")).toHaveCount(3);
-  await expect(dialog.getByText("예상 시간이 없는 작업은 작업 시간 합계에서 제외됩니다.")).toBeVisible();
+  await expect(dialog.getByText("Today는 별도 목록이 아니라 오늘 실행해야 하는 같은 할 일을 꺼내 보는 화면입니다.")).toBeVisible();
+  await expect(dialog.getByRole("tab", { name: "전체 흐름" })).toHaveAttribute("aria-selected", "true");
+  await expect(dialog.locator("[data-page-guide-system]")).toBeVisible();
+  await expect(dialog.locator("[data-page-guide-role]:visible")).toHaveCount(4);
+  await expect(dialog.locator("[data-page-guide-flow-steps] > li")).toHaveCount(5);
+  await expect(dialog.getByText("예시 · 여름휴가 준비")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "확인했어요" })).toBeInViewport();
+
+  await dialog.getByRole("tab", { name: "이 페이지" }).click();
+  await expect(dialog.locator("[data-page-guide-page]")).toBeVisible();
+  await expect(dialog.locator("[data-page-guide-page-steps] > li")).toHaveCount(3);
+  await expect(dialog.getByText("예상 시간이 없는 작업은 오늘의 작업 시간 합계에서 제외되므로, 실행량을 판단하려면 예상 시간을 입력하세요.")).toBeVisible();
 
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
@@ -41,6 +50,22 @@ test("shows the right desktop guide and preserves existing header actions", asyn
   await page.locator("[data-page-guide-trigger]").click();
   await expect(page.locator("[data-page-guide-dialog]").getByText("거래를 정리하고 기간별 추이와 예산을 함께 확인합니다.")).toBeVisible();
   await expect(page.locator("[data-page-guide-dialog]").getByText("파일 가져오기는 preview를 확인하기 전까지 DB를 변경하지 않습니다.")).toBeVisible();
+});
+
+test("shows the same work system guide on all four connected pages", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Desktop work system guide");
+
+  for (const route of ["/today", "/inbox", "/tasks", "/projects"]) {
+    await page.goto(route);
+    await page.locator("[data-page-guide-trigger]").click();
+    const dialog = page.locator("[data-page-guide-dialog]");
+    const system = dialog.locator("[data-page-guide-system]");
+    await expect(system).toBeVisible();
+    await expect(system.getByRole("heading", { name: "네 화면은 하나의 작업 시스템입니다" })).toBeVisible();
+    await expect(system.locator("[data-page-guide-role]:visible")).toHaveCount(4);
+    await expect(system.getByText("Today와 프로젝트에 보이는 항목은 복사본이 아닙니다.", { exact: false })).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
 });
 
 test("uses a scrollable bottom sheet without horizontal overflow on mobile", async ({ page }, testInfo) => {

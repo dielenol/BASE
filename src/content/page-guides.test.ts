@@ -40,17 +40,28 @@ describe("page guide catalog", () => {
       if ("flow" in guide && guide.flow) {
         expect(guide.flow.title.trim(), `${key} flow title`).not.toBe("");
         expect(guide.flow.description.trim(), `${key} flow description`).not.toBe("");
-        expect(guide.flow.items, `${key} flow items`).toHaveLength(3);
-        expect(guide.flow.connectors, `${key} flow connectors`).toHaveLength(2);
+        expect(Object.keys(guide.flow.roles), `${key} flow roles`).toEqual(["inbox", "tasks", "projects", "today"]);
+        for (const [roleKey, role] of Object.entries(guide.flow.roles)) {
+          expect(role.title.trim(), `${key} ${roleKey} role title`).not.toBe("");
+          expect(role.badge.trim(), `${key} ${roleKey} role badge`).not.toBe("");
+          expect(role.description.trim(), `${key} ${roleKey} role description`).not.toBe("");
+        }
+        expect(guide.flow.steps, `${key} flow steps`).toHaveLength(5);
+        expect(guide.flow.example.title.trim(), `${key} flow example title`).not.toBe("");
+        expect(guide.flow.example.description.trim(), `${key} flow example description`).not.toBe("");
+        expect(guide.flow.note.trim(), `${key} flow note`).not.toBe("");
       }
       if ("note" in guide) expect(guide.note?.trim(), `${key} note`).not.toBe("");
     }
   });
 
-  it("shares the same task relationship model across Inbox, Tasks, and Projects", () => {
+  it("shares the same work system model across Today, Inbox, Tasks, and Projects", () => {
+    expect(pageGuides.today.flow).toBe(pageGuides.inbox.flow);
     expect(pageGuides.inbox.flow).toBe(pageGuides.tasks.flow);
     expect(pageGuides.tasks.flow).toBe(pageGuides.projects.flow);
-    expect(pageGuides.projects.flow.items.map((item) => item.title)).toEqual(["인박스", "할 일", "프로젝트"]);
-    expect(pageGuides.projects.flow.items[2].badge).toBe("선택 연결");
+    expect(pageGuides.projects.flow).toBe(pageGuides.projectDetail.flow);
+    expect(Object.values(pageGuides.today.flow.roles).map((role) => role.title)).toEqual(["인박스", "할 일", "프로젝트", "Today"]);
+    expect(pageGuides.today.flow.roles.projects.badge).toBe("선택 묶음");
+    expect(pageGuides.today.flow.steps.map((step) => step.title)).toContain("Today에서 완료하거나 재계획");
   });
 });

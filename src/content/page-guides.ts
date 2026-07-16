@@ -3,15 +3,20 @@ export type PageGuideStep = Readonly<{
   description: string;
 }>;
 
+export type PageGuideFlowRole = PageGuideStep & Readonly<{ badge: string }>;
+
 export type PageGuideFlow = Readonly<{
   title: string;
   description: string;
-  items: readonly [
-    PageGuideStep & Readonly<{ badge: string }>,
-    PageGuideStep & Readonly<{ badge: string }>,
-    PageGuideStep & Readonly<{ badge: string }>,
-  ];
-  connectors: readonly [string, string];
+  roles: Readonly<{
+    inbox: PageGuideFlowRole;
+    tasks: PageGuideFlowRole;
+    projects: PageGuideFlowRole;
+    today: PageGuideFlowRole;
+  }>;
+  steps: readonly [PageGuideStep, PageGuideStep, PageGuideStep, PageGuideStep, PageGuideStep];
+  example: PageGuideStep;
+  note: string;
 }>;
 
 export type PageGuideConfig = Readonly<{
@@ -42,51 +47,83 @@ export const pageGuideKeys = [
 
 export type PageGuideKey = (typeof pageGuideKeys)[number];
 
-const taskFlow = {
-  title: "인박스·할 일·프로젝트는 이렇게 연결됩니다",
-  description: "인박스와 할 일은 서로 다른 저장소가 아닙니다. 프로젝트도 복사본을 만들지 않고 같은 할 일에 선택 연결만 추가합니다.",
-  items: [
-    {
+const taskSystemFlow = {
+  title: "네 화면은 하나의 작업 시스템입니다",
+  description: "화면마다 별도의 할 일을 만드는 것이 아니라, 같은 할 일을 수집·정리·묶기·실행 목적에 맞게 다시 보여줍니다.",
+  roles: {
+    inbox: {
       title: "인박스",
-      badge: "미정리 상태",
-      description: "아직 상태와 실행 시점을 정하지 않은 할 일이 잠시 모이는 보기입니다.",
+      badge: "수집",
+      description: "떠오른 일을 판단 전에 붙잡아 두는 임시 대기열입니다.",
     },
-    {
+    tasks: {
       title: "할 일",
-      badge: "같은 항목",
-      description: "상태를 진행·대기·언젠가로 바꾸면 인박스에서 빠져나오고, 같은 항목에 계획일·마감일을 더해 관리합니다.",
+      badge: "정리·원본",
+      description: "모든 할 일의 상태·계획일·마감일·프로젝트 연결을 관리하는 작업대입니다.",
+    },
+    projects: {
+      title: "프로젝트",
+      badge: "선택 묶음",
+      description: "여러 행동이 필요한 완료 결과만 묶고, 연결된 할 일 완료 수로 진행률을 보여줍니다.",
+    },
+    today: {
+      title: "Today",
+      badge: "오늘 실행",
+      description: "계획일이 오늘이거나 마감일이 오늘까지인 미완료 할 일을 꺼내 실행합니다.",
+    },
+  },
+  steps: [
+    {
+      title: "인박스에 일단 수집",
+      description: "오른쪽 아래 + 버튼으로 떠오른 일을 빠르게 넣으세요. 아직 날짜나 프로젝트를 정하지 않아도 됩니다.",
     },
     {
-      title: "프로젝트",
-      badge: "선택 연결",
-      description: "여러 행동이 필요한 완료 결과에만 연결합니다. 단일 할 일은 프로젝트 없이 둬도 됩니다.",
+      title: "할 일에서 의미를 결정",
+      description: "진행·대기·언젠가 중 상태를 정하고, 실제로 할 계획일과 반드시 끝낼 마감일을 구분해 입력하세요.",
+    },
+    {
+      title: "여러 행동이면 프로젝트에 연결",
+      description: "한 번에 끝나지 않는 결과만 프로젝트로 만들고 관련 할 일을 연결하세요. 단일 할 일은 이 단계를 건너뜁니다.",
+    },
+    {
+      title: "계획일로 Today에 올리기",
+      description: "오늘 실행할 일은 계획일을 오늘로 잡으세요. 놓치지 않도록 마감일이 오늘까지인 열린 일도 Today에 함께 나타납니다.",
+    },
+    {
+      title: "Today에서 완료하거나 재계획",
+      description: "끝냈으면 완료하고, 못 끝냈으면 내일·특정일로 옮기거나 다시 판단할 항목은 인박스로 돌려보내세요.",
     },
   ],
-  connectors: ["정리", "필요하면 연결"],
+  example: {
+    title: "예시 · 여름휴가 준비",
+    description: "인박스에 '숙소 알아보기'를 수집 → 할 일에서 진행 상태로 정리 → '여름휴가 준비' 프로젝트에 연결 → 계획일을 오늘로 지정 → Today에서 완료하면 프로젝트 진행률도 함께 올라갑니다.",
+  },
+  note: "Today와 프로젝트에 보이는 항목은 복사본이 아닙니다. 어느 화면에서 수정해도 같은 할 일의 상태·날짜·연결이 바뀝니다.",
 } satisfies PageGuideFlow;
 
 export const pageGuides = {
   today: {
-    summary: "오늘 쓸 수 있는 시간과 에너지를 확인하고, 중요한 일을 배치한 뒤 하루를 정리합니다.",
+    summary: "Today는 별도 목록이 아니라 오늘 실행해야 하는 같은 할 일을 꺼내 보는 화면입니다.",
+    flow: taskSystemFlow,
     steps: [
       {
-        title: "오늘의 용량 확인",
-        description: "예정된 일정과 시간 블록, 작업 시간 합계를 함께 보며 오늘 감당할 수 있는 양을 확인하세요.",
+        title: "Today에 들어오는 기준 확인",
+        description: "계획일이 오늘이거나 마감일이 오늘까지인 미완료 할 일이 자동으로 모입니다. 여기에서 새 복사본을 만드는 것이 아닙니다.",
       },
       {
-        title: "작업과 빈 시간 배치",
-        description: "우선순위에 따라 작업 순서를 정하고, 캘린더의 빈 시간에 필요한 작업을 배치하세요.",
+        title: "오늘의 용량과 순서 결정",
+        description: "일정과 예상 작업 시간을 비교해 감당할 양만 남기고, 우선순위를 정해 캘린더 빈 시간에 배치하세요.",
       },
       {
-        title: "하루 마감",
-        description: "완료하지 못한 작업을 다시 계획하거나 정리하고 오늘의 진행 상황을 마무리하세요.",
+        title: "완료 또는 재계획",
+        description: "완료하면 연결된 프로젝트 진행률에도 반영됩니다. 남은 일은 내일·특정일·인박스 중 하나로 보내 하루를 닫으세요.",
       },
     ],
-    note: "예상 시간이 없는 작업은 작업 시간 합계에서 제외됩니다.",
+    note: "예상 시간이 없는 작업은 오늘의 작업 시간 합계에서 제외되므로, 실행량을 판단하려면 예상 시간을 입력하세요.",
   },
   inbox: {
     summary: "인박스는 별도 메모함이 아니라 아직 정리하지 않은 할 일입니다. 수집한 뒤 같은 항목의 상태와 실행 조건을 결정합니다.",
-    flow: taskFlow,
+    flow: taskSystemFlow,
     steps: [
       {
         title: "빠르게 수집",
@@ -105,7 +142,7 @@ export const pageGuides = {
   },
   tasks: {
     summary: "할 일 화면은 인박스에서 정리한 같은 항목들을 상태·날짜·프로젝트 기준으로 꺼내 보는 작업대입니다.",
-    flow: taskFlow,
+    flow: taskSystemFlow,
     steps: [
       {
         title: "상태로 실행 가능성 구분",
@@ -124,7 +161,7 @@ export const pageGuides = {
   },
   projects: {
     summary: "프로젝트는 할 일의 상위 폴더가 아니라, 여러 다음 행동이 필요한 '완료 가능한 결과'를 묶는 선택 단위입니다.",
-    flow: taskFlow,
+    flow: taskSystemFlow,
     steps: [
       {
         title: "완료 결과 만들기",
@@ -143,7 +180,7 @@ export const pageGuides = {
   },
   projectDetail: {
     summary: "프로젝트의 완료 기준, 다음 행동, 진행률과 검토 주기를 한곳에서 관리합니다.",
-    flow: taskFlow,
+    flow: taskSystemFlow,
     steps: [
       {
         title: "현재 상태 확인",
