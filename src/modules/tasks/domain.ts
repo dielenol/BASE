@@ -1,5 +1,4 @@
 import { addDays } from "date-fns";
-import { rrulestr } from "rrule";
 
 import type { CreateTaskInput } from "@/modules/tasks/schemas";
 
@@ -66,14 +65,4 @@ export function isProjectReviewDue(
       project.createdAt,
     ) <= now
   );
-}
-
-export function expandSeriesOccurrences(input: {
-  rrule: string;
-  startsAt: Date;
-  after: Date;
-  through: Date;
-}) {
-  const rule = rrulestr(input.rrule, { dtstart: input.startsAt });
-  return rule.between(input.after, input.through, true);
 }

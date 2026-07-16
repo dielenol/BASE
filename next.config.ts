@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  distDir: process.env.E2E_DIST_DIR || undefined,
   poweredByHeader: false,
   experimental: {
     optimizePackageImports: ["lucide-react"],

@@ -31,7 +31,13 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
-import type { ProjectSummary, TaskDetail, TaskStatus, TaskSummary } from "@/modules/tasks/types";
+import type {
+  ProjectSummary,
+  TaskDetail,
+  TaskDetailChild,
+  TaskStatus,
+  TaskSummary,
+} from "@/modules/tasks/types";
 
 type AreaOption = { id: string; name: string; color: string };
 type TagOption = { id: string; name: string; color: string };
@@ -72,6 +78,7 @@ export function TaskDetailSheet({
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [status, setStatus] = useState<TaskStatus>(task.status);
   const [subtaskTitle, setSubtaskTitle] = useState("");
+  const [timeZone, setTimeZone] = useState("Asia/Seoul");
   const [pending, startTransition] = useTransition();
   const router = useRouter();
 
@@ -100,6 +107,7 @@ export function TaskDetailSheet({
         setCandidateTasks((taskListPayload.tasks as TaskSummary[]) ?? []);
         setSelectedTagIds(nextDetail.tags.map((tag) => tag.id));
         setStatus(nextDetail.status);
+        setTimeZone(String(taskPayload.timeZone ?? "Asia/Seoul"));
       })
       .catch(() => active && toast.error("작업 상세를 불러오지 못했습니다."));
     return () => {
@@ -175,10 +183,36 @@ export function TaskDetailSheet({
       }
       toast.success("하위 작업을 추가했습니다.");
       setSubtaskTitle("");
-      const payload = await fetch(`/api/v1/tasks/${task.id}`).then(readJson);
-      setDetail(payload.task as TaskDetail);
+      await refreshDetail();
       router.refresh();
     });
+  }
+
+  function toggleSubtask(child: TaskDetailChild, checked: boolean) {
+    if (!detail) return;
+    startTransition(async () => {
+      const response = await fetch(`/api/v1/tasks/${child.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ status: checked ? "done" : "active" }),
+      });
+      if (!response.ok) {
+        toast.error("하위 작업 상태를 변경하지 못했습니다.");
+        return;
+      }
+      await refreshDetail();
+      toast.success(checked ? "하위 작업을 완료했습니다." : "하위 작업을 다시 열었습니다.");
+      router.refresh();
+    });
+  }
+
+  async function refreshDetail() {
+    const payload = await fetch(`/api/v1/tasks/${task.id}`).then(readJson);
+    const nextDetail = payload.task as TaskDetail;
+    setDetail(nextDetail);
+    setStatus(nextDetail.status);
+    setSelectedTagIds(nextDetail.tags.map((tag) => tag.id));
+    setTimeZone(String(payload.timeZone ?? timeZone));
   }
 
   return (
@@ -254,11 +288,11 @@ export function TaskDetailSheet({
                 </div>
               </div>
               <div className="space-y-3 rounded-xl border p-3">
-                <div className="flex items-center justify-between"><div><p className="text-sm font-medium">하위 작업</p><p className="text-xs text-muted-foreground">{detail.children.length}개</p></div><Badge variant="outline">{detail.children.filter((child) => child.status === "done").length}/{detail.children.length}</Badge></div>
-                {detail.children.map((child) => <div key={child.id} className="flex items-center gap-2 text-sm"><Checkbox checked={child.status === "done"} disabled /><span className={child.status === "done" ? "text-muted-foreground line-through" : ""}>{child.title}</span></div>)}
+                <div className="flex items-center justify-between"><div><p className="text-sm font-medium">하위 작업</p><p className="text-xs text-muted-foreground">{flattenChildren(detail.children).length}개</p></div><Badge variant="outline">{flattenChildren(detail.children).filter((child) => child.status === "done").length}/{flattenChildren(detail.children).length}</Badge></div>
+                <SubtaskChecklist items={detail.children} pending={pending} onToggle={toggleSubtask} />
                 <div className="flex gap-2"><Input value={subtaskTitle} onChange={(event) => setSubtaskTitle(event.target.value)} placeholder="하위 작업 추가" maxLength={240} /><Button type="button" variant="outline" onClick={createSubtask} disabled={pending || !subtaskTitle.trim()}><Plus />추가</Button></div>
               </div>
-              <SeriesEditor detail={detail} pending={pending} startTransition={startTransition} />
+              <SeriesEditor detail={detail} timeZone={timeZone} pending={pending} startTransition={startTransition} onUpdated={refreshDetail} />
             </div>
             <SheetFooter className="shrink-0 border-t sm:flex-row sm:justify-end">
               <Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : <Save />}저장</Button>
@@ -272,43 +306,50 @@ export function TaskDetailSheet({
 
 function SeriesEditor({
   detail,
+  timeZone,
   pending,
   startTransition,
+  onUpdated,
 }: {
   detail: TaskDetail;
+  timeZone: string;
   pending: boolean;
   startTransition: React.TransitionStartFunction;
+  onUpdated: () => Promise<void>;
 }) {
-  const [frequency, setFrequency] = useState("weekly");
+  const initialFrequency = detail.series
+    ? frequencyFromRrule(detail.series.rrule)
+    : "weekly";
+  const initialStart = detail.series
+    ? dateKeyInTimeZone(detail.series.startsAt, detail.series.timeZone)
+    : detail.plannedOn ?? dateKeyInTimeZone(new Date(), timeZone);
+  const initialEnd = detail.series
+    ? endDateFromRrule(detail.series.rrule, detail.series.timeZone)
+    : "";
+  const [frequency, setFrequency] = useState(initialFrequency);
+  const [startsOn, setStartsOn] = useState(initialStart);
+  const [endsOn, setEndsOn] = useState(initialEnd);
   const router = useRouter();
 
   function createSeries() {
-    const plannedOn = detail.plannedOn ?? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
-    const frequencyRule = { daily: "FREQ=DAILY", weekly: "FREQ=WEEKLY", monthly: "FREQ=MONTHLY" }[frequency] ?? "FREQ=WEEKLY";
     startTransition(async () => {
       const response = await fetch("/api/v1/task-series", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          title: detail.title,
-          rrule: frequencyRule,
-          startsAt: new Date(`${plannedOn}T09:00:00+09:00`).toISOString(),
-          timeZone: "Asia/Seoul",
-          taskTemplate: {
-            notes: detail.notes,
-            status: "active",
-            priority: detail.priority,
-            durationMinutes: detail.durationMinutes,
-            projectId: detail.projectId,
-            areaId: detail.areaId,
-          },
+          sourceTaskId: detail.id,
+          frequency,
+          startsOn,
+          endsOn: endsOn || null,
+          timeZone,
         }),
       });
       if (!response.ok) {
         toast.error("반복 작업을 만들지 못했습니다.");
         return;
       }
-      toast.success("앞으로의 반복 작업을 만들었습니다.");
+      toast.success("현재 작업을 첫 반복 회차로 설정했습니다.");
+      await onUpdated();
       router.refresh();
     });
   }
@@ -326,23 +367,161 @@ function SeriesEditor({
         return;
       }
       toast.success(message);
+      await onUpdated();
       router.refresh();
     });
+  }
+
+  if (detail.parentTaskId) {
+    return (
+      <div className="space-y-2 rounded-xl border p-3">
+        <div className="flex items-center gap-2"><Repeat2 className="size-4" /><p className="text-sm font-medium">반복</p></div>
+        <p className="text-xs leading-5 text-muted-foreground">
+          하위 작업은 최상위 루틴의 반복 규칙을 따릅니다. 반복 설정은 최상위 작업에서 변경하세요.
+        </p>
+      </div>
+    );
   }
 
   return (
     <div className="space-y-3 rounded-xl border p-3">
       <div className="flex items-center gap-2"><Repeat2 className="size-4" /><p className="text-sm font-medium">반복</p></div>
-      {detail.series ? (
-        <>
-          <div className="grid gap-2 sm:grid-cols-[1fr_auto]"><Input aria-label="RRULE" defaultValue={detail.series.rrule} onBlur={(event) => { if (event.target.value !== detail.series?.rrule) updateSeries({ rrule: event.target.value }, "반복 규칙을 수정했습니다."); }} /><Button type="button" variant={detail.series.isActive ? "outline" : "secondary"} onClick={() => updateSeries({ isActive: !detail.series?.isActive }, detail.series?.isActive ? "반복을 중지했습니다." : "반복을 다시 시작했습니다.")} disabled={pending}>{detail.series.isActive ? "중지" : "재개"}</Button></div>
-          <p className="text-xs text-muted-foreground"><CalendarClock className="mr-1 inline size-3" />미래 생성분에 적용됩니다.</p>
-        </>
-      ) : (
-        <div className="flex gap-2"><Select value={frequency} onValueChange={setFrequency}><SelectTrigger className="flex-1"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="daily">매일</SelectItem><SelectItem value="weekly">매주</SelectItem><SelectItem value="monthly">매월</SelectItem></SelectContent></Select><Button type="button" variant="outline" onClick={createSeries} disabled={pending}><Repeat2 />반복 설정</Button></div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label="주기" id={`task-series-frequency-${detail.id}`}>
+          <Select value={frequency} onValueChange={setFrequency}>
+            <SelectTrigger id={`task-series-frequency-${detail.id}`} className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="daily">매일</SelectItem><SelectItem value="weekly">매주</SelectItem><SelectItem value="monthly">매월</SelectItem></SelectContent>
+          </Select>
+        </Field>
+        <Field label="시작일" id={`task-series-start-${detail.id}`}>
+          <DatePicker id={`task-series-start-${detail.id}`} value={startsOn} onValueChange={setStartsOn} required />
+        </Field>
+        <Field label="종료일" id={`task-series-end-${detail.id}`}>
+          <DatePicker id={`task-series-end-${detail.id}`} value={endsOn} onValueChange={setEndsOn} placeholder="종료 없음" />
+        </Field>
+      </div>
+      <p className="text-xs leading-5 text-muted-foreground">
+        미래 작업을 여러 건 미리 만들지 않습니다. 열린 회차는 하나만 유지하고 완료하면 다음 회차 하나를 준비합니다.
+      </p>
+      {detail.series?.nextOccurrenceAt && (
+        <p className="text-xs text-muted-foreground">
+          <CalendarClock className="mr-1 inline size-3" />
+          다음 회차 {new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: detail.series.timeZone }).format(new Date(detail.series.nextOccurrenceAt))}
+        </p>
       )}
+      <div className="flex flex-wrap gap-2">
+        {detail.series ? (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => updateSeries({ frequency, startsOn, endsOn: endsOn || null, timeZone }, "반복 일정을 저장했습니다.")}
+              disabled={pending || !startsOn}
+            >
+              <Save />반복 일정 저장
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => updateSeries({ refreshTemplateFromTaskId: detail.id }, "현재 작업과 하위 작업을 향후 반복에 반영했습니다.")}
+              disabled={pending}
+            >
+              향후 반복에도 적용
+            </Button>
+            <Button
+              type="button"
+              variant={detail.series.isActive ? "outline" : "secondary"}
+              onClick={() => updateSeries({ isActive: !detail.series?.isActive }, detail.series?.isActive ? "반복을 중지했습니다." : "반복을 다시 시작했습니다.")}
+              disabled={pending}
+            >
+              {detail.series.isActive ? "반복 중지" : "반복 재개"}
+            </Button>
+          </>
+        ) : (
+          <Button type="button" variant="outline" onClick={createSeries} disabled={pending || !startsOn}>
+            <Repeat2 />반복 설정
+          </Button>
+        )}
+      </div>
     </div>
   );
+}
+
+function SubtaskChecklist({
+  items,
+  pending,
+  onToggle,
+  depth = 0,
+}: {
+  items: TaskDetailChild[];
+  pending: boolean;
+  onToggle: (child: TaskDetailChild, checked: boolean) => void;
+  depth?: number;
+}) {
+  if (items.length === 0) {
+    return <p className="text-xs text-muted-foreground">아직 하위 작업이 없습니다.</p>;
+  }
+  return (
+    <div className="space-y-2">
+      {items.map((child) => (
+        <div key={child.id}>
+          <div
+            className="flex items-center gap-2 text-sm"
+            style={depth > 0 ? { paddingLeft: `${Math.min(depth, 6)}rem` } : undefined}
+          >
+            <Checkbox
+              checked={child.status === "done"}
+              disabled={pending}
+              aria-label={`${child.title} 완료 상태`}
+              onCheckedChange={(checked) => onToggle(child, checked === true)}
+            />
+            <span className={child.status === "done" ? "text-muted-foreground line-through" : ""}>{child.title}</span>
+          </div>
+          {child.children.length > 0 && (
+            <SubtaskChecklist
+              items={child.children}
+              pending={pending}
+              onToggle={onToggle}
+              depth={depth + 1}
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function flattenChildren(children: TaskDetailChild[]): TaskDetailChild[] {
+  return children.flatMap((child) => [child, ...flattenChildren(child.children)]);
+}
+
+function frequencyFromRrule(rrule: string) {
+  if (rrule.includes("FREQ=DAILY")) return "daily";
+  if (rrule.includes("FREQ=MONTHLY")) return "monthly";
+  return "weekly";
+}
+
+function endDateFromRrule(rrule: string, timeZone: string) {
+  const until = /(?:^|;)UNTIL=(\d{8}T\d{6}Z)(?:;|$)/.exec(rrule)?.[1];
+  if (!until) return "";
+  return dateKeyInTimeZone(
+    new Date(
+      until.replace(
+        /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/,
+        "$1-$2-$3T$4:$5:$6Z",
+      ),
+    ),
+    timeZone,
+  );
+}
+
+function dateKeyInTimeZone(value: Date | string, timeZone: string) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(value));
 }
 
 function OptionSelect({ name, label, defaultValue, options }: { name: string; label: string; defaultValue: string | null; options: Array<{ id: string; name: string }> }) {

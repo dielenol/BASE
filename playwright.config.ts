@@ -27,7 +27,7 @@ export default defineConfig({
     { name: "mobile-chromium", use: { ...devices["Pixel 7"] } },
   ],
   webServer: {
-    command: `pnpm dev --hostname 127.0.0.1 --port ${port}`,
+    command: `E2E_DIST_DIR=.next-e2e pnpm exec next dev --hostname 127.0.0.1 --port ${port}`,
     url: `${baseURL}/today`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

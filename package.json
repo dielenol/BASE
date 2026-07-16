@@ -19,6 +19,7 @@
     "db:migrate": "dotenv -e .env.local -- tsx scripts/migrate.ts",
     "db:studio": "dotenv -e .env.local -- drizzle-kit studio",
     "db:seed": "dotenv -e .env.local -- tsx scripts/seed.ts",
+    "tasks:cleanup-recurring": "NODE_OPTIONS=--conditions=react-server dotenv -e .env.local -- tsx scripts/cleanup-recurring-tasks.ts",
     "db:clone:production": "tsx scripts/clone-production-data.ts",
     "ledger:migrate": "dotenv -e .env.local -- tsx scripts/migrate-household-ledger.ts",
     "ledger:verify": "dotenv -e .env.local -- tsx scripts/verify-household-ledger.ts"

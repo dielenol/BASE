@@ -15,7 +15,10 @@ export async function GET(
   try {
     const user = await requireUser();
     const { taskId } = await context.params;
-    return Response.json({ task: await getTaskDetail(user.id, taskId) });
+    return Response.json({
+      task: await getTaskDetail(user.id, taskId),
+      timeZone: user.timeZone,
+    });
   } catch (error) {
     return jsonError(error);
   }

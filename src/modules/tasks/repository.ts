@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import {
@@ -10,21 +10,34 @@ import {
   taskSeries,
   taskTags,
   tasks,
+  users,
 } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
 import { canTransitionTask, getDateKey, getUpcomingDateKey, taskCompletionPatch } from "@/modules/tasks/domain";
+import {
+  advanceRecurringSeries,
+  rolloverRecurringTasks,
+} from "@/modules/tasks/recurrence";
 import type {
   CreateTaskInput,
   UpdateProjectInput,
   UpdateTaskInput,
-  UpdateTaskSeriesInput,
 } from "@/modules/tasks/schemas";
+import type {
+  TaskDetailChild,
+  TaskStatus,
+  TaskSummary,
+} from "@/modules/tasks/types";
+
+type RepositoryTransaction = Parameters<
+  Parameters<ReturnType<typeof getDb>["transaction"]>[0]
+>[0];
 
 const taskSummaryColumns = {
   id: tasks.id,
   title: tasks.title,
   notes: tasks.notes,
-  status: tasks.status,
+  status: sql<TaskStatus>`${tasks.status}`,
   priority: tasks.priority,
   plannedOn: tasks.plannedOn,
   dueOn: tasks.dueOn,
@@ -59,8 +72,10 @@ export async function listTasks(
     limit: number;
   },
 ) {
-  const today = getDateKey();
-  const upcoming = getUpcomingDateKey();
+  await rolloverRecurringTasks(userId);
+  const timeZone = await getUserTimeZone(userId);
+  const today = getDateKey(new Date(), timeZone);
+  const upcoming = getUpcomingDateKey(new Date(), 7, timeZone);
   const conditions = [eq(tasks.userId, userId)];
 
   if (input.view === "trash") {
@@ -76,7 +91,8 @@ export async function listTasks(
     conditions.push(
       and(
         or(eq(tasks.plannedOn, today), lte(tasks.dueOn, today)),
-        sql`${tasks.status} not in ('done', 'canceled')`,
+        notInArray(tasks.status, ["done", "canceled", "skipped"]),
+        or(isNull(tasks.seriesId), isNull(tasks.parentTaskId)),
       )!,
     );
   }
@@ -85,7 +101,16 @@ export async function listTasks(
       and(
         gt(tasks.plannedOn, today),
         lte(tasks.plannedOn, upcoming),
-        sql`${tasks.status} not in ('done', 'canceled')`,
+        notInArray(tasks.status, ["done", "canceled", "skipped"]),
+        or(isNull(tasks.seriesId), isNull(tasks.parentTaskId)),
+      )!,
+    );
+  }
+  if (input.view === "all") {
+    conditions.push(
+      or(
+        isNull(tasks.seriesId),
+        notInArray(tasks.status, ["done", "canceled", "skipped"]),
       )!,
     );
   }
@@ -105,11 +130,12 @@ export async function listTasks(
 }
 
 export async function getReviewTaskCounts(userId: string) {
-  const today = getDateKey();
+  await rolloverRecurringTasks(userId);
+  const today = getDateKey(new Date(), await getUserTimeZone(userId));
   const [counts] = await getDb()
     .select({
       inbox: sql<number>`count(*) filter (where ${tasks.status} = 'inbox')::int`,
-      today: sql<number>`count(*) filter (where (${tasks.plannedOn} = ${today} or ${tasks.dueOn} <= ${today}) and ${tasks.status} not in ('done', 'canceled'))::int`,
+      today: sql<number>`count(*) filter (where (${tasks.plannedOn} = ${today} or ${tasks.dueOn} <= ${today}) and ${tasks.status} not in ('done', 'canceled', 'skipped') and (${tasks.seriesId} is null or ${tasks.parentTaskId} is null))::int`,
       waiting: sql<number>`count(*) filter (where ${tasks.status} = 'waiting')::int`,
       someday: sql<number>`count(*) filter (where ${tasks.status} = 'someday')::int`,
     })
@@ -120,6 +146,7 @@ export async function getReviewTaskCounts(userId: string) {
 }
 
 export async function getTaskDetail(userId: string, taskId: string) {
+  await rolloverRecurringTasks(userId);
   const [task] = await getDb()
     .select(taskSummaryColumns)
     .from(tasks)
@@ -130,7 +157,7 @@ export async function getTaskDetail(userId: string, taskId: string) {
 
   if (!task) throw new TaskNotFoundError();
 
-  const [tagRows, childRows, parentRows, seriesRows] = await Promise.all([
+  const [tagRows, taskRows, parentRows, seriesRows] = await Promise.all([
     getDb()
       .select({ id: tags.id, name: tags.name, color: tags.color })
       .from(taskTags)
@@ -142,13 +169,7 @@ export async function getTaskDetail(userId: string, taskId: string) {
       .from(tasks)
       .leftJoin(projects, eq(tasks.projectId, projects.id))
       .leftJoin(areas, eq(tasks.areaId, areas.id))
-      .where(
-        and(
-          eq(tasks.userId, userId),
-          eq(tasks.parentTaskId, taskId),
-          isNull(tasks.deletedAt),
-        ),
-      )
+      .where(and(eq(tasks.userId, userId), isNull(tasks.deletedAt)))
       .orderBy(asc(tasks.position), asc(tasks.createdAt)),
     task.parentTaskId
       ? getDb()
@@ -169,7 +190,7 @@ export async function getTaskDetail(userId: string, taskId: string) {
   return {
     ...task,
     tags: tagRows,
-    children: childRows,
+    children: buildTaskChildren(taskId, taskRows),
     parent: parentRows[0] ?? null,
     series: seriesRows[0] ?? null,
   };
@@ -193,13 +214,21 @@ export async function createTask(userId: string, input: CreateTaskInput) {
         .limit(1);
       if (!project) throw new PublicHttpError(400, "INVALID_PROJECT", "선택한 프로젝트를 사용할 수 없습니다.");
     }
+    let parentSeries:
+      | { seriesId: string | null; seriesOccurrenceAt: Date | null }
+      | undefined;
     if (input.parentTaskId) {
       const [parent] = await tx
-        .select({ id: tasks.id })
+        .select({
+          id: tasks.id,
+          seriesId: tasks.seriesId,
+          seriesOccurrenceAt: tasks.seriesOccurrenceAt,
+        })
         .from(tasks)
         .where(and(eq(tasks.id, input.parentTaskId), eq(tasks.userId, userId), isNull(tasks.deletedAt)))
         .limit(1);
       if (!parent) throw new PublicHttpError(400, "INVALID_PARENT_TASK", "상위 작업을 사용할 수 없습니다.");
+      parentSeries = parent;
     }
 
     const [task] = await tx
@@ -212,6 +241,8 @@ export async function createTask(userId: string, input: CreateTaskInput) {
         areaId: input.areaId ?? null,
         projectId: input.projectId ?? null,
         parentTaskId: input.parentTaskId ?? null,
+        seriesId: parentSeries?.seriesId ?? null,
+        seriesOccurrenceAt: parentSeries?.seriesOccurrenceAt ?? null,
         plannedOn: input.plannedOn ?? null,
         dueOn: input.dueOn ?? null,
         durationMinutes: input.durationMinutes ?? null,
@@ -238,7 +269,7 @@ export async function createTask(userId: string, input: CreateTaskInput) {
 }
 
 export async function updateTask(userId: string, taskId: string, input: UpdateTaskInput) {
-  return getDb().transaction(async (tx) => {
+  const result = await getDb().transaction(async (tx) => {
     const [existing] = await tx
       .select()
       .from(tasks)
@@ -248,7 +279,18 @@ export async function updateTask(userId: string, taskId: string, input: UpdateTa
     if (!existing) throw new TaskNotFoundError();
 
     const { tagIds, restore, ...patch } = input;
-    if (patch.status && !canTransitionTask(existing.status, patch.status)) {
+    if (patch.status && existing.status === "skipped") {
+      throw new PublicHttpError(
+        409,
+        "SKIPPED_TASK_IMMUTABLE",
+        "놓친 반복 이력은 직접 상태를 변경할 수 없습니다.",
+      );
+    }
+    if (
+      patch.status &&
+      existing.status !== "skipped" &&
+      !canTransitionTask(existing.status, patch.status)
+    ) {
       throw new PublicHttpError(
         409,
         "INVALID_TASK_TRANSITION",
@@ -281,16 +323,39 @@ export async function updateTask(userId: string, taskId: string, input: UpdateTa
         .limit(1);
       if (!project) throw new PublicHttpError(400, "INVALID_PROJECT", "선택한 프로젝트를 사용할 수 없습니다.");
     }
+    let nextSeries:
+      | { seriesId: string | null; seriesOccurrenceAt: Date | null }
+      | undefined;
     if (patch.parentTaskId) {
       if (patch.parentTaskId === taskId) {
         throw new PublicHttpError(400, "INVALID_PARENT_TASK", "작업 자신을 상위 작업으로 지정할 수 없습니다.");
       }
       const [parent] = await tx
-        .select({ id: tasks.id })
+        .select({
+          id: tasks.id,
+          seriesId: tasks.seriesId,
+          seriesOccurrenceAt: tasks.seriesOccurrenceAt,
+        })
         .from(tasks)
         .where(and(eq(tasks.id, patch.parentTaskId), eq(tasks.userId, userId), isNull(tasks.deletedAt)))
         .limit(1);
       if (!parent) throw new PublicHttpError(400, "INVALID_PARENT_TASK", "상위 작업을 사용할 수 없습니다.");
+      const descendants = await collectDescendantIds(tx, userId, taskId);
+      if (descendants.includes(parent.id)) {
+        throw new PublicHttpError(
+          400,
+          "INVALID_PARENT_TASK",
+          "하위 작업을 상위 작업으로 지정할 수 없습니다.",
+        );
+      }
+      nextSeries = parent;
+    } else if (
+      Object.hasOwn(patch, "parentTaskId") &&
+      patch.parentTaskId === null &&
+      existing.parentTaskId &&
+      existing.seriesId
+    ) {
+      nextSeries = { seriesId: null, seriesOccurrenceAt: null };
     }
 
     const statusPatch = patch.status ? taskCompletionPatch(patch.status) : {};
@@ -299,11 +364,22 @@ export async function updateTask(userId: string, taskId: string, input: UpdateTa
       .set({
         ...patch,
         ...statusPatch,
+        ...(nextSeries ?? {}),
         ...(restore ? { deletedAt: null } : {}),
         updatedAt: new Date(),
       })
       .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId)))
       .returning();
+
+    if (nextSeries) {
+      const descendantIds = await collectDescendantIds(tx, userId, taskId);
+      if (descendantIds.length > 0) {
+        await tx
+          .update(tasks)
+          .set({ ...nextSeries, updatedAt: new Date() })
+          .where(and(eq(tasks.userId, userId), inArray(tasks.id, descendantIds)));
+      }
+    }
 
     if (tagIds) {
       await tx.delete(taskTags).where(eq(taskTags.taskId, taskId));
@@ -319,8 +395,115 @@ export async function updateTask(userId: string, taskId: string, input: UpdateTa
       }
     }
 
-    return updated;
+    let recurringCompletion:
+      | { seriesId: string; occurrenceAt: Date }
+      | null = null;
+
+    if (patch.status === "done") {
+      const descendantIds = await collectDescendantIds(tx, userId, taskId);
+      if (descendantIds.length > 0) {
+        await tx
+          .update(tasks)
+          .set({
+            status: "done",
+            completedAt: new Date(),
+            canceledAt: null,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(tasks.userId, userId),
+              inArray(tasks.id, descendantIds),
+              notInArray(tasks.status, ["done", "canceled", "skipped"]),
+            ),
+          );
+      }
+
+      if (
+        !existing.parentTaskId &&
+        existing.seriesId &&
+        existing.seriesOccurrenceAt
+      ) {
+        recurringCompletion = {
+          seriesId: existing.seriesId,
+          occurrenceAt: existing.seriesOccurrenceAt,
+        };
+      }
+
+      let parentTaskId = existing.parentTaskId;
+      while (parentTaskId) {
+        const [parent] = await tx
+          .select({
+            id: tasks.id,
+            parentTaskId: tasks.parentTaskId,
+            seriesId: tasks.seriesId,
+            seriesOccurrenceAt: tasks.seriesOccurrenceAt,
+            status: tasks.status,
+          })
+          .from(tasks)
+          .where(
+            and(
+              eq(tasks.id, parentTaskId),
+              eq(tasks.userId, userId),
+              isNull(tasks.deletedAt),
+            ),
+          )
+          .limit(1);
+        if (!parent) break;
+
+        const children = await tx
+          .select({ status: tasks.status })
+          .from(tasks)
+          .where(
+            and(
+              eq(tasks.userId, userId),
+              eq(tasks.parentTaskId, parent.id),
+              isNull(tasks.deletedAt),
+            ),
+          );
+        if (
+          children.length === 0 ||
+          children.some((child) => child.status !== "done")
+        ) {
+          break;
+        }
+        if (parent.status !== "done") {
+          await tx
+            .update(tasks)
+            .set({
+              status: "done",
+              completedAt: new Date(),
+              canceledAt: null,
+              updatedAt: new Date(),
+            })
+            .where(and(eq(tasks.id, parent.id), eq(tasks.userId, userId)));
+        }
+        if (
+          !parent.parentTaskId &&
+          parent.seriesId &&
+          parent.seriesOccurrenceAt
+        ) {
+          recurringCompletion = {
+            seriesId: parent.seriesId,
+            occurrenceAt: parent.seriesOccurrenceAt,
+          };
+        }
+        parentTaskId = parent.parentTaskId;
+      }
+    }
+
+    return { updated, recurringCompletion };
   });
+
+  if (result.recurringCompletion) {
+    await advanceRecurringSeries(
+      userId,
+      result.recurringCompletion.seriesId,
+      result.recurringCompletion.occurrenceAt,
+    );
+  }
+
+  return result.updated;
 }
 
 export async function softDeleteTask(userId: string, taskId: string) {
@@ -356,6 +539,13 @@ export async function updateTasksBulk(
   },
 ) {
   const uniqueIds = [...new Set(taskIds)];
+  if (patch.status === "done") {
+    const updated = [];
+    for (const taskId of uniqueIds) {
+      updated.push(await updateTask(userId, taskId, patch));
+    }
+    return updated.map((task) => task.id);
+  }
   return getDb().transaction(async (tx) => {
     const ownedTasks = await tx
       .select({ id: tasks.id, status: tasks.status, waitingFor: tasks.waitingFor })
@@ -373,6 +563,7 @@ export async function updateTasksBulk(
     if (patch.status) {
       const invalid = ownedTasks.find(
         (task) =>
+          task.status === "skipped" ||
           !canTransitionTask(task.status, patch.status!) ||
           (patch.status === "waiting" && !task.waitingFor?.trim()),
       );
@@ -450,9 +641,9 @@ export async function listProjects(userId: string) {
       lastReviewedAt: projects.lastReviewedAt,
       reviewIntervalDays: projects.reviewIntervalDays,
       createdAt: projects.createdAt,
-      completedTaskCount: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'done' and ${tasks.deletedAt} is null)::int`,
-      totalTaskCount: sql<number>`count(${tasks.id}) filter (where ${tasks.deletedAt} is null)::int`,
-      openTaskCount: sql<number>`count(${tasks.id}) filter (where ${tasks.status} not in ('done', 'canceled') and ${tasks.deletedAt} is null)::int`,
+      completedTaskCount: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'done' and ${tasks.seriesId} is null and ${tasks.deletedAt} is null)::int`,
+      totalTaskCount: sql<number>`count(${tasks.id}) filter (where (${tasks.seriesId} is null or ${tasks.status} not in ('done', 'canceled', 'skipped')) and ${tasks.deletedAt} is null)::int`,
+      openTaskCount: sql<number>`count(${tasks.id}) filter (where ${tasks.status} not in ('done', 'canceled', 'skipped') and ${tasks.deletedAt} is null)::int`,
     })
     .from(projects)
     .leftJoin(areas, eq(projects.areaId, areas.id))
@@ -611,44 +802,6 @@ export async function createTag(userId: string, input: { name: string; color: st
   return tag;
 }
 
-export async function createSeries(
-  userId: string,
-  input: {
-    title: string;
-    rrule: string;
-    startsAt: Date;
-    timeZone: string;
-    generationHorizonDays: number;
-    taskTemplate: Record<string, unknown>;
-  },
-) {
-  return getDb().transaction(async (tx) => {
-    const areaId = typeof input.taskTemplate.areaId === "string" ? input.taskTemplate.areaId : null;
-    const projectId = typeof input.taskTemplate.projectId === "string" ? input.taskTemplate.projectId : null;
-    if (areaId) {
-      const [area] = await tx
-        .select({ id: areas.id })
-        .from(areas)
-        .where(and(eq(areas.id, areaId), eq(areas.userId, userId)))
-        .limit(1);
-      if (!area) throw new PublicHttpError(400, "INVALID_AREA", "선택한 영역을 사용할 수 없습니다.");
-    }
-    if (projectId) {
-      const [project] = await tx
-        .select({ id: projects.id })
-        .from(projects)
-        .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
-        .limit(1);
-      if (!project) throw new PublicHttpError(400, "INVALID_PROJECT", "선택한 프로젝트를 사용할 수 없습니다.");
-    }
-    const [series] = await tx
-      .insert(taskSeries)
-      .values({ userId, ...input, nextOccurrenceAt: input.startsAt })
-      .returning();
-    return series;
-  });
-}
-
 export async function getTaskSeries(userId: string, seriesId: string) {
   const [series] = await getDb()
     .select()
@@ -661,104 +814,45 @@ export async function getTaskSeries(userId: string, seriesId: string) {
   return series;
 }
 
-export async function updateTaskSeries(
-  userId: string,
-  seriesId: string,
-  input: UpdateTaskSeriesInput,
-) {
-  return getDb().transaction(async (tx) => {
-    const [existing] = await tx
-      .select()
-      .from(taskSeries)
-      .where(and(eq(taskSeries.id, seriesId), eq(taskSeries.userId, userId)))
-      .limit(1);
-    if (!existing) {
-      throw new PublicHttpError(404, "TASK_SERIES_NOT_FOUND", "반복 작업을 찾을 수 없습니다.");
-    }
-
-    const template = input.taskTemplate;
-    const areaId = typeof template?.areaId === "string" ? template.areaId : null;
-    const projectId = typeof template?.projectId === "string" ? template.projectId : null;
-    if (areaId) {
-      const [area] = await tx
-        .select({ id: areas.id })
-        .from(areas)
-        .where(and(eq(areas.id, areaId), eq(areas.userId, userId)))
-        .limit(1);
-      if (!area) throw new PublicHttpError(400, "INVALID_AREA", "선택한 영역을 사용할 수 없습니다.");
-    }
-    if (projectId) {
-      const [project] = await tx
-        .select({ id: projects.id })
-        .from(projects)
-        .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
-        .limit(1);
-      if (!project) throw new PublicHttpError(400, "INVALID_PROJECT", "선택한 프로젝트를 사용할 수 없습니다.");
-    }
-
-    const now = new Date();
-    if (input.rrule) {
-      await tx
-        .delete(tasks)
-        .where(
-          and(
-            eq(tasks.userId, userId),
-            eq(tasks.seriesId, seriesId),
-            gt(tasks.seriesOccurrenceAt, now),
-            sql`${tasks.status} not in ('done', 'canceled')`,
-          ),
-        );
-    } else if (input.title || template) {
-      const futurePatch = {
-        ...(input.title ? { title: input.title } : {}),
-        ...(template && Object.hasOwn(template, "notes") ? { notes: template.notes ?? null } : {}),
-        ...(template && Object.hasOwn(template, "status") && template.status ? { status: template.status } : {}),
-        ...(template && Object.hasOwn(template, "priority") ? { priority: template.priority ?? 0 } : {}),
-        ...(template && Object.hasOwn(template, "durationMinutes") ? { durationMinutes: template.durationMinutes ?? null } : {}),
-        ...(template && Object.hasOwn(template, "waitingFor") ? { waitingFor: template.waitingFor ?? null } : {}),
-        ...(template && Object.hasOwn(template, "areaId") ? { areaId: template.areaId ?? null } : {}),
-        ...(template && Object.hasOwn(template, "projectId") ? { projectId: template.projectId ?? null } : {}),
-        updatedAt: now,
-      };
-      await tx
-        .update(tasks)
-        .set(futurePatch)
-        .where(
-          and(
-            eq(tasks.userId, userId),
-            eq(tasks.seriesId, seriesId),
-            gt(tasks.seriesOccurrenceAt, now),
-            sql`${tasks.status} not in ('done', 'canceled')`,
-          ),
-        );
-    }
-
-    const [series] = await tx
-      .update(taskSeries)
-      .set({
-        ...input,
-        ...(input.rrule
-          ? {
-              generatedThrough: null,
-              nextOccurrenceAt: existing.startsAt,
-            }
-          : {}),
-        updatedAt: now,
-      })
-      .where(and(eq(taskSeries.id, seriesId), eq(taskSeries.userId, userId)))
-      .returning();
-    return series;
-  });
+async function getUserTimeZone(userId: string) {
+  const [user] = await getDb()
+    .select({ timeZone: users.timeZone })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return user?.timeZone ?? "Asia/Seoul";
 }
 
-export async function deactivateTaskSeries(userId: string, seriesId: string) {
-  const [series] = await getDb()
-    .update(taskSeries)
-    .set({ isActive: false, updatedAt: new Date() })
-    .where(and(eq(taskSeries.id, seriesId), eq(taskSeries.userId, userId)))
-    .returning();
-  if (!series) {
-    throw new PublicHttpError(404, "TASK_SERIES_NOT_FOUND", "반복 작업을 찾을 수 없습니다.");
+function buildTaskChildren(
+  parentTaskId: string,
+  rows: TaskSummary[],
+): TaskDetailChild[] {
+  return rows
+    .filter((task) => task.parentTaskId === parentTaskId)
+    .map((task) => ({
+      ...task,
+      children: buildTaskChildren(task.id, rows),
+    }));
+}
+
+async function collectDescendantIds(
+  tx: RepositoryTransaction,
+  userId: string,
+  rootTaskId: string,
+) {
+  const rows = await tx
+    .select({ id: tasks.id, parentTaskId: tasks.parentTaskId })
+    .from(tasks)
+    .where(and(eq(tasks.userId, userId), isNull(tasks.deletedAt)));
+  const ids: string[] = [];
+  const queue = [rootTaskId];
+  while (queue.length > 0) {
+    const parentTaskId = queue.shift()!;
+    for (const row of rows) {
+      if (row.parentTaskId !== parentTaskId || ids.includes(row.id)) continue;
+      ids.push(row.id);
+      queue.push(row.id);
+    }
   }
-  return series;
+  return ids;
 }

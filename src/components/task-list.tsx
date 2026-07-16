@@ -34,6 +34,8 @@ import { cn } from "@/lib/utils";
 import type { ProjectSummary, TaskStatus, TaskSummary } from "@/modules/tasks/types";
 
 export type TaskListItem = TaskSummary;
+type TaskTreeRow = { task: TaskSummary; depth: number };
+type TaskBranch = { root: TaskSummary; rows: TaskTreeRow[] };
 
 type TaskListProps = {
   tasks: TaskSummary[];
@@ -59,10 +61,12 @@ export function TaskList({
   const [pending, startTransition] = useTransition();
   const router = useRouter();
   const groupedTasks = useMemo(
-    () => groupTasks(sortTasks(tasks, sortBy), groupBy),
+    () => groupTaskBranches(buildTaskBranches(tasks, sortBy), groupBy),
     [groupBy, sortBy, tasks],
   );
-  const navigableTasks = groupedTasks.flatMap(([, items]) => items).filter((task) => !task.deletedAt);
+  const navigableTasks = groupedTasks
+    .flatMap(([, rows]) => rows.map((row) => row.task))
+    .filter((task) => !task.deletedAt);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const activeTaskIndex = navigableTasks.findIndex((task) => task.id === activeTaskId);
   const activeTask = activeTaskIndex >= 0 ? navigableTasks[activeTaskIndex] : undefined;
@@ -131,14 +135,15 @@ export function TaskList({
           )}
         </div>
       )}
-      {groupedTasks.map(([group, groupTasks]) => (
+      {groupedTasks.map(([group, groupRows]) => (
         <section key={group}>
-          {groupBy !== "none" && <div className="sticky top-0 z-10 border-b bg-card/95 py-2 text-xs font-semibold backdrop-blur">{group} <span className="font-normal text-muted-foreground">{groupTasks.length}</span></div>}
+          {groupBy !== "none" && <div className="sticky top-0 z-10 border-b bg-card/95 py-2 text-xs font-semibold backdrop-blur">{group} <span className="font-normal text-muted-foreground">{groupRows.length}</span></div>}
           <div className="divide-y">
-            {groupTasks.map((task) => (
+            {groupRows.map(({ task, depth }) => (
               <TaskRow
                 key={task.id}
                 task={task}
+                depth={depth}
                 compact={compact}
                 selectable={selectable}
                 selected={selectedIds.includes(task.id)}
@@ -172,6 +177,7 @@ export function TaskList({
 
 function TaskRow({
   task,
+  depth,
   compact,
   selectable,
   selected,
@@ -179,6 +185,7 @@ function TaskRow({
   onOpenDetail,
 }: {
   task: TaskSummary;
+  depth: number;
   compact: boolean;
   selectable: boolean;
   selected: boolean;
@@ -223,7 +230,11 @@ function TaskRow({
   }
 
   return (
-    <div className={cn("group flex gap-2 py-3", compact ? "px-0" : "px-1", pending && "opacity-60")}>
+    <div
+      className={cn("group flex gap-2 py-3", compact ? "px-0" : "px-1", pending && "opacity-60")}
+      style={depth > 0 ? { paddingLeft: `${Math.min(depth, 6) * 1.25}rem` } : undefined}
+      data-task-depth={depth}
+    >
       {selectable && !task.deletedAt && <Checkbox className="mt-0.5" checked={selected} aria-label={`${task.title} 선택`} onCheckedChange={(checked) => onSelectedChange(checked === true)} />}
       {task.deletedAt ? (
         <Button size="icon-sm" variant="ghost" aria-label={`${task.title} 복원`} onClick={() => patch({ restore: true }, "작업을 복원했습니다.")}><RotateCcw /></Button>
@@ -270,12 +281,66 @@ function sortTasks(tasks: TaskSummary[], sortBy: NonNullable<TaskListProps["sort
   });
 }
 
-function groupTasks(tasks: TaskSummary[], groupBy: NonNullable<TaskListProps["groupBy"]>) {
-  if (groupBy === "none") return [["all", tasks]] as Array<[string, TaskSummary[]]>;
-  const groups = new Map<string, TaskSummary[]>();
+function buildTaskBranches(
+  tasks: TaskSummary[],
+  sortBy: NonNullable<TaskListProps["sortBy"]>,
+) {
+  const visibleIds = new Set(tasks.map((task) => task.id));
+  const children = new Map<string, TaskSummary[]>();
   for (const task of tasks) {
-    const key = groupBy === "project" ? task.projectName ?? "프로젝트 없음" : groupBy === "status" ? statusLabel(task.status) : task.plannedOn ?? "계획일 없음";
-    groups.set(key, [...(groups.get(key) ?? []), task]);
+    if (!task.parentTaskId || !visibleIds.has(task.parentTaskId)) continue;
+    children.set(task.parentTaskId, [
+      ...(children.get(task.parentTaskId) ?? []),
+      task,
+    ]);
+  }
+  const roots = sortTasks(
+    tasks.filter(
+      (task) => !task.parentTaskId || !visibleIds.has(task.parentTaskId),
+    ),
+    sortBy,
+  );
+  const flatten = (
+    task: TaskSummary,
+    depth: number,
+    visited: Set<string>,
+  ): TaskTreeRow[] => {
+    if (visited.has(task.id)) return [];
+    const nextVisited = new Set(visited).add(task.id);
+    return [
+      { task, depth },
+      ...sortTasks(children.get(task.id) ?? [], sortBy).flatMap((child) =>
+        flatten(child, depth + 1, nextVisited),
+      ),
+    ];
+  };
+  return roots.map(
+    (root): TaskBranch => ({
+      root,
+      rows: flatten(root, 0, new Set()),
+    }),
+  );
+}
+
+function groupTaskBranches(
+  branches: TaskBranch[],
+  groupBy: NonNullable<TaskListProps["groupBy"]>,
+) {
+  if (groupBy === "none") {
+    return [["all", branches.flatMap((branch) => branch.rows)]] as Array<
+      [string, TaskTreeRow[]]
+    >;
+  }
+  const groups = new Map<string, TaskTreeRow[]>();
+  for (const branch of branches) {
+    const task = branch.root;
+    const key =
+      groupBy === "project"
+        ? task.projectName ?? "프로젝트 없음"
+        : groupBy === "status"
+          ? statusLabel(task.status)
+          : task.plannedOn ?? "계획일 없음";
+    groups.set(key, [...(groups.get(key) ?? []), ...branch.rows]);
   }
   return [...groups.entries()];
 }

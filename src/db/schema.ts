@@ -33,6 +33,7 @@ export const taskStatusEnum = pgEnum("task_status", [
   "someday",
   "done",
   "canceled",
+  "skipped",
 ]);
 export const calendarKindEnum = pgEnum("calendar_kind", [
   "family",
@@ -144,7 +145,7 @@ export const taskSeries = pgTable(
     nextOccurrenceAt: timestamp("next_occurrence_at", { withTimezone: true }),
     generatedThrough: timestamp("generated_through", { withTimezone: true }),
     generationHorizonDays: integer("generation_horizon_days").default(45).notNull(),
-    taskTemplate: jsonb("task_template").$type<Record<string, unknown>>().default({}).notNull(),
+    taskTemplate: jsonb("task_template").$type<TaskSeriesTemplateNode | Record<string, unknown>>().default({}).notNull(),
     isActive: boolean("is_active").default(true).notNull(),
     ...timestamps,
   },
@@ -187,7 +188,7 @@ export const tasks = pgTable(
     index("tasks_parent_idx").on(table.parentTaskId),
     uniqueIndex("tasks_series_occurrence_unique")
       .on(table.seriesId, table.seriesOccurrenceAt)
-      .where(sql`${table.seriesId} is not null`),
+      .where(sql`${table.seriesId} is not null and ${table.parentTaskId} is null`),
   ],
 );
 
@@ -659,3 +660,17 @@ export type Task = typeof tasks.$inferSelect;
 export type Project = typeof projects.$inferSelect;
 export type ExternalCalendar = typeof externalCalendars.$inferSelect;
 export type ExternalEvent = typeof externalEvents.$inferSelect;
+
+export type TaskSeriesTemplateNode = {
+  title: string;
+  notes: string | null;
+  status: "inbox" | "active" | "waiting" | "someday";
+  areaId: string | null;
+  projectId: string | null;
+  tagIds: string[];
+  priority: number;
+  durationMinutes: number | null;
+  waitingFor: string | null;
+  dueOffsetDays: number | null;
+  children: TaskSeriesTemplateNode[];
+};

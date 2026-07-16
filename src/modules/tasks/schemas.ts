@@ -1,7 +1,7 @@
-import { rrulestr } from "rrule";
 import { z } from "zod";
 
 import { dateKeySchema } from "@/lib/validation";
+import { isValidTimeZone } from "@/modules/settings/schemas";
 
 export const taskStatuses = [
   "inbox",
@@ -93,54 +93,46 @@ export const tagSchema = z.object({
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#64748b"),
 });
 
-const taskSeriesTemplate = taskObject
-  .omit({ title: true, tagIds: true, plannedOn: true, dueOn: true, parentTaskId: true })
-  .partial()
-  .extend({ status: z.enum(["inbox", "active", "waiting", "someday"]).optional() })
+export const taskSeriesSchema = z
+  .object({
+    sourceTaskId: z.string().uuid(),
+    frequency: z.enum(["daily", "weekly", "monthly"]),
+    startsOn: dateKeySchema,
+    endsOn: dateKeySchema.optional().nullable(),
+    timeZone: z.string().trim().min(1).max(100).refine(isValidTimeZone).optional(),
+  })
   .superRefine((value, context) => {
-    if (value.status === "waiting" && !value.waitingFor?.trim()) {
+    if (value.endsOn && value.endsOn < value.startsOn) {
       context.addIssue({
         code: "custom",
-        path: ["waitingFor"],
-        message: "대기 반복 작업에는 기다리는 대상이나 조건이 필요합니다.",
+        path: ["endsOn"],
+        message: "종료일은 시작일보다 빠를 수 없습니다.",
       });
     }
   });
 
-export const taskSeriesSchema = z
+export const updateTaskSeriesSchema = z
   .object({
-    title: z.string().trim().min(1).max(240),
-    rrule: z.string().trim().min(1).max(1_000),
-    startsAt: z.coerce.date(),
-    timeZone: z.string().default("Asia/Seoul"),
-    generationHorizonDays: z.number().int().min(7).max(365).default(45),
-    taskTemplate: taskSeriesTemplate.default({}),
+    frequency: z.enum(["daily", "weekly", "monthly"]).optional(),
+    startsOn: dateKeySchema.optional(),
+    endsOn: dateKeySchema.optional().nullable(),
+    timeZone: z.string().trim().min(1).max(100).refine(isValidTimeZone).optional(),
+    isActive: z.boolean().optional(),
+    refreshTemplateFromTaskId: z.string().uuid().optional(),
   })
+  .refine((value) => Object.keys(value).length > 0, "변경할 반복 설정이 없습니다.")
   .superRefine((value, context) => {
-    try {
-      rrulestr(value.rrule, { dtstart: value.startsAt });
-    } catch {
-      context.addIssue({ code: "custom", path: ["rrule"], message: "유효한 RRULE이 아닙니다." });
+    if (value.startsOn && value.endsOn && value.endsOn < value.startsOn) {
+      context.addIssue({
+        code: "custom",
+        path: ["endsOn"],
+        message: "종료일은 시작일보다 빠를 수 없습니다.",
+      });
     }
   });
 
-export const updateTaskSeriesSchema = z.object({
-  title: z.string().trim().min(1).max(240).optional(),
-  rrule: z.string().trim().min(1).max(1_000).optional(),
-  timeZone: z.string().optional(),
-  generationHorizonDays: z.number().int().min(7).max(365).optional(),
-  taskTemplate: taskSeriesTemplate.optional(),
-  isActive: z.boolean().optional(),
-}).superRefine((value, context) => {
-  if (!value.rrule) return;
-  try {
-    rrulestr(value.rrule);
-  } catch {
-    context.addIssue({ code: "custom", path: ["rrule"], message: "유효한 RRULE이 아닙니다." });
-  }
-});
-
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
+export type CreateTaskSeriesInput = z.infer<typeof taskSeriesSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
 export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
 export type UpdateTaskSeriesInput = z.infer<typeof updateTaskSeriesSchema>;

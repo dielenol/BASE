@@ -25,7 +25,7 @@ export type TaskSummary = {
 
 export type TaskDetail = TaskSummary & {
   tags: Array<{ id: string; name: string; color: string }>;
-  children: TaskSummary[];
+  children: TaskDetailChild[];
   parent: { id: string; title: string } | null;
   series: {
     id: string;
@@ -33,10 +33,14 @@ export type TaskDetail = TaskSummary & {
     rrule: string;
     timeZone: string;
     startsAt: Date | string;
-    generationHorizonDays: number;
+    nextOccurrenceAt: Date | string | null;
     taskTemplate: Record<string, unknown>;
     isActive: boolean;
   } | null;
+};
+
+export type TaskDetailChild = TaskSummary & {
+  children: TaskDetailChild[];
 };
 
 export type ProjectSummary = {

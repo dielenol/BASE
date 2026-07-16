@@ -165,14 +165,14 @@ describe("calendar mirror persistence", () => {
 });
 
 describe("recurring task persistence", () => {
-  it("creates independent occurrences and remains idempotent", async () => {
+  it("keeps one open occurrence and remains idempotent", async () => {
     const startsAt = new Date("2026-07-14T00:00:00.000Z");
     const [series] = await getDb()
       .insert(taskSeries)
       .values({
         userId,
         title: "repeat me",
-        rrule: "FREQ=DAILY;COUNT=2",
+        rrule: "FREQ=DAILY",
         startsAt,
         nextOccurrenceAt: startsAt,
         generationHorizonDays: 7,
@@ -183,7 +183,7 @@ describe("recurring task persistence", () => {
     await generateRecurringTasks(userId, startsAt);
     await generateRecurringTasks(userId, startsAt);
     const occurrences = await getDb().select().from(tasks).where(eq(tasks.seriesId, series.id));
-    expect(occurrences).toHaveLength(2);
+    expect(occurrences).toHaveLength(1);
     expect(occurrences.every((task) => task.seriesOccurrenceAt)).toBe(true);
   });
 });

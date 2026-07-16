@@ -1,10 +1,11 @@
 import { assertSameOrigin, jsonError } from "@/lib/http";
 import { requireUser } from "@/modules/auth/session";
-import { generateRecurringTasks } from "@/modules/tasks/recurrence";
 import {
-  deactivateTaskSeries,
+  deactivateRecurringSeries,
+  updateRecurringSeries,
+} from "@/modules/tasks/recurrence";
+import {
   getTaskSeries,
-  updateTaskSeries,
 } from "@/modules/tasks/repository";
 import { updateTaskSeriesSchema } from "@/modules/tasks/schemas";
 
@@ -30,9 +31,7 @@ export async function PATCH(
     const user = await requireUser();
     const { seriesId } = await context.params;
     const input = updateTaskSeriesSchema.parse(await request.json());
-    const series = await updateTaskSeries(user.id, seriesId, input);
-    const generation = series.isActive ? await generateRecurringTasks(user.id) : null;
-    return Response.json({ series, generation });
+    return Response.json(await updateRecurringSeries(user.id, seriesId, input));
   } catch (error) {
     return jsonError(error);
   }
@@ -46,7 +45,7 @@ export async function DELETE(
     assertSameOrigin(request);
     const user = await requireUser();
     const { seriesId } = await context.params;
-    return Response.json({ series: await deactivateTaskSeries(user.id, seriesId) });
+    return Response.json(await deactivateRecurringSeries(user.id, seriesId));
   } catch (error) {
     return jsonError(error);
   }

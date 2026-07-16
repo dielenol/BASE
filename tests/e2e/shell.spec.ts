@@ -49,7 +49,7 @@ test("shows a pending inbox row until delayed creation is reflected", async ({ p
   await page.goto("/inbox");
   delayRefresh = true;
   await page.getByRole("button", { name: "인박스에 빠르게 추가" }).click();
-  await page.getByLabel("작업 제목").fill(title);
+  await page.getByRole("dialog").getByLabel("작업 제목").fill(title);
   await page.getByRole("button", { name: "인박스에 추가" }).click();
 
   const pendingRow = page.locator('[data-inbox-pending-state="saving"]');
@@ -79,7 +79,7 @@ test("flushes one queued inbox task after reconnecting", async ({ page }, testIn
   await page.goto("/inbox");
   await page.context().setOffline(true);
   await page.getByRole("button", { name: "인박스에 빠르게 추가" }).click();
-  await page.getByLabel("작업 제목").fill(title);
+  await page.getByRole("dialog").getByLabel("작업 제목").fill(title);
   await page.getByRole("button", { name: "인박스에 추가" }).click();
   await expect(page.locator('[data-inbox-pending-state="queued"]')).toContainText("동기화 대기");
 
@@ -205,9 +205,13 @@ test("organizes inbox work, traverses task details, and completes project review
   await sheet.getByLabel("프로젝트").click();
   await page.getByRole("option", { name: projectName }).click();
   await sheet.getByLabel("계획일").click();
-  await page.locator("[data-date-picker-calendar]").getByRole("button", { name: "오늘", exact: true }).click();
+  const calendar = page.locator("[data-date-picker-calendar]");
+  await calendar.getByRole("button", { name: "오늘", exact: true }).click();
+  await expect(calendar).toBeHidden();
   await sheet.getByLabel("예상 시간(분)").fill("30");
-  await sheet.getByRole("button", { name: "저장" }).click();
+  const saveButton = sheet.getByRole("button", { name: "저장" });
+  await saveButton.scrollIntoViewIfNeeded();
+  await saveButton.click({ force: testInfo.project.name === "mobile-chromium" });
   await expect(page.getByText("작업 상세를 저장했습니다.")).toBeVisible();
 
   await page.goto(`/projects/${project.id}`);
@@ -220,6 +224,86 @@ test("organizes inbox work, traverses task details, and completes project review
   await expect(page.getByText(projectName, { exact: true })).toHaveCount(0);
 
   await cleanupWorkflowFixture(project.userId, project.id, taskPrefix);
+});
+
+test("rolls a nested daily routine one occurrence at a time", async ({ page }, testInfo) => {
+  const prefix = `E2E_ROUTINE_${testInfo.project.name}_${Date.now()}`;
+  const rootTitle = `${prefix}_운동`;
+  const childTitle = `${prefix}_턱걸이`;
+  const grandchildTitle = `${prefix}_세트기록`;
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const rootResponse = await page.request.post("/api/v1/tasks", {
+    data: {
+      title: rootTitle,
+      status: "active",
+      plannedOn: today,
+      durationMinutes: 30,
+    },
+  });
+  expect(rootResponse.status()).toBe(201);
+  const { task: root } = await rootResponse.json() as {
+    task: { id: string; userId: string };
+  };
+  const childResponse = await page.request.post("/api/v1/tasks", {
+    data: {
+      title: childTitle,
+      status: "active",
+      parentTaskId: root.id,
+    },
+  });
+  expect(childResponse.status()).toBe(201);
+  const { task: child } = await childResponse.json() as {
+    task: { id: string };
+  };
+  const grandchildResponse = await page.request.post("/api/v1/tasks", {
+    data: {
+      title: grandchildTitle,
+      status: "active",
+      parentTaskId: child.id,
+    },
+  });
+  expect(grandchildResponse.status()).toBe(201);
+
+  try {
+    await page.goto(`/tasks?view=all&q=${encodeURIComponent(prefix)}&sort=title`);
+    await expect(page.getByText(rootTitle, { exact: true })).toBeVisible();
+    await expect(page.getByText(childTitle, { exact: true })).toBeVisible();
+    await expect(page.getByText(grandchildTitle, { exact: true })).toBeVisible();
+    await expect(page.locator(`[data-task-depth="0"]`).filter({ hasText: rootTitle })).toHaveCount(1);
+    await expect(page.locator(`[data-task-depth="1"]`).filter({ hasText: childTitle })).toHaveCount(1);
+    await expect(page.locator(`[data-task-depth="2"]`).filter({ hasText: grandchildTitle })).toHaveCount(1);
+
+    await page.getByRole("button", { name: `${rootTitle} 상세 열기` }).click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByLabel("주기").click();
+    await page.getByRole("option", { name: "매일" }).click();
+    await sheet.getByRole("button", { name: "반복 설정" }).click();
+    await expect(page.getByText("현재 작업을 첫 반복 회차로 설정했습니다.")).toBeVisible();
+    await expect(sheet.getByText("미래 작업을 여러 건 미리 만들지 않습니다.")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await page.goto("/today");
+    await expect(page.getByText(rootTitle, { exact: true })).toBeVisible();
+    await expect(page.getByText(childTitle, { exact: true })).toHaveCount(0);
+    const completionResponse = page.waitForResponse((response) =>
+      response.request().method() === "PATCH"
+      && response.url().includes(`/api/v1/tasks/${root.id}`),
+    );
+    await page.getByLabel(`${rootTitle} 완료 상태`).click();
+    expect((await completionResponse).ok()).toBe(true);
+    await expect(page.getByText("작업을 완료했습니다.")).toBeVisible();
+
+    await page.goto(`/tasks?view=upcoming&q=${encodeURIComponent(prefix)}`);
+    await expect(page.getByText(rootTitle, { exact: true })).toHaveCount(1);
+    await expect(page.getByText(childTitle, { exact: true })).toHaveCount(0);
+  } finally {
+    await cleanupRoutineFixture(root.userId, prefix);
+  }
 });
 
 async function prepareReviewFixture(userId: string, projectId: string) {
@@ -249,6 +333,29 @@ async function cleanupWorkflowFixture(userId: string, projectId: string, taskPre
   try {
     await client.query("delete from tasks where user_id = $1 and title like $2", [userId, `${taskPrefix}%`]);
     await client.query("delete from projects where id = $1 and user_id = $2", [projectId, userId]);
+  } finally {
+    await client.end();
+  }
+}
+
+async function cleanupRoutineFixture(userId: string, prefix: string) {
+  const client = createTestClient();
+  await client.connect();
+  try {
+    const seriesRows = await client.query<{ series_id: string }>(
+      "select distinct series_id from tasks where user_id = $1 and title like $2 and series_id is not null",
+      [userId, `${prefix}%`],
+    );
+    await client.query(
+      "delete from tasks where user_id = $1 and title like $2",
+      [userId, `${prefix}%`],
+    );
+    if (seriesRows.rows.length > 0) {
+      await client.query(
+        "delete from task_series where user_id = $1 and id = any($2::uuid[])",
+        [userId, seriesRows.rows.map((row) => row.series_id)],
+      );
+    }
   } finally {
     await client.end();
   }

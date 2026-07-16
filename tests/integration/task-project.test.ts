@@ -7,9 +7,7 @@ import { getDb, getPool } from "@/db/client";
 import { tags, taskTags, users } from "@/db/schema";
 import {
   createProject,
-  createSeries,
   createTask,
-  deactivateTaskSeries,
   getTaskDetail,
   hardDeleteTask,
   listProjects,
@@ -20,6 +18,10 @@ import {
   updateTask,
   updateTasksBulk,
 } from "@/modules/tasks/repository";
+import {
+  createRecurringSeries,
+  deactivateRecurringSeries,
+} from "@/modules/tasks/recurrence";
 
 let ownerId: string;
 let strangerId: string;
@@ -76,7 +78,7 @@ describe("task and project persistence", () => {
     expect(detail.children).toEqual([expect.objectContaining({ id: child.id, status: "done" })]);
 
     const summary = (await listProjects(ownerId)).find((item) => item.id === project.id);
-    expect(summary).toMatchObject({ totalTaskCount: 2, completedTaskCount: 1, openTaskCount: 1 });
+    expect(summary).toMatchObject({ totalTaskCount: 2, completedTaskCount: 2, openTaskCount: 0 });
 
     const reviewed = await updateProject(ownerId, project.id, { reviewed: true });
     expect(reviewed.lastReviewedAt).toBeInstanceOf(Date);
@@ -139,16 +141,23 @@ describe("task and project persistence", () => {
   });
 
   it("deactivates only the owner's recurring series", async () => {
-    const startsAt = new Date("2026-07-14T00:00:00.000Z");
-    const series = await createSeries(ownerId, {
+    const source = await createTask(ownerId, {
       title: "반복 테스트",
-      rrule: "FREQ=WEEKLY",
-      startsAt,
-      timeZone: "Asia/Seoul",
-      generationHorizonDays: 45,
-      taskTemplate: { status: "active" },
+      status: "active",
+      priority: 0,
+      tagIds: [],
     });
-    await expect(deactivateTaskSeries(strangerId, series.id)).rejects.toMatchObject({ status: 404 });
-    expect(await deactivateTaskSeries(ownerId, series.id)).toMatchObject({ isActive: false });
+    const { series } = await createRecurringSeries(ownerId, {
+      sourceTaskId: source.id,
+      frequency: "weekly",
+      startsOn: "2026-07-14",
+      timeZone: "Asia/Seoul",
+    }, "Asia/Seoul");
+    await expect(deactivateRecurringSeries(strangerId, series.id)).rejects.toMatchObject({
+      status: 404,
+    });
+    expect((await deactivateRecurringSeries(ownerId, series.id)).series).toMatchObject({
+      isActive: false,
+    });
   });
 });

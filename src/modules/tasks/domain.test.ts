@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   canTransitionTask,
-  expandSeriesOccurrences,
   getDateKey,
   getProjectNextReviewAt,
   getUpcomingDateKey,
   isProjectReviewDue,
   taskCompletionPatch,
 } from "@/modules/tasks/domain";
+import { expandSeriesOccurrences } from "@/modules/tasks/recurrence-rule";
 
 describe("task domain", () => {
   it("allows GTD forward transitions and blocks invalid waiting-to-inbox regressions", () => {

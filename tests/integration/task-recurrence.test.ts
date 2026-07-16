@@ -1,0 +1,478 @@
+import { randomUUID } from "node:crypto";
+
+import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { getDb, getPool } from "@/db/client";
+import {
+  areas,
+  projects,
+  tags,
+  taskSeries,
+  taskTags,
+  tasks,
+  timeBlocks,
+  users,
+  type TaskSeriesTemplateNode,
+} from "@/db/schema";
+import {
+  advanceRecurringSeries,
+  cleanupRecurringTaskCopies,
+  createRecurringSeries,
+  rolloverRecurringTasks,
+  updateRecurringSeries,
+} from "@/modules/tasks/recurrence";
+import {
+  createTask,
+  updateTask,
+} from "@/modules/tasks/repository";
+
+let userId: string;
+
+beforeAll(async () => {
+  const [user] = await getDb()
+    .insert(users)
+    .values({ email: `task-recurrence-${randomUUID()}@life-os.local` })
+    .returning();
+  userId = user.id;
+});
+
+afterAll(async () => {
+  await getDb().delete(users).where(eq(users.id, userId));
+  await getPool().end();
+});
+
+describe("rolling recurring routines", () => {
+  it("attaches the source tree and creates exactly one next tree after descendant completion", async () => {
+    const [area] = await getDb()
+      .insert(areas)
+      .values({ userId, name: `운동-${randomUUID()}` })
+      .returning();
+    const [project] = await getDb()
+      .insert(projects)
+      .values({ userId, name: `루틴-${randomUUID()}` })
+      .returning();
+    const [tag] = await getDb()
+      .insert(tags)
+      .values({ userId, name: `매일-${randomUUID()}` })
+      .returning();
+    const root = await createTask(userId, {
+      title: "운동",
+      notes: "매일 몸을 움직인다.",
+      status: "active",
+      priority: 3,
+      plannedOn: "2026-07-16",
+      dueOn: "2026-07-18",
+      durationMinutes: 40,
+      areaId: area.id,
+      projectId: project.id,
+      tagIds: [tag.id],
+    });
+    const child = await createTask(userId, {
+      title: "턱걸이 + 딥스",
+      status: "active",
+      priority: 2,
+      parentTaskId: root.id,
+      dueOn: "2026-07-17",
+      areaId: area.id,
+      projectId: project.id,
+      tagIds: [tag.id],
+    });
+    const grandchild = await createTask(userId, {
+      title: "세트 기록",
+      status: "active",
+      priority: 1,
+      parentTaskId: child.id,
+      areaId: area.id,
+      projectId: project.id,
+      tagIds: [],
+    });
+
+    const { series } = await createRecurringSeries(userId, {
+      sourceTaskId: root.id,
+      frequency: "daily",
+      startsOn: "2026-07-16",
+      endsOn: null,
+      timeZone: "Asia/Seoul",
+    }, "Asia/Seoul");
+
+    await rolloverRecurringTasks(
+      userId,
+      new Date("2026-07-16T03:00:00.000Z"),
+    );
+    expect(await openRoots(series.id)).toHaveLength(1);
+
+    await updateTask(userId, grandchild.id, { status: "done" });
+
+    const occurrenceRoots = await getDb()
+      .select()
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.seriesId, series.id),
+          isNull(tasks.parentTaskId),
+          isNull(tasks.deletedAt),
+        ),
+      );
+    expect(occurrenceRoots).toHaveLength(2);
+    expect(occurrenceRoots.find((task) => task.id === root.id)).toMatchObject({
+      status: "done",
+    });
+    const nextRoot = occurrenceRoots.find((task) => task.id !== root.id)!;
+    expect(nextRoot).toMatchObject({
+      title: "운동",
+      status: "active",
+      plannedOn: "2026-07-17",
+      dueOn: "2026-07-19",
+      areaId: area.id,
+      projectId: project.id,
+      priority: 3,
+      durationMinutes: 40,
+    });
+
+    const nextTree = await getDb()
+      .select()
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.seriesId, series.id),
+          eq(tasks.seriesOccurrenceAt, nextRoot.seriesOccurrenceAt!),
+        ),
+      );
+    expect(nextTree).toHaveLength(3);
+    expect(nextTree.every((task) => task.status === "active")).toBe(true);
+    const nextChild = nextTree.find((task) => task.title === "턱걸이 + 딥스")!;
+    const nextGrandchild = nextTree.find((task) => task.title === "세트 기록")!;
+    expect(nextChild).toMatchObject({
+      parentTaskId: nextRoot.id,
+      dueOn: "2026-07-18",
+    });
+    expect(nextGrandchild.parentTaskId).toBe(nextChild.id);
+    const nextRootTags = await getDb()
+      .select()
+      .from(taskTags)
+      .where(eq(taskTags.taskId, nextRoot.id));
+    expect(nextRootTags).toEqual([
+      expect.objectContaining({ tagId: tag.id }),
+    ]);
+    expect(await openRoots(series.id)).toHaveLength(1);
+  });
+
+  it("marks a missed tree skipped and resets to the current due occurrence", async () => {
+    const root = await createTask(userId, {
+      title: `놓침-${randomUUID()}`,
+      status: "active",
+      priority: 0,
+      tagIds: [],
+    });
+    const child = await createTask(userId, {
+      title: "놓친 하위",
+      status: "active",
+      priority: 0,
+      parentTaskId: root.id,
+      tagIds: [],
+    });
+    const { series } = await createRecurringSeries(userId, {
+      sourceTaskId: root.id,
+      frequency: "daily",
+      startsOn: "2026-07-14",
+      timeZone: "Asia/Seoul",
+    }, "Asia/Seoul");
+
+    await rolloverRecurringTasks(
+      userId,
+      new Date("2026-07-16T03:00:00.000Z"),
+    );
+
+    const oldTree = await getDb()
+      .select()
+      .from(tasks)
+      .where(inArray(tasks.id, [root.id, child.id]));
+    expect(oldTree.every((task) => task.status === "skipped")).toBe(true);
+    const open = await openRoots(series.id);
+    expect(open).toEqual([
+      expect.objectContaining({ plannedOn: "2026-07-16", status: "active" }),
+    ]);
+  });
+
+  it("propagates direct parent completion to every open descendant", async () => {
+    const root = await createTask(userId, {
+      title: `직접완료-${randomUUID()}`,
+      status: "active",
+      priority: 0,
+      tagIds: [],
+    });
+    const child = await createTask(userId, {
+      title: "직접완료 하위",
+      status: "active",
+      priority: 0,
+      parentTaskId: root.id,
+      tagIds: [],
+    });
+    const grandchild = await createTask(userId, {
+      title: "직접완료 손자",
+      status: "active",
+      priority: 0,
+      parentTaskId: child.id,
+      tagIds: [],
+    });
+
+    await updateTask(userId, root.id, { status: "done" });
+    const rows = await getDb()
+      .select({ status: tasks.status })
+      .from(tasks)
+      .where(inArray(tasks.id, [root.id, child.id, grandchild.id]));
+    expect(rows.every((task) => task.status === "done")).toBe(true);
+  });
+
+  it("stops, resumes, and recalculates only the next unstarted occurrence", async () => {
+    const root = await createTask(userId, {
+      title: `규칙변경-${randomUUID()}`,
+      status: "active",
+      priority: 0,
+      tagIds: [],
+    });
+    const { series } = await createRecurringSeries(userId, {
+      sourceTaskId: root.id,
+      frequency: "weekly",
+      startsOn: "2026-07-16",
+      timeZone: "Asia/Seoul",
+    }, "Asia/Seoul");
+
+    const changed = await updateRecurringSeries(userId, series.id, {
+      frequency: "daily",
+      startsOn: "2026-07-16",
+      endsOn: "2026-07-20",
+    }, new Date("2026-07-16T03:00:00.000Z"));
+    expect(changed.series.rrule).toContain("FREQ=DAILY");
+    expect(changed.series.nextOccurrenceAt).toEqual(
+      new Date("2026-07-17T00:00:00.000Z"),
+    );
+
+    const stopped = await updateRecurringSeries(
+      userId,
+      series.id,
+      { isActive: false },
+      new Date("2026-07-16T03:00:00.000Z"),
+    );
+    expect(stopped.series.isActive).toBe(false);
+    expect(await openRoots(series.id)).toHaveLength(1);
+
+    await updateTask(userId, root.id, { status: "done" });
+    expect(await openRoots(series.id)).toHaveLength(0);
+
+    const resumed = await updateRecurringSeries(
+      userId,
+      series.id,
+      { isActive: true },
+      new Date("2026-07-16T03:00:00.000Z"),
+    );
+    expect(resumed.series.isActive).toBe(true);
+    expect(await openRoots(series.id)).toEqual([
+      expect.objectContaining({ plannedOn: "2026-07-17" }),
+    ]);
+  });
+
+  it("preserves calendar dates across time-zone changes and ignores deleted template references", async () => {
+    const [area] = await getDb()
+      .insert(areas)
+      .values({ userId, name: `삭제영역-${randomUUID()}` })
+      .returning();
+    const [project] = await getDb()
+      .insert(projects)
+      .values({ userId, name: `삭제프로젝트-${randomUUID()}` })
+      .returning();
+    const [tag] = await getDb()
+      .insert(tags)
+      .values({ userId, name: `삭제태그-${randomUUID()}` })
+      .returning();
+    const root = await createTask(userId, {
+      title: `시간대-${randomUUID()}`,
+      status: "active",
+      priority: 0,
+      plannedOn: "2026-07-16",
+      areaId: area.id,
+      projectId: project.id,
+      tagIds: [tag.id],
+    });
+    const { series } = await createRecurringSeries(userId, {
+      sourceTaskId: root.id,
+      frequency: "daily",
+      startsOn: "2026-07-16",
+      endsOn: "2026-07-20",
+      timeZone: "Asia/Seoul",
+    }, "Asia/Seoul");
+
+    const changed = await updateRecurringSeries(
+      userId,
+      series.id,
+      { timeZone: "America/Los_Angeles" },
+      new Date("2026-07-16T18:00:00.000Z"),
+    );
+    expect(changed.series.startsAt).toEqual(
+      new Date("2026-07-16T16:00:00.000Z"),
+    );
+    const [current] = await openRoots(series.id);
+    expect(current).toMatchObject({ id: root.id, plannedOn: "2026-07-16" });
+    expect(current.seriesOccurrenceAt).toEqual(
+      new Date("2026-07-16T16:00:00.000Z"),
+    );
+
+    await getDb().delete(tags).where(eq(tags.id, tag.id));
+    await getDb().delete(projects).where(eq(projects.id, project.id));
+    await getDb().delete(areas).where(eq(areas.id, area.id));
+    await getDb()
+      .update(tasks)
+      .set({ status: "done", completedAt: new Date("2026-07-16T18:00:00.000Z") })
+      .where(eq(tasks.id, root.id));
+    await advanceRecurringSeries(
+      userId,
+      series.id,
+      current.seriesOccurrenceAt!,
+      new Date("2026-07-16T18:00:00.000Z"),
+    );
+
+    const [next] = await openRoots(series.id);
+    expect(next).toMatchObject({
+      plannedOn: "2026-07-17",
+      areaId: null,
+      projectId: null,
+    });
+    expect(
+      await getDb().select().from(taskTags).where(eq(taskTags.taskId, next.id)),
+    ).toHaveLength(0);
+  });
+
+  it("is idempotent under concurrent rollover requests", async () => {
+    const startsAt = new Date("2026-07-16T00:00:00.000Z");
+    const [series] = await getDb()
+      .insert(taskSeries)
+      .values({
+        userId,
+        title: `동시성-${randomUUID()}`,
+        rrule: "FREQ=DAILY",
+        startsAt,
+        nextOccurrenceAt: startsAt,
+        taskTemplate: template("동시성 루틴"),
+      })
+      .returning();
+
+    await Promise.all([
+      rolloverRecurringTasks(userId, startsAt, series.id),
+      rolloverRecurringTasks(userId, startsAt, series.id),
+    ]);
+    expect(await openRoots(series.id)).toHaveLength(1);
+  });
+
+  it("cleans legacy future copies while preserving history and detaching time-blocked work", async () => {
+    const startsAt = new Date("2026-07-16T00:00:00.000Z");
+    const [series] = await getDb()
+      .insert(taskSeries)
+      .values({
+        userId,
+        title: `정리-${randomUUID()}`,
+        rrule: "FREQ=DAILY",
+        startsAt,
+        nextOccurrenceAt: startsAt,
+        taskTemplate: template("정리 루틴"),
+      })
+      .returning();
+    const [current, blockedFuture, removableFuture, completed] = await getDb()
+      .insert(tasks)
+      .values([
+        recurringRoot(userId, series.id, "정리 루틴", "2026-07-16", "active"),
+        recurringRoot(userId, series.id, "시간블록 미래", "2026-07-17", "active"),
+        recurringRoot(userId, series.id, "삭제 미래", "2026-07-18", "active"),
+        recurringRoot(userId, series.id, "완료 이력", "2026-07-15", "done"),
+      ])
+      .returning();
+    await getDb().insert(timeBlocks).values({
+      userId,
+      taskId: blockedFuture.id,
+      startsAt: new Date("2026-07-17T01:00:00.000Z"),
+      endsAt: new Date("2026-07-17T02:00:00.000Z"),
+      timeZone: "Asia/Seoul",
+    });
+
+    const preview = await cleanupRecurringTaskCopies({
+      apply: false,
+      userId,
+      now: new Date("2026-07-16T03:00:00.000Z"),
+    });
+    expect(preview).toMatchObject({ detached: 1, deleted: 1 });
+
+    await cleanupRecurringTaskCopies({
+      apply: true,
+      userId,
+      now: new Date("2026-07-16T03:00:00.000Z"),
+    });
+    const remaining = await getDb()
+      .select()
+      .from(tasks)
+      .where(inArray(tasks.id, [
+        current.id,
+        blockedFuture.id,
+        removableFuture.id,
+        completed.id,
+      ]));
+    expect(remaining.find((task) => task.id === current.id)?.seriesId).toBe(series.id);
+    expect(remaining.find((task) => task.id === blockedFuture.id)).toMatchObject({
+      seriesId: null,
+      seriesOccurrenceAt: null,
+    });
+    expect(remaining.some((task) => task.id === removableFuture.id)).toBe(false);
+    expect(remaining.find((task) => task.id === completed.id)).toMatchObject({
+      status: "done",
+      seriesId: series.id,
+    });
+  });
+});
+
+function template(title: string): TaskSeriesTemplateNode {
+  return {
+    title,
+    notes: null,
+    status: "active",
+    areaId: null,
+    projectId: null,
+    tagIds: [],
+    priority: 0,
+    durationMinutes: null,
+    waitingFor: null,
+    dueOffsetDays: null,
+    children: [],
+  };
+}
+
+function recurringRoot(
+  ownerId: string,
+  seriesId: string,
+  title: string,
+  plannedOn: string,
+  status: "active" | "done",
+) {
+  const seriesOccurrenceAt = new Date(`${plannedOn}T00:00:00.000Z`);
+  return {
+    userId: ownerId,
+    seriesId,
+    seriesOccurrenceAt,
+    title,
+    status,
+    plannedOn,
+    completedAt: status === "done" ? seriesOccurrenceAt : null,
+  };
+}
+
+function openRoots(seriesId: string) {
+  return getDb()
+    .select()
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.seriesId, seriesId),
+        isNull(tasks.parentTaskId),
+        isNull(tasks.deletedAt),
+        notInArray(tasks.status, ["done", "canceled", "skipped"]),
+      ),
+    );
+}
