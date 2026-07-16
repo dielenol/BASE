@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
@@ -144,7 +145,7 @@ export function ProjectDetail({ project, areas }: { project: ProjectDetailValue;
               <Field label="이름" id="project-name"><Input id="project-name" name="name" required defaultValue={project.name} /></Field>
               <Field label="완료 기준" id="project-description"><Textarea id="project-description" name="description" defaultValue={project.description ?? ""} /></Field>
               <Field label="영역" id="project-area"><Select name="areaId" defaultValue={project.areaId ?? "none"}><SelectTrigger id="project-area" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">영역 없음</SelectItem>{areas.map((area) => <SelectItem key={area.id} value={area.id}>{area.name}</SelectItem>)}</SelectContent></Select></Field>
-              <div className="grid grid-cols-2 gap-3"><Field label="마감일" id="project-due"><Input id="project-due" name="dueOn" type="date" defaultValue={project.dueOn ?? ""} /></Field><Field label="색상" id="project-color"><Input id="project-color" name="color" type="color" defaultValue={project.color} /></Field></div>
+              <div className="grid grid-cols-2 gap-3"><Field label="마감일" id="project-due"><DatePicker id="project-due" name="dueOn" defaultValue={project.dueOn} /></Field><Field label="색상" id="project-color"><Input id="project-color" name="color" type="color" defaultValue={project.color} /></Field></div>
               <Field label="검토 주기(일)" id="project-review"><Input id="project-review" name="reviewIntervalDays" type="number" min="1" max="365" defaultValue={project.reviewIntervalDays} /></Field>
               <Field label="상태" id="project-status"><Select value={status} onValueChange={(value) => setStatus(value as ProjectSummary["status"])}><SelectTrigger id="project-status" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(STATUS_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></Field>
               <div className="grid grid-cols-2 gap-2"><Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : <Save />}저장</Button><Button type="button" variant="outline" onClick={() => patchProject({ reviewed: true }, "프로젝트 검토를 완료했습니다.")} disabled={pending}><Check />검토 완료</Button></div>

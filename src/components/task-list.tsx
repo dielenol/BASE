@@ -28,7 +28,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import type { ProjectSummary, TaskStatus, TaskSummary } from "@/modules/tasks/types";
@@ -125,7 +125,7 @@ export function TaskList({
                 <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="keep">프로젝트 유지</SelectItem><SelectItem value="none">프로젝트 없음</SelectItem>{projects.map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}</SelectContent>
               </Select>
-              <Input type="date" aria-label="일괄 계획일" value={bulkPlannedOn} onChange={(event) => setBulkPlannedOn(event.target.value)} />
+              <DatePicker ariaLabel="일괄 계획일" value={bulkPlannedOn} onValueChange={setBulkPlannedOn} />
               <Button size="sm" onClick={applyBulk} disabled={pending}>{pending && <Loader2 className="animate-spin" />}일괄 적용</Button>
             </div>
           )}

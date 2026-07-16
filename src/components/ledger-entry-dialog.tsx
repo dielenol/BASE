@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Dialog,
   DialogContent,
@@ -159,7 +160,7 @@ export function LedgerEntryDialog({
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="금액" id="entry-amount"><Input id="entry-amount" name="amount" type="number" min="0" max="2147483647" step="1" required defaultValue={entry?.amount} /></Field>
-            <Field label="시작/거래일" id="entry-date"><Input id="entry-date" name="date" type="date" defaultValue={entry?.date ?? getToday()} required /></Field>
+            <Field label="시작/거래일" id="entry-date"><DatePicker id="entry-date" name="date" defaultValue={entry?.date ?? getToday()} required /></Field>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="분류" id="entry-category">
@@ -183,7 +184,7 @@ export function LedgerEntryDialog({
               </Select>
             </Field>
             <Field label="매월 발생일" id="entry-occurrence-day"><Input id="entry-occurrence-day" name="occurrenceDay" type="number" min="1" max="31" defaultValue={entry?.occurrenceDay ?? undefined} /></Field>
-            <Field label="반복 종료일" id="entry-end-date"><Input id="entry-end-date" name="endDate" type="date" defaultValue={entry?.endDate ?? undefined} /></Field>
+            <Field label="반복 종료일" id="entry-end-date"><DatePicker id="entry-end-date" name="endDate" defaultValue={entry?.endDate} /></Field>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="결제수단" id="entry-payment">

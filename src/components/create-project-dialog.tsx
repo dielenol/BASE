@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -55,7 +56,7 @@ export function CreateProjectDialog({ areas }: { areas: Array<{ id: string; name
           </DialogHeader>
           <div className="space-y-2"><Label htmlFor="project-name">이름</Label><Input id="project-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={160} autoFocus /></div>
           <div className="space-y-2"><Label htmlFor="project-area">영역</Label><Select value={areaId} onValueChange={setAreaId}><SelectTrigger id="project-area"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">영역 없음</SelectItem>{areas.map((area) => <SelectItem key={area.id} value={area.id}>{area.name}</SelectItem>)}</SelectContent></Select></div>
-          <div className="grid grid-cols-2 gap-3"><div className="space-y-2"><Label htmlFor="project-due">마감일</Label><Input id="project-due" type="date" value={dueOn} onChange={(event) => setDueOn(event.target.value)} /></div><div className="space-y-2"><Label htmlFor="project-color">색상</Label><Input id="project-color" type="color" value={color} onChange={(event) => setColor(event.target.value)} /></div></div>
+          <div className="grid grid-cols-2 gap-3"><div className="space-y-2"><Label htmlFor="project-due">마감일</Label><DatePicker id="project-due" value={dueOn} onValueChange={setDueOn} /></div><div className="space-y-2"><Label htmlFor="project-color">색상</Label><Input id="project-color" type="color" value={color} onChange={(event) => setColor(event.target.value)} /></div></div>
           <div className="space-y-2"><Label htmlFor="project-review-interval">검토 주기(일)</Label><Input id="project-review-interval" type="number" min="1" max="365" value={reviewIntervalDays} onChange={(event) => setReviewIntervalDays(Number(event.target.value))} /></div>
           <div className="space-y-2"><Label htmlFor="project-description">완료 기준</Label><Textarea id="project-description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="어떤 상태가 되면 끝난 프로젝트인가요?" /></div>
           <DialogFooter><Button type="submit" disabled={pending || !name.trim()}>{pending && <Loader2 className="animate-spin" />}만들기</Button></DialogFooter>

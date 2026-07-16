@@ -27,6 +27,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DatePicker } from "@/components/ui/date-picker";
 import { pageGuides } from "@/content/page-guides";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -266,7 +267,7 @@ function TrendChart({ trend }: { trend: ReturnType<typeof buildLedgerAnalytics>[
 }
 
 function DateField({ label, name, value }: { label: string; name: string; value: string }) {
-  return <div><Label htmlFor={name} className="text-[11px]">{label}</Label><Input id={name} name={name} type="date" defaultValue={value} className="mt-1 w-36" /></div>;
+  return <div><Label htmlFor={name} className="text-[11px]">{label}</Label><DatePicker id={name} name={name} defaultValue={value} className="mt-1 w-36" required /></div>;
 }
 
 function FilterSelect({ value, onChange, options }: { value: string; onChange: (value: string) => void; options: Record<string, string> }) {
