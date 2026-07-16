@@ -3,9 +3,21 @@ export type PageGuideStep = Readonly<{
   description: string;
 }>;
 
+export type PageGuideFlow = Readonly<{
+  title: string;
+  description: string;
+  items: readonly [
+    PageGuideStep & Readonly<{ badge: string }>,
+    PageGuideStep & Readonly<{ badge: string }>,
+    PageGuideStep & Readonly<{ badge: string }>,
+  ];
+  connectors: readonly [string, string];
+}>;
+
 export type PageGuideConfig = Readonly<{
   summary?: string;
   steps: readonly [PageGuideStep, PageGuideStep, PageGuideStep];
+  flow?: PageGuideFlow;
   note?: string;
 }>;
 
@@ -30,6 +42,29 @@ export const pageGuideKeys = [
 
 export type PageGuideKey = (typeof pageGuideKeys)[number];
 
+const taskFlow = {
+  title: "인박스·할 일·프로젝트는 이렇게 연결됩니다",
+  description: "인박스와 할 일은 서로 다른 저장소가 아닙니다. 프로젝트도 복사본을 만들지 않고 같은 할 일에 선택 연결만 추가합니다.",
+  items: [
+    {
+      title: "인박스",
+      badge: "미정리 상태",
+      description: "아직 상태와 실행 시점을 정하지 않은 할 일이 잠시 모이는 보기입니다.",
+    },
+    {
+      title: "할 일",
+      badge: "같은 항목",
+      description: "상태를 진행·대기·언젠가로 바꾸면 인박스에서 빠져나오고, 같은 항목에 계획일·마감일을 더해 관리합니다.",
+    },
+    {
+      title: "프로젝트",
+      badge: "선택 연결",
+      description: "여러 행동이 필요한 완료 결과에만 연결합니다. 단일 할 일은 프로젝트 없이 둬도 됩니다.",
+    },
+  ],
+  connectors: ["정리", "필요하면 연결"],
+} satisfies PageGuideFlow;
+
 export const pageGuides = {
   today: {
     summary: "오늘 쓸 수 있는 시간과 에너지를 확인하고, 중요한 일을 배치한 뒤 하루를 정리합니다.",
@@ -50,60 +85,65 @@ export const pageGuides = {
     note: "예상 시간이 없는 작업은 작업 시간 합계에서 제외됩니다.",
   },
   inbox: {
-    summary: "떠오른 항목을 빠르게 수집한 뒤, 하나씩 판단하거나 여러 항목을 한꺼번에 정리합니다.",
+    summary: "인박스는 별도 메모함이 아니라 아직 정리하지 않은 할 일입니다. 수집한 뒤 같은 항목의 상태와 실행 조건을 결정합니다.",
+    flow: taskFlow,
     steps: [
       {
         title: "빠르게 수집",
-        description: "화면 우하단의 + 버튼으로 떠오른 일과 생각을 판단하지 말고 먼저 인박스에 담으세요.",
+        description: "화면 우하단의 + 버튼으로 떠오른 일을 판단하지 말고 담으세요. 이때 같은 할 일이 '인박스' 상태로 만들어집니다.",
       },
       {
-        title: "상세에서 결정",
-        description: "항목 상세를 열어 상태, 프로젝트, 계획일과 마감일을 결정하세요.",
+        title: "할 일로 정리",
+        description: "항목 상세에서 지금 할 일, 대기, 언젠가 중 상태를 정하세요. 상태가 바뀌면 인박스에서는 사라지지만 할 일 자체는 유지됩니다.",
       },
       {
-        title: "한꺼번에 정리",
-        description: "여러 항목을 선택해 상태나 프로젝트를 일괄 변경하고 인박스를 비우세요.",
+        title: "날짜와 프로젝트 결정",
+        description: "실행할 날짜와 마감일을 구분해 넣고, 여러 행동이 필요한 결과에 속할 때만 프로젝트를 연결하세요. 여러 항목은 일괄 정리할 수 있습니다.",
       },
     ],
-    note: "상세 화면에서 ⌥↑/⌥↓를 누르면 이전·다음 항목으로 이동할 수 있습니다.",
+    note: "계획일은 '언제 할지', 마감일은 '언제까지 해야 하는지'입니다. 둘은 같은 날짜일 필요가 없습니다.",
   },
   tasks: {
-    summary: "상황에 맞는 보기와 필터를 조합해 다음 행동을 찾고 처리합니다.",
+    summary: "할 일 화면은 인박스에서 정리한 같은 항목들을 상태·날짜·프로젝트 기준으로 꺼내 보는 작업대입니다.",
+    flow: taskFlow,
     steps: [
       {
-        title: "보기 선택",
-        description: "전체, 오늘, 예정 등 현재 확인하려는 범위에 맞는 보기를 선택하세요.",
+        title: "상태로 실행 가능성 구분",
+        description: "진행은 지금 할 수 있는 일, 대기는 다른 사람이나 조건을 기다리는 일, 언젠가는 당장 약속하지 않은 일로 사용하세요.",
       },
       {
-        title: "목록 정돈",
-        description: "검색, 프로젝트, 그룹과 정렬 옵션을 조합해 필요한 작업만 선명하게 보세요.",
+        title: "보기와 날짜 사용",
+        description: "오늘은 계획일이 오늘이거나 마감일이 오늘까지인 열린 할 일을 보여줍니다. 예정은 앞으로 계획한 날짜, 마감일은 별도의 최종 기한입니다.",
       },
       {
-        title: "작업 처리",
-        description: "상세 화면에서 한 건을 수정하거나 여러 작업을 선택해 일괄 처리하세요.",
+        title: "필요한 항목만 프로젝트에 연결",
+        description: "한 번에 끝나는 일은 프로젝트 없이 완료해도 됩니다. 여러 다음 행동이 함께 하나의 결과를 만들 때 프로젝트를 연결하세요.",
       },
     ],
-    note: "예정 화면은 할 일의 예정 보기와 같은 목록입니다.",
+    note: "프로젝트에 연결해도 할 일이 다른 곳으로 이동하거나 복제되지 않습니다. 같은 할 일을 프로젝트 화면에서도 함께 보여줍니다.",
   },
   projects: {
-    summary: "완료 기준이 있는 결과물과 그다음 행동을 영역별로 관리합니다.",
+    summary: "프로젝트는 할 일의 상위 폴더가 아니라, 여러 다음 행동이 필요한 '완료 가능한 결과'를 묶는 선택 단위입니다.",
+    flow: taskFlow,
     steps: [
       {
-        title: "영역과 프로젝트 만들기",
-        description: "책임 영역을 먼저 정리하고, 그 안에 완료할 결과물을 프로젝트로 만드세요.",
+        title: "완료 결과 만들기",
+        description: "한 번의 행동으로 끝나지 않는 결과만 프로젝트로 만들고, 무엇이 되면 끝인지 완료 기준을 적으세요.",
       },
       {
-        title: "완료 기준 관리",
-        description: "프로젝트 카드를 열어 완료 기준을 분명히 하고 바로 실행할 다음 행동을 관리하세요.",
+        title: "같은 할 일 연결하기",
+        description: "프로젝트 상세에서 다음 행동을 만들거나 기존 할 일 상세에서 프로젝트를 선택하세요. 두 경로 모두 같은 할 일을 연결합니다.",
       },
       {
-        title: "상태와 검토 갱신",
-        description: "진행 상황에 맞게 프로젝트 상태와 검토 주기를 꾸준히 갱신하세요.",
+        title: "진행률과 검토 관리",
+        description: "연결된 할 일의 완료 수로 진행률이 계산됩니다. 열린 다음 행동이 있는지 확인하고 검토 주기와 프로젝트 상태를 갱신하세요.",
       },
     ],
+    note: "프로젝트를 삭제해도 연결된 할 일은 삭제되지 않고 '프로젝트 없음'으로 남습니다.",
   },
   projectDetail: {
     summary: "프로젝트의 완료 기준, 다음 행동, 진행률과 검토 주기를 한곳에서 관리합니다.",
+    flow: taskFlow,
     steps: [
       {
         title: "현재 상태 확인",
