@@ -13,6 +13,23 @@ test("opens Today and creates an inbox task", async ({ page }, testInfo) => {
   await expect(page.getByText(title)).toBeVisible();
 });
 
+test("creates an inbox task from the list-level input", async ({ page }, testInfo) => {
+  const title = `E2E_INLINE_${testInfo.project.name}_${Date.now()}`;
+
+  await page.goto("/inbox");
+  const captureForm = page.getByRole("form", { name: "인박스 바로 추가" });
+  const titleInput = captureForm.getByLabel("인박스에 바로 추가할 작업 제목");
+  await titleInput.fill(title);
+  await titleInput.press("Enter");
+
+  await expect(titleInput).toBeFocused();
+  await expect(titleInput).toHaveValue("");
+  await expect(page.getByText("인박스에 추가했습니다.")).toBeVisible();
+  await expect(page.locator("[data-inbox-pending-state]")).toHaveCount(0);
+  await expect(page.getByText(title, { exact: true })).toBeVisible();
+  await cleanupTasksByTitle(title);
+});
+
 test("shows a pending inbox row until delayed creation is reflected", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Inbox synchronization flow is viewport-independent");
   const title = `E2E_PENDING_${Date.now()}`;
