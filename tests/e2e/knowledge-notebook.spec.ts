@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 test("creates and edits a PALWORLD notebook, adds a child page, and finds it in knowledge", async ({ page }, testInfo) => {
   const stamp = `${testInfo.project.name}-${Date.now()}`;
@@ -27,7 +27,29 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
     await editor.click();
     await page.keyboard.type(`${searchTerm} 서버 스냅샷`);
     await page.keyboard.press("Enter");
-    await insertBlock(page, "체크리스트", "원유 거점 점검");
+    await openSlashMenuFromComposition(page, editor);
+    for (const label of [
+      "제목1",
+      "제목2",
+      "제목3",
+      "인용",
+      "접을 수 있는 목록",
+      "번호 매기기 목록",
+      "글머리 기호 목록",
+      "체크리스트",
+      "본문",
+      "코드 블록",
+      "구분선",
+      "표",
+      "이미지",
+      "파일",
+    ]) {
+      await expect(page.getByText(label, { exact: true }).last()).toBeAttached();
+    }
+    await page.getByText("체크리스트", { exact: true }).last().click();
+    await page.keyboard.type("원유 거점 점검");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(75);
     await insertBlock(page, "코드 블록", "find /srv -name Level.sav", []);
     await insertTable(page);
 
@@ -60,6 +82,97 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
     }
   }
 });
+
+test("adds, repositions, replaces, and removes a document cover", async ({ page }, testInfo) => {
+  const stamp = `${testInfo.project.name}-${Date.now()}`;
+  const gameName = `COVER ${stamp}`;
+  const fakeAssetId = "11111111-1111-4111-8111-111111111111";
+  const savedPayloads: Array<Record<string, unknown>> = [];
+  const browserErrors: string[] = [];
+  let gameId: string | undefined;
+
+  page.on("console", (message) => {
+    if (message.type() === "error") browserErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+
+  try {
+    await page.goto("/games");
+    await page.getByRole("button", { name: "게임 추가" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("이름").fill(gameName);
+    await dialog.getByRole("button", { name: "노트북 만들기" }).click();
+    await expect(page).toHaveURL(/\/games\/[^/]+\/pages\/[^/]+/);
+    gameId = page.url().match(/\/games\/([^/]+)/)?.[1];
+
+    await page.route("**/api/v1/knowledge/assets", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ asset: { id: fakeAssetId, url: `/api/v1/knowledge/assets/${fakeAssetId}` } }),
+      });
+    });
+    await page.route(`**/api/v1/knowledge/assets/${fakeAssetId}`, (route) => route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900"><rect width="1200" height="300" fill="#f59e0b"/><rect y="300" width="1200" height="300" fill="#6366f1"/><rect y="600" width="1200" height="300" fill="#10b981"/></svg>',
+    }));
+    await page.route("**/api/v1/knowledge/documents/*", async (route) => {
+      if (route.request().method() !== "PATCH") return route.continue();
+      savedPayloads.push(route.request().postDataJSON() as Record<string, unknown>);
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ document: { updatedAt: new Date().toISOString() } }),
+      });
+    });
+
+    await page.getByLabel("커버 이미지 선택").setInputFiles({
+      name: "cover.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("cover fixture"),
+    });
+    const cover = page.getByTestId("document-cover");
+    await expect(cover).toBeVisible();
+    await expect(cover.locator("img")).toHaveCSS("object-position", "50% 50%");
+
+    await page.getByRole("button", { name: "위치 조정" }).click();
+    const position = page.getByRole("slider", { name: "커버 세로 위치" });
+    await position.fill("80");
+    await expect(cover.locator("img")).toHaveCSS("object-position", "50% 80%");
+    await page.getByRole("button", { name: "완료" }).click();
+    await expect.poll(() => savedPayloads.at(-1)?.coverPosition).toBe(80);
+
+    const replacementChooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "교체" }).click();
+    await (await replacementChooser).setFiles({
+      name: "replacement.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("replacement cover fixture"),
+    });
+    await expect(cover.locator("img")).toHaveCSS("object-position", "50% 50%");
+    await expect.poll(() => savedPayloads.at(-1)?.coverPosition).toBe(50);
+
+    await page.getByRole("button", { name: "커버 제거" }).click();
+    await expect(cover).toBeHidden();
+    await expect.poll(() => savedPayloads.at(-1)?.coverAssetId).toBeNull();
+    expect(browserErrors).toEqual([]);
+  } finally {
+    if (gameId) {
+      await page.request.delete(`/api/v1/knowledge/games/${gameId}`, { timeout: 5_000 }).catch(() => undefined);
+    }
+  }
+});
+
+async function openSlashMenuFromComposition(page: Page, editor: Locator) {
+  await editor.evaluate((element) => {
+    element.dispatchEvent(new InputEvent("beforeinput", {
+      bubbles: true,
+      cancelable: true,
+      data: "/",
+      inputType: "insertCompositionText",
+    }));
+  });
+  await expect(page.getByText("체크리스트", { exact: true }).last()).toBeVisible();
+}
 
 async function insertBlock(page: Page, label: string, text: string, exitKeys = ["Enter"]) {
   await page.keyboard.type("/");

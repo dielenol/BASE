@@ -44,7 +44,12 @@ export default async function GamesPage() {
                 <div className="relative aspect-[16/7] overflow-hidden bg-gradient-to-br from-violet-100 via-amber-50 to-emerald-100 dark:from-violet-950 dark:via-zinc-900 dark:to-emerald-950">
                   {game.coverAssetId ? (
                     // eslint-disable-next-line @next/next/no-img-element -- private authenticated asset route
-                    <img src={`/api/v1/knowledge/assets/${game.coverAssetId}`} alt="" className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" />
+                    <img
+                      src={`/api/v1/knowledge/assets/${game.coverAssetId}`}
+                      alt=""
+                      className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                      style={{ objectPosition: `center ${game.coverPosition}%` }}
+                    />
                   ) : (
                     <div className="grid size-full place-items-center text-5xl">{game.icon || "🎮"}</div>
                   )}

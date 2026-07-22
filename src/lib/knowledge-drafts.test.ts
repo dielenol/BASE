@@ -18,6 +18,7 @@ describe("knowledge drafts", () => {
       title: "PALWORLD",
       icon: "🎮",
       coverAssetId: null,
+      coverPosition: 32,
       body: { version: 1 as const, blocks: [{ type: "paragraph", content: "초안" }] },
       baseUpdatedAt: "2026-07-22T00:00:00.000Z",
       savedAt: "2026-07-22T00:00:01.000Z",

@@ -10,6 +10,7 @@ export type KnowledgeDraft = {
   title: string;
   icon: string | null;
   coverAssetId: string | null;
+  coverPosition?: number;
   body: KnowledgePageBodyV1;
   baseUpdatedAt: string;
   savedAt: string;

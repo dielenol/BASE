@@ -117,10 +117,13 @@ describe("knowledge notebook persistence", () => {
     const homeDocument = await getKnowledgeDocument(ownerId, home!.id);
     await updateDocument(ownerId, home!.id, {
       title: `${gameBeforeRename.name} 수정`,
+      coverPosition: 18,
       baseUpdatedAt: homeDocument!.updatedAt.toISOString(),
     });
     const [renamedGame] = await getDb().select().from(games).where(eq(games.id, game.id));
     expect(renamedGame.name).toBe(`${gameBeforeRename.name} 수정`);
+    expect(renamedGame.coverPosition).toBe(18);
+    expect((await getKnowledgeDocument(ownerId, home!.id))?.coverPosition).toBe(18);
   });
 
   it("rejects a parent from another game", async () => {

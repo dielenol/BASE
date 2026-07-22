@@ -13,6 +13,7 @@ type WorkspaceDocument = {
   title: string;
   icon: string | null;
   coverAssetId: string | null;
+  coverPosition: number;
   isHome: boolean;
   position: number;
   body: KnowledgePageBodyV1;
@@ -79,6 +80,7 @@ export function KnowledgeWorkspace({
               title: document.title,
               icon: document.icon,
               coverAssetId: document.coverAssetId,
+              coverPosition: document.coverPosition,
               isHome: document.isHome,
               body: document.body,
               updatedAt: document.updatedAt.toISOString(),

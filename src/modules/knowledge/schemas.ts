@@ -5,6 +5,7 @@ export const gameSchema = z.object({
   icon: z.string().trim().max(16).optional().nullable(),
   description: z.string().trim().max(2_000).optional().nullable(),
   coverAssetId: z.string().uuid().optional().nullable(),
+  coverPosition: z.number().int().min(0).max(100).optional(),
 });
 
 export const updateGameSchema = gameSchema.partial().extend({
@@ -27,6 +28,7 @@ export const createDocumentSchema = z.object({
   title: z.string().trim().min(1).max(200).default("제목 없음"),
   icon: z.string().trim().max(16).optional().nullable(),
   coverAssetId: z.string().uuid().optional().nullable(),
+  coverPosition: z.number().int().min(0).max(100).optional(),
   body: z.unknown().optional(),
 });
 
@@ -35,6 +37,7 @@ export const updateDocumentSchema = z
     title: z.string().trim().min(1).max(200).optional(),
     icon: z.string().trim().max(16).optional().nullable(),
     coverAssetId: z.string().uuid().optional().nullable(),
+    coverPosition: z.number().int().min(0).max(100).optional(),
     body: z.unknown().optional(),
     baseUpdatedAt: z.string().datetime({ offset: true }).optional(),
     restore: z.boolean().optional(),
@@ -44,6 +47,7 @@ export const updateDocumentSchema = z
       value.title !== undefined ||
       value.icon !== undefined ||
       value.coverAssetId !== undefined ||
+      value.coverPosition !== undefined ||
       value.body !== undefined ||
       value.restore !== undefined,
     { message: "변경할 내용을 입력해 주세요." },

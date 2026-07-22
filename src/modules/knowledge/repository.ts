@@ -21,6 +21,7 @@ type CreateDocumentInput = {
   title: string;
   icon?: string | null;
   coverAssetId?: string | null;
+  coverPosition?: number;
   body?: unknown;
 };
 
@@ -28,6 +29,7 @@ type UpdateDocumentInput = {
   title?: string;
   icon?: string | null;
   coverAssetId?: string | null;
+  coverPosition?: number;
   body?: unknown;
   baseUpdatedAt?: string;
   restore?: boolean;
@@ -66,6 +68,7 @@ export async function listKnowledge(
         title: documents.title,
         icon: documents.icon,
         coverAssetId: documents.coverAssetId,
+        coverPosition: documents.coverPosition,
         isHome: documents.isHome,
         position: documents.position,
         plainText: documents.plainText,
@@ -219,6 +222,7 @@ export async function createGame(
     icon?: string | null;
     description?: string | null;
     coverAssetId?: string | null;
+    coverPosition?: number;
   },
 ) {
   await assertOwnedAsset(userId, input.coverAssetId);
@@ -233,6 +237,7 @@ export async function createGame(
         icon: input.icon ?? null,
         description: input.description ?? null,
         coverAssetId: input.coverAssetId ?? null,
+        coverPosition: input.coverPosition ?? 50,
       })
       .returning();
     const [home] = await tx
@@ -244,6 +249,7 @@ export async function createGame(
         slug: documentSlug(game.name),
         icon: game.icon,
         coverAssetId: game.coverAssetId,
+        coverPosition: game.coverPosition,
         isHome: true,
         status: "published",
         body: EMPTY_KNOWLEDGE_BODY,
@@ -263,6 +269,7 @@ export async function updateGame(
     icon?: string | null;
     description?: string | null;
     coverAssetId?: string | null;
+    coverPosition?: number;
     archived?: boolean;
   },
 ) {
@@ -275,6 +282,7 @@ export async function updateGame(
         ...(input.icon !== undefined ? { icon: input.icon } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.coverAssetId !== undefined ? { coverAssetId: input.coverAssetId } : {}),
+        ...(input.coverPosition !== undefined ? { coverPosition: input.coverPosition } : {}),
         ...(input.archived !== undefined ? { archivedAt: input.archived ? new Date() : null } : {}),
         updatedAt: new Date(),
       })
@@ -282,13 +290,19 @@ export async function updateGame(
       .returning();
     if (!game) throw new PublicHttpError(404, "GAME_NOT_FOUND", "게임을 찾을 수 없습니다.");
 
-    if (input.name !== undefined || input.icon !== undefined || input.coverAssetId !== undefined) {
+    if (
+      input.name !== undefined ||
+      input.icon !== undefined ||
+      input.coverAssetId !== undefined ||
+      input.coverPosition !== undefined
+    ) {
       await tx
         .update(documents)
         .set({
           ...(input.name !== undefined ? { title: input.name } : {}),
           ...(input.icon !== undefined ? { icon: input.icon } : {}),
           ...(input.coverAssetId !== undefined ? { coverAssetId: input.coverAssetId } : {}),
+          ...(input.coverPosition !== undefined ? { coverPosition: input.coverPosition } : {}),
           updatedAt: new Date(),
         })
         .where(
@@ -340,6 +354,7 @@ export async function createDocument(userId: string, input: CreateDocumentInput)
       position: Number(nextPosition),
       icon: input.icon ?? null,
       coverAssetId: input.coverAssetId ?? null,
+      coverPosition: input.coverPosition ?? 50,
       body,
       plainText: extractKnowledgePlainText(body),
       status: "published",
@@ -379,6 +394,7 @@ export async function updateDocument(
         ...(input.title !== undefined ? { title: input.title } : {}),
         ...(input.icon !== undefined ? { icon: input.icon } : {}),
         ...(input.coverAssetId !== undefined ? { coverAssetId: input.coverAssetId } : {}),
+        ...(input.coverPosition !== undefined ? { coverPosition: input.coverPosition } : {}),
         ...(body !== undefined
           ? { body, plainText: extractKnowledgePlainText(body), sourceType: null, sourceUpdatedAt: null }
           : {}),
@@ -403,6 +419,7 @@ export async function updateDocument(
           ...(input.title !== undefined ? { name: input.title } : {}),
           ...(input.icon !== undefined ? { icon: input.icon } : {}),
           ...(input.coverAssetId !== undefined ? { coverAssetId: input.coverAssetId } : {}),
+          ...(input.coverPosition !== undefined ? { coverPosition: input.coverPosition } : {}),
           updatedAt: now,
         })
         .where(and(eq(games.userId, userId), eq(games.id, current.gameId)));

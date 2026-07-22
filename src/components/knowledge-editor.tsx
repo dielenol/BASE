@@ -1,6 +1,7 @@
 "use client";
 
 import type { PartialBlock } from "@blocknote/core";
+import { SuggestionMenu } from "@blocknote/core/extensions";
 import { ko } from "@blocknote/core/locales";
 import { useCreateBlockNote } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/shadcn";
@@ -10,13 +11,19 @@ import {
   CloudUpload,
   ImagePlus,
   Loader2,
+  MoveVertical,
   RotateCcw,
   Trash2,
   X,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import {
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -38,11 +45,14 @@ import {
 import { LatestSaveQueue } from "@/lib/latest-save-queue";
 import type { KnowledgePageBodyV1 } from "@/modules/knowledge/domain";
 
+const BLOCK_NOTE_PORTALS = { slashMenu: null } as const;
+
 type SaveSnapshot = {
   revision: number;
   title: string;
   icon: string | null;
   coverAssetId: string | null;
+  coverPosition: number;
   body: KnowledgePageBodyV1;
 };
 
@@ -52,6 +62,7 @@ export type KnowledgeEditorProps = {
     title: string;
     icon: string | null;
     coverAssetId: string | null;
+    coverPosition: number;
     isHome: boolean;
     body: KnowledgePageBodyV1;
     updatedAt: string;
@@ -65,15 +76,38 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
   const [title, setTitle] = useState(document.title);
   const [icon, setIcon] = useState(document.icon);
   const [coverAssetId, setCoverAssetId] = useState(document.coverAssetId);
+  const [coverPosition, setCoverPosition] = useState(document.coverPosition);
+  const [repositioningCover, setRepositioningCover] = useState(false);
+  const [draggingCover, setDraggingCover] = useState(false);
   const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving" | "error" | "conflict">("saved");
   const [draft, setDraft] = useState<KnowledgeDraft>();
   const [deleting, setDeleting] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const coverInputRef = useRef<HTMLInputElement>(null);
+  const editorInputBoundaryRef = useRef<HTMLDivElement>(null);
   const revisionRef = useRef(0);
   const baseUpdatedAtRef = useRef(document.updatedAt);
-  const latestMetadataRef = useRef({ title: document.title, icon: document.icon, coverAssetId: document.coverAssetId });
-  const persistedMetadataRef = useRef({ title: document.title, icon: document.icon, coverAssetId: document.coverAssetId });
+  const latestMetadataRef = useRef({
+    title: document.title,
+    icon: document.icon,
+    coverAssetId: document.coverAssetId,
+    coverPosition: document.coverPosition,
+  });
+  const persistedMetadataRef = useRef({
+    title: document.title,
+    icon: document.icon,
+    coverAssetId: document.coverAssetId,
+    coverPosition: document.coverPosition,
+  });
+  const coverDragRef = useRef<{
+    pointerId: number;
+    startY: number;
+    startPosition: number;
+    height: number;
+  } | null>(null);
+  const coverPositionRef = useRef(document.coverPosition);
+  const coverPositionBeforeEditRef = useRef(document.coverPosition);
   const queueRef = useRef<LatestSaveQueue<SaveSnapshot> | null>(null);
 
   const editor = useCreateBlockNote({
@@ -94,6 +128,7 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
           title: snapshot.title,
           icon: snapshot.icon,
           coverAssetId: snapshot.coverAssetId,
+          coverPosition: snapshot.coverPosition,
           body: snapshot.body,
           baseUpdatedAt: baseUpdatedAtRef.current,
         }),
@@ -106,11 +141,13 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
         const metadataChanged =
           snapshot.title !== persistedMetadataRef.current.title ||
           snapshot.icon !== persistedMetadataRef.current.icon ||
-          snapshot.coverAssetId !== persistedMetadataRef.current.coverAssetId;
+          snapshot.coverAssetId !== persistedMetadataRef.current.coverAssetId ||
+          snapshot.coverPosition !== persistedMetadataRef.current.coverPosition;
         persistedMetadataRef.current = {
           title: snapshot.title,
           icon: snapshot.icon,
           coverAssetId: snapshot.coverAssetId,
+          coverPosition: snapshot.coverPosition,
         };
         await deleteKnowledgeDraft(document.id);
         setSaveState("saved");
@@ -155,6 +192,30 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
     };
   }, []);
 
+  useEffect(() => {
+    const boundary = editorInputBoundaryRef.current;
+    if (!boundary) return;
+
+    // Korean IME composition can bypass React's synthetic beforeinput handler.
+    const handleBeforeInput = (event: Event) => {
+      if (!(event instanceof InputEvent)) return;
+      if (
+        event.data !== "/" ||
+        typeof event.inputType !== "string" ||
+        !event.inputType.startsWith("insert")
+      ) return;
+
+      const currentBlock = editor.getTextCursorPosition().block;
+      if (!Array.isArray(currentBlock.content) || currentBlock.content.length > 0) return;
+
+      event.preventDefault();
+      editor.getExtension(SuggestionMenu)?.openSuggestionMenu("/");
+    };
+
+    boundary.addEventListener("beforeinput", handleBeforeInput, true);
+    return () => boundary.removeEventListener("beforeinput", handleBeforeInput, true);
+  }, [editor]);
+
   function scheduleSave(nextMetadata = latestMetadataRef.current) {
     latestMetadataRef.current = nextMetadata;
     revisionRef.current += 1;
@@ -191,12 +252,23 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
   }
 
   async function uploadCover(file: File) {
+    if (!file.type.startsWith("image/")) {
+      toast.error("커버에는 이미지 파일만 사용할 수 있습니다.");
+      return;
+    }
     setUploadingCover(true);
     try {
       const url = await uploadFile(file);
       const assetId = url.split("/").at(-1) ?? null;
+      const nextMetadata = {
+        ...latestMetadataRef.current,
+        coverAssetId: assetId,
+        coverPosition: 50,
+      };
       setCoverAssetId(assetId);
-      scheduleSave({ ...latestMetadataRef.current, coverAssetId: assetId });
+      updateCoverPosition(50);
+      setRepositioningCover(false);
+      scheduleSave(nextMetadata);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "커버를 업로드하지 못했습니다.");
     } finally {
@@ -210,10 +282,13 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
     setTitle(draft.title);
     setIcon(draft.icon);
     setCoverAssetId(draft.coverAssetId);
+    const recoveredCoverPosition = draft.coverPosition ?? document.coverPosition;
+    updateCoverPosition(recoveredCoverPosition);
     latestMetadataRef.current = {
       title: draft.title,
       icon: draft.icon,
       coverAssetId: draft.coverAssetId,
+      coverPosition: recoveredCoverPosition,
     };
     setDraft(undefined);
     scheduleSave(latestMetadataRef.current);
@@ -223,6 +298,63 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
   async function discardDraft() {
     await deleteKnowledgeDraft(document.id);
     setDraft(undefined);
+  }
+
+  function updateCoverPosition(value: number) {
+    const nextPosition = Math.min(100, Math.max(0, Math.round(value)));
+    coverPositionRef.current = nextPosition;
+    setCoverPosition(nextPosition);
+  }
+
+  function beginCoverRepositioning() {
+    coverPositionBeforeEditRef.current = coverPositionRef.current;
+    setRepositioningCover(true);
+  }
+
+  function cancelCoverRepositioning() {
+    updateCoverPosition(coverPositionBeforeEditRef.current);
+    setDraggingCover(false);
+    setRepositioningCover(false);
+  }
+
+  function saveCoverPosition() {
+    setDraggingCover(false);
+    setRepositioningCover(false);
+    if (coverPositionRef.current === latestMetadataRef.current.coverPosition) return;
+    scheduleSave({
+      ...latestMetadataRef.current,
+      coverPosition: coverPositionRef.current,
+    });
+  }
+
+  function startCoverDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!repositioningCover || event.button !== 0) return;
+    if ((event.target as HTMLElement).closest("[data-cover-controls]")) return;
+    const height = event.currentTarget.getBoundingClientRect().height;
+    if (height <= 0) return;
+    coverDragRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startPosition: coverPositionRef.current,
+      height,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDraggingCover(true);
+  }
+
+  function moveCover(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = coverDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    updateCoverPosition(drag.startPosition - ((event.clientY - drag.startY) / drag.height) * 100);
+  }
+
+  function stopCoverDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    if (coverDragRef.current?.pointerId !== event.pointerId) return;
+    coverDragRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    setDraggingCover(false);
   }
 
   async function moveToTrash() {
@@ -245,23 +377,114 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
   return (
     <>
       <div className="knowledge-editor">
+        <input
+          ref={coverInputRef}
+          type="file"
+          accept="image/*"
+          className="sr-only"
+          aria-label="커버 이미지 선택"
+          disabled={uploadingCover}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void uploadCover(file);
+            event.currentTarget.value = "";
+          }}
+        />
         {coverUrl && (
-          <div className="group relative mb-6 aspect-[5/1] min-h-36 overflow-hidden rounded-2xl border bg-muted">
-            {/* eslint-disable-next-line @next/next/no-img-element -- private authenticated asset route */}
-            <img src={coverUrl} alt="문서 커버" className="size-full object-cover" />
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="secondary"
-              className="absolute right-3 top-3 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus:opacity-100"
-              onClick={() => {
-                setCoverAssetId(null);
-                scheduleSave({ ...latestMetadataRef.current, coverAssetId: null });
-              }}
-              aria-label="커버 제거"
+          <div className="-mx-5 -mt-5 mb-7 sm:-mx-10 sm:-mt-8">
+            <div
+              className={`group relative h-48 select-none overflow-hidden rounded-t-2xl border-b bg-muted sm:h-56 md:h-64 ${
+                repositioningCover
+                  ? draggingCover
+                    ? "cursor-grabbing touch-none"
+                    : "cursor-grab touch-none"
+                  : ""
+              }`}
+              data-testid="document-cover"
+              onPointerDown={startCoverDrag}
+              onPointerMove={moveCover}
+              onPointerUp={stopCoverDrag}
+              onPointerCancel={stopCoverDrag}
             >
-              <X />
-            </Button>
+              {/* eslint-disable-next-line @next/next/no-img-element -- private authenticated asset route */}
+              <img
+                src={coverUrl}
+                alt="문서 커버"
+                className="pointer-events-none size-full object-cover"
+                style={{ objectPosition: `center ${coverPosition}%` }}
+                draggable={false}
+              />
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/45 to-transparent" />
+              {repositioningCover ? (
+                <div
+                  className="absolute inset-x-3 bottom-3 flex flex-wrap items-center gap-2 rounded-xl border border-white/15 bg-black/75 p-2 text-xs text-white shadow-lg backdrop-blur"
+                  data-cover-controls
+                >
+                  <span className="flex min-w-40 flex-1 items-center gap-1.5">
+                    <MoveVertical className="size-4" /> 이미지를 위아래로 드래그하세요
+                  </span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    value={coverPosition}
+                    onChange={(event) => updateCoverPosition(Number(event.target.value))}
+                    className="w-28 accent-white"
+                    aria-label="커버 세로 위치"
+                  />
+                  <Button type="button" size="xs" variant="ghost" className="text-white hover:bg-white/15 hover:text-white" onClick={cancelCoverRepositioning}>
+                    <X /> 취소
+                  </Button>
+                  <Button type="button" size="xs" variant="secondary" onClick={saveCoverPosition}>
+                    <Check /> 완료
+                  </Button>
+                </div>
+              ) : (
+                <div
+                  className="absolute right-3 top-3 flex items-center gap-1.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                  data-cover-controls
+                >
+                  <Button type="button" size="xs" variant="secondary" className="shadow-sm" onClick={beginCoverRepositioning}>
+                    <MoveVertical /> 위치 조정
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="secondary"
+                    className="shadow-sm"
+                    disabled={uploadingCover}
+                    onClick={() => coverInputRef.current?.click()}
+                  >
+                    {uploadingCover ? <Loader2 className="animate-spin" /> : <ImagePlus />}
+                    교체
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="secondary"
+                    className="shadow-sm"
+                    onClick={() => {
+                      const nextMetadata = {
+                        ...latestMetadataRef.current,
+                        coverAssetId: null,
+                        coverPosition: 50,
+                      };
+                      setCoverAssetId(null);
+                      updateCoverPosition(50);
+                      scheduleSave(nextMetadata);
+                    }}
+                    aria-label="커버 제거"
+                  >
+                    <Trash2 />
+                  </Button>
+                </div>
+              )}
+              {uploadingCover && (
+                <div className="absolute inset-0 grid place-items-center bg-black/35 text-sm text-white" role="status">
+                  <span className="flex items-center gap-2 rounded-full bg-black/65 px-3 py-1.5"><Loader2 className="size-4 animate-spin" /> 커버 업로드 중</span>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -279,21 +502,15 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
               placeholder="📄"
             />
             {!coverUrl && (
-              <Button type="button" variant="ghost" size="sm" asChild disabled={uploadingCover}>
-                <label className="cursor-pointer">
-                  {uploadingCover ? <Loader2 className="animate-spin" /> : <ImagePlus />}
-                  커버 추가
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="sr-only"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      if (file) void uploadCover(file);
-                      event.currentTarget.value = "";
-                    }}
-                  />
-                </label>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={uploadingCover}
+                onClick={() => coverInputRef.current?.click()}
+              >
+                {uploadingCover ? <Loader2 className="animate-spin" /> : <ImagePlus />}
+                커버 추가
               </Button>
             )}
           </div>
@@ -336,12 +553,15 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
           maxLength={200}
         />
 
-        <BlockNoteView
-          editor={editor}
-          theme={resolvedTheme === "dark" ? "dark" : "light"}
-          onChange={() => scheduleSave()}
-          data-testid="knowledge-block-editor"
-        />
+        <div ref={editorInputBoundaryRef}>
+          <BlockNoteView
+            editor={editor}
+            theme={resolvedTheme === "dark" ? "dark" : "light"}
+            portalElements={BLOCK_NOTE_PORTALS}
+            onChange={() => scheduleSave()}
+            data-testid="knowledge-block-editor"
+          />
+        </div>
       </div>
 
       <Dialog open={Boolean(draft)} onOpenChange={(open) => { if (!open) void discardDraft(); }}>
