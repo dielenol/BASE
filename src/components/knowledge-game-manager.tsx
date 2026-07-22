@@ -30,7 +30,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
-type GameItem = { id: string; name: string; description: string | null };
+type GameItem = { id: string; name: string; icon: string | null; description: string | null };
 
 export function KnowledgeGameManager({ games }: { games: GameItem[] }) {
   const [editing, setEditing] = useState<GameItem>();
@@ -43,6 +43,7 @@ export function KnowledgeGameManager({ games }: { games: GameItem[] }) {
     const data = new FormData(event.currentTarget);
     const payload = {
       name: String(data.get("name") ?? "").trim(),
+      icon: String(data.get("icon") ?? "").trim() || null,
       description: String(data.get("description") ?? "").trim() || null,
     };
     startTransition(async () => {
@@ -59,10 +60,11 @@ export function KnowledgeGameManager({ games }: { games: GameItem[] }) {
         toast.error(result.message ?? "게임을 저장하지 못했습니다.");
         return;
       }
-      toast.success(editing ? "게임 정보를 수정했습니다." : "게임 공간을 만들었습니다.");
+      toast.success(editing ? "게임 정보를 수정했습니다." : "게임 노트북을 만들었습니다.");
       setEditing(undefined);
       setOpen(false);
-      router.refresh();
+      if (editing) router.refresh();
+      else router.push(`/games/${result.game.id}`);
     });
   }
 
@@ -80,15 +82,18 @@ export function KnowledgeGameManager({ games }: { games: GameItem[] }) {
 
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setEditing(undefined); }}>
-      <DialogTrigger asChild><Button variant="outline"><Gamepad2 />게임 관리</Button></DialogTrigger>
+      <DialogTrigger asChild><Button><Gamepad2 />게임 추가</Button></DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <form key={editing?.id ?? "new"} onSubmit={submit} className="space-y-5">
-          <DialogHeader><DialogTitle>{editing ? "게임 수정" : "게임 공간 만들기"}</DialogTitle><DialogDescription>문서와 컬렉션을 묶을 탐색 단위입니다. 보관해도 자료는 삭제되지 않습니다.</DialogDescription></DialogHeader>
-          <div className="space-y-2"><Label htmlFor="knowledge-game-name">이름</Label><Input id="knowledge-game-name" name="name" defaultValue={editing?.name} required maxLength={120} autoFocus /></div>
+          <DialogHeader><DialogTitle>{editing ? "게임 수정" : "게임 노트북 만들기"}</DialogTitle><DialogDescription>게임을 만들면 바로 편집할 수 있는 메인 페이지도 함께 생성됩니다.</DialogDescription></DialogHeader>
+          <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-3">
+            <div className="space-y-2"><Label htmlFor="knowledge-game-icon">아이콘</Label><Input id="knowledge-game-icon" name="icon" defaultValue={editing?.icon ?? ""} maxLength={16} placeholder="🎮" className="text-center text-xl md:text-xl" /></div>
+            <div className="space-y-2"><Label htmlFor="knowledge-game-name">이름</Label><Input id="knowledge-game-name" name="name" defaultValue={editing?.name} required maxLength={120} autoFocus /></div>
+          </div>
           <div className="space-y-2"><Label htmlFor="knowledge-game-description">설명</Label><Textarea id="knowledge-game-description" name="description" defaultValue={editing?.description ?? ""} maxLength={2_000} /></div>
-          <DialogFooter><Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : editing ? <Pencil /> : <Plus />}{editing ? "변경 저장" : "게임 추가"}</Button></DialogFooter>
+          <DialogFooter><Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : editing ? <Pencil /> : <Plus />}{editing ? "변경 저장" : "노트북 만들기"}</Button></DialogFooter>
         </form>
-        {games.length > 0 && <div className="space-y-2 border-t pt-4"><p className="text-xs font-medium text-muted-foreground">현재 게임</p>{games.map((game) => <div key={game.id} className="flex items-center gap-2 rounded-lg border p-2"><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{game.name}</p><p className="truncate text-xs text-muted-foreground">{game.description || "설명 없음"}</p></div><Button type="button" size="icon-sm" variant="ghost" onClick={() => setEditing(game)} aria-label={`${game.name} 수정`}><Pencil /></Button><AlertDialog><AlertDialogTrigger asChild><Button type="button" size="icon-sm" variant="ghost" aria-label={`${game.name} 보관`}><Archive /></Button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{game.name}을 보관할까요?</AlertDialogTitle><AlertDialogDescription>홈과 검색에서 숨기지만 연결된 문서와 표는 삭제하지 않습니다.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>취소</AlertDialogCancel><AlertDialogAction onClick={() => archive(game)}>보관</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog></div>)}</div>}
+        {games.length > 0 && <div className="space-y-2 border-t pt-4"><p className="text-xs font-medium text-muted-foreground">현재 게임</p>{games.map((game) => <div key={game.id} className="flex items-center gap-2 rounded-lg border p-2"><span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-lg">{game.icon || "🎮"}</span><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{game.name}</p><p className="truncate text-xs text-muted-foreground">{game.description || "설명 없음"}</p></div><Button type="button" size="icon-sm" variant="ghost" onClick={() => setEditing(game)} aria-label={`${game.name} 수정`}><Pencil /></Button><AlertDialog><AlertDialogTrigger asChild><Button type="button" size="icon-sm" variant="ghost" aria-label={`${game.name} 보관`}><Archive /></Button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{game.name}을 보관할까요?</AlertDialogTitle><AlertDialogDescription>게임 목록에서 숨기지만 작성한 페이지는 삭제하지 않습니다.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>취소</AlertDialogCancel><AlertDialogAction onClick={() => archive(game)}>보관</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog></div>)}</div>}
       </DialogContent>
     </Dialog>
   );

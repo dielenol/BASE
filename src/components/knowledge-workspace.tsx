@@ -1,0 +1,92 @@
+import { ChevronRight, Gamepad2, Library } from "lucide-react";
+import Link from "next/link";
+
+import { KnowledgeEditorLoader } from "@/components/knowledge-editor-loader";
+import { KnowledgePageTree } from "@/components/knowledge-page-tree";
+import type { KnowledgePageBodyV1 } from "@/modules/knowledge/domain";
+import { knowledgeDocumentHref } from "@/modules/knowledge/paths";
+
+type WorkspaceDocument = {
+  id: string;
+  gameId: string | null;
+  parentId: string | null;
+  title: string;
+  icon: string | null;
+  coverAssetId: string | null;
+  isHome: boolean;
+  position: number;
+  body: KnowledgePageBodyV1;
+  updatedAt: Date;
+};
+
+type TreeDocument = Pick<
+  WorkspaceDocument,
+  "id" | "gameId" | "parentId" | "title" | "icon" | "isHome" | "position"
+>;
+
+export function KnowledgeWorkspace({
+  document,
+  game,
+  tree,
+  breadcrumbs,
+}: {
+  document: WorkspaceDocument;
+  game: { id: string; name: string; icon: string | null } | null;
+  tree: TreeDocument[];
+  breadcrumbs: Array<{ id: string; title: string; icon: string | null }>;
+}) {
+  const label = game?.name ?? "일반 문서";
+  return (
+    <div className="lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-6">
+      <div className="lg:sticky lg:top-8 lg:h-[calc(100dvh-4rem)]">
+        <KnowledgePageTree
+          documents={tree}
+          activeDocumentId={document.id}
+          gameId={document.gameId}
+          label={label}
+        />
+      </div>
+      <main className="min-w-0">
+        <nav className="mb-3 flex min-w-0 items-center gap-1 overflow-x-auto text-xs text-muted-foreground" aria-label="문서 경로">
+          <Link href={game ? "/games" : "/knowledge"} className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 hover:bg-muted hover:text-foreground">
+            {game ? <Gamepad2 className="size-3.5" /> : <Library className="size-3.5" />}
+            {game ? "게임" : "지식"}
+          </Link>
+          {game && (
+            <>
+              <ChevronRight className="size-3 shrink-0" />
+              <Link href={`/games/${game.id}`} className="shrink-0 rounded-md px-1.5 py-1 hover:bg-muted hover:text-foreground">
+                {game.icon ? `${game.icon} ` : ""}{game.name}
+              </Link>
+            </>
+          )}
+          {breadcrumbs.map((item) => (
+            <span key={item.id} className="contents">
+              <ChevronRight className="size-3 shrink-0" />
+              <Link
+                href={knowledgeDocumentHref({ id: item.id, gameId: document.gameId })}
+                className="max-w-48 shrink-0 truncate rounded-md px-1.5 py-1 last:text-foreground hover:bg-muted hover:text-foreground"
+              >
+                {item.icon ? `${item.icon} ` : ""}{item.title}
+              </Link>
+            </span>
+          ))}
+        </nav>
+        <div className="mx-auto max-w-4xl rounded-2xl border bg-card px-5 py-5 shadow-sm sm:px-10 sm:py-8">
+          <KnowledgeEditorLoader
+            document={{
+              id: document.id,
+              title: document.title,
+              icon: document.icon,
+              coverAssetId: document.coverAssetId,
+              isHome: document.isHome,
+              body: document.body,
+              updatedAt: document.updatedAt.toISOString(),
+            }}
+            onDeletedHref={game ? `/games/${game.id}` : "/knowledge"}
+          />
+        </div>
+      </main>
+    </div>
+  );
+}

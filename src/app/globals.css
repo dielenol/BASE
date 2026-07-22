@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "@blocknote/shadcn/style.css";
+
+@source "../../node_modules/@blocknote/shadcn";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -175,5 +178,16 @@
   .page-grid {
     display: grid;
     gap: 1rem;
+  }
+
+  .knowledge-editor .bn-container,
+  .knowledge-editor .bn-editor {
+    font-family: var(--font-sans);
+  }
+
+  .knowledge-editor .bn-editor {
+    min-height: 55dvh;
+    padding-inline: 0;
+    background: transparent;
   }
 }

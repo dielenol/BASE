@@ -1,74 +1,144 @@
 import "server-only";
 
-import { and, asc, desc, eq, ilike, inArray, isNull, like, or, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+
+import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
-import { collections, collectionRecords, documents, games, notionImports } from "@/db/schema";
+import { blobAssets, collections, collectionRecords, documents, games } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
-import type { NotionPreview } from "@/modules/knowledge/notion";
+import {
+  EMPTY_KNOWLEDGE_BODY,
+  MAX_DOCUMENT_DEPTH,
+  extractKnowledgePlainText,
+  normalizeKnowledgeBody,
+  type KnowledgePageBodyV1,
+} from "@/modules/knowledge/domain";
 
-export type NotionChangeSummary = {
-  document: "create" | "update" | "unchanged";
-  collections: { create: number; update: number; delete: number; unchanged: number };
-  records: { create: number; update: number; delete: number; unchanged: number };
+type CreateDocumentInput = {
+  gameId?: string | null;
+  parentId?: string | null;
+  title: string;
+  icon?: string | null;
+  coverAssetId?: string | null;
+  body?: unknown;
+};
+
+type UpdateDocumentInput = {
+  title?: string;
+  icon?: string | null;
+  coverAssetId?: string | null;
+  body?: unknown;
+  baseUpdatedAt?: string;
+  restore?: boolean;
 };
 
 export async function listKnowledge(
   userId: string,
-  filters: { query?: string; gameId?: string; type?: "all" | "documents" | "collections" } = {},
+  filters: {
+    query?: string;
+    gameId?: string;
+    scope?: "all" | "general" | "games";
+    trash?: boolean;
+  } = {},
 ) {
-  const gameRows = await getDb()
-    .select()
-    .from(games)
-    .where(and(eq(games.userId, userId), isNull(games.archivedAt)))
-    .orderBy(asc(games.name));
-  const activeGameIds = gameRows.map((game) => game.id);
-  const selectedGameIds = filters.gameId
-    ? activeGameIds.filter((id) => id === filters.gameId)
-    : activeGameIds;
   const query = filters.query?.trim();
   const queryPattern = query ? `%${query}%` : undefined;
-  if (selectedGameIds.length === 0) {
-    return { games: gameRows, documents: [], collections: [] };
-  }
-  const [documentRows, collectionRows] = await Promise.all([
-    filters.type === "collections"
-      ? Promise.resolve([])
-      : getDb()
-          .select()
-          .from(documents)
-          .where(
-            and(
-              eq(documents.userId, userId),
-              isNull(documents.deletedAt),
-              inArray(documents.gameId, selectedGameIds),
-              queryPattern
-                ? or(ilike(documents.title, queryPattern), ilike(documents.plainText, queryPattern))
-                : undefined,
-            ),
-          )
-          .orderBy(asc(documents.title)),
-    filters.type === "documents"
-      ? Promise.resolve([])
-      : getDb()
-          .select()
-          .from(collections)
-          .where(
-            and(
-              eq(collections.userId, userId),
-              inArray(collections.gameId, selectedGameIds),
-              queryPattern
-                ? sql<boolean>`(${collections.name} ilike ${queryPattern} or exists (
-                    select 1 from ${collectionRecords}
-                    where ${collectionRecords.collectionId} = ${collections.id}
-                      and (${collectionRecords.title} ilike ${queryPattern} or ${collectionRecords.values}::text ilike ${queryPattern})
-                  ))`
-                : undefined,
-            ),
-          )
-          .orderBy(asc(collections.name)),
+  const trashCondition = filters.trash ? isNotNull(documents.deletedAt) : isNull(documents.deletedAt);
+  const scopeCondition =
+    filters.scope === "general"
+      ? isNull(documents.gameId)
+      : filters.scope === "games"
+        ? isNotNull(documents.gameId)
+        : undefined;
+
+  const [gameRows, documentRows] = await Promise.all([
+    getDb()
+      .select()
+      .from(games)
+      .where(and(eq(games.userId, userId), isNull(games.archivedAt)))
+      .orderBy(asc(games.name)),
+    getDb()
+      .select({
+        id: documents.id,
+        gameId: documents.gameId,
+        parentId: documents.parentId,
+        title: documents.title,
+        icon: documents.icon,
+        coverAssetId: documents.coverAssetId,
+        isHome: documents.isHome,
+        position: documents.position,
+        plainText: documents.plainText,
+        deletedAt: documents.deletedAt,
+        createdAt: documents.createdAt,
+        updatedAt: documents.updatedAt,
+      })
+      .from(documents)
+      .where(
+        and(
+          eq(documents.userId, userId),
+          trashCondition,
+          filters.gameId ? eq(documents.gameId, filters.gameId) : undefined,
+          scopeCondition,
+          queryPattern
+            ? or(ilike(documents.title, queryPattern), ilike(documents.plainText, queryPattern))
+            : undefined,
+        ),
+      )
+      .orderBy(desc(documents.updatedAt)),
   ]);
-  return { games: gameRows, documents: documentRows, collections: collectionRows };
+
+  const gameById = new Map(gameRows.map((game) => [game.id, game]));
+  const visibleDocuments = documentRows.filter(
+    (document) => !document.gameId || gameById.has(document.gameId),
+  );
+  return {
+    games: gameRows,
+    documents: visibleDocuments.map((document) => ({
+      ...document,
+      game: document.gameId ? gameById.get(document.gameId) ?? null : null,
+    })),
+  };
+}
+
+export async function listGamesWithStats(userId: string) {
+  const [gameRows, documentRows] = await Promise.all([
+    getDb()
+      .select()
+      .from(games)
+      .where(and(eq(games.userId, userId), isNull(games.archivedAt)))
+      .orderBy(asc(games.name)),
+    getDb()
+      .select({
+        id: documents.id,
+        gameId: documents.gameId,
+        isHome: documents.isHome,
+        updatedAt: documents.updatedAt,
+      })
+      .from(documents)
+      .where(and(eq(documents.userId, userId), isNull(documents.deletedAt))),
+  ]);
+
+  return Promise.all(
+    gameRows.map(async (game) => {
+      let gameDocuments = documentRows.filter((document) => document.gameId === game.id);
+      let home = gameDocuments.find((document) => document.isHome);
+      if (!home) {
+        home = await ensureGameHomeDocument(userId, game.id, game.name);
+        gameDocuments = [...gameDocuments, home];
+      }
+      const latest = gameDocuments.reduce<Date>(
+        (current, document) => (document.updatedAt > current ? document.updatedAt : current),
+        game.updatedAt,
+      );
+      return {
+        ...game,
+        homeDocumentId: home.id,
+        pageCount: gameDocuments.length,
+        lastModifiedAt: latest,
+      };
+    }),
+  );
 }
 
 export async function getKnowledgeGame(userId: string, gameId: string) {
@@ -80,7 +150,17 @@ export async function getKnowledgeGame(userId: string, gameId: string) {
   return game;
 }
 
-export async function getKnowledgeDocument(userId: string, documentId: string) {
+export async function getGameHomeDocument(userId: string, gameId: string) {
+  const game = await getKnowledgeGame(userId, gameId);
+  if (!game) return undefined;
+  return ensureGameHomeDocument(userId, game.id, game.name);
+}
+
+export async function getKnowledgeDocument(
+  userId: string,
+  documentId: string,
+  options: { includeDeleted?: boolean } = {},
+) {
   const [document] = await getDb()
     .select()
     .from(documents)
@@ -88,11 +168,317 @@ export async function getKnowledgeDocument(userId: string, documentId: string) {
       and(
         eq(documents.userId, userId),
         eq(documents.id, documentId),
-        isNull(documents.deletedAt),
+        options.includeDeleted ? undefined : isNull(documents.deletedAt),
       ),
     )
     .limit(1);
-  return document;
+  if (!document) return undefined;
+  return { ...document, body: normalizeKnowledgeBody(document.body) };
+}
+
+export async function getDocumentWorkspace(userId: string, documentId: string) {
+  const document = await getKnowledgeDocument(userId, documentId);
+  if (!document) return undefined;
+  const [game, tree] = await Promise.all([
+    document.gameId ? getKnowledgeGame(userId, document.gameId) : Promise.resolve(undefined),
+    listDocumentTree(userId, document.gameId),
+  ]);
+  if (document.gameId && !game) return undefined;
+  const breadcrumbs = buildBreadcrumbs(document, tree);
+  return { document, game: game ?? null, tree, breadcrumbs };
+}
+
+export function listDocumentTree(userId: string, gameId: string | null, includeDeleted = false) {
+  return getDb()
+    .select({
+      id: documents.id,
+      gameId: documents.gameId,
+      parentId: documents.parentId,
+      title: documents.title,
+      icon: documents.icon,
+      isHome: documents.isHome,
+      position: documents.position,
+      deletedAt: documents.deletedAt,
+      updatedAt: documents.updatedAt,
+    })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.userId, userId),
+        gameId ? eq(documents.gameId, gameId) : isNull(documents.gameId),
+        includeDeleted ? undefined : isNull(documents.deletedAt),
+      ),
+    )
+    .orderBy(asc(documents.position), asc(documents.createdAt));
+}
+
+export async function createGame(
+  userId: string,
+  input: {
+    name: string;
+    icon?: string | null;
+    description?: string | null;
+    coverAssetId?: string | null;
+  },
+) {
+  await assertOwnedAsset(userId, input.coverAssetId);
+  const slug = await uniqueGameSlug(userId, input.name);
+  return getDb().transaction(async (tx) => {
+    const [game] = await tx
+      .insert(games)
+      .values({
+        userId,
+        name: input.name,
+        slug,
+        icon: input.icon ?? null,
+        description: input.description ?? null,
+        coverAssetId: input.coverAssetId ?? null,
+      })
+      .returning();
+    const [home] = await tx
+      .insert(documents)
+      .values({
+        userId,
+        gameId: game.id,
+        title: game.name,
+        slug: documentSlug(game.name),
+        icon: game.icon,
+        coverAssetId: game.coverAssetId,
+        isHome: true,
+        status: "published",
+        body: EMPTY_KNOWLEDGE_BODY,
+        plainText: "",
+        position: 0,
+      })
+      .returning();
+    return { ...game, homeDocumentId: home.id };
+  });
+}
+
+export async function updateGame(
+  userId: string,
+  gameId: string,
+  input: {
+    name?: string;
+    icon?: string | null;
+    description?: string | null;
+    coverAssetId?: string | null;
+    archived?: boolean;
+  },
+) {
+  await assertOwnedAsset(userId, input.coverAssetId);
+  return getDb().transaction(async (tx) => {
+    const [game] = await tx
+      .update(games)
+      .set({
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.icon !== undefined ? { icon: input.icon } : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
+        ...(input.coverAssetId !== undefined ? { coverAssetId: input.coverAssetId } : {}),
+        ...(input.archived !== undefined ? { archivedAt: input.archived ? new Date() : null } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(games.userId, userId), eq(games.id, gameId)))
+      .returning();
+    if (!game) throw new PublicHttpError(404, "GAME_NOT_FOUND", "게임을 찾을 수 없습니다.");
+
+    if (input.name !== undefined || input.icon !== undefined || input.coverAssetId !== undefined) {
+      await tx
+        .update(documents)
+        .set({
+          ...(input.name !== undefined ? { title: input.name } : {}),
+          ...(input.icon !== undefined ? { icon: input.icon } : {}),
+          ...(input.coverAssetId !== undefined ? { coverAssetId: input.coverAssetId } : {}),
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(documents.userId, userId),
+            eq(documents.gameId, gameId),
+            eq(documents.isHome, true),
+          ),
+        );
+    }
+    return game;
+  });
+}
+
+export function archiveGame(userId: string, gameId: string) {
+  return updateGame(userId, gameId, { archived: true });
+}
+
+export async function createDocument(userId: string, input: CreateDocumentInput) {
+  await assertOwnedAsset(userId, input.coverAssetId);
+  const body = normalizeBodyOrThrow(input.body ?? EMPTY_KNOWLEDGE_BODY);
+  const gameId = input.gameId ?? null;
+  const parentId = input.parentId ?? null;
+  await validateParent(userId, { gameId, parentId });
+  if (gameId) {
+    const game = await getKnowledgeGame(userId, gameId);
+    if (!game) throw new PublicHttpError(404, "GAME_NOT_FOUND", "게임을 찾을 수 없습니다.");
+  }
+
+  const [{ nextPosition }] = await getDb()
+    .select({ nextPosition: sql<number>`coalesce(max(${documents.position}), -1) + 1` })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.userId, userId),
+        gameId ? eq(documents.gameId, gameId) : isNull(documents.gameId),
+        parentId ? eq(documents.parentId, parentId) : isNull(documents.parentId),
+        isNull(documents.deletedAt),
+      ),
+    );
+  const [document] = await getDb()
+    .insert(documents)
+    .values({
+      userId,
+      gameId,
+      parentId,
+      title: input.title,
+      slug: documentSlug(input.title),
+      position: Number(nextPosition),
+      icon: input.icon ?? null,
+      coverAssetId: input.coverAssetId ?? null,
+      body,
+      plainText: extractKnowledgePlainText(body),
+      status: "published",
+    })
+    .returning();
+  return { ...document, body };
+}
+
+export async function updateDocument(
+  userId: string,
+  documentId: string,
+  input: UpdateDocumentInput,
+) {
+  const current = await getKnowledgeDocument(userId, documentId, { includeDeleted: true });
+  if (!current) throw new PublicHttpError(404, "DOCUMENT_NOT_FOUND", "문서를 찾을 수 없습니다.");
+
+  if (input.restore) return restoreDocument(userId, documentId);
+  await assertOwnedAsset(userId, input.coverAssetId);
+  if (!input.baseUpdatedAt) {
+    throw new PublicHttpError(400, "BASE_UPDATED_AT_REQUIRED", "저장 기준 시각이 필요합니다.");
+  }
+  if (current.updatedAt.getTime() !== new Date(input.baseUpdatedAt).getTime()) {
+    throw new PublicHttpError(409, "DOCUMENT_CONFLICT", "다른 곳에서 문서가 먼저 수정되었습니다.", {
+      updatedAt: current.updatedAt.toISOString(),
+    });
+  }
+  if (current.deletedAt) {
+    throw new PublicHttpError(409, "DOCUMENT_DELETED", "휴지통의 문서는 편집할 수 없습니다.");
+  }
+
+  const body = input.body === undefined ? undefined : normalizeBodyOrThrow(input.body);
+  const now = new Date();
+  return getDb().transaction(async (tx) => {
+    const [updated] = await tx
+      .update(documents)
+      .set({
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.icon !== undefined ? { icon: input.icon } : {}),
+        ...(input.coverAssetId !== undefined ? { coverAssetId: input.coverAssetId } : {}),
+        ...(body !== undefined
+          ? { body, plainText: extractKnowledgePlainText(body), sourceType: null, sourceUpdatedAt: null }
+          : {}),
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(documents.userId, userId),
+          eq(documents.id, documentId),
+          sql`date_trunc('milliseconds', ${documents.updatedAt}) = ${current.updatedAt}`,
+        ),
+      )
+      .returning();
+    if (!updated) {
+      throw new PublicHttpError(409, "DOCUMENT_CONFLICT", "다른 곳에서 문서가 먼저 수정되었습니다.");
+    }
+
+    if (current.isHome && current.gameId) {
+      await tx
+        .update(games)
+        .set({
+          ...(input.title !== undefined ? { name: input.title } : {}),
+          ...(input.icon !== undefined ? { icon: input.icon } : {}),
+          ...(input.coverAssetId !== undefined ? { coverAssetId: input.coverAssetId } : {}),
+          updatedAt: now,
+        })
+        .where(and(eq(games.userId, userId), eq(games.id, current.gameId)));
+    }
+    return { ...updated, body: normalizeKnowledgeBody(updated.body) };
+  });
+}
+
+export async function deleteDocument(userId: string, documentId: string) {
+  const current = await getKnowledgeDocument(userId, documentId);
+  if (!current) throw new PublicHttpError(404, "DOCUMENT_NOT_FOUND", "문서를 찾을 수 없습니다.");
+  if (current.isHome) {
+    throw new PublicHttpError(409, "HOME_DOCUMENT_REQUIRED", "게임 메인 페이지는 삭제할 수 없습니다.");
+  }
+  const scoped = await listScopedDocuments(userId, current.gameId);
+  const ids = collectSubtreeIds(scoped, documentId);
+  const deletedAt = new Date();
+  await getDb()
+    .update(documents)
+    .set({ deletedAt, updatedAt: deletedAt })
+    .where(and(eq(documents.userId, userId), inArray(documents.id, ids)));
+  return { ids, deletedAt };
+}
+
+export async function restoreDocument(userId: string, documentId: string) {
+  const current = await getKnowledgeDocument(userId, documentId, { includeDeleted: true });
+  if (!current) throw new PublicHttpError(404, "DOCUMENT_NOT_FOUND", "문서를 찾을 수 없습니다.");
+  if (!current.deletedAt) return current;
+  const scoped = await listScopedDocuments(userId, current.gameId, true);
+  const ids = collectSubtreeIds(scoped, documentId);
+  const parent = current.parentId ? scoped.find((document) => document.id === current.parentId) : null;
+  const now = new Date();
+  await getDb().transaction(async (tx) => {
+    await tx
+      .update(documents)
+      .set({ deletedAt: null, updatedAt: now })
+      .where(and(eq(documents.userId, userId), inArray(documents.id, ids)));
+    if (parent?.deletedAt) {
+      await tx
+        .update(documents)
+        .set({ parentId: null })
+        .where(and(eq(documents.userId, userId), eq(documents.id, documentId)));
+    }
+  });
+  const restored = await getKnowledgeDocument(userId, documentId);
+  if (!restored) throw new Error("복원한 문서를 다시 불러오지 못했습니다.");
+  return restored;
+}
+
+export async function reorderDocument(
+  userId: string,
+  input: { documentId: string; parentId?: string | null; position: number },
+) {
+  const current = await getKnowledgeDocument(userId, input.documentId);
+  if (!current) throw new PublicHttpError(404, "DOCUMENT_NOT_FOUND", "문서를 찾을 수 없습니다.");
+  if (current.isHome) {
+    throw new PublicHttpError(409, "HOME_DOCUMENT_REQUIRED", "게임 메인 페이지는 이동할 수 없습니다.");
+  }
+  const parentId = input.parentId ?? null;
+  const scoped = await listScopedDocuments(userId, current.gameId);
+  validateMove(scoped, current.id, parentId);
+
+  const siblings = scoped
+    .filter((document) => document.parentId === parentId && document.id !== current.id)
+    .sort(compareDocumentPosition);
+  siblings.splice(Math.min(input.position, siblings.length), 0, { ...current, parentId });
+
+  await getDb().transaction(async (tx) => {
+    for (const [position, sibling] of siblings.entries()) {
+      await tx
+        .update(documents)
+        .set({ parentId, position })
+        .where(and(eq(documents.userId, userId), eq(documents.id, sibling.id)));
+    }
+  });
+  return getKnowledgeDocument(userId, current.id);
 }
 
 export async function getKnowledgeCollection(
@@ -137,329 +523,198 @@ export async function getKnowledgeCollection(
   return { collection, records };
 }
 
-export function listNotionImports(userId: string, limit = 10) {
-  return getDb()
-    .select()
-    .from(notionImports)
-    .where(eq(notionImports.userId, userId))
-    .orderBy(desc(notionImports.createdAt))
-    .limit(limit);
-}
-
-export async function createGame(
-  userId: string,
-  input: { name: string; description?: string | null },
-) {
-  const baseSlug = slugify(input.name) || "game";
-  const existing = await getDb()
-    .select({ slug: games.slug })
-    .from(games)
-    .where(and(eq(games.userId, userId), like(games.slug, `${baseSlug}%`)));
-  const used = new Set(existing.map((game) => game.slug));
-  let slug = baseSlug;
-  let suffix = 2;
-  while (used.has(slug)) slug = `${baseSlug}-${suffix++}`;
-  const [game] = await getDb()
-    .insert(games)
-    .values({ userId, name: input.name, description: input.description ?? null, slug })
-    .returning();
-  return game;
-}
-
-export async function updateGame(
-  userId: string,
-  gameId: string,
-  input: { name?: string; description?: string | null; archived?: boolean },
-) {
-  const [game] = await getDb()
-    .update(games)
-    .set({
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.description !== undefined ? { description: input.description } : {}),
-      ...(input.archived !== undefined ? { archivedAt: input.archived ? new Date() : null } : {}),
-      updatedAt: new Date(),
+async function ensureGameHomeDocument(userId: string, gameId: string, title: string) {
+  const [existing] = await getDb()
+    .select({
+      id: documents.id,
+      gameId: documents.gameId,
+      isHome: documents.isHome,
+      updatedAt: documents.updatedAt,
     })
-    .where(and(eq(games.userId, userId), eq(games.id, gameId)))
-    .returning();
-  if (!game) throw new PublicHttpError(404, "GAME_NOT_FOUND", "게임을 찾을 수 없습니다.");
-  return game;
-}
-
-export function archiveGame(userId: string, gameId: string) {
-  return updateGame(userId, gameId, { archived: true });
-}
-
-export async function createNotionPreview(userId: string, preview: NotionPreview) {
-  const [record] = await getDb()
-    .insert(notionImports)
-    .values({
-      userId,
-      sourcePageId: preview.sourcePageId,
-      sourceUrl: preview.sourceUrl,
-      title: preview.title,
-      status: "preview",
-      preview: preview as unknown as Record<string, unknown>,
-    })
-    .returning();
-  return record;
-}
-
-export async function getNotionImport(userId: string, importId: string) {
-  const [record] = await getDb()
-    .select()
-    .from(notionImports)
-    .where(and(eq(notionImports.userId, userId), eq(notionImports.id, importId)))
-    .limit(1);
-  return record;
-}
-
-export async function claimNotionImport(userId: string, importId: string) {
-  const [record] = await getDb()
-    .update(notionImports)
-    .set({ status: "confirmed", confirmedAt: new Date(), error: null, updatedAt: new Date() })
-    .where(
-      and(
-        eq(notionImports.userId, userId),
-        eq(notionImports.id, importId),
-        eq(notionImports.status, "preview"),
-      ),
-    )
-    .returning();
-  return record;
-}
-
-export async function failNotionImport(userId: string, importId: string) {
-  await getDb()
-    .update(notionImports)
-    .set({ status: "failed", error: "Import failed.", completedAt: new Date(), updatedAt: new Date() })
-    .where(and(eq(notionImports.userId, userId), eq(notionImports.id, importId)));
-}
-
-export async function findGame(userId: string, gameId: string) {
-  const [game] = await getDb()
-    .select()
-    .from(games)
-    .where(and(eq(games.userId, userId), eq(games.id, gameId), isNull(games.archivedAt)))
-    .limit(1);
-  return game;
-}
-
-export async function getNotionChangeSummary(
-  userId: string,
-  gameId: string,
-  preview: NotionPreview,
-): Promise<NotionChangeSummary> {
-  const sourcePrefix = preview.sourcePageId.slice(0, 8);
-  const [existingDocument] = await getDb()
-    .select()
     .from(documents)
     .where(
       and(
         eq(documents.userId, userId),
-        eq(documents.sourceType, "notion"),
-        or(eq(documents.sourceUrl, preview.sourceUrl), like(documents.slug, `%-${sourcePrefix}`)),
+        eq(documents.gameId, gameId),
+        eq(documents.isHome, true),
       ),
     )
     .limit(1);
-  const document = !existingDocument
-    ? "create"
-    : existingDocument.plainText === preview.plainText &&
-        existingDocument.title === preview.title &&
-        existingDocument.gameId === gameId
-      ? "unchanged"
-      : "update";
-  const existingCollections = await getDb()
-    .select()
-    .from(collections)
-    .where(and(eq(collections.userId, userId), eq(collections.gameId, gameId)));
-  const managedCollections = existingCollections.filter(
-    (collection) => collection.schema.notionPageId === preview.sourcePageId,
-  );
-  const summary: NotionChangeSummary = {
-    document,
-    collections: { create: 0, update: 0, delete: 0, unchanged: 0 },
-    records: { create: 0, update: 0, delete: 0, unchanged: 0 },
-  };
-  const incomingSourceIds = new Set(preview.collections.map((collection) => collection.sourceId));
-  const removedCollections = managedCollections.filter(
-    (collection) => !incomingSourceIds.has(String(collection.schema.notionSourceId ?? "")),
-  );
-  summary.collections.delete = removedCollections.length;
-  for (const collection of removedCollections) {
-    summary.records.delete += (
-      await getDb()
-        .select({ id: collectionRecords.id })
-        .from(collectionRecords)
-        .where(eq(collectionRecords.collectionId, collection.id))
-    ).length;
-  }
+  if (existing) return existing;
 
-  for (const source of preview.collections) {
-    const existing = existingCollections.find(
-      (collection) => collection.schema.notionSourceId === source.sourceId,
-    );
-    if (!existing) {
-      summary.collections.create += 1;
-      summary.records.create += source.records.length;
-      continue;
-    }
-    const existingSchema = Object.fromEntries(
-      Object.entries(existing.schema).filter(([key]) => !key.startsWith("notion")),
-    );
-    if (existing.name === source.name && sameValue(existingSchema, source.schema)) {
-      summary.collections.unchanged += 1;
-    } else {
-      summary.collections.update += 1;
-    }
-    const records = await getDb()
-      .select()
-      .from(collectionRecords)
-      .where(and(eq(collectionRecords.userId, userId), eq(collectionRecords.collectionId, existing.id)));
-    const incomingRecordIds = new Set(source.records.map((record) => record.sourceId));
-    summary.records.delete += records.filter(
-      (record) => !record.sourceId || !incomingRecordIds.has(record.sourceId),
-    ).length;
-    for (const record of source.records) {
-      const current = records.find((item) => item.sourceId === record.sourceId);
-      if (!current) summary.records.create += 1;
-      else if (current.title === record.title && sameValue(current.values, record.values)) {
-        summary.records.unchanged += 1;
-      } else summary.records.update += 1;
-    }
-  }
-  return summary;
+  await getDb()
+    .insert(documents)
+    .values({
+      userId,
+      gameId,
+      title,
+      slug: documentSlug(title),
+      isHome: true,
+      status: "published",
+      body: EMPTY_KNOWLEDGE_BODY,
+      plainText: "",
+      position: 0,
+    })
+    .onConflictDoNothing();
+  const [created] = await getDb()
+    .select({
+      id: documents.id,
+      gameId: documents.gameId,
+      isHome: documents.isHome,
+      updatedAt: documents.updatedAt,
+    })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.userId, userId),
+        eq(documents.gameId, gameId),
+        eq(documents.isHome, true),
+      ),
+    )
+    .limit(1);
+  if (!created) throw new Error("게임 메인 페이지를 만들지 못했습니다.");
+  return created;
 }
 
-export async function commitNotionImport(
+async function validateParent(
   userId: string,
-  importId: string,
-  gameId: string,
-  preview: NotionPreview,
-  body: Record<string, unknown>,
-  assetIds: string[],
+  input: { gameId: string | null; parentId: string | null },
 ) {
-  const sourcePrefix = preview.sourcePageId.slice(0, 8);
-  const slug = `${slugify(preview.title) || "notion"}-${sourcePrefix}`;
-  return getDb().transaction(async (tx) => {
-    const [existingDocument] = await tx
-      .select()
-      .from(documents)
-      .where(
-        and(
-          eq(documents.userId, userId),
-          eq(documents.sourceType, "notion"),
-          or(eq(documents.sourceUrl, preview.sourceUrl), like(documents.slug, `%-${sourcePrefix}`)),
-        ),
-      )
-      .limit(1);
-    const documentValues = {
-      gameId,
-      title: preview.title,
-      status: "published" as const,
-      body,
-      plainText: preview.plainText,
-      sourceUrl: preview.sourceUrl,
-      sourceType: "notion",
-      sourceUpdatedAt: preview.sourceUpdatedAt ? new Date(preview.sourceUpdatedAt) : null,
-      deletedAt: null,
-      updatedAt: new Date(),
-    };
-    const [document] = existingDocument
-      ? await tx
-          .update(documents)
-          .set(documentValues)
-          .where(and(eq(documents.id, existingDocument.id), eq(documents.userId, userId)))
-          .returning()
-      : await tx
-          .insert(documents)
-          .values({ userId, slug, ...documentValues })
-          .returning();
+  if (!input.parentId) return;
+  const parent = await getKnowledgeDocument(userId, input.parentId);
+  if (!parent) throw new PublicHttpError(404, "PARENT_NOT_FOUND", "상위 문서를 찾을 수 없습니다.");
+  if (parent.gameId !== input.gameId) {
+    throw new PublicHttpError(400, "PARENT_GAME_MISMATCH", "다른 게임의 문서 아래로 이동할 수 없습니다.");
+  }
+  const scoped = await listScopedDocuments(userId, input.gameId);
+  const depth = getDocumentDepth(scoped, parent.id) + 1;
+  if (depth > MAX_DOCUMENT_DEPTH) {
+    throw new PublicHttpError(400, "DOCUMENT_DEPTH_EXCEEDED", "문서는 8단계까지만 중첩할 수 있습니다.");
+  }
+}
 
-    const managedCollections = await tx
-      .select()
-      .from(collections)
-      .where(
-        and(
-          eq(collections.userId, userId),
-          eq(collections.gameId, gameId),
-          sql<boolean>`${collections.schema}->>'notionPageId' = ${preview.sourcePageId}`,
-        ),
-      );
-    const incomingCollectionIds = new Set(preview.collections.map((source) => source.sourceId));
-    for (const collection of managedCollections) {
-      if (!incomingCollectionIds.has(String(collection.schema.notionSourceId ?? ""))) {
-        await tx.delete(collections).where(eq(collections.id, collection.id));
-      }
-    }
+function validateMove(
+  scoped: Array<DocumentTreeRow>,
+  documentId: string,
+  parentId: string | null,
+) {
+  if (!parentId) return;
+  if (parentId === documentId) {
+    throw new PublicHttpError(400, "DOCUMENT_CYCLE", "문서를 자기 자신 아래로 이동할 수 없습니다.");
+  }
+  const parent = scoped.find((document) => document.id === parentId);
+  if (!parent) throw new PublicHttpError(404, "PARENT_NOT_FOUND", "상위 문서를 찾을 수 없습니다.");
+  const subtreeIds = new Set(collectSubtreeIds(scoped, documentId));
+  if (subtreeIds.has(parentId)) {
+    throw new PublicHttpError(400, "DOCUMENT_CYCLE", "하위 문서 아래로 이동할 수 없습니다.");
+  }
+  const parentDepth = getDocumentDepth(scoped, parentId);
+  const subtreeDepth = getSubtreeDepth(scoped, documentId);
+  if (parentDepth + subtreeDepth > MAX_DOCUMENT_DEPTH) {
+    throw new PublicHttpError(400, "DOCUMENT_DEPTH_EXCEEDED", "문서는 8단계까지만 중첩할 수 있습니다.");
+  }
+}
 
-    const collectionIds: string[] = [];
-    for (const source of preview.collections) {
-      const [existing] = await tx
-        .select()
-        .from(collections)
-        .where(
-          and(
-            eq(collections.userId, userId),
-            eq(collections.gameId, gameId),
-            sql<boolean>`${collections.schema}->>'notionSourceId' = ${source.sourceId}`,
-          ),
-        )
-        .limit(1);
-      const schema = {
-        ...source.schema,
-        notionSourceId: source.sourceId,
-        notionPageId: preview.sourcePageId,
-      };
-      const [collection] = existing
-        ? await tx
-            .update(collections)
-            .set({ name: source.name, schema, updatedAt: new Date() })
-            .where(eq(collections.id, existing.id))
-            .returning()
-        : await tx
-            .insert(collections)
-            .values({
-              userId,
-              gameId,
-              name: source.name,
-              schema,
-            })
-            .returning();
-      await tx.delete(collectionRecords).where(eq(collectionRecords.collectionId, collection.id));
-      if (source.records.length > 0) {
-        await tx.insert(collectionRecords).values(
-          source.records.map((record, position) => ({
-            userId,
-            collectionId: collection.id,
-            title: record.title,
-            values: record.values,
-            position,
-            sourceId: record.sourceId,
-          })),
-        );
-      }
-      collectionIds.push(collection.id);
-    }
+type DocumentTreeRow = {
+  id: string;
+  gameId: string | null;
+  parentId: string | null;
+  position: number;
+  updatedAt: Date;
+  deletedAt?: Date | null;
+  [key: string]: unknown;
+};
 
-    const result = { documentId: document.id, collectionIds, assetIds };
-    await tx
-      .update(notionImports)
-      .set({
-        status: "completed",
-        result,
-        confirmedAt: new Date(),
-        completedAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(notionImports.id, importId),
-          eq(notionImports.userId, userId),
-          eq(notionImports.status, "confirmed"),
-        ),
-      );
-    return result;
-  });
+function listScopedDocuments(userId: string, gameId: string | null, includeDeleted = false) {
+  return getDb()
+    .select({
+      id: documents.id,
+      gameId: documents.gameId,
+      parentId: documents.parentId,
+      position: documents.position,
+      updatedAt: documents.updatedAt,
+      deletedAt: documents.deletedAt,
+    })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.userId, userId),
+        gameId ? eq(documents.gameId, gameId) : isNull(documents.gameId),
+        includeDeleted ? undefined : isNull(documents.deletedAt),
+      ),
+    );
+}
+
+export function collectSubtreeIds(scoped: Array<Pick<DocumentTreeRow, "id" | "parentId">>, rootId: string) {
+  const ids: string[] = [];
+  const queue = [rootId];
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    if (ids.includes(id)) continue;
+    ids.push(id);
+    queue.push(...scoped.filter((document) => document.parentId === id).map((document) => document.id));
+  }
+  return ids;
+}
+
+export function getDocumentDepth(
+  scoped: Array<Pick<DocumentTreeRow, "id" | "parentId">>,
+  documentId: string,
+) {
+  let depth = 1;
+  let current = scoped.find((document) => document.id === documentId);
+  const visited = new Set<string>();
+  while (current?.parentId) {
+    if (visited.has(current.id)) return Number.POSITIVE_INFINITY;
+    visited.add(current.id);
+    depth += 1;
+    current = scoped.find((document) => document.id === current?.parentId);
+  }
+  return depth;
+}
+
+function getSubtreeDepth(scoped: Array<Pick<DocumentTreeRow, "id" | "parentId">>, rootId: string): number {
+  const children = scoped.filter((document) => document.parentId === rootId);
+  if (children.length === 0) return 1;
+  return 1 + Math.max(...children.map((child) => getSubtreeDepth(scoped, child.id)));
+}
+
+function buildBreadcrumbs(
+  current: { id: string; parentId: string | null; title: string; icon: string | null },
+  scoped: Array<{ id: string; parentId: string | null; title: string; icon: string | null }>,
+) {
+  const items = [{ id: current.id, title: current.title, icon: current.icon }];
+  let parentId = current.parentId;
+  const visited = new Set<string>();
+  while (parentId && !visited.has(parentId)) {
+    visited.add(parentId);
+    const parent = scoped.find((document) => document.id === parentId);
+    if (!parent) break;
+    items.unshift({ id: parent.id, title: parent.title, icon: parent.icon });
+    parentId = parent.parentId;
+  }
+  return items;
+}
+
+function compareDocumentPosition(left: DocumentTreeRow, right: DocumentTreeRow) {
+  return left.position - right.position || left.id.localeCompare(right.id);
+}
+
+async function uniqueGameSlug(userId: string, name: string) {
+  const base = slugify(name) || "game";
+  const existing = await getDb()
+    .select({ slug: games.slug })
+    .from(games)
+    .where(and(eq(games.userId, userId), sql`${games.slug} like ${`${base}%`}`));
+  const used = new Set(existing.map((game) => game.slug));
+  let slug = base;
+  let suffix = 2;
+  while (used.has(slug)) slug = `${base}-${suffix++}`;
+  return slug;
+}
+
+function documentSlug(title: string) {
+  return `${slugify(title) || "page"}-${randomUUID().slice(0, 8)}`;
 }
 
 function slugify(value: string) {
@@ -469,6 +724,26 @@ function slugify(value: string) {
     .replace(/^-|-$/g, "");
 }
 
-function sameValue(left: unknown, right: unknown) {
-  return JSON.stringify(left) === JSON.stringify(right);
+function normalizeBodyOrThrow(body: unknown): KnowledgePageBodyV1 {
+  try {
+    return normalizeKnowledgeBody(body);
+  } catch (error) {
+    throw new PublicHttpError(
+      error instanceof Error && error.message.includes("2MB") ? 413 : 400,
+      "INVALID_DOCUMENT_BODY",
+      error instanceof Error ? error.message : "문서 본문이 올바르지 않습니다.",
+    );
+  }
+}
+
+async function assertOwnedAsset(userId: string, assetId: string | null | undefined) {
+  if (!assetId) return;
+  const [asset] = await getDb()
+    .select({ id: blobAssets.id })
+    .from(blobAssets)
+    .where(and(eq(blobAssets.userId, userId), eq(blobAssets.id, assetId)))
+    .limit(1);
+  if (!asset) {
+    throw new PublicHttpError(404, "ASSET_NOT_FOUND", "첨부파일을 찾을 수 없습니다.");
+  }
 }

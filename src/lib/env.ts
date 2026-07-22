@@ -21,7 +21,6 @@ const serverEnvSchema = z.object({
   VAPID_SUBJECT: z.string().default("mailto:owner@example.com"),
   BLOB_READ_WRITE_TOKEN: z.string().optional(),
   BACKUP_ENCRYPTION_KEY: z.string().optional(),
-  NOTION_TOKEN: z.string().optional(),
   // Vercel injects this as a host name (without a URL scheme).
   VERCEL_URL: z.string().optional(),
 });

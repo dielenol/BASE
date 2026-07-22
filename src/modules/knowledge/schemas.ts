@@ -2,7 +2,9 @@ import { z } from "zod";
 
 export const gameSchema = z.object({
   name: z.string().trim().min(1).max(120),
+  icon: z.string().trim().max(16).optional().nullable(),
   description: z.string().trim().max(2_000).optional().nullable(),
+  coverAssetId: z.string().uuid().optional().nullable(),
 });
 
 export const updateGameSchema = gameSchema.partial().extend({
@@ -12,5 +14,43 @@ export const updateGameSchema = gameSchema.partial().extend({
 export const knowledgeQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
   gameId: z.string().uuid().optional(),
-  type: z.enum(["all", "documents", "collections"]).default("all"),
+  scope: z.enum(["all", "general", "games"]).default("all"),
+  trash: z
+    .union([z.boolean(), z.enum(["0", "1", "false", "true"])])
+    .optional()
+    .transform((value) => value === true || value === "1" || value === "true"),
+});
+
+export const createDocumentSchema = z.object({
+  gameId: z.string().uuid().optional().nullable(),
+  parentId: z.string().uuid().optional().nullable(),
+  title: z.string().trim().min(1).max(200).default("제목 없음"),
+  icon: z.string().trim().max(16).optional().nullable(),
+  coverAssetId: z.string().uuid().optional().nullable(),
+  body: z.unknown().optional(),
+});
+
+export const updateDocumentSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    icon: z.string().trim().max(16).optional().nullable(),
+    coverAssetId: z.string().uuid().optional().nullable(),
+    body: z.unknown().optional(),
+    baseUpdatedAt: z.string().datetime({ offset: true }).optional(),
+    restore: z.boolean().optional(),
+  })
+  .refine(
+    (value) =>
+      value.title !== undefined ||
+      value.icon !== undefined ||
+      value.coverAssetId !== undefined ||
+      value.body !== undefined ||
+      value.restore !== undefined,
+    { message: "변경할 내용을 입력해 주세요." },
+  );
+
+export const reorderDocumentSchema = z.object({
+  documentId: z.string().uuid(),
+  parentId: z.string().uuid().optional().nullable(),
+  position: z.number().int().min(0),
 });

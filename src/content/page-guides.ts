@@ -37,6 +37,7 @@ export const pageGuideKeys = [
   "ledgerRecurring",
   "ledgerCashflow",
   "knowledge",
+  "games",
   "knowledgeGame",
   "knowledgeDocument",
   "knowledgeCollection",
@@ -270,60 +271,78 @@ export const pageGuides = {
     note: "신용카드 지출은 현금 잔액이 아니라 약정 잔액에 먼저 반영됩니다.",
   },
   knowledge: {
-    summary: "Notion에서 가져온 문서와 컬렉션을 게임별로 검색하고 탐색합니다.",
+    summary: "일반 메모와 모든 게임 페이지를 한곳에서 만들고 검색합니다.",
     steps: [
       {
-        title: "게임 공간 만들기",
-        description: "관련 문서와 컬렉션을 묶어 볼 게임 공간을 먼저 만드세요.",
+        title: "일반 페이지 만들기",
+        description: "게임에 속하지 않는 아이디어와 자료는 새 페이지로 바로 기록하세요.",
       },
       {
         title: "자료 찾기",
-        description: "검색어와 게임·유형 필터를 조합해 원하는 자료를 찾으세요.",
+        description: "제목·본문 검색과 게임·문서 범위 필터를 조합해 원하는 페이지를 찾으세요.",
       },
       {
-        title: "Notion 자료 가져오기",
-        description: "가져오기 preview를 확인한 뒤 확정하고 저장된 문서와 표를 탐색하세요.",
+        title: "삭제 문서 관리",
+        description: "필요 없는 페이지는 휴지통으로 옮기고, 실수로 삭제했다면 다시 복원하세요.",
       },
     ],
-    note: "Notion 원본을 수정하지 않는 단방향 가져오기입니다.",
+    note: "Life OS에 작성한 내용이 유일한 원본이며 변경 사항은 자동 저장됩니다.",
   },
-  knowledgeGame: {
-    summary: "이 게임에 속한 문서와 컬렉션을 나누어 탐색합니다.",
+  games: {
+    summary: "게임별 메인 페이지와 하위 페이지를 갖는 노트북을 관리합니다.",
     steps: [
       {
-        title: "자료 유형 구분",
-        description: "읽을 문서와 표로 탐색할 컬렉션을 구분해 목록을 확인하세요.",
+        title: "게임 노트북 확인",
+        description: "게임별 카드에서 커버·페이지 수·최근 수정일을 확인하세요.",
       },
       {
-        title: "원하는 자료 열기",
-        description: "제목과 간단한 정보를 확인하고 필요한 문서 또는 컬렉션을 여세요.",
+        title: "메인 페이지 편집",
+        description: "게임을 열어 체크리스트·코드·표·파일이 포함된 메인 메모를 작성하세요.",
       },
       {
-        title: "전체 지식 관리",
-        description: "지식 홈으로 돌아가 전체 자료를 검색하거나 Notion 자료를 다시 가져오세요.",
+        title: "하위 페이지 구성",
+        description: "페이지 트리에서 하위 페이지를 만들고 끌어서 순서를 정리하세요.",
+      },
+    ],
+    note: "게임 이름과 메인 페이지 제목은 함께 변경되며 메인 페이지는 삭제할 수 없습니다.",
+  },
+  knowledgeGame: {
+    summary: "이전 게임 지식 주소를 새 게임 노트북으로 연결합니다.",
+    steps: [
+      {
+        title: "게임 노트북 열기",
+        description: "이전 주소에서 현재 게임의 메인 페이지로 자동 이동합니다.",
+      },
+      {
+        title: "페이지 트리 사용",
+        description: "왼쪽 페이지 트리에서 메인 페이지와 하위 페이지를 오가세요.",
+      },
+      {
+        title: "전체 검색",
+        description: "지식 홈에서 이 게임을 포함한 모든 페이지를 검색하세요.",
       },
     ],
   },
   knowledgeDocument: {
-    summary: "Notion에서 가져온 문서 본문을 읽고 원본으로 이동합니다.",
+    summary: "이전 문서 주소를 현재 편집 가능한 페이지로 연결합니다.",
     steps: [
       {
-        title: "문서 상태 확인",
-        description: "상태 배지와 원본 갱신일을 확인해 저장된 자료의 기준 시점을 파악하세요.",
+        title: "현재 주소로 이동",
+        description: "일반 문서 또는 게임 문서의 현재 주소로 자동 이동합니다.",
       },
       {
-        title: "저장된 본문 읽기",
-        description: "Life OS에 저장된 문서 본문을 읽고 필요한 내용을 확인하세요.",
+        title: "본문 편집",
+        description: "블록 편집기에서 텍스트·목록·표·코드·파일을 자유롭게 작성하세요.",
       },
       {
-        title: "목록 또는 원본 이동",
-        description: "목록으로 돌아가 다른 자료를 찾거나 Notion 원본 링크를 여세요.",
+        title: "자동 저장 확인",
+        description: "상단 저장 상태를 확인하고 오프라인 초안이 있으면 복구 여부를 선택하세요.",
       },
     ],
-    note: "Life OS에서는 문서를 읽기 전용으로 제공합니다.",
+    note: "변경 사항은 750ms 뒤 순차적으로 자동 저장됩니다.",
   },
   knowledgeCollection: {
-    summary: "Notion 데이터베이스 레코드를 검색·정렬해 표로 탐색합니다.",
+    summary: "아직 문서 표로 변환되지 않은 기존 컬렉션을 읽기 전용으로 확인합니다.",
     steps: [
       {
         title: "레코드 검색",
@@ -338,7 +357,7 @@ export const pageGuides = {
         description: "행과 열을 따라 여러 레코드의 속성 값을 한눈에 비교하세요.",
       },
     ],
-    note: "모바일에서는 표를 가로로 스크롤해 모든 속성을 볼 수 있습니다.",
+    note: "마이그레이션을 적용하면 이 주소는 편집 가능한 표 블록 페이지로 연결됩니다.",
   },
   tools: {
     summary: "독립 실행한 로컬 Toolbox를 새 탭에서 열어 이미지 작업을 처리합니다.",

@@ -1,13 +1,12 @@
 import { assertSameOrigin, jsonError } from "@/lib/http";
 import { requireUser } from "@/modules/auth/session";
-import { createGame, listKnowledge } from "@/modules/knowledge/repository";
+import { createGame, listGamesWithStats } from "@/modules/knowledge/repository";
 import { gameSchema } from "@/modules/knowledge/schemas";
 
 export async function GET() {
   try {
     const user = await requireUser();
-    const knowledge = await listKnowledge(user.id);
-    return Response.json({ games: knowledge.games });
+    return Response.json({ games: await listGamesWithStats(user.id) });
   } catch (error) {
     return jsonError(error);
   }

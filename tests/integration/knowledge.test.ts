@@ -1,23 +1,23 @@
 import { randomUUID } from "node:crypto";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
-import { collectionRecords, collections, documents, users } from "@/db/schema";
-import type { NotionPreview } from "@/modules/knowledge/notion";
+import { blobAssets, collectionRecords, collections, documents, games, users } from "@/db/schema";
+import { PublicHttpError } from "@/lib/errors";
+import { migrateKnowledgePages } from "@/modules/knowledge/migration";
 import {
-  archiveGame,
-  claimNotionImport,
-  commitNotionImport,
+  createDocument,
   createGame,
-  createNotionPreview,
-  getKnowledgeCollection,
+  deleteDocument,
+  getGameHomeDocument,
   getKnowledgeDocument,
-  getKnowledgeGame,
-  getNotionChangeSummary,
+  listDocumentTree,
   listKnowledge,
-  updateGame,
+  reorderDocument,
+  restoreDocument,
+  updateDocument,
 } from "@/modules/knowledge/repository";
 
 let ownerId: string;
@@ -41,105 +41,146 @@ afterAll(async () => {
   await getPool().end();
 });
 
-describe("knowledge persistence", () => {
-  it("searches document bodies and collection records without leaking ownership", async () => {
-    const game = await createGame(ownerId, { name: "통합 지식 게임", description: "테스트" });
-    const [document] = await getDb()
-      .insert(documents)
+describe("knowledge notebook persistence", () => {
+  it("creates a game and its home page atomically and searches server-derived text", async () => {
+    const game = await createGame(ownerId, {
+      name: `PALWORLD ${randomUUID()}`,
+      icon: "🎮",
+      description: "서버 메모",
+    });
+    const home = await getGameHomeDocument(ownerId, game.id);
+    expect(home).toMatchObject({ id: game.homeDocumentId, gameId: game.id, isHome: true });
+
+    const page = await createDocument(ownerId, {
+      gameId: game.id,
+      parentId: home!.id,
+      title: "팰월드 서버 명령어",
+      body: {
+        version: 1,
+        blocks: [
+          { type: "paragraph", content: [{ type: "text", text: "센텀 백업 명령", styles: {} }] },
+          { type: "codeBlock", content: "find /srv -name Level.sav" },
+        ],
+      },
+    });
+
+    expect(page.plainText).toContain("센텀 백업 명령");
+    expect(page.plainText).toContain("find /srv");
+    expect((await listKnowledge(ownerId, { query: "센텀 백업" })).documents).toEqual([
+      expect.objectContaining({ id: page.id }),
+    ]);
+    expect((await listKnowledge(strangerId, { query: "센텀 백업" })).documents).toHaveLength(0);
+    expect(await getKnowledgeDocument(strangerId, page.id)).toBeUndefined();
+  });
+
+  it("reorders, nests, soft-deletes, restores and rejects stale or foreign updates", async () => {
+    const game = await createGame(ownerId, { name: `Tree ${randomUUID()}` });
+    const home = await getGameHomeDocument(ownerId, game.id);
+    const first = await createDocument(ownerId, { gameId: game.id, parentId: home!.id, title: "첫 페이지" });
+    const second = await createDocument(ownerId, { gameId: game.id, parentId: home!.id, title: "둘째 페이지" });
+    const child = await createDocument(ownerId, { gameId: game.id, parentId: first.id, title: "하위 페이지" });
+
+    await reorderDocument(ownerId, { documentId: second.id, parentId: first.id, position: 0 });
+    expect(await listDocumentTree(ownerId, game.id)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: second.id, parentId: first.id, position: 0 })]),
+    );
+
+    await expect(
+      reorderDocument(ownerId, { documentId: first.id, parentId: child.id, position: 0 }),
+    ).rejects.toMatchObject({ code: "DOCUMENT_CYCLE" });
+    await expect(
+      reorderDocument(strangerId, { documentId: first.id, parentId: null, position: 0 }),
+    ).rejects.toMatchObject({ code: "DOCUMENT_NOT_FOUND" });
+
+    const baseUpdatedAt = first.updatedAt.toISOString();
+    const updated = await updateDocument(ownerId, first.id, {
+      title: "수정한 첫 페이지",
+      body: { version: 1, blocks: [{ type: "checkListItem", props: { checked: true }, content: "완료" }] },
+      baseUpdatedAt,
+    });
+    expect(updated.title).toBe("수정한 첫 페이지");
+    await expect(
+      updateDocument(ownerId, first.id, { title: "충돌", baseUpdatedAt }),
+    ).rejects.toMatchObject({ code: "DOCUMENT_CONFLICT", status: 409 });
+
+    const deleted = await deleteDocument(ownerId, first.id);
+    expect(deleted.ids).toEqual(expect.arrayContaining([first.id, second.id, child.id]));
+    expect(await getKnowledgeDocument(ownerId, first.id)).toBeUndefined();
+    await restoreDocument(ownerId, first.id);
+    expect(await getKnowledgeDocument(ownerId, child.id)).toBeDefined();
+    await expect(deleteDocument(ownerId, home!.id)).rejects.toMatchObject({ code: "HOME_DOCUMENT_REQUIRED" });
+
+    const [gameBeforeRename] = await getDb()
+      .select()
+      .from(games)
+      .where(and(eq(games.userId, ownerId), eq(games.id, game.id)));
+    const homeDocument = await getKnowledgeDocument(ownerId, home!.id);
+    await updateDocument(ownerId, home!.id, {
+      title: `${gameBeforeRename.name} 수정`,
+      baseUpdatedAt: homeDocument!.updatedAt.toISOString(),
+    });
+    const [renamedGame] = await getDb().select().from(games).where(eq(games.id, game.id));
+    expect(renamedGame.name).toBe(`${gameBeforeRename.name} 수정`);
+  });
+
+  it("rejects a parent from another game", async () => {
+    const left = await createGame(ownerId, { name: `Left ${randomUUID()}` });
+    const right = await createGame(ownerId, { name: `Right ${randomUUID()}` });
+    const rightHome = await getGameHomeDocument(ownerId, right.id);
+    await expect(
+      createDocument(ownerId, { gameId: left.id, parentId: rightHome!.id, title: "잘못된 이동" }),
+    ).rejects.toBeInstanceOf(PublicHttpError);
+  });
+
+  it("rejects an asset owned by another user", async () => {
+    const [asset] = await getDb()
+      .insert(blobAssets)
+      .values({
+        userId: strangerId,
+        pathname: `knowledge/${strangerId}/${randomUUID()}/cover.png`,
+        contentType: "image/png",
+        size: 4,
+        downloadUrl: "https://example.invalid/private-blob",
+      })
+      .returning();
+    await expect(
+      createDocument(ownerId, { title: "권한 없는 커버", coverAssetId: asset.id }),
+    ).rejects.toMatchObject({ code: "ASSET_NOT_FOUND" });
+  });
+
+  it("converts legacy collections once and is safe to run again", async () => {
+    const [legacyGame] = await getDb()
+      .insert(games)
       .values({
         userId: ownerId,
-        gameId: game.id,
-        title: "공략 문서",
-        slug: `guide-${randomUUID()}`,
-        status: "published",
-        plainText: "문서전용검색어",
+        name: `Legacy ${randomUUID()}`,
+        slug: `legacy-${randomUUID()}`,
       })
       .returning();
     const [collection] = await getDb()
       .insert(collections)
-      .values({ userId: ownerId, gameId: game.id, name: "아이템", schema: { 등급: "select" } })
+      .values({ userId: ownerId, gameId: legacyGame.id, name: "장비", schema: { 등급: "select" } })
       .returning();
     await getDb().insert(collectionRecords).values({
       userId: ownerId,
       collectionId: collection.id,
-      title: "검",
-      values: { 등급: "레코드전용검색어" },
+      title: "전설의 검",
+      values: { 등급: "S" },
     });
 
-    expect((await listKnowledge(ownerId, { query: "문서전용검색어" })).documents).toHaveLength(1);
-    expect((await listKnowledge(ownerId, { query: "레코드전용검색어" })).collections).toHaveLength(1);
-    expect(await getKnowledgeDocument(ownerId, document.id)).toMatchObject({ id: document.id });
-    expect(await getKnowledgeDocument(strangerId, document.id)).toBeUndefined();
-    expect(await getKnowledgeCollection(ownerId, collection.id, { sort: "등급" })).toMatchObject({
-      collection: { id: collection.id },
-      records: [expect.objectContaining({ title: "검" })],
-    });
-    expect(await getKnowledgeCollection(strangerId, collection.id)).toBeUndefined();
+    const dryRun = await migrateKnowledgePages({ apply: false, userId: ownerId });
+    expect(dryRun).toMatchObject({ gamesWithoutHome: 1, collectionsToConvert: 1 });
+    const first = await migrateKnowledgePages({ apply: true, userId: ownerId });
+    expect(first).toMatchObject({ gamesWithoutHome: 1, collectionsToConvert: 1 });
+    const second = await migrateKnowledgePages({ apply: true, userId: ownerId });
+    expect(second).toMatchObject({ gamesWithoutHome: 0, collectionsToConvert: 0 });
 
-    expect(await updateGame(ownerId, game.id, { name: "수정된 게임" })).toMatchObject({ name: "수정된 게임" });
-    await archiveGame(ownerId, game.id);
-    expect(await getKnowledgeGame(ownerId, game.id)).toBeUndefined();
-  });
-
-  it("previews stable Notion document, collection and record changes", async () => {
-    const game = await createGame(ownerId, { name: `Diff ${randomUUID()}` });
-    const sourcePageId = "1715a35c-f10a-8016-99f9-f725d2c18cf5";
-    await getDb().insert(documents).values({
-      userId: ownerId,
-      gameId: game.id,
-      title: "이전 제목",
-      slug: `old-title-${sourcePageId.slice(0, 8)}`,
-      status: "published",
-      plainText: "이전 본문",
-      sourceType: "notion",
-      sourceUrl: "https://app.notion.com/p/1715a35cf10a801699f9f725d2c18cf5",
-    });
-    const [collection] = await getDb()
-      .insert(collections)
-      .values({
-        userId: ownerId,
-        gameId: game.id,
-        name: "장비",
-        schema: { 등급: "select", notionSourceId: "source-1", notionPageId: sourcePageId },
-      })
-      .returning();
-    await getDb().insert(collectionRecords).values([
-      { userId: ownerId, collectionId: collection.id, title: "기존", values: { 등급: "A" }, sourceId: "record-1" },
-      { userId: ownerId, collectionId: collection.id, title: "삭제", values: {}, sourceId: "record-gone" },
+    const converted = await getDb()
+      .select()
+      .from(documents)
+      .where(and(eq(documents.userId, ownerId), eq(documents.sourceType, "legacy_collection")));
+    expect(converted.filter((document) => document.gameId === legacyGame.id)).toEqual([
+      expect.objectContaining({ title: "장비", plainText: expect.stringContaining("전설의 검") }),
     ]);
-    const preview: NotionPreview = {
-      sourcePageId,
-      sourceUrl: "https://app.notion.com/p/1715a35cf10a801699f9f725d2c18cf5",
-      title: "새 제목",
-      blocks: [],
-      plainText: "새 본문",
-      collections: [{
-        sourceId: "source-1",
-        name: "장비",
-        schema: { 등급: "select" },
-        records: [
-          { sourceId: "record-1", title: "기존 수정", values: { 등급: "S" } },
-          { sourceId: "record-2", title: "신규", values: { 등급: "B" } },
-        ],
-      }],
-      attachments: [],
-      counts: { blocks: 0, collections: 1, records: 2, attachments: 0 },
-      notionVersion: "test",
-    };
-
-    expect(await getNotionChangeSummary(ownerId, game.id, preview)).toEqual({
-      document: "update",
-      collections: { create: 0, update: 0, delete: 0, unchanged: 1 },
-      records: { create: 1, update: 1, delete: 1, unchanged: 0 },
-    });
-
-    const importRecord = await createNotionPreview(ownerId, preview);
-    await claimNotionImport(ownerId, importRecord.id);
-    await commitNotionImport(ownerId, importRecord.id, game.id, preview, { blocks: [] }, []);
-    expect(await getNotionChangeSummary(ownerId, game.id, preview)).toEqual({
-      document: "unchanged",
-      collections: { create: 0, update: 0, delete: 0, unchanged: 1 },
-      records: { create: 0, update: 0, delete: 0, unchanged: 2 },
-    });
   });
 });

@@ -10,6 +10,7 @@ if (testDatabaseUrl) process.env.DATABASE_URL = testDatabaseUrl;
 
 const port = Number(process.env.E2E_PORT ?? 43118);
 const baseURL = `http://127.0.0.1:${port}`;
+const localChrome = process.env.CI ? {} : { channel: "chrome" as const };
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -23,8 +24,8 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   projects: [
-    { name: "desktop-chromium", use: { ...devices["Desktop Chrome"] } },
-    { name: "mobile-chromium", use: { ...devices["Pixel 7"] } },
+    { name: "desktop-chromium", use: { ...devices["Desktop Chrome"], ...localChrome } },
+    { name: "mobile-chromium", use: { ...devices["Pixel 7"], ...localChrome } },
   ],
   webServer: {
     command: `E2E_DIST_DIR=.next-e2e pnpm exec next dev --hostname 127.0.0.1 --port ${port}`,

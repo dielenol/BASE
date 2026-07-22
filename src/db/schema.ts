@@ -470,6 +470,7 @@ export const games = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     slug: text("slug").notNull(),
+    icon: text("icon"),
     description: text("description"),
     coverAssetId: uuid("cover_asset_id"),
     metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}).notNull(),
@@ -492,6 +493,10 @@ export const documents = pgTable(
     }),
     title: text("title").notNull(),
     slug: text("slug").notNull(),
+    position: integer("position").default(0).notNull(),
+    icon: text("icon"),
+    coverAssetId: uuid("cover_asset_id"),
+    isHome: boolean("is_home").default(false).notNull(),
     status: knowledgeDocumentStatusEnum("status").default("draft").notNull(),
     body: jsonb("body").$type<Record<string, unknown>>().default({}).notNull(),
     plainText: text("plain_text").default("").notNull(),
@@ -503,7 +508,15 @@ export const documents = pgTable(
   },
   (table) => [
     uniqueIndex("documents_user_slug_unique").on(table.userId, table.slug),
+    uniqueIndex("documents_game_home_unique")
+      .on(table.gameId)
+      .where(sql`${table.isHome} = true and ${table.gameId} is not null`),
     index("documents_game_idx").on(table.gameId),
+    index("documents_user_parent_position_idx").on(
+      table.userId,
+      table.parentId,
+      table.position,
+    ),
   ],
 );
 

@@ -10,13 +10,15 @@ export async function GET(request: Request) {
     const input = knowledgeQuerySchema.parse({
       q: url.searchParams.get("q") || undefined,
       gameId: url.searchParams.get("gameId") || undefined,
-      type: url.searchParams.get("type") || undefined,
+      scope: url.searchParams.get("scope") || undefined,
+      trash: url.searchParams.get("trash") || undefined,
     });
     return Response.json(
       await listKnowledge(user.id, {
         query: input.q,
         gameId: input.gameId,
-        type: input.type,
+        scope: input.scope,
+        trash: input.trash,
       }),
     );
   } catch (error) {
