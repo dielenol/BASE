@@ -1,0 +1,121 @@
+/** @vitest-environment jsdom */
+import "@testing-library/jest-dom/vitest";
+
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+
+import { TaskList } from "@/components/task-list";
+import type { TaskSummary } from "@/modules/tasks/types";
+
+const { refresh, taskDetailSheet, toast } = vi.hoisted(() => ({
+  refresh: vi.fn(),
+  taskDetailSheet: vi.fn((props: unknown) => {
+    void props;
+    return null;
+  }),
+  toast: {
+    error: vi.fn(),
+    success: vi.fn(),
+  },
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh }),
+}));
+
+vi.mock("@/components/task-detail-sheet", () => ({
+  TaskDetailSheet: taskDetailSheet,
+}));
+
+vi.mock("sonner", () => ({ toast }));
+
+const task: TaskSummary = {
+  id: "task-1",
+  title: "팰월드 할 일 리스트업",
+  notes: "상세 화면에서 확인할 메모",
+  status: "active",
+  priority: 0,
+  plannedOn: null,
+  dueOn: null,
+  durationMinutes: null,
+  waitingFor: null,
+  projectId: "project-1",
+  projectName: "팰 월드 프로젝트",
+  projectColor: "#2563eb",
+  areaId: null,
+  areaName: null,
+  parentTaskId: null,
+  seriesId: null,
+  position: 0,
+  completedAt: null,
+  deletedAt: null,
+  createdAt: "2026-07-22T00:00:00.000Z",
+};
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("TaskList row actions", () => {
+  it("opens task details from the text area with pointer and keyboard affordances", () => {
+    render(createElement(TaskList, { tasks: [task] }));
+
+    const contentTrigger = screen.getByRole("button", {
+      name: `${task.title} 상세 화면 열기`,
+    });
+    expect(contentTrigger).toHaveClass("cursor-pointer");
+    expect(contentTrigger).toHaveAttribute("tabindex", "0");
+
+    fireEvent.click(screen.getByText(task.title));
+
+    const detailProps = taskDetailSheet.mock.calls.at(-1)?.[0] as {
+      open: boolean;
+      task: TaskSummary;
+    };
+    expect(detailProps).toEqual(expect.objectContaining({ open: true, task }));
+    expect(screen.getByRole("button", { name: `${task.title} 상세 열기` }))
+      .toHaveClass("cursor-pointer");
+  });
+
+  it("keeps bulk selection separate and completes a task from the right action", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(TaskList, { tasks: [task], selectable: true }));
+
+    const bulkCheckbox = screen.getByRole("checkbox", {
+      name: `${task.title} 일괄 작업 선택`,
+    });
+    expect(bulkCheckbox).toHaveClass("cursor-pointer");
+    expect(screen.queryByRole("checkbox", { name: `${task.title} 완료 상태` }))
+      .not.toBeInTheDocument();
+
+    const completionButton = screen.getByRole("button", {
+      name: `${task.title} 완료 처리`,
+    });
+    expect(completionButton).toHaveClass("cursor-pointer");
+    fireEvent.click(completionButton);
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledWith(`/api/v1/tasks/${task.id}`, expect.objectContaining({
+      method: "PATCH",
+      body: JSON.stringify({ status: "done" }),
+    }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: `${task.title} 완료 취소` }))
+        .toBeInTheDocument();
+      expect(toast.success).toHaveBeenCalledWith("작업을 완료했습니다.");
+      expect(refresh).toHaveBeenCalledOnce();
+    });
+  });
+
+  it("marks recurring tasks in the row metadata", () => {
+    render(createElement(TaskList, {
+      tasks: [{ ...task, seriesId: "series-1" }],
+    }));
+
+    expect(screen.getByTitle("반복 작업")).toHaveTextContent("반복");
+  });
+});

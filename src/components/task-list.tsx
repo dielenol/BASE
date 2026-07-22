@@ -2,10 +2,12 @@
 
 import {
   CalendarClock,
+  Check,
   CircleDashed,
   Folder,
   Loader2,
   PanelRightOpen,
+  Repeat2,
   RotateCcw,
   Trash2,
 } from "lucide-react";
@@ -109,6 +111,8 @@ export function TaskList({
         <div className="border-b py-3">
           <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
             <Checkbox
+              aria-label="일괄 작업 전체 선택"
+              className="cursor-pointer"
               checked={
                 selectableIds.length > 0 &&
                 selectableIds.every((id) => selectedIds.includes(id))
@@ -117,7 +121,7 @@ export function TaskList({
                 setSelectedIds(checked === true ? selectableIds : [])
               }
             />
-            전체 선택 · {selectedIds.length}개 선택
+            일괄 작업 전체 선택 · {selectedIds.length}개 선택
           </div>
           {selectedIds.length > 0 && (
             <div className="grid gap-2 rounded-lg bg-muted p-2 sm:grid-cols-2 lg:grid-cols-[140px_180px_160px_auto]">
@@ -196,6 +200,7 @@ function TaskRow({
   const [optimisticStatus, setOptimisticStatus] = useState(task.status);
   const [pending, startTransition] = useTransition();
   const done = optimisticStatus === "done";
+  const completionAction = done ? "완료 취소" : "완료 처리";
 
   function patch(payload: Record<string, unknown>, message?: string) {
     startTransition(async () => {
@@ -229,19 +234,37 @@ function TaskRow({
     });
   }
 
+  function toggleCompletion() {
+    const status = done ? "active" : "done";
+    setOptimisticStatus(status);
+    patch(
+      { status },
+      done ? "작업을 진행 상태로 되돌렸습니다." : "작업을 완료했습니다.",
+    );
+  }
+
   return (
     <div
       className={cn("group flex gap-2 py-3", compact ? "px-0" : "px-1", pending && "opacity-60")}
       style={depth > 0 ? { paddingLeft: `${Math.min(depth, 6) * 1.25}rem` } : undefined}
       data-task-depth={depth}
     >
-      {selectable && !task.deletedAt && <Checkbox className="mt-0.5" checked={selected} aria-label={`${task.title} 선택`} onCheckedChange={(checked) => onSelectedChange(checked === true)} />}
-      {task.deletedAt ? (
-        <Button size="icon-sm" variant="ghost" aria-label={`${task.title} 복원`} onClick={() => patch({ restore: true }, "작업을 복원했습니다.")}><RotateCcw /></Button>
-      ) : (
-        <Checkbox className="mt-0.5 size-5 rounded-full" checked={done} aria-label={`${task.title} 완료 상태`} onCheckedChange={(checked) => { const status = checked ? "done" : "active"; setOptimisticStatus(status); patch({ status }); }} />
-      )}
-      <div className="min-w-0 flex-1">
+      {selectable && !task.deletedAt && <Checkbox className="mt-0.5 cursor-pointer" checked={selected} aria-label={`${task.title} 일괄 작업 선택`} onCheckedChange={(checked) => onSelectedChange(checked === true)} />}
+      <div
+        className={cn(
+          "min-w-0 flex-1",
+          !task.deletedAt && "cursor-pointer rounded-md outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50",
+        )}
+        role={task.deletedAt ? undefined : "button"}
+        tabIndex={task.deletedAt ? undefined : 0}
+        aria-label={task.deletedAt ? undefined : `${task.title} 상세 화면 열기`}
+        onClick={task.deletedAt ? undefined : onOpenDetail}
+        onKeyDown={task.deletedAt ? undefined : (event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          onOpenDetail();
+        }}
+      >
         <div className="flex min-w-0 items-start gap-2">
           <p className={cn("min-w-0 flex-1 text-sm font-medium leading-5", done && "text-muted-foreground line-through")}>{task.title}</p>
           {task.priority > 0 && <span className="mt-1 flex gap-0.5" aria-label={`우선순위 ${task.priority}`}>{Array.from({ length: task.priority }, (_, index) => <span key={index} className="size-1 rounded-full bg-orange-500" />)}</span>}
@@ -250,6 +273,11 @@ function TaskRow({
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
           {task.projectName && <span className="inline-flex items-center gap-1"><Folder className="size-3" style={{ color: task.projectColor ?? undefined }} />{task.projectName}</span>}
           {task.areaName && <span>{task.areaName}</span>}
+          {task.seriesId && (
+            <Badge variant="outline" className="h-5 gap-1 px-1.5 text-[10px]" title="반복 작업">
+              <Repeat2 className="size-3" />반복
+            </Badge>
+          )}
           {task.plannedOn && <span className="inline-flex items-center gap-1"><CalendarClock className="size-3" />{task.plannedOn}</span>}
           {task.dueOn && <Badge variant="outline" className="h-5 px-1.5 text-[10px]">마감 {task.dueOn}</Badge>}
           {task.durationMinutes && <span>{task.durationMinutes}분</span>}
@@ -257,14 +285,20 @@ function TaskRow({
         </div>
       </div>
       <div className="flex shrink-0 items-start">
-        {!task.deletedAt && <Button variant="ghost" size="icon-sm" aria-label={`${task.title} 상세 열기`} onClick={onOpenDetail}><PanelRightOpen /></Button>}
         {!task.deletedAt ? (
-          <Button size="icon-sm" variant="ghost" aria-label={`${task.title} 휴지통으로 이동`} onClick={() => remove()} className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"><Trash2 /></Button>
+          <>
+            <Button size="icon-sm" variant="ghost" aria-label={`${task.title} ${completionAction}`} title={completionAction} onClick={toggleCompletion} disabled={pending} className="cursor-pointer">{done ? <RotateCcw /> : <Check />}</Button>
+            <Button variant="ghost" size="icon-sm" aria-label={`${task.title} 상세 열기`} title="상세 열기" onClick={onOpenDetail} className="cursor-pointer"><PanelRightOpen /></Button>
+            <Button size="icon-sm" variant="ghost" aria-label={`${task.title} 휴지통으로 이동`} title="휴지통으로 이동" onClick={() => remove()} className="cursor-pointer opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"><Trash2 /></Button>
+          </>
         ) : (
-          <AlertDialog>
-            <AlertDialogTrigger asChild><Button size="icon-sm" variant="ghost" aria-label={`${task.title} 영구 삭제`}><Trash2 /></Button></AlertDialogTrigger>
-            <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>작업을 영구 삭제할까요?</AlertDialogTitle><AlertDialogDescription>하위 작업과 연결 정보도 삭제되며 되돌릴 수 없습니다.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>취소</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => remove(true)}>영구 삭제</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
-          </AlertDialog>
+          <>
+            <Button size="icon-sm" variant="ghost" aria-label={`${task.title} 복원`} title="복원" onClick={() => patch({ restore: true }, "작업을 복원했습니다.")} className="cursor-pointer"><RotateCcw /></Button>
+            <AlertDialog>
+              <AlertDialogTrigger asChild><Button size="icon-sm" variant="ghost" aria-label={`${task.title} 영구 삭제`} title="영구 삭제" className="cursor-pointer"><Trash2 /></Button></AlertDialogTrigger>
+              <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>작업을 영구 삭제할까요?</AlertDialogTitle><AlertDialogDescription>하위 작업과 연결 정보도 삭제되며 되돌릴 수 없습니다.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>취소</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => remove(true)}>영구 삭제</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
+            </AlertDialog>
+          </>
         )}
       </div>
     </div>
