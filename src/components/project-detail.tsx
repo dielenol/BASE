@@ -3,7 +3,7 @@
 import { ArrowLeft, Check, Loader2, Pause, Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
@@ -45,6 +45,7 @@ export function ProjectDetail({ project, areas }: { project: ProjectDetailValue;
   const [status, setStatus] = useState(project.status);
   const [taskTitle, setTaskTitle] = useState("");
   const [pending, startTransition] = useTransition();
+  const creatingTaskRef = useRef(false);
   const router = useRouter();
   const progress = project.totalTaskCount > 0 ? project.completedTaskCount / project.totalTaskCount : 0;
   const nextReviewAt = getProjectNextReviewAt(
@@ -83,22 +84,29 @@ export function ProjectDetail({ project, areas }: { project: ProjectDetailValue;
     }, "프로젝트를 저장했습니다.");
   }
 
-  function createTask() {
+  function createTask(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     const title = taskTitle.trim();
-    if (!title) return;
+    if (!title || creatingTaskRef.current) return;
+
+    creatingTaskRef.current = true;
     startTransition(async () => {
-      const response = await fetch("/api/v1/tasks", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title, status: "active", projectId: project.id, areaId: project.areaId }),
-      });
-      if (!response.ok) {
-        toast.error("프로젝트 작업을 만들지 못했습니다.");
-        return;
+      try {
+        const response = await fetch("/api/v1/tasks", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title, status: "active", projectId: project.id, areaId: project.areaId }),
+        });
+        if (!response.ok) {
+          toast.error("프로젝트 작업을 만들지 못했습니다.");
+          return;
+        }
+        setTaskTitle("");
+        toast.success("프로젝트 작업을 만들었습니다.");
+        router.refresh();
+      } finally {
+        creatingTaskRef.current = false;
       }
-      setTaskTitle("");
-      toast.success("프로젝트 작업을 만들었습니다.");
-      router.refresh();
     });
   }
 
@@ -133,7 +141,7 @@ export function ProjectDetail({ project, areas }: { project: ProjectDetailValue;
         <Card>
           <CardHeader><CardTitle>프로젝트 작업</CardTitle><CardDescription>실제 완료 작업 수로 진행률을 계산합니다.</CardDescription></CardHeader>
           <CardContent className="px-5">
-            <div className="mb-3 flex gap-2"><Input value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="다음 행동 추가" maxLength={240} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); createTask(); } }} /><Button onClick={createTask} disabled={pending || !taskTitle.trim()}><Plus />추가</Button></div>
+            <form aria-label="프로젝트 작업 추가" onSubmit={createTask} className="mb-3 flex gap-2"><Input aria-label="프로젝트 작업 제목" value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="다음 행동 추가" maxLength={240} /><Button type="submit" disabled={pending || !taskTitle.trim()}><Plus />추가</Button></form>
             <Progress value={progress * 100} className="mb-3" />
             {project.tasks.length > 0 ? <TaskList tasks={project.tasks} projects={[project]} selectable groupBy="status" /> : <p className="py-12 text-center text-sm text-muted-foreground">프로젝트의 첫 다음 행동을 추가하세요.</p>}
           </CardContent>
