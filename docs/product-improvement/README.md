@@ -22,16 +22,16 @@ Life OS의 현재 데이터 모델과 화면을 유지하면서, 화면에 연�
 | 3 | Calendar | Partial | Complete | P0 | task/time block API, Google mutation queue | 일정 CRUD와 시간 블록 이동·크기 조정·해제 |
 | 3 | Today | Partial | Complete | P1 | 작업 상세, 캘린더 | 용량 계획, 순서·연기·시간 배치, 하루 마감 |
 | 3 | Review | Partial | Complete | P1 | 프로젝트 검토 필드 | 단계형 주간 검토와 완료 저장 |
-| 4 | Knowledge | Disconnected | Complete | P1 | 기존 Notion importer, knowledge repository | 문서·컬렉션 열람/검색과 재가져오기 |
+| 4 | Knowledge / Games | Disconnected | Complete | P1 | BlockNote, knowledge repository | 네이티브 문서 편집·게임 노트북·전체 검색 |
 | 4 | Tools | Partial | Complete | P1 | side project catalog | 독립 Toolbox 실행과 사이드 프로젝트 링크 |
 | 5 | Settings | Partial | Complete | P1 | 백업·캘린더·알림 모듈 | 상태 진단, 시간대, 백업 이력·안전 복원 |
 
 ## 구현 결과 (2026-07-14)
 
 - 페이지별 체크리스트는 모두 구현됐으며 아래 명세의 `현재 기능`과 `누락`은 계획 수립 당시 기준을 보존한다.
-- 검증 결과: unit 48개, integration 14개, desktop/mobile E2E 6개, 주요 14개 route 브라우저 순회, lint, typecheck, production build를 통과했다.
+- 검증 결과: unit 83개, integration 29개, desktop/mobile E2E 18개, lint, typecheck, production build를 통과했다.
 - Household Ledger 원본 385건과 26개 회계월 집계가 일치했고, Toolbox는 Life OS와 분리된 로컬 앱으로 실행한다.
-- Google/Notion의 외부 API 성공 여부는 실제 계정·토큰 상태에 의존한다. 소유권, queue, 충돌, 재가져오기와 rollback은 로컬·통합 테스트로 검증했다.
+- Google 외부 API 성공 여부는 실제 계정·토큰 상태에 의존한다. 지식 문서의 소유권, 자동 저장 queue, 충돌과 레거시 변환은 로컬·통합 테스트로 검증한다.
 
 ## 구현 원칙
 

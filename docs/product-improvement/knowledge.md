@@ -1,48 +1,40 @@
-# Knowledge 기능 명세
+# Knowledge · Game Notebook 기능 명세
 
-> 구현 상태: **Complete** (2026-07-14). 아래 기능·누락 목록은 계획 수립 당시 기준이다.
+> 구현 상태: **Complete** (2026-07-22)
 
-## 계획 수립 당시 기능
+## 제품 원칙
 
-- Notion URL preview/confirm 가져오기와 게임·문서·컬렉션 카드 요약을 제공한다.
-- 문서 본문과 컬렉션 레코드는 DB에 있으나 클릭해 탐색할 route가 없다.
+- Life OS가 문서의 유일한 원본이다. 외부 문서 크롤링·가져오기·동기화는 제공하지 않는다.
+- `지식`은 일반 메모와 모든 게임 문서를 검색하는 전체 문서 허브다.
+- `게임`은 게임별 메인 페이지와 하위 페이지를 관리하는 노트북 진입점이다.
+- 실시간 협업, 공유 권한, 버전 히스토리는 범위에 포함하지 않는다.
 
-## 계획 수립 당시 누락 및 보완
+## 사용자 흐름
 
-- `Disconnected/P0`: 문서 본문과 컬렉션 레코드를 열람할 수 없다.
-- `Missing/P1`: 제목·본문·레코드 검색, 게임별 필터/상세, 컬렉션 정렬·필터가 없다.
-- `Partial/P1`: 같은 Notion 소스 재가져오기 시 변경 preview와 이력이 부족하다.
-- `Missing/P1`: 게임 생성·수정·보관 UI가 없다.
+1. `/games`에서 게임을 만들면 편집 가능한 메인 페이지가 트랜잭션으로 함께 생성된다.
+2. 게임 노트북의 페이지 트리에서 하위 페이지를 만들고 중첩·재정렬한다.
+3. BlockNote 편집기에서 제목, 체크리스트, 토글, 코드, 표, 이미지와 파일을 작성한다.
+4. 변경 사항은 750ms 디바운스 뒤 순차 저장되며 네트워크 실패 시 IndexedDB 초안으로 남는다.
+5. `/knowledge`에서 일반 메모와 게임 문서를 함께 검색하고 휴지통 문서를 복원한다.
 
-## 기준과 UX 흐름
+## 저장 형식과 안전장치
 
-- 기준: [Notion Search](https://www.notion.com/help/search), [Notion Views, filters and sorts](https://www.notion.com/help/views-filters-and-sorts)
-- Knowledge 홈 검색/게임 선택 → 게임 상세 → 문서 또는 컬렉션 상세로 이동한다.
-- Notion 재가져오기 preview에서 생성·수정·삭제 예정 건수를 확인한 뒤 확정한다.
+- 본문은 `KnowledgePageBodyV1 = { version: 1, blocks: Block[] }`로 저장한다.
+- 검색용 `plainText`는 서버가 블록 JSON에서 추출한다.
+- 모든 문서·게임·자산 조회는 인증 사용자 `userId`로 제한한다.
+- 다른 게임으로의 부모 이동, 순환 부모, 8단계 초과 중첩, 2MB 초과 본문을 거부한다.
+- `updatedAt` 불일치 저장은 409로 거부한다.
+- 비공개 Vercel Blob 자산은 파일당 20MB로 제한한다.
 
-## API·스키마 영향
+## 레거시 데이터
 
-- `/knowledge/games/[gameId]`, `/knowledge/documents/[documentId]`, `/knowledge/collections/[collectionId]`를 추가한다.
-- knowledge GET에 q/game/type/filter/sort를 지원하거나 상세 repository 함수를 추가한다.
-- 기존 games/documents/collections/collectionRecords/notionImports를 사용한다.
+- 기존 문서 본문은 읽을 때 V1 블록으로 변환되고 첫 저장부터 V1로 유지된다.
+- `pnpm knowledge:migrate -- --dry-run`으로 변환 건수를 확인하고 `--apply`로 기존 컬렉션을 표 블록 페이지로 변환한다.
+- 레거시 컬렉션 테이블은 첫 배포에서 유지하며 변환 매핑이 없는 경우에만 읽기 전용 화면을 제공한다.
 
-## 수용 기준
+## 검증 기준
 
-- 가져온 문서 본문과 컬렉션 레코드를 탐색·검색할 수 있다.
-- 다른 사용자의 ID를 URL에 넣어도 데이터가 노출되지 않는다.
-- 재가져오기 preview와 확정 결과가 일치한다.
-
-## 체크리스트
-
-- [x] 검색과 게임 상세
-- [x] 문서 renderer/상세
-- [x] 컬렉션 표·필터·정렬
-- [x] 게임 관리
-- [x] 재가져오기 diff/history
-- [x] Knowledge E2E
-
-제목·본문·레코드 검색, 소유권 차단과 stable reimport는 integration test와 상세 route browser smoke로 검증했다.
-
-## 비범위
-
-- Life OS 내부 본문 편집기, 실시간 협업, Notion 양방향 동기화
+- 게임과 홈 문서가 항상 함께 생성된다.
+- 문서 CRUD·검색·재정렬·삭제 복원·소유권·충돌 차단이 테스트를 통과한다.
+- 데스크톱과 모바일에서 게임 생성부터 편집·자동 저장·하위 페이지·전체 검색 흐름이 동작한다.
+- 외부 문서 가져오기 UI와 런타임 의존성이 남지 않는다.
