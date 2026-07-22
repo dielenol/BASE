@@ -73,7 +73,7 @@ export function KnowledgeWorkspace({
             </span>
           ))}
         </nav>
-        <div className="mx-auto max-w-4xl rounded-2xl border bg-card px-5 py-5 shadow-sm sm:px-10 sm:py-8">
+        <div className="mx-auto max-w-4xl px-4 py-3 sm:px-8 sm:py-5">
           <KnowledgeEditorLoader
             document={{
               id: document.id,

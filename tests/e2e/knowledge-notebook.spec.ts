@@ -12,6 +12,7 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
   page.on("pageerror", (error) => browserErrors.push(error.message));
 
   try {
+    await page.addInitScript(() => localStorage.setItem("theme", "dark"));
     await page.goto("/games");
     await page.getByRole("button", { name: "게임 추가" }).click();
     const dialog = page.getByRole("dialog");
@@ -24,7 +25,12 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
 
     const editor = page.locator('[data-testid="knowledge-block-editor"] [contenteditable="true"]');
     await expect(editor).toBeVisible();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await expect(page.getByLabel("문서 제목")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(page.locator(".bn-editor")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(page.locator(".bn-editor")).toHaveCSS("cursor", "text");
     await editor.click();
+    expect(await editor.evaluate((element) => getComputedStyle(element).caretColor)).not.toBe("rgba(0, 0, 0, 0)");
     await page.keyboard.type(`${searchTerm} 서버 스냅샷`);
     await page.keyboard.press("Enter");
     await openSlashMenuFromComposition(page, editor);
@@ -71,9 +77,23 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
     const title = page.getByLabel("문서 제목");
     await title.fill("서버 명령어");
     await expect(page.getByText("저장됨", { exact: true })).toBeVisible({ timeout: 15_000 });
+    const childUrl = page.url();
+
+    let treeNavigation = await openPageTree(page, gameName, testInfo.project.name === "mobile-chromium");
+    await treeNavigation.getByRole("link", { name: gameName, exact: true }).click();
+    await expect(page).toHaveURL(homeUrl);
+    treeNavigation = await openPageTree(page, gameName, testInfo.project.name === "mobile-chromium");
+    await expect(treeNavigation.getByRole("link", { name: gameName, exact: true }))
+      .toHaveAttribute("aria-current", "page");
+
+    await treeNavigation.getByRole("link", { name: "서버 명령어", exact: true }).click();
+    await expect(page).toHaveURL(childUrl);
+    treeNavigation = await openPageTree(page, gameName, testInfo.project.name === "mobile-chromium");
+    await expect(treeNavigation.getByRole("link", { name: "서버 명령어", exact: true }))
+      .toHaveAttribute("aria-current", "page");
 
     await page.goto(`/knowledge?q=${encodeURIComponent(searchTerm)}`);
-    await expect(page.getByText(gameName, { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 3, name: gameName, exact: true }).first()).toBeVisible();
     await expect(page.getByText(searchTerm, { exact: false })).toBeVisible();
     expect(browserErrors).toEqual([]);
   } finally {
@@ -172,6 +192,15 @@ async function openSlashMenuFromComposition(page: Page, editor: Locator) {
     }));
   });
   await expect(page.getByText("체크리스트", { exact: true }).last()).toBeVisible();
+}
+
+async function openPageTree(page: Page, gameName: string, mobile: boolean) {
+  const navigation = page.getByRole("navigation", { name: `${gameName} 페이지` });
+  if (mobile && !(await navigation.isVisible().catch(() => false))) {
+    await page.getByRole("button", { name: "페이지 목록" }).click();
+  }
+  await expect(navigation).toBeVisible();
+  return navigation;
 }
 
 async function insertBlock(page: Page, label: string, text: string, exitKeys = ["Enter"]) {

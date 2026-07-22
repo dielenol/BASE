@@ -179,15 +179,19 @@
     display: grid;
     gap: 1rem;
   }
+}
 
-  .knowledge-editor .bn-container,
-  .knowledge-editor .bn-editor {
-    font-family: var(--font-sans);
-  }
+/* BlockNote ships unlayered styles, so these scoped overrides must also be unlayered. */
+.knowledge-editor .bn-container,
+.knowledge-editor .bn-editor {
+  background-color: transparent;
+  font-family: var(--font-sans);
+}
 
-  .knowledge-editor .bn-editor {
-    min-height: 55dvh;
-    padding-inline: 0;
-    background: transparent;
-  }
+.knowledge-editor .bn-editor {
+  min-height: clamp(18rem, 42dvh, 28rem);
+  padding-inline: 0;
+  color: var(--foreground);
+  caret-color: currentColor;
+  cursor: text;
 }

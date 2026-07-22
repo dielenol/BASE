@@ -16,12 +16,13 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ChevronRight, FileText, GripVertical, Menu, MoreHorizontal, Plus } from "lucide-react";
-import Link from "next/link";
+import { ChevronRight, FileText, GripVertical, Loader2, Menu, MoreHorizontal, Plus } from "lucide-react";
+import { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
+import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -237,34 +238,42 @@ function SortablePage({
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        "group flex min-w-0 items-center rounded-lg",
-        active ? "bg-accent text-accent-foreground" : "hover:bg-muted/70",
+        "group relative flex h-8 min-w-0 items-center rounded-e-md border-s-2 border-transparent transition-colors",
+        active
+          ? "border-primary/70 font-medium text-foreground"
+          : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
         isDragging && "z-10 opacity-60 shadow-sm",
       )}
     >
+      <IntentPrefetchLink
+        href={knowledgeDocumentHref(document)}
+        aria-label={document.title}
+        aria-current={active ? "page" : undefined}
+        onNavigate={onNavigate}
+        className="absolute inset-0 z-0 cursor-pointer rounded-e-md outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+      >
+        <TreeLinkPendingStatus />
+      </IntentPrefetchLink>
       <button
         type="button"
         className={cn(
-          "grid size-6 shrink-0 touch-none place-items-center text-muted-foreground opacity-0 group-hover:opacity-100 focus:opacity-100",
+          "relative z-10 grid size-6 shrink-0 touch-none place-items-center text-muted-foreground opacity-0 group-hover:opacity-100 focus:opacity-100",
           document.isHome && "pointer-events-none",
         )}
         style={{ marginLeft: `${document.depth * 12}px` }}
         aria-label={`${document.title} 순서 변경`}
+        disabled={document.isHome}
         {...attributes}
         {...listeners}
       >
         {document.depth > 0 ? <ChevronRight className="size-3" /> : <GripVertical className="size-3" />}
       </button>
-      <Link
-        href={knowledgeDocumentHref(document)}
-        onClick={onNavigate}
-        className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pr-1 text-sm"
-      >
+      <span aria-hidden className="pointer-events-none flex min-w-0 flex-1 items-center gap-2 pe-1 text-sm">
         <span className="grid size-4 shrink-0 place-items-center text-sm">
           {document.icon || <FileText className="size-3.5 text-muted-foreground" />}
         </span>
         <span className="truncate">{document.title}</span>
-      </Link>
+      </span>
       {document.depth < 7 && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -272,7 +281,7 @@ function SortablePage({
               type="button"
               size="icon-xs"
               variant="ghost"
-              className="mr-1 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100"
+              className="relative z-10 me-1 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100"
               aria-label={`${document.title} 메뉴`}
             >
               <MoreHorizontal />
@@ -286,6 +295,20 @@ function SortablePage({
         </DropdownMenu>
       )}
     </div>
+  );
+}
+
+function TreeLinkPendingStatus() {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  return (
+    <span
+      className="pointer-events-none absolute end-8 top-1/2 -translate-y-1/2 text-muted-foreground"
+      role="status"
+    >
+      <Loader2 className="size-3.5 animate-spin" aria-hidden />
+      <span className="sr-only">페이지 여는 중</span>
+    </span>
   );
 }
 

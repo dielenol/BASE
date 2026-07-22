@@ -391,9 +391,9 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
           }}
         />
         {coverUrl && (
-          <div className="-mx-5 -mt-5 mb-7 sm:-mx-10 sm:-mt-8">
+          <div className="-mx-4 -mt-3 mb-7 sm:-mx-8 sm:-mt-5">
             <div
-              className={`group relative h-48 select-none overflow-hidden rounded-t-2xl border-b bg-muted sm:h-56 md:h-64 ${
+              className={`group relative h-48 select-none overflow-hidden rounded-xl border bg-muted sm:h-56 md:h-64 ${
                 repositioningCover
                   ? draggingCover
                     ? "cursor-grabbing touch-none"
@@ -497,7 +497,7 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
                 setIcon(value);
                 scheduleSave({ ...latestMetadataRef.current, icon: value });
               }}
-              className="h-10 w-14 border-transparent bg-transparent px-2 text-center text-2xl shadow-none hover:border-input focus-visible:border-input md:text-2xl"
+              className="h-10 w-14 border-transparent bg-transparent px-2 text-center text-2xl shadow-none hover:border-input focus-visible:border-input dark:bg-transparent md:text-2xl"
               aria-label="페이지 아이콘"
               placeholder="📄"
             />
@@ -547,7 +547,7 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
           onBlur={() => {
             if (!title.trim()) setTitle("제목 없음");
           }}
-          className="mb-5 h-auto border-0 bg-transparent px-0 py-2 font-heading text-3xl font-semibold tracking-[-0.04em] shadow-none placeholder:text-muted-foreground/50 focus-visible:ring-0 md:text-4xl"
+          className="mb-5 h-auto cursor-text rounded-none border-0 bg-transparent px-0 py-2 font-heading text-3xl font-semibold tracking-[-0.04em] caret-foreground shadow-none placeholder:text-muted-foreground/50 focus-visible:ring-0 dark:bg-transparent md:text-4xl"
           aria-label="문서 제목"
           placeholder="제목 없음"
           maxLength={200}
