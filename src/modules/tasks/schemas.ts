@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { dateKeySchema } from "@/lib/validation";
+import { recurrenceWeekdays } from "@/modules/tasks/recurrence-schedule";
 import { isValidTimeZone } from "@/modules/settings/schemas";
 
 export const taskStatuses = [
@@ -97,11 +98,23 @@ export const taskSeriesSchema = z
   .object({
     sourceTaskId: z.string().uuid(),
     frequency: z.enum(["daily", "weekly", "monthly"]),
+    interval: z.number().int().min(1).max(52).optional(),
+    weekdays: z.array(z.enum(recurrenceWeekdays)).max(7).refine(
+      (weekdays) => new Set(weekdays).size === weekdays.length,
+      "반복 요일은 중복해서 선택할 수 없습니다.",
+    ).optional(),
     startsOn: dateKeySchema,
     endsOn: dateKeySchema.optional().nullable(),
     timeZone: z.string().trim().min(1).max(100).refine(isValidTimeZone).optional(),
   })
   .superRefine((value, context) => {
+    if (value.frequency !== "weekly" && (value.weekdays?.length ?? 0) > 0) {
+      context.addIssue({
+        code: "custom",
+        path: ["weekdays"],
+        message: "요일 선택은 주간 반복에서만 사용할 수 있습니다.",
+      });
+    }
     if (value.endsOn && value.endsOn < value.startsOn) {
       context.addIssue({
         code: "custom",
@@ -114,6 +127,11 @@ export const taskSeriesSchema = z
 export const updateTaskSeriesSchema = z
   .object({
     frequency: z.enum(["daily", "weekly", "monthly"]).optional(),
+    interval: z.number().int().min(1).max(52).optional(),
+    weekdays: z.array(z.enum(recurrenceWeekdays)).max(7).refine(
+      (weekdays) => new Set(weekdays).size === weekdays.length,
+      "반복 요일은 중복해서 선택할 수 없습니다.",
+    ).optional(),
     startsOn: dateKeySchema.optional(),
     endsOn: dateKeySchema.optional().nullable(),
     timeZone: z.string().trim().min(1).max(100).refine(isValidTimeZone).optional(),
@@ -122,6 +140,13 @@ export const updateTaskSeriesSchema = z
   })
   .refine((value) => Object.keys(value).length > 0, "변경할 반복 설정이 없습니다.")
   .superRefine((value, context) => {
+    if (value.frequency && value.frequency !== "weekly" && (value.weekdays?.length ?? 0) > 0) {
+      context.addIssue({
+        code: "custom",
+        path: ["weekdays"],
+        message: "요일 선택은 주간 반복에서만 사용할 수 있습니다.",
+      });
+    }
     if (value.startsOn && value.endsOn && value.endsOn < value.startsOn) {
       context.addIssue({
         code: "custom",

@@ -1,4 +1,4 @@
-import { ListTodo, Search } from "lucide-react";
+import { Info, ListTodo, Search } from "lucide-react";
 import type { Metadata } from "next";
 
 import { EmptyState } from "@/components/empty-state";
@@ -38,10 +38,23 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
   ]);
   return (
     <>
-      <PageHeader eyebrow="GTD" title="할 일" description="계획일, 마감일, 상태를 분리해 지금 할 수 있는 다음 행동을 선명하게 봅니다." guide={pageGuides.tasks} />
+      <PageHeader
+        eyebrow="GTD"
+        title="할 일"
+        description={view === "today"
+          ? "계획일이 오늘이거나 마감일이 오늘까지 지난 미완료 작업을 봅니다."
+          : "계획일, 마감일, 상태를 분리해 지금 할 수 있는 다음 행동을 선명하게 봅니다."}
+        guide={pageGuides.tasks}
+      />
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
         {views.map(([key, label]) => <Button key={key} variant={view === key ? "default" : "outline"} size="sm" asChild><IntentPrefetchLink href={`/tasks?view=${key}`}>{label}<PendingLinkIndicator className="size-3.5" /></IntentPrefetchLink></Button>)}
       </div>
+      {view === "today" && (
+        <p className="mb-4 flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs leading-5 text-muted-foreground">
+          <Info className="mt-0.5 size-3.5 shrink-0" />
+          <span><strong className="font-medium text-foreground">오늘 표시 기준</strong> · 계획일이 오늘이거나 마감일이 오늘까지 지난 미완료 작업입니다. 반복 작업은 현재 열린 회차의 계획일이 오늘이면 함께 표시됩니다.</span>
+        </p>
+      )}
       <form className="mb-4 grid gap-2 md:grid-cols-[minmax(180px,1fr)_180px_140px_140px_auto]">
         <input type="hidden" name="view" value={view} />
         <Input name="q" defaultValue={query} placeholder="제목과 메모 검색" aria-label="작업 검색" />

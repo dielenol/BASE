@@ -34,10 +34,19 @@ import {
   getDateKey,
 } from "@/modules/tasks/domain";
 import { getNextSeriesOccurrence } from "@/modules/tasks/recurrence-rule";
+import {
+  buildSeriesRrule,
+  endsOnFromRrule,
+  frequencyFromRrule,
+  intervalFromRrule,
+  weekdaysFromRrule,
+} from "@/modules/tasks/recurrence-schedule";
 import type {
   CreateTaskSeriesInput,
   UpdateTaskSeriesInput,
 } from "@/modules/tasks/schemas";
+
+export { buildSeriesRrule, endsOnFromRrule, frequencyFromRrule };
 
 type SeriesRow = typeof taskSeries.$inferSelect;
 type Transaction = Parameters<
@@ -55,8 +64,33 @@ export async function createRecurringSeries(
   fallbackTimeZone: string,
 ) {
   const timeZone = input.timeZone ?? fallbackTimeZone;
-  const startsAt = zonedDateTimeToUtc(input.startsOn, "09:00:00", timeZone);
-  const rrule = buildSeriesRrule(input.frequency, input.endsOn, timeZone);
+  const startsAt = resolveSeriesStartsAt({
+    frequency: input.frequency,
+    startsOn: input.startsOn,
+    endsOn: input.endsOn,
+    timeZone,
+    weekdays: input.weekdays ?? [],
+  });
+  const rrule = buildSeriesRrule(
+    input.frequency,
+    input.endsOn,
+    timeZone,
+    input.interval ?? 1,
+    input.weekdays ?? [],
+  );
+  const firstOccurrenceAt = getNextSeriesOccurrence({
+    rrule,
+    startsAt,
+    after: subMilliseconds(startsAt, 1),
+  });
+  if (!firstOccurrenceAt) {
+    throw new PublicHttpError(
+      400,
+      "NO_SERIES_OCCURRENCE_IN_RANGE",
+      "선택한 기간 안에 반복 회차가 없습니다. 시작일·종료일·요일을 확인해주세요.",
+    );
+  }
+  const firstOccurrenceOn = getDateKey(firstOccurrenceAt, timeZone);
   const source = await buildTemplateFromTask(
     userId,
     input.sourceTaskId,
@@ -88,7 +122,7 @@ export async function createRecurringSeries(
   const nextOccurrenceAt = getNextSeriesOccurrence({
     rrule,
     startsAt,
-    after: startsAt,
+    after: firstOccurrenceAt,
   });
 
   const series = await getDb().transaction(async (tx) => {
@@ -111,9 +145,9 @@ export async function createRecurringSeries(
       .update(tasks)
       .set({
         seriesId: created.id,
-        seriesOccurrenceAt: startsAt,
-        plannedOn: input.startsOn,
-        dueOn: dateFromOffset(input.startsOn, source.template.dueOffsetDays),
+        seriesOccurrenceAt: firstOccurrenceAt,
+        plannedOn: firstOccurrenceOn,
+        dueOn: dateFromOffset(firstOccurrenceOn, source.template.dueOffsetDays),
         updatedAt: new Date(),
       })
       .where(
@@ -141,7 +175,7 @@ export async function createRecurringSeries(
         .update(tasks)
         .set({
           seriesId: created.id,
-          seriesOccurrenceAt: startsAt,
+          seriesOccurrenceAt: firstOccurrenceAt,
           updatedAt: new Date(),
         })
         .where(and(eq(tasks.userId, userId), inArray(tasks.id, descendantIds)));
@@ -171,13 +205,27 @@ export async function updateRecurringSeries(
   const existing = await getOwnedSeries(userId, seriesId);
   const finalTimeZone = input.timeZone ?? existing.timeZone;
   const existingFrequency = frequencyFromRrule(existing.rrule);
+  const existingInterval = intervalFromRrule(existing.rrule);
+  const existingWeekdays = weekdaysFromRrule(existing.rrule);
   const existingStartsOn = getDateKey(existing.startsAt, existing.timeZone);
   const existingEndsOn = endsOnFromRrule(existing.rrule, existing.timeZone);
   const finalFrequency = input.frequency ?? existingFrequency;
+  const finalInterval = input.interval ?? existingInterval;
   const finalStartsOn = input.startsOn ?? existingStartsOn;
   const finalEndsOn = Object.hasOwn(input, "endsOn")
     ? input.endsOn ?? null
     : existingEndsOn;
+  const finalWeekdays = finalFrequency === "weekly"
+    ? input.weekdays ?? (existingFrequency === "weekly" ? existingWeekdays : [])
+    : [];
+
+  if (finalFrequency !== "weekly" && (input.weekdays?.length ?? 0) > 0) {
+    throw new PublicHttpError(
+      400,
+      "WEEKDAYS_REQUIRE_WEEKLY_FREQUENCY",
+      "요일 선택은 주간 반복에서만 사용할 수 있습니다.",
+    );
+  }
 
   if (finalEndsOn && finalEndsOn < finalStartsOn) {
     throw new PublicHttpError(
@@ -188,16 +236,30 @@ export async function updateRecurringSeries(
   }
 
   const scheduleChanged = Boolean(
-    input.frequency ||
-      input.startsOn ||
+    input.frequency !== undefined ||
+      input.interval !== undefined ||
+      input.weekdays !== undefined ||
+      input.startsOn !== undefined ||
       Object.hasOwn(input, "endsOn") ||
-      input.timeZone,
+      input.timeZone !== undefined,
   );
   const startsAt = scheduleChanged
-    ? zonedDateTimeToUtc(finalStartsOn, "09:00:00", finalTimeZone)
+    ? resolveSeriesStartsAt({
+        frequency: finalFrequency,
+        startsOn: finalStartsOn,
+        endsOn: finalEndsOn,
+        timeZone: finalTimeZone,
+        weekdays: finalWeekdays,
+      })
     : existing.startsAt;
   const rrule = scheduleChanged
-    ? buildSeriesRrule(finalFrequency, finalEndsOn, finalTimeZone)
+    ? buildSeriesRrule(
+        finalFrequency,
+        finalEndsOn,
+        finalTimeZone,
+        finalInterval,
+        finalWeekdays,
+      )
     : existing.rrule;
   const refreshed = input.refreshTemplateFromTaskId
     ? await buildTemplateFromTask(
@@ -567,6 +629,40 @@ export async function rolloverRecurringTasks(
 
 export const generateRecurringTasks = rolloverRecurringTasks;
 
+function resolveSeriesStartsAt(input: {
+  frequency: "daily" | "weekly" | "monthly";
+  startsOn: string;
+  endsOn: string | null | undefined;
+  timeZone: string;
+  weekdays: Parameters<typeof buildSeriesRrule>[4];
+}) {
+  const requestedStartsAt = zonedDateTimeToUtc(
+    input.startsOn,
+    "09:00:00",
+    input.timeZone,
+  );
+  const firstOccurrenceRule = buildSeriesRrule(
+    input.frequency,
+    input.endsOn,
+    input.timeZone,
+    1,
+    input.weekdays,
+  );
+  const startsAt = getNextSeriesOccurrence({
+    rrule: firstOccurrenceRule,
+    startsAt: requestedStartsAt,
+    after: subMilliseconds(requestedStartsAt, 1),
+  });
+  if (!startsAt) {
+    throw new PublicHttpError(
+      400,
+      "NO_SERIES_OCCURRENCE_IN_RANGE",
+      "선택한 기간 안에 반복 회차가 없습니다. 시작일·종료일·요일을 확인해주세요.",
+    );
+  }
+  return startsAt;
+}
+
 export async function generateAllRecurringTasks(now = new Date()) {
   const owners = await getDb()
     .select({ userId: taskSeries.userId })
@@ -747,45 +843,6 @@ export async function cleanupRecurringTaskCopies(input: {
     for (const userId of owners) await rolloverRecurringTasks(userId, now);
   }
   return report;
-}
-
-export function frequencyFromRrule(rrule: string) {
-  const frequency = /(?:^|;)FREQ=(DAILY|WEEKLY|MONTHLY)(?:;|$)/.exec(
-    rrule.toUpperCase(),
-  )?.[1];
-  if (frequency === "DAILY") return "daily" as const;
-  if (frequency === "MONTHLY") return "monthly" as const;
-  return "weekly" as const;
-}
-
-export function endsOnFromRrule(rrule: string, timeZone: string) {
-  const until = /(?:^|;)UNTIL=(\d{8}T\d{6}Z)(?:;|$)/.exec(
-    rrule.toUpperCase(),
-  )?.[1];
-  if (!until) return null;
-  const iso = until.replace(
-    /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/,
-    "$1-$2-$3T$4:$5:$6Z",
-  );
-  return getDateKey(new Date(iso), timeZone);
-}
-
-export function buildSeriesRrule(
-  frequency: "daily" | "weekly" | "monthly",
-  endsOn: string | null | undefined,
-  timeZone: string,
-) {
-  const freq = {
-    daily: "DAILY",
-    weekly: "WEEKLY",
-    monthly: "MONTHLY",
-  }[frequency];
-  if (!endsOn) return `FREQ=${freq}`;
-  const until = zonedDateTimeToUtc(endsOn, "23:59:59", timeZone)
-    .toISOString()
-    .replace(/[-:]/g, "")
-    .replace(/\.\d{3}Z$/, "Z");
-  return `FREQ=${freq};UNTIL=${until}`;
 }
 
 async function getOwnedSeries(userId: string, seriesId: string) {

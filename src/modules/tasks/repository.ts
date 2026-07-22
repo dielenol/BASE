@@ -71,11 +71,12 @@ export async function listTasks(
     query?: string;
     limit: number;
   },
+  now = new Date(),
 ) {
-  await rolloverRecurringTasks(userId);
+  await rolloverRecurringTasks(userId, now);
   const timeZone = await getUserTimeZone(userId);
-  const today = getDateKey(new Date(), timeZone);
-  const upcoming = getUpcomingDateKey(new Date(), 7, timeZone);
+  const today = getDateKey(now, timeZone);
+  const upcoming = getUpcomingDateKey(now, 7, timeZone);
   const conditions = [eq(tasks.userId, userId)];
 
   if (input.view === "trash") {

@@ -194,7 +194,7 @@ test("organizes inbox work, traverses task details, and completes project review
   }
 
   await page.goto(`/tasks?view=all&sort=title&q=${encodeURIComponent(taskPrefix)}`);
-  await page.getByRole("button", { name: `${firstTitle} 상세 열기` }).click();
+  await page.getByText(firstTitle, { exact: true }).click();
   const sheet = page.getByRole("dialog");
   await expect(sheet.getByLabel("제목")).toHaveValue(firstTitle);
   await page.keyboard.press("Alt+ArrowDown");
@@ -278,14 +278,25 @@ test("rolls a nested daily routine one occurrence at a time", async ({ page }, t
     await expect(page.locator(`[data-task-depth="1"]`).filter({ hasText: childTitle })).toHaveCount(1);
     await expect(page.locator(`[data-task-depth="2"]`).filter({ hasText: grandchildTitle })).toHaveCount(1);
 
+    const todayTab = page.getByRole("link", { name: "오늘" });
+    await todayTab.hover();
+    await expect(todayTab).toHaveAttribute("data-prefetch-mode", "full");
+
     await page.getByRole("button", { name: `${rootTitle} 상세 열기` }).click();
     const sheet = page.getByRole("dialog");
     await sheet.getByLabel("주기").click();
     await page.getByRole("option", { name: "매일" }).click();
     await sheet.getByRole("button", { name: "반복 설정" }).click();
     await expect(page.getByText("현재 작업을 첫 반복 회차로 설정했습니다.")).toBeVisible();
-    await expect(sheet.getByText("미래 작업을 여러 건 미리 만들지 않습니다.")).toBeVisible();
+    await expect(sheet.getByText("열린 회차는 하나만 유지합니다.", { exact: false })).toBeVisible();
+    await expect(sheet.getByText("반복 중", { exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
+
+    await todayTab.click();
+    await expect(page).toHaveURL(/\/tasks\?view=today/);
+    const recurringTodayRow = page.locator(`[data-task-depth="0"]`).filter({ hasText: rootTitle });
+    await expect(recurringTodayRow).toHaveCount(1);
+    await expect(recurringTodayRow.getByTitle("반복 작업")).toBeVisible();
 
     await page.goto("/today");
     await expect(page.getByText(rootTitle, { exact: true })).toBeVisible();
@@ -294,7 +305,7 @@ test("rolls a nested daily routine one occurrence at a time", async ({ page }, t
       response.request().method() === "PATCH"
       && response.url().includes(`/api/v1/tasks/${root.id}`),
     );
-    await page.getByLabel(`${rootTitle} 완료 상태`).click();
+    await page.getByRole("button", { name: `${rootTitle} 완료 처리` }).click();
     expect((await completionResponse).ok()).toBe(true);
     await expect(page.getByText("작업을 완료했습니다.")).toBeVisible();
 

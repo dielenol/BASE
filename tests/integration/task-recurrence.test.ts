@@ -24,6 +24,7 @@ import {
 } from "@/modules/tasks/recurrence";
 import {
   createTask,
+  listTasks,
   updateTask,
 } from "@/modules/tasks/repository";
 
@@ -425,6 +426,79 @@ describe("rolling recurring routines", () => {
       status: "done",
       seriesId: series.id,
     });
+  });
+
+  it("shows a daily inbox task in Today immediately after recurrence is configured", async () => {
+    const [owner] = await getDb()
+      .insert(users)
+      .values({
+        email: `task-today-${randomUUID()}@life-os.local`,
+        timeZone: "Asia/Seoul",
+      })
+      .returning();
+    const title = `오늘반복-${randomUUID()}`;
+
+    try {
+      const root = await createTask(owner.id, {
+        title,
+        status: "inbox",
+        priority: 0,
+        tagIds: [],
+      });
+      await createRecurringSeries(owner.id, {
+        sourceTaskId: root.id,
+        frequency: "daily",
+        startsOn: "2026-07-22",
+        timeZone: "Asia/Seoul",
+      }, "Asia/Seoul");
+
+      const todayTasks = await listTasks(owner.id, {
+        view: "today",
+        query: title,
+        limit: 10,
+      }, new Date("2026-07-22T03:00:00.000Z"));
+
+      expect(todayTasks).toEqual([
+        expect.objectContaining({
+          id: root.id,
+          plannedOn: "2026-07-22",
+          seriesId: expect.any(String),
+        }),
+      ]);
+    } finally {
+      await getDb().delete(users).where(eq(users.id, owner.id));
+    }
+  });
+
+  it("plans the first weekly occurrence on the next selected weekday", async () => {
+    const root = await createTask(userId, {
+      title: `요일반복-${randomUUID()}`,
+      status: "active",
+      priority: 0,
+      tagIds: [],
+    });
+
+    const { series } = await createRecurringSeries(userId, {
+      sourceTaskId: root.id,
+      frequency: "weekly",
+      interval: 2,
+      weekdays: ["MO"],
+      startsOn: "2026-07-22",
+      timeZone: "Asia/Seoul",
+    }, "Asia/Seoul");
+    const [attached] = await getDb()
+      .select()
+      .from(tasks)
+      .where(eq(tasks.id, root.id));
+
+    expect(series.rrule).toBe("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO");
+    expect(attached).toMatchObject({
+      plannedOn: "2026-07-27",
+      seriesOccurrenceAt: new Date("2026-07-27T00:00:00.000Z"),
+    });
+    expect(series.nextOccurrenceAt).toEqual(
+      new Date("2026-08-10T00:00:00.000Z"),
+    );
   });
 });
 

@@ -1,3 +1,5 @@
+import { revalidatePath } from "next/cache";
+
 import { assertSameOrigin, jsonError } from "@/lib/http";
 import { requireUser } from "@/modules/auth/session";
 import {
@@ -31,7 +33,10 @@ export async function PATCH(
     const user = await requireUser();
     const { seriesId } = await context.params;
     const input = updateTaskSeriesSchema.parse(await request.json());
-    return Response.json(await updateRecurringSeries(user.id, seriesId, input));
+    const result = await updateRecurringSeries(user.id, seriesId, input);
+    revalidatePath("/tasks");
+    revalidatePath("/today");
+    return Response.json(result);
   } catch (error) {
     return jsonError(error);
   }
@@ -45,7 +50,10 @@ export async function DELETE(
     assertSameOrigin(request);
     const user = await requireUser();
     const { seriesId } = await context.params;
-    return Response.json(await deactivateRecurringSeries(user.id, seriesId));
+    const result = await deactivateRecurringSeries(user.id, seriesId);
+    revalidatePath("/tasks");
+    revalidatePath("/today");
+    return Response.json(result);
   } catch (error) {
     return jsonError(error);
   }
