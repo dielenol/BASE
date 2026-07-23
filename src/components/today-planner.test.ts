@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 
@@ -86,6 +86,7 @@ describe("TodayPlanner routines", () => {
 
     render(createElement(TodayPlanner, {
       tasks: [routine],
+      completedTasks: [],
       freeSlots: [],
       busyMinutes: 0,
       workMinutes: 720,
@@ -110,5 +111,37 @@ describe("TodayPlanner routines", () => {
       expect(toast.success).toHaveBeenCalledWith("루틴 항목을 완료했습니다.");
       expect(refresh).toHaveBeenCalledOnce();
     });
+    const completedHistory = document.querySelector("[data-today-completed]");
+    expect(completedHistory).not.toBeNull();
+    expect(within(completedHistory as HTMLElement).getByText("운동 루틴"))
+      .toBeInTheDocument();
+    expect(within(completedHistory as HTMLElement).getByText("반복 회차"))
+      .toBeInTheDocument();
+  });
+
+  it("shows completed tasks supplied by the Today server query", () => {
+    render(createElement(TodayPlanner, {
+      tasks: [],
+      completedTasks: [{
+        ...routine,
+        status: "done",
+        completedAt: "2026-07-22T03:30:00.000Z",
+      }],
+      freeSlots: [],
+      busyMinutes: 0,
+      workMinutes: 720,
+      today: "2026-07-22",
+      tomorrow: "2026-07-23",
+      timeZone: "Asia/Seoul",
+    }));
+
+    expect(screen.getByText("오늘의 열린 작업을 모두 마쳤습니다."))
+      .toBeInTheDocument();
+    const completedHistory = document.querySelector("[data-today-completed]");
+    expect(completedHistory).not.toBeNull();
+    expect(within(completedHistory as HTMLElement).getByText("오늘 완료"))
+      .toBeInTheDocument();
+    expect(within(completedHistory as HTMLElement).getByText("운동 루틴"))
+      .toBeInTheDocument();
   });
 });

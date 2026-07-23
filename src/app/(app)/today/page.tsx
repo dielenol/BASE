@@ -49,7 +49,7 @@ export default async function TodayPage() {
   const dayStart = startOfZonedDay(todayKey, user.timeZone);
   const dayEnd = startOfZonedDay(tomorrowKey, user.timeZone);
   const tasksPromise = measureServerOperation("today.tasks", () =>
-    loadTodayTasks(user.id),
+    loadTodayTasks(user.id, todayKey),
   );
   const eventsPromise = measureServerOperation("today.calendar", () =>
     listCalendarEvents(user.id, dayStart, dayEnd),
@@ -121,9 +121,10 @@ export default async function TodayPage() {
   );
 }
 
-async function loadTodayTasks(userId: string) {
-  const [todayTasks, inboxTasks] = await Promise.all([
+async function loadTodayTasks(userId: string, today: string) {
+  const [todayTasks, completedTasks, inboxTasks] = await Promise.all([
     listTasks(userId, { view: "today", limit: 100 }),
+    listTasks(userId, { view: "completed", completedOn: today, limit: 100 }),
     listTasks(userId, { view: "inbox", limit: 5 }),
   ]);
   const childrenByTaskId = await listTaskChildren(
@@ -136,6 +137,7 @@ async function loadTodayTasks(userId: string) {
       ...task,
       children: childrenByTaskId[task.id] ?? [],
     })),
+    completedTasks,
     inboxTasks,
   };
 }
@@ -170,7 +172,7 @@ async function TodayStats({
   eventsPromise: ReturnType<typeof listCalendarEvents>;
   ledgerPromise: ReturnType<typeof loadTodayLedger>;
 }) {
-  const [{ todayTasks }, events, { analytics, availableCash, futureFixed }] = await Promise.all([
+  const [{ todayTasks, completedTasks }, events, { analytics, availableCash, futureFixed }] = await Promise.all([
     tasksPromise,
     eventsPromise,
     ledgerPromise,
@@ -182,7 +184,7 @@ async function TodayStats({
         icon={CheckCircle2}
         label="오늘 할 일"
         value={`${todayTasks.length}개`}
-        note={todayTasks.length ? "하나씩 끝내기" : "깨끗한 하루"}
+        note={completedTasks.length ? `오늘 완료 ${completedTasks.length}개` : todayTasks.length ? "하나씩 끝내기" : "깨끗한 하루"}
       />
       <StatCard
         icon={CalendarDays}
@@ -221,13 +223,14 @@ async function TodayPlan({
   tomorrow: string;
   timeZone: string;
 }) {
-  const [{ todayTasks }, events] = await Promise.all([tasksPromise, eventsPromise]);
+  const [{ todayTasks, completedTasks }, events] = await Promise.all([tasksPromise, eventsPromise]);
   const busyMinutes = getBusyMinutes(events, today, timeZone);
   const freeSlots = buildFreeTimeSlots(events, today, timeZone);
 
   return (
     <TodayPlanner
       tasks={todayTasks}
+      completedTasks={completedTasks}
       freeSlots={freeSlots}
       busyMinutes={busyMinutes}
       workMinutes={12 * 60}

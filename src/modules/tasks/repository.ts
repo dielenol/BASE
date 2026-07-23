@@ -1,6 +1,7 @@
 import "server-only";
 
-import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import { addDays, format, parseISO } from "date-fns";
+import { and, asc, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import {
@@ -13,6 +14,7 @@ import {
   users,
 } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
+import { startOfZonedDay } from "@/lib/time-zone";
 import { canTransitionTask, getDateKey, getUpcomingDateKey, taskCompletionPatch } from "@/modules/tasks/domain";
 import {
   advanceRecurringSeries,
@@ -68,9 +70,10 @@ export class TaskNotFoundError extends PublicHttpError {
 export async function listTasks(
   userId: string,
   input: {
-    view: "inbox" | "today" | "upcoming" | "waiting" | "someday" | "routines" | "trash" | "all";
+    view: "inbox" | "today" | "upcoming" | "waiting" | "someday" | "routines" | "completed" | "trash" | "all";
     projectId?: string;
     query?: string;
+    completedOn?: string;
     limit: number;
   },
   now = new Date(),
@@ -98,6 +101,19 @@ export async function listTasks(
         notInArray(tasks.status, ["done", "canceled", "skipped"]),
       )!,
     );
+  }
+  if (input.view === "completed") {
+    conditions.push(eq(tasks.status, "done"), isNull(tasks.parentTaskId));
+    if (input.completedOn) {
+      const nextDateKey = format(
+        addDays(parseISO(input.completedOn), 1),
+        "yyyy-MM-dd",
+      );
+      conditions.push(
+        gte(tasks.completedAt, startOfZonedDay(input.completedOn, timeZone)),
+        lt(tasks.completedAt, startOfZonedDay(nextDateKey, timeZone)),
+      );
+    }
   }
   if (input.view === "today") {
     conditions.push(
@@ -131,13 +147,16 @@ export async function listTasks(
     conditions.push(or(ilike(tasks.title, `%${input.query}%`), ilike(tasks.notes, `%${input.query}%`))!);
   }
 
+  const orderBy = input.view === "completed"
+    ? [desc(tasks.completedAt), desc(tasks.createdAt)]
+    : [desc(tasks.priority), asc(tasks.plannedOn), asc(tasks.dueOn), desc(tasks.createdAt)];
   const rows = await getDb()
     .select(taskSummaryColumns)
     .from(tasks)
     .leftJoin(projects, eq(tasks.projectId, projects.id))
     .leftJoin(areas, eq(tasks.areaId, areas.id))
     .where(and(...conditions))
-    .orderBy(desc(tasks.priority), asc(tasks.plannedOn), asc(tasks.dueOn), desc(tasks.createdAt))
+    .orderBy(...orderBy)
     .limit(input.limit);
   return rows.map((task) => withCarryover(task, timeZone));
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  taskListQuerySchema,
   taskSeriesSchema,
   updateTaskSeriesSchema,
 } from "@/modules/tasks/schemas";
@@ -36,5 +37,17 @@ describe("task recurrence schemas", () => {
       interval: 53,
       weekdays: ["MO", "MO"],
     }).success).toBe(false);
+  });
+});
+
+describe("task list query schema", () => {
+  it("accepts completed history with an optional completion date", () => {
+    expect(taskListQuerySchema.parse({
+      view: "completed",
+      completedOn: "2026-07-23",
+    })).toMatchObject({
+      view: "completed",
+      completedOn: "2026-07-23",
+    });
   });
 });

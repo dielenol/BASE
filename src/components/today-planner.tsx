@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, CalendarClock, Check, History, Inbox, Loader2, MoonStar, Repeat2, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarClock, Check, CheckCircle2, History, Inbox, Loader2, MoonStar, Repeat2, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -14,10 +14,11 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import type { FreeTimeSlot } from "@/modules/calendar/layout";
-import type { TaskDetailChild, TodayTaskSummary } from "@/modules/tasks/types";
+import type { TaskDetailChild, TaskSummary, TodayTaskSummary } from "@/modules/tasks/types";
 
 export function TodayPlanner({
   tasks: initialTasks,
+  completedTasks: initialCompletedTasks,
   freeSlots,
   busyMinutes,
   workMinutes,
@@ -26,6 +27,7 @@ export function TodayPlanner({
   timeZone,
 }: {
   tasks: TodayTaskSummary[];
+  completedTasks: TaskSummary[];
   freeSlots: FreeTimeSlot[];
   busyMinutes: number;
   workMinutes: number;
@@ -36,6 +38,7 @@ export function TodayPlanner({
   const [tasks, setTasks] = useState(
     [...initialTasks].sort((left, right) => left.position - right.position),
   );
+  const [completedTasks, setCompletedTasks] = useState(initialCompletedTasks);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
   const plannedMinutes = tasks
@@ -45,6 +48,18 @@ export function TodayPlanner({
   const unestimated = tasks.filter(
     (task) => task.status !== "done" && !task.durationMinutes,
   ).length;
+
+  function rememberCompletion(task: TaskSummary) {
+    const completedTask: TaskSummary = {
+      ...task,
+      status: "done",
+      completedAt: new Date().toISOString(),
+    };
+    setCompletedTasks((current) => [
+      completedTask,
+      ...current.filter((item) => item.id !== task.id),
+    ]);
+  }
 
   function move(index: number, direction: -1 | 1) {
     const target = index + direction;
@@ -80,6 +95,7 @@ export function TodayPlanner({
         return;
       }
       toast.success(message);
+      if (payload.status === "done") rememberCompletion(task);
       if (
         (Object.hasOwn(payload, "plannedOn") && payload.plannedOn !== today) ||
         payload.status === "inbox" ||
@@ -109,17 +125,20 @@ export function TodayPlanner({
         toast.error("루틴 항목을 변경하지 못했습니다.");
         return;
       }
-      setTasks((current) => current.flatMap((item) => {
-        if (item.id !== task.id) return [item];
-        const children = updateChildStatus(
-          item.children,
-          child.id,
-          checked ? "done" : "active",
-        );
-        return checked && isRoutineComplete(children)
-          ? []
-          : [{ ...item, children }];
-      }));
+      const children = updateChildStatus(
+        task.children,
+        child.id,
+        checked ? "done" : "active",
+      );
+      const completed = checked && isRoutineComplete(children);
+      setTasks((current) => current.flatMap((item) =>
+        item.id !== task.id
+          ? [item]
+          : completed
+            ? []
+            : [{ ...item, children }],
+      ));
+      if (completed) rememberCompletion(task);
       toast.success(checked ? "루틴 항목을 완료했습니다." : "루틴 항목을 다시 열었습니다.");
       router.refresh();
     });
@@ -163,11 +182,11 @@ export function TodayPlanner({
       <Card>
         <CardHeader className="flex-row items-start justify-between space-y-0">
           <div><CardTitle>오늘의 다음 행동</CardTitle><CardDescription>순서를 정하고 빈 시간에 배치한 뒤 하루를 마감합니다.</CardDescription></div>
-          <DayCloseDialog tasks={tasks.filter((task) => task.status !== "done")} completedCount={tasks.filter((task) => task.status === "done").length} tomorrow={tomorrow} onPatch={patchTask} pending={pending} />
+          <DayCloseDialog tasks={tasks.filter((task) => task.status !== "done")} completedCount={completedTasks.length} tomorrow={tomorrow} onPatch={patchTask} pending={pending} />
         </CardHeader>
         <CardContent className="px-5">
           {tasks.length === 0 ? (
-            <div className="py-12 text-center"><Check className="mx-auto mb-2 size-8 text-emerald-600" /><p className="font-medium">오늘 계획한 작업이 없습니다.</p><p className="mt-1 text-sm text-muted-foreground">Calendar에서 작업을 배치하거나 여유를 지키세요.</p></div>
+            <div className="py-12 text-center"><Check className="mx-auto mb-2 size-8 text-emerald-600" /><p className="font-medium">{completedTasks.length ? "오늘의 열린 작업을 모두 마쳤습니다." : "오늘 계획한 작업이 없습니다."}</p><p className="mt-1 text-sm text-muted-foreground">{completedTasks.length ? "아래에서 오늘 완료한 기록을 다시 확인할 수 있습니다." : "Calendar에서 작업을 배치하거나 여유를 지키세요."}</p></div>
           ) : (
             <div className="divide-y">
               {tasks.map((task, index) => (
@@ -203,6 +222,34 @@ export function TodayPlanner({
                 </div>
               ))}
             </div>
+          )}
+          {completedTasks.length > 0 && (
+            <details data-today-completed className="border-t py-3">
+              <summary className="cursor-pointer py-1 text-sm font-medium">
+                <span className="ml-1 inline-flex items-center gap-2">
+                  <CheckCircle2 className="size-4 text-emerald-600" />
+                  오늘 완료
+                  <Badge variant="secondary">{completedTasks.length}개</Badge>
+                </span>
+              </summary>
+              <div className="mt-2 divide-y rounded-lg border bg-muted/20 px-3">
+                {completedTasks.map((task) => (
+                  <div key={task.id} className="flex items-start gap-2 py-3">
+                    <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-sm font-medium">{task.title}</p>
+                        {task.seriesId && <Badge variant="outline" className="h-5 gap-1 px-1.5 text-[10px]"><Repeat2 className="size-3" />반복 회차</Badge>}
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {formatCompletionTime(task.completedAt, timeZone)}
+                        {task.projectName ? ` · ${task.projectName}` : ""}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </details>
           )}
         </CardContent>
       </Card>
@@ -244,4 +291,13 @@ function CapacityMetric({ label, value, suffix = "분" }: { label: string; value
 
 function formatTime(value: string, timeZone: string) {
   return new Intl.DateTimeFormat("ko-KR", { timeZone, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(value));
+}
+
+function formatCompletionTime(value: Date | string | null, timeZone: string) {
+  if (!value) return "완료 시각 없음";
+  return `완료 ${new Intl.DateTimeFormat("ko-KR", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value))}`;
 }

@@ -471,6 +471,17 @@ describe("rolling recurring routines", () => {
       status: "done",
       seriesId: series.id,
     });
+    expect(await listTasks(userId, {
+      view: "completed",
+      completedOn: "2026-07-15",
+      limit: 100,
+    }, new Date("2026-07-16T03:00:00.000Z"))).toEqual([
+      expect.objectContaining({
+        id: completed.id,
+        status: "done",
+        seriesId: series.id,
+      }),
+    ]);
   });
 
   it("shows a daily inbox task in Today immediately after recurrence is configured", async () => {
