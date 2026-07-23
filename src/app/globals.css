@@ -136,6 +136,47 @@
   }
 }
 
+/* Keep the click affordance consistent for native controls and Radix primitives. */
+:where(
+  a[href]:not([aria-disabled="true"]),
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  input:is(
+    [type="button"],
+    [type="submit"],
+    [type="reset"],
+    [type="checkbox"],
+    [type="radio"],
+    [type="range"],
+    [type="color"],
+    [type="file"]
+  ):not(:disabled),
+  [role="button"]:not([aria-disabled="true"]):not([data-disabled]),
+  [role="link"]:not([aria-disabled="true"]):not([data-disabled]),
+  [role="checkbox"]:not([aria-disabled="true"]):not([data-disabled]),
+  [role="radio"]:not([aria-disabled="true"]):not([data-disabled]),
+  [role="switch"]:not([aria-disabled="true"]):not([data-disabled]),
+  [role="tab"]:not([aria-disabled="true"]):not([data-disabled]),
+  [role="menuitem"]:not([aria-disabled="true"]):not([data-disabled]),
+  [role="menuitemcheckbox"]:not([aria-disabled="true"]):not([data-disabled]),
+  [role="menuitemradio"]:not([aria-disabled="true"]):not([data-disabled]),
+  [role="option"]:not([aria-disabled="true"]):not([data-disabled]),
+  [role="treeitem"]:not([aria-disabled="true"]):not([data-disabled]),
+  [role="slider"]:not([aria-disabled="true"]):not([data-disabled]),
+  label:has(
+    :is(
+      input[type="checkbox"]:not(:disabled),
+      input[type="radio"]:not(:disabled),
+      [role="checkbox"]:not([aria-disabled="true"]):not([data-disabled]),
+      [role="radio"]:not([aria-disabled="true"]):not([data-disabled]),
+      [role="switch"]:not([aria-disabled="true"]):not([data-disabled])
+    )
+  )
+) {
+  cursor: pointer;
+}
+
 @layer utilities {
   @keyframes pending-link-fallback-hide {
     to {
