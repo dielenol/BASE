@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 
@@ -92,5 +92,59 @@ describe("TaskDetailSheet recurrence editor", () => {
     expect(screen.getByRole("button", { name: "월" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "수" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "화" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("keeps recurrence controls collapsed for a non-recurring task", async () => {
+    const singleTask: TaskSummary = {
+      ...task,
+      id: "task-single",
+      title: "한 번만 하는 작업",
+      seriesId: null,
+      seriesOccurrenceAt: null,
+    };
+    const singleDetail: TaskDetail = {
+      ...detail,
+      ...singleTask,
+      series: null,
+    };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === `/api/v1/tasks/${singleTask.id}`) {
+        return Response.json({ task: singleDetail, timeZone: "Asia/Seoul" });
+      }
+      if (url === "/api/v1/projects") return Response.json({ projects: [] });
+      if (url === "/api/v1/areas") return Response.json({ areas: [] });
+      if (url === "/api/v1/tags") return Response.json({ tags: [] });
+      if (url.startsWith("/api/v1/tasks?")) return Response.json({ tasks: [singleTask] });
+      return new Response(null, { status: 404 });
+    }));
+
+    render(createElement(TaskDetailSheet, { task: singleTask, open: true }));
+
+    await waitFor(() => {
+      expect(screen.getByText("이 작업은 한 번만 수행하는 일반 작업입니다.", { exact: false }))
+        .toBeInTheDocument();
+    });
+    expect(screen.getByRole("group", { name: "반복 모드" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "반복 안 함" }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("빠른 설정")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("반복 간격")).not.toBeInTheDocument();
+    expect(screen.queryByText("반복할 요일을 하나 이상 선택해주세요."))
+      .not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "반복 설정" }));
+
+    expect(screen.getByRole("button", { name: "반복 설정" }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("빠른 설정")).toBeInTheDocument();
+    expect(screen.getByLabelText("반복 간격")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "반복 시작" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "반복 안 함" }));
+
+    expect(screen.getByRole("button", { name: "반복 안 함" }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByLabelText("반복 간격")).not.toBeInTheDocument();
   });
 });

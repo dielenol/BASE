@@ -371,7 +371,9 @@ function SeriesEditor({
       ? initialWeekdays
       : [weekdayFromDateKey(initialStart)],
   );
+  const [isConfiguring, setIsConfiguring] = useState(Boolean(detail.series));
   const router = useRouter();
+  const showScheduleEditor = Boolean(detail.series) || isConfiguring;
   const weeklyScheduleIsValid = frequency !== "weekly" || weekdays.length > 0;
   const intervalUnit = frequency === "daily"
     ? "일"
@@ -441,12 +443,40 @@ function SeriesEditor({
     <div className="space-y-3 rounded-xl border p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2"><Repeat2 className="size-4" /><p className="text-sm font-medium">반복</p></div>
-        <Badge variant={detail.series?.isActive ? "default" : "outline"}>
-          {detail.series
-            ? detail.series.isActive ? "반복 중" : "반복 중지됨"
-            : "반복 안 함"}
-        </Badge>
+        {detail.series && (
+          <Badge variant={detail.series.isActive ? "default" : "outline"}>
+            {detail.series.isActive ? "반복 중" : "반복 중지됨"}
+          </Badge>
+        )}
       </div>
+      {!detail.series && (
+        <div
+          className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
+          role="group"
+          aria-label="반복 모드"
+        >
+          <Button
+            type="button"
+            size="sm"
+            variant={!isConfiguring ? "default" : "ghost"}
+            aria-pressed={!isConfiguring}
+            className="cursor-pointer"
+            onClick={() => setIsConfiguring(false)}
+          >
+            반복 안 함
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={isConfiguring ? "default" : "ghost"}
+            aria-pressed={isConfiguring}
+            className="cursor-pointer"
+            onClick={() => setIsConfiguring(true)}
+          >
+            반복 설정
+          </Button>
+        </div>
+      )}
       {detail.series ? (
         <div className="space-y-1.5 rounded-lg bg-muted/50 px-3 py-2 text-xs">
           <p><span className="text-muted-foreground">반복 일정</span> · {formatRecurrenceSchedule(detail.series.rrule, initialStart)}</p>
@@ -460,150 +490,158 @@ function SeriesEditor({
               : detail.series.isActive ? "종료일 이후라 없음" : "반복이 중지되어 없음"}
           </p>
         </div>
+      ) : isConfiguring ? (
+        <p className="text-xs leading-5 text-muted-foreground">
+          주기와 시작일을 정한 뒤 반복 시작을 누르면 현재 작업이 첫 회차가 됩니다.
+        </p>
       ) : (
         <p className="text-xs leading-5 text-muted-foreground">
-          아직 반복 설정이 없습니다. 아래 일정을 정하고 반복 설정을 누르면 현재 작업이 첫 회차가 됩니다.
+          이 작업은 한 번만 수행하는 일반 작업입니다. 반복 일정과 새 회차를 만들지 않습니다.
         </p>
       )}
-      <div className="space-y-2">
-        <Label>빠른 설정</Label>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="반복 빠른 설정">
-          {([
-            ["daily", 1, "매일"],
-            ["weekly", 1, "매주"],
-            ["weekly", 2, "격주"],
-            ["monthly", 1, "매월"],
-          ] as const).map(([presetFrequency, presetInterval, label]) => (
-            <Button
-              key={label}
-              type="button"
-              size="sm"
-              variant={presetIsActive(presetFrequency, presetInterval) ? "default" : "outline"}
-              aria-pressed={presetIsActive(presetFrequency, presetInterval)}
-              onClick={() => applyPreset(presetFrequency, presetInterval)}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="주기" id={`task-series-frequency-${detail.id}`}>
-          <Select
-            value={frequency}
-            onValueChange={(value) => {
-              const nextFrequency = value as RecurrenceFrequency;
-              setFrequency(nextFrequency);
-              if (nextFrequency === "weekly" && weekdays.length === 0) {
-                setWeekdays([weekdayFromDateKey(startsOn)]);
-              }
-            }}
-          >
-            <SelectTrigger id={`task-series-frequency-${detail.id}`} className="w-full"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="daily">매일</SelectItem><SelectItem value="weekly">매주</SelectItem><SelectItem value="monthly">매월</SelectItem></SelectContent>
-          </Select>
-        </Field>
-        <Field label="반복 간격" id={`task-series-interval-${detail.id}`}>
-          <div className="relative">
-            <Input
-              id={`task-series-interval-${detail.id}`}
-              type="number"
-              min="1"
-              max="52"
-              value={interval}
-              onChange={(event) => setInterval(
-                Math.min(52, Math.max(1, Number(event.target.value) || 1)),
-              )}
-              className="pr-14"
-            />
-            <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">{intervalUnit}마다</span>
-          </div>
-        </Field>
-        <Field label="시작일" id={`task-series-start-${detail.id}`}>
-          <DatePicker id={`task-series-start-${detail.id}`} value={startsOn} onValueChange={setStartsOn} required />
-        </Field>
-        <Field label="종료일" id={`task-series-end-${detail.id}`}>
-          <DatePicker id={`task-series-end-${detail.id}`} value={endsOn} onValueChange={setEndsOn} placeholder="종료 없음" />
-        </Field>
-      </div>
-      {frequency === "weekly" && (
-        <div className="space-y-2">
-          <Label>반복 요일</Label>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="반복 요일 선택">
-            {WEEKDAY_OPTIONS.map(({ value, label }) => {
-              const selected = weekdays.includes(value);
-              return (
+      {showScheduleEditor && (
+        <>
+          <div className="space-y-2">
+            <Label>빠른 설정</Label>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="반복 빠른 설정">
+              {([
+                ["daily", 1, "매일"],
+                ["weekly", 1, "매주"],
+                ["weekly", 2, "격주"],
+                ["monthly", 1, "매월"],
+              ] as const).map(([presetFrequency, presetInterval, label]) => (
                 <Button
-                  key={value}
+                  key={label}
                   type="button"
                   size="sm"
-                  variant={selected ? "default" : "outline"}
-                  aria-pressed={selected}
-                  className="size-8 cursor-pointer rounded-full p-0"
-                  onClick={() => setWeekdays((current) => {
-                    const next = selected
-                      ? current.filter((weekday) => weekday !== value)
-                      : [...current, value];
-                    return recurrenceWeekdays.filter((weekday) => next.includes(weekday));
-                  })}
+                  variant={presetIsActive(presetFrequency, presetInterval) ? "default" : "outline"}
+                  aria-pressed={presetIsActive(presetFrequency, presetInterval)}
+                  onClick={() => applyPreset(presetFrequency, presetInterval)}
                 >
                   {label}
                 </Button>
-              );
-            })}
+              ))}
+            </div>
           </div>
-          {!weeklyScheduleIsValid && (
-            <p className="text-xs text-destructive">반복할 요일을 하나 이상 선택해주세요.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="주기" id={`task-series-frequency-${detail.id}`}>
+              <Select
+                value={frequency}
+                onValueChange={(value) => {
+                  const nextFrequency = value as RecurrenceFrequency;
+                  setFrequency(nextFrequency);
+                  if (nextFrequency === "weekly" && weekdays.length === 0) {
+                    setWeekdays([weekdayFromDateKey(startsOn)]);
+                  }
+                }}
+              >
+                <SelectTrigger id={`task-series-frequency-${detail.id}`} className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="daily">매일</SelectItem><SelectItem value="weekly">매주</SelectItem><SelectItem value="monthly">매월</SelectItem></SelectContent>
+              </Select>
+            </Field>
+            <Field label="반복 간격" id={`task-series-interval-${detail.id}`}>
+              <div className="relative">
+                <Input
+                  id={`task-series-interval-${detail.id}`}
+                  type="number"
+                  min="1"
+                  max="52"
+                  value={interval}
+                  onChange={(event) => setInterval(
+                    Math.min(52, Math.max(1, Number(event.target.value) || 1)),
+                  )}
+                  className="pr-14"
+                />
+                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">{intervalUnit}마다</span>
+              </div>
+            </Field>
+            <Field label="시작일" id={`task-series-start-${detail.id}`}>
+              <DatePicker id={`task-series-start-${detail.id}`} value={startsOn} onValueChange={setStartsOn} required />
+            </Field>
+            <Field label="종료일" id={`task-series-end-${detail.id}`}>
+              <DatePicker id={`task-series-end-${detail.id}`} value={endsOn} onValueChange={setEndsOn} placeholder="종료 없음" />
+            </Field>
+          </div>
+          {frequency === "weekly" && (
+            <div className="space-y-2">
+              <Label>반복 요일</Label>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="반복 요일 선택">
+                {WEEKDAY_OPTIONS.map(({ value, label }) => {
+                  const selected = weekdays.includes(value);
+                  return (
+                    <Button
+                      key={value}
+                      type="button"
+                      size="sm"
+                      variant={selected ? "default" : "outline"}
+                      aria-pressed={selected}
+                      className="size-8 cursor-pointer rounded-full p-0"
+                      onClick={() => setWeekdays((current) => {
+                        const next = selected
+                          ? current.filter((weekday) => weekday !== value)
+                          : [...current, value];
+                        return recurrenceWeekdays.filter((weekday) => next.includes(weekday));
+                      })}
+                    >
+                      {label}
+                    </Button>
+                  );
+                })}
+              </div>
+              {!weeklyScheduleIsValid && (
+                <p className="text-xs text-destructive">반복할 요일을 하나 이상 선택해주세요.</p>
+              )}
+            </div>
           )}
-        </div>
+          <p className="text-xs leading-5 text-muted-foreground">
+            열린 회차는 하나만 유지합니다. 현재 회차를 완료하면 위의 다음 반복 예정일에 새 회차를 만듭니다.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {detail.series ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="cursor-pointer"
+                  onClick={() => updateSeries({
+                    frequency,
+                    interval,
+                    weekdays: frequency === "weekly" ? weekdays : [],
+                    startsOn,
+                    endsOn: endsOn || null,
+                    timeZone,
+                  }, "반복 일정을 저장했습니다.")}
+                  disabled={pending || !startsOn || !weeklyScheduleIsValid}
+                >
+                  <Save />반복 일정 저장
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="cursor-pointer"
+                  onClick={() => updateSeries({ refreshTemplateFromTaskId: detail.id }, "현재 작업과 하위 작업을 향후 반복에 반영했습니다.")}
+                  disabled={pending}
+                >
+                  향후 반복에도 적용
+                </Button>
+                <Button
+                  type="button"
+                  variant={detail.series.isActive ? "outline" : "secondary"}
+                  className="cursor-pointer"
+                  onClick={() => updateSeries({ isActive: !detail.series?.isActive }, detail.series?.isActive ? "반복을 중지했습니다." : "반복을 다시 시작했습니다.")}
+                  disabled={pending}
+                >
+                  {detail.series.isActive ? "반복 중지" : "반복 재개"}
+                </Button>
+              </>
+            ) : (
+              <Button type="button" variant="outline" className="cursor-pointer" onClick={createSeries} disabled={pending || !startsOn || !weeklyScheduleIsValid}>
+                <Repeat2 />반복 시작
+              </Button>
+            )}
+          </div>
+        </>
       )}
-      <p className="text-xs leading-5 text-muted-foreground">
-        열린 회차는 하나만 유지합니다. 현재 회차를 완료하면 위의 다음 반복 예정일에 새 회차를 만듭니다.
-      </p>
-      <div className="flex flex-wrap gap-2">
-        {detail.series ? (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              className="cursor-pointer"
-              onClick={() => updateSeries({
-                frequency,
-                interval,
-                weekdays: frequency === "weekly" ? weekdays : [],
-                startsOn,
-                endsOn: endsOn || null,
-                timeZone,
-              }, "반복 일정을 저장했습니다.")}
-              disabled={pending || !startsOn || !weeklyScheduleIsValid}
-            >
-              <Save />반복 일정 저장
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="cursor-pointer"
-              onClick={() => updateSeries({ refreshTemplateFromTaskId: detail.id }, "현재 작업과 하위 작업을 향후 반복에 반영했습니다.")}
-              disabled={pending}
-            >
-              향후 반복에도 적용
-            </Button>
-            <Button
-              type="button"
-              variant={detail.series.isActive ? "outline" : "secondary"}
-              className="cursor-pointer"
-              onClick={() => updateSeries({ isActive: !detail.series?.isActive }, detail.series?.isActive ? "반복을 중지했습니다." : "반복을 다시 시작했습니다.")}
-              disabled={pending}
-            >
-              {detail.series.isActive ? "반복 중지" : "반복 재개"}
-            </Button>
-          </>
-        ) : (
-          <Button type="button" variant="outline" className="cursor-pointer" onClick={createSeries} disabled={pending || !startsOn || !weeklyScheduleIsValid}>
-            <Repeat2 />반복 설정
-          </Button>
-        )}
-      </div>
     </div>
   );
 }
