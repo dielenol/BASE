@@ -23,7 +23,8 @@
     "db:clone:production": "tsx scripts/clone-production-data.ts",
     "ledger:migrate": "dotenv -e .env.local -- tsx scripts/migrate-household-ledger.ts",
     "ledger:verify": "dotenv -e .env.local -- tsx scripts/verify-household-ledger.ts",
-    "knowledge:migrate": "NODE_OPTIONS=--conditions=react-server dotenv -e .env.local -- tsx scripts/migrate-knowledge-pages.ts"
+    "knowledge:migrate": "NODE_OPTIONS=--conditions=react-server dotenv -e .env.local -- tsx scripts/migrate-knowledge-pages.ts",
+    "knowledge:cleanup-assets": "NODE_OPTIONS=--conditions=react-server dotenv -e .env.local -- tsx scripts/cleanup-knowledge-assets.ts"
   },
   "dependencies": {
     "@blocknote/core": "0.52.1",

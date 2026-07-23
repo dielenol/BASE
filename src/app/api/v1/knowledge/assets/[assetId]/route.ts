@@ -1,11 +1,12 @@
-import { get } from "@vercel/blob";
+import { del, get } from "@vercel/blob";
 import { and, eq } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import { blobAssets } from "@/db/schema";
 import { requireEnv } from "@/lib/env";
-import { jsonError, PublicHttpError } from "@/lib/http";
+import { assertSameOrigin, jsonError, PublicHttpError } from "@/lib/http";
 import { requireUser } from "@/modules/auth/session";
+import { deleteUnusedKnowledgeAsset } from "@/modules/knowledge/assets";
 
 export async function GET(
   _request: Request,
@@ -48,6 +49,23 @@ export async function GET(
         "x-content-type-options": "nosniff",
       },
     });
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  context: RouteContext<"/api/v1/knowledge/assets/[assetId]">,
+) {
+  try {
+    assertSameOrigin(request);
+    const user = await requireUser();
+    const { assetId } = await context.params;
+    const asset = await deleteUnusedKnowledgeAsset(user.id, assetId, async (pathname) => {
+      await del(pathname, { token: requireEnv("BLOB_READ_WRITE_TOKEN") });
+    });
+    return Response.json({ asset: { id: asset.id } });
   } catch (error) {
     return jsonError(error);
   }

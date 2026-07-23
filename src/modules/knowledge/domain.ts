@@ -125,6 +125,14 @@ export function extractKnowledgePlainText(value: unknown) {
   return fragments.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+export function extractKnowledgeAssetIds(value: unknown) {
+  const ids = new Set<string>();
+  const serialized = JSON.stringify(value);
+  const pattern = /\/api\/v1\/knowledge\/assets\/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})/gi;
+  for (const match of serialized.matchAll(pattern)) ids.add(match[1].toLowerCase());
+  return ids;
+}
+
 export function collectionToTableBody(
   schema: Record<string, unknown>,
   records: Array<{ title: string; values: Record<string, unknown> }>,
