@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   collectionToTableBody,
+  extractKnowledgeAssetIds,
   extractKnowledgePlainText,
   normalizeKnowledgeBody,
   validateKnowledgeBody,
@@ -48,6 +49,18 @@ describe("knowledge page body", () => {
     });
     expect(extractKnowledgePlainText(body)).toContain("전설의 검");
     expect(extractKnowledgePlainText(body)).toContain("공략 링크");
+  });
+
+  it("finds private knowledge asset ids in block URLs", () => {
+    const first = "11111111-1111-4111-8111-111111111111";
+    const second = "22222222-2222-4222-8222-222222222222";
+    expect(extractKnowledgeAssetIds({
+      blocks: [
+        { type: "image", props: { url: `/api/v1/knowledge/assets/${first}` } },
+        { type: "file", props: { url: `/api/v1/knowledge/assets/${second}` } },
+        { type: "paragraph", content: `/api/v1/knowledge/assets/${first}` },
+      ],
+    })).toEqual(new Set([first, second]));
   });
 
   it("rejects unsupported blocks and excessive nesting", () => {

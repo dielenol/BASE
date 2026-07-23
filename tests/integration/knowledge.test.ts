@@ -6,16 +6,25 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getDb, getPool } from "@/db/client";
 import { blobAssets, collectionRecords, collections, documents, games, users } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
+import {
+  deleteUnusedKnowledgeAsset,
+  listKnowledgeAssetCleanupCandidates,
+} from "@/modules/knowledge/assets";
 import { migrateKnowledgePages } from "@/modules/knowledge/migration";
 import {
+  archiveGame,
   createDocument,
   createGame,
   deleteDocument,
+  duplicateDocument,
   getGameHomeDocument,
   getKnowledgeDocument,
+  listArchivedGames,
   listDocumentTree,
+  listGamesWithStats,
   listKnowledge,
   reorderDocument,
+  restoreGame,
   restoreDocument,
   updateDocument,
 } from "@/modules/knowledge/repository";
@@ -73,12 +82,39 @@ describe("knowledge notebook persistence", () => {
     expect(await getKnowledgeDocument(strangerId, page.id)).toBeUndefined();
   });
 
+  it("archives a game and restores it to the active notebook list", async () => {
+    const game = await createGame(ownerId, { name: `Archived ${randomUUID()}` });
+
+    await archiveGame(ownerId, game.id);
+    expect(await listGamesWithStats(ownerId)).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: game.id })]),
+    );
+    expect(await listArchivedGames(ownerId)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: game.id })]),
+    );
+
+    await restoreGame(ownerId, game.id);
+    expect(await listGamesWithStats(ownerId)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: game.id })]),
+    );
+    expect(await listArchivedGames(ownerId)).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: game.id })]),
+    );
+  });
+
   it("reorders, nests, soft-deletes, restores and rejects stale or foreign updates", async () => {
     const game = await createGame(ownerId, { name: `Tree ${randomUUID()}` });
     const home = await getGameHomeDocument(ownerId, game.id);
     const first = await createDocument(ownerId, { gameId: game.id, parentId: home!.id, title: "첫 페이지" });
     const second = await createDocument(ownerId, { gameId: game.id, parentId: home!.id, title: "둘째 페이지" });
     const child = await createDocument(ownerId, { gameId: game.id, parentId: first.id, title: "하위 페이지" });
+
+    const duplicate = await duplicateDocument(ownerId, second.id);
+    expect(duplicate).toMatchObject({
+      gameId: game.id,
+      parentId: home!.id,
+      title: "둘째 페이지 복사본",
+    });
 
     await reorderDocument(ownerId, { documentId: second.id, parentId: first.id, position: 0 });
     expect(await listDocumentTree(ownerId, game.id)).toEqual(
@@ -149,6 +185,45 @@ describe("knowledge notebook persistence", () => {
     await expect(
       createDocument(ownerId, { title: "권한 없는 커버", coverAssetId: asset.id }),
     ).rejects.toMatchObject({ code: "ASSET_NOT_FOUND" });
+  });
+
+  it("deletes only unreferenced assets owned by the current user", async () => {
+    const [unused, referenced] = await getDb()
+      .insert(blobAssets)
+      .values([
+        {
+          userId: ownerId,
+          pathname: `knowledge/${ownerId}/${randomUUID()}/unused.png`,
+          contentType: "image/png",
+          size: 4,
+          downloadUrl: "https://example.invalid/unused",
+        },
+        {
+          userId: ownerId,
+          pathname: `knowledge/${ownerId}/${randomUUID()}/referenced.png`,
+          contentType: "image/png",
+          size: 4,
+          downloadUrl: "https://example.invalid/referenced",
+        },
+      ])
+      .returning();
+    await createDocument(ownerId, { title: "자산 참조", coverAssetId: referenced.id });
+
+    const candidates = await listKnowledgeAssetCleanupCandidates({
+      olderThan: new Date(Date.now() + 1_000),
+      limit: 1_000,
+    });
+    expect(candidates.map((candidate) => candidate.id)).toContain(unused.id);
+    expect(candidates.map((candidate) => candidate.id)).not.toContain(referenced.id);
+
+    const deletedPaths: string[] = [];
+    await deleteUnusedKnowledgeAsset(ownerId, unused.id, async (pathname) => {
+      deletedPaths.push(pathname);
+    });
+    expect(deletedPaths).toEqual([unused.pathname]);
+    await expect(
+      deleteUnusedKnowledgeAsset(ownerId, referenced.id, async () => undefined),
+    ).rejects.toMatchObject({ code: "ASSET_IN_USE", status: 409 });
   });
 
   it("converts legacy collections once and is safe to run again", async () => {
