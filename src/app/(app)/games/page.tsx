@@ -9,13 +9,16 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { pageGuides } from "@/content/page-guides";
 import { requirePageUser } from "@/modules/auth/page";
-import { listGamesWithStats } from "@/modules/knowledge/repository";
+import { listArchivedGames, listGamesWithStats } from "@/modules/knowledge/repository";
 
 export const metadata: Metadata = { title: "게임" };
 
 export default async function GamesPage() {
   const user = await requirePageUser();
-  const games = await listGamesWithStats(user.id);
+  const [games, archivedGames] = await Promise.all([
+    listGamesWithStats(user.id),
+    listArchivedGames(user.id),
+  ]);
   const dateFormatter = new Intl.DateTimeFormat("ko-KR", {
     dateStyle: "medium",
     timeZone: user.timeZone,
@@ -28,7 +31,7 @@ export default async function GamesPage() {
         title="게임"
         description="게임마다 메인 페이지와 하위 페이지를 갖는 나만의 게임 노트북입니다."
         guide={pageGuides.games}
-        actions={<KnowledgeGameManager games={games} />}
+        actions={<KnowledgeGameManager games={games} archivedGames={archivedGames} />}
       />
       {games.length === 0 ? (
         <EmptyState

@@ -144,6 +144,20 @@ export async function listGamesWithStats(userId: string) {
   );
 }
 
+export function listArchivedGames(userId: string) {
+  return getDb()
+    .select({
+      id: games.id,
+      name: games.name,
+      icon: games.icon,
+      description: games.description,
+      archivedAt: games.archivedAt,
+    })
+    .from(games)
+    .where(and(eq(games.userId, userId), isNotNull(games.archivedAt)))
+    .orderBy(desc(games.archivedAt), asc(games.name));
+}
+
 export async function getKnowledgeGame(userId: string, gameId: string) {
   const [game] = await getDb()
     .select()
@@ -321,6 +335,10 @@ export function archiveGame(userId: string, gameId: string) {
   return updateGame(userId, gameId, { archived: true });
 }
 
+export function restoreGame(userId: string, gameId: string) {
+  return updateGame(userId, gameId, { archived: false });
+}
+
 export async function createDocument(userId: string, input: CreateDocumentInput) {
   await assertOwnedAsset(userId, input.coverAssetId);
   const body = normalizeBodyOrThrow(input.body ?? EMPTY_KNOWLEDGE_BODY);
@@ -361,6 +379,25 @@ export async function createDocument(userId: string, input: CreateDocumentInput)
     })
     .returning();
   return { ...document, body };
+}
+
+export async function duplicateDocument(userId: string, documentId: string) {
+  const current = await getKnowledgeDocument(userId, documentId);
+  if (!current) throw new PublicHttpError(404, "DOCUMENT_NOT_FOUND", "문서를 찾을 수 없습니다.");
+  if (current.isHome) {
+    throw new PublicHttpError(409, "HOME_DOCUMENT_REQUIRED", "게임 메인 페이지는 복제할 수 없습니다.");
+  }
+  const suffix = " 복사본";
+  const title = `${current.title.slice(0, 200 - suffix.length)}${suffix}`;
+  return createDocument(userId, {
+    gameId: current.gameId,
+    parentId: current.parentId,
+    title,
+    icon: current.icon,
+    coverAssetId: current.coverAssetId,
+    coverPosition: current.coverPosition,
+    body: current.body,
+  });
 }
 
 export async function updateDocument(

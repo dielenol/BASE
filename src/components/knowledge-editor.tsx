@@ -9,6 +9,7 @@ import {
   Check,
   CloudAlert,
   CloudUpload,
+  CopyPlus,
   ImagePlus,
   Loader2,
   MoveVertical,
@@ -27,6 +28,7 @@ import {
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { KnowledgeIconPicker } from "@/components/knowledge-icon-picker";
 import {
   Dialog,
   DialogContent,
@@ -43,7 +45,8 @@ import {
   type KnowledgeDraft,
 } from "@/lib/knowledge-drafts";
 import { LatestSaveQueue } from "@/lib/latest-save-queue";
-import type { KnowledgePageBodyV1 } from "@/modules/knowledge/domain";
+import { extractKnowledgeAssetIds, type KnowledgePageBodyV1 } from "@/modules/knowledge/domain";
+import { knowledgeDocumentHref } from "@/modules/knowledge/paths";
 
 const BLOCK_NOTE_PORTALS = { slashMenu: null } as const;
 
@@ -59,6 +62,8 @@ type SaveSnapshot = {
 export type KnowledgeEditorProps = {
   document: {
     id: string;
+    gameId: string | null;
+    parentId: string | null;
     title: string;
     icon: string | null;
     coverAssetId: string | null;
@@ -82,6 +87,7 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
   const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving" | "error" | "conflict">("saved");
   const [draft, setDraft] = useState<KnowledgeDraft>();
   const [deleting, setDeleting] = useState(false);
+  const [copyingConflict, setCopyingConflict] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
@@ -109,6 +115,8 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
   const coverPositionRef = useRef(document.coverPosition);
   const coverPositionBeforeEditRef = useRef(document.coverPosition);
   const queueRef = useRef<LatestSaveQueue<SaveSnapshot> | null>(null);
+  const pendingSnapshotRef = useRef<SaveSnapshot | null>(null);
+  const persistedAssetIdsRef = useRef(documentAssetIds(document.body, document.coverAssetId));
 
   const editor = useCreateBlockNote({
     dictionary: ko,
@@ -119,7 +127,7 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
   });
 
   useEffect(() => {
-    queueRef.current = new LatestSaveQueue<SaveSnapshot>(async (snapshot) => {
+    const queue = new LatestSaveQueue<SaveSnapshot>(async (snapshot) => {
       setSaveState("saving");
       const response = await fetch(`/api/v1/knowledge/documents/${document.id}`, {
         method: "PATCH",
@@ -138,6 +146,10 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
       if (!response.ok) throw new Error(result.message ?? "문서를 저장하지 못했습니다.");
       baseUpdatedAtRef.current = String(result.document.updatedAt);
       if (snapshot.revision === revisionRef.current) {
+        const nextAssetIds = snapshotAssetIds(snapshot);
+        const removedAssetIds = [...persistedAssetIdsRef.current].filter((id) => !nextAssetIds.has(id));
+        persistedAssetIdsRef.current = nextAssetIds;
+        void deleteUnusedAssets(removedAssetIds);
         const metadataChanged =
           snapshot.title !== persistedMetadataRef.current.title ||
           snapshot.icon !== persistedMetadataRef.current.icon ||
@@ -164,7 +176,12 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
         toast.error(error instanceof Error ? error.message : "문서를 저장하지 못했습니다.");
       }
     });
+    queueRef.current = queue;
     return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      const pendingSnapshot = pendingSnapshotRef.current;
+      pendingSnapshotRef.current = null;
+      if (pendingSnapshot) queue.enqueue(pendingSnapshot);
       queueRef.current = null;
     };
   }, [document.id, router]);
@@ -187,10 +204,16 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
   }, [document.id, document.updatedAt]);
 
   useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
+    const flushWhenHidden = () => {
+      if (globalThis.document.visibilityState === "hidden") enqueuePendingSave();
     };
-  }, []);
+    window.addEventListener("pagehide", enqueuePendingSave);
+    globalThis.document.addEventListener("visibilitychange", flushWhenHidden);
+    return () => {
+      window.removeEventListener("pagehide", enqueuePendingSave);
+      globalThis.document.removeEventListener("visibilitychange", flushWhenHidden);
+    };
+  });
 
   useEffect(() => {
     const boundary = editorInputBoundaryRef.current;
@@ -221,6 +244,7 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
     revisionRef.current += 1;
     const revision = revisionRef.current;
     const snapshot = createSnapshot(revision, nextMetadata);
+    pendingSnapshotRef.current = snapshot;
     setSaveState("dirty");
     void saveKnowledgeDraft({
       documentId: document.id,
@@ -229,9 +253,19 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
       savedAt: new Date().toISOString(),
     }).catch(() => undefined);
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      queueRef.current?.enqueue(createSnapshot(revisionRef.current, latestMetadataRef.current));
-    }, 750);
+    timerRef.current = setTimeout(enqueuePendingSave, 750);
+  }
+
+  function enqueuePendingSave() {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    const snapshot = pendingSnapshotRef.current;
+    const queue = queueRef.current;
+    if (!snapshot || !queue) return;
+    pendingSnapshotRef.current = null;
+    queue.enqueue(snapshot);
   }
 
   function createSnapshot(revision: number, metadata: typeof latestMetadataRef.current): SaveSnapshot {
@@ -372,6 +406,36 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
     router.refresh();
   }
 
+  async function preserveConflictCopy() {
+    setCopyingConflict(true);
+    try {
+      const snapshot = createSnapshot(revisionRef.current, latestMetadataRef.current);
+      const suffix = " (충돌 사본)";
+      const response = await fetch("/api/v1/knowledge/documents", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          gameId: document.gameId,
+          parentId: document.isHome ? document.id : document.parentId,
+          title: `${snapshot.title.slice(0, 200 - suffix.length)}${suffix}`,
+          icon: snapshot.icon,
+          coverAssetId: snapshot.coverAssetId,
+          coverPosition: snapshot.coverPosition,
+          body: snapshot.body,
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message ?? "로컬 사본을 만들지 못했습니다.");
+      await deleteKnowledgeDraft(document.id);
+      toast.success("내 변경 내용을 새 페이지로 보존했습니다.");
+      router.push(knowledgeDocumentHref(result.document));
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "로컬 사본을 만들지 못했습니다.");
+      setCopyingConflict(false);
+    }
+  }
+
   const coverUrl = coverAssetId ? `/api/v1/knowledge/assets/${coverAssetId}` : null;
 
   return (
@@ -490,15 +554,13 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
 
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Input
+            <KnowledgeIconPicker
               value={icon ?? ""}
-              onChange={(event) => {
-                const value = event.target.value.slice(0, 16) || null;
+              onValueChange={(value) => {
                 setIcon(value);
                 scheduleSave({ ...latestMetadataRef.current, icon: value });
               }}
-              className="h-10 w-14 border-transparent bg-transparent px-2 text-center text-2xl shadow-none hover:border-input focus-visible:border-input dark:bg-transparent md:text-2xl"
-              aria-label="페이지 아이콘"
+              label="페이지 아이콘 선택"
               placeholder="📄"
             />
             {!coverUrl && (
@@ -518,9 +580,20 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
             <SaveStateIcon state={saveState} />
             <span>{saveStateLabel(saveState)}</span>
             {saveState === "conflict" && (
-              <Button type="button" variant="outline" size="xs" onClick={() => window.location.reload()}>
-                <RotateCcw /> 서버 버전 열기
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  variant="default"
+                  size="xs"
+                  disabled={copyingConflict}
+                  onClick={() => void preserveConflictCopy()}
+                >
+                  {copyingConflict ? <Loader2 className="animate-spin" /> : <CopyPlus />} 내 변경 사본 만들기
+                </Button>
+                <Button type="button" variant="outline" size="xs" onClick={() => window.location.reload()}>
+                  <RotateCcw /> 서버 버전 열기
+                </Button>
+              </>
             )}
             {!document.isHome && (
               <Button
@@ -597,4 +670,22 @@ function saveStateLabel(state: "saved" | "dirty" | "saving" | "error" | "conflic
   if (state === "dirty") return "변경 사항 있음";
   if (state === "conflict") return "저장 충돌";
   return "오프라인 초안 보관 중";
+}
+
+function snapshotAssetIds(snapshot: SaveSnapshot) {
+  return documentAssetIds(snapshot.body, snapshot.coverAssetId);
+}
+
+function documentAssetIds(body: KnowledgePageBodyV1, coverAssetId: string | null) {
+  const ids = extractKnowledgeAssetIds(body);
+  if (coverAssetId) ids.add(coverAssetId);
+  return ids;
+}
+
+async function deleteUnusedAssets(assetIds: string[]) {
+  await Promise.all(assetIds.map(async (assetId) => {
+    const response = await fetch(`/api/v1/knowledge/assets/${assetId}`, { method: "DELETE" });
+    if (response.ok || response.status === 404 || response.status === 409) return;
+    throw new Error("미사용 첨부파일을 정리하지 못했습니다.");
+  })).catch(() => undefined);
 }

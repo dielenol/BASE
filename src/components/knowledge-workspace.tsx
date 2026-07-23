@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { KnowledgeEditorLoader } from "@/components/knowledge-editor-loader";
 import { KnowledgePageTree } from "@/components/knowledge-page-tree";
+import { KnowledgeQuickSwitcher } from "@/components/knowledge-quick-switcher";
 import type { KnowledgePageBodyV1 } from "@/modules/knowledge/domain";
 import { knowledgeDocumentHref } from "@/modules/knowledge/paths";
 
@@ -22,7 +23,7 @@ type WorkspaceDocument = {
 
 type TreeDocument = Pick<
   WorkspaceDocument,
-  "id" | "gameId" | "parentId" | "title" | "icon" | "isHome" | "position"
+  "id" | "gameId" | "parentId" | "title" | "icon" | "isHome" | "position" | "updatedAt"
 >;
 
 export function KnowledgeWorkspace({
@@ -37,46 +38,56 @@ export function KnowledgeWorkspace({
   breadcrumbs: Array<{ id: string; title: string; icon: string | null }>;
 }) {
   const label = game?.name ?? "일반 문서";
+  const serializedTree = tree.map((item) => ({
+    ...item,
+    updatedAt: item.updatedAt.toISOString(),
+  }));
   return (
     <div className="lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-6">
       <div className="lg:sticky lg:top-8 lg:h-[calc(100dvh-4rem)]">
         <KnowledgePageTree
-          documents={tree}
+          documents={serializedTree}
           activeDocumentId={document.id}
           gameId={document.gameId}
           label={label}
         />
       </div>
       <main className="min-w-0">
-        <nav className="mb-3 flex min-w-0 items-center gap-1 overflow-x-auto text-xs text-muted-foreground" aria-label="문서 경로">
-          <Link href={game ? "/games" : "/knowledge"} className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 hover:bg-muted hover:text-foreground">
-            {game ? <Gamepad2 className="size-3.5" /> : <Library className="size-3.5" />}
-            {game ? "게임" : "지식"}
-          </Link>
-          {game && (
-            <>
-              <ChevronRight className="size-3 shrink-0" />
-              <Link href={`/games/${game.id}`} className="shrink-0 rounded-md px-1.5 py-1 hover:bg-muted hover:text-foreground">
-                {game.icon ? `${game.icon} ` : ""}{game.name}
-              </Link>
-            </>
-          )}
-          {breadcrumbs.map((item) => (
-            <span key={item.id} className="contents">
-              <ChevronRight className="size-3 shrink-0" />
-              <Link
-                href={knowledgeDocumentHref({ id: item.id, gameId: document.gameId })}
-                className="max-w-48 shrink-0 truncate rounded-md px-1.5 py-1 last:text-foreground hover:bg-muted hover:text-foreground"
-              >
-                {item.icon ? `${item.icon} ` : ""}{item.title}
-              </Link>
-            </span>
-          ))}
-        </nav>
+        <div className="mb-3 flex min-w-0 items-center gap-2">
+          <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-xs text-muted-foreground" aria-label="문서 경로">
+            <Link href={game ? "/games" : "/knowledge"} className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 hover:bg-muted hover:text-foreground">
+              {game ? <Gamepad2 className="size-3.5" /> : <Library className="size-3.5" />}
+              {game ? "게임" : "지식"}
+            </Link>
+            {game && (
+              <>
+                <ChevronRight className="size-3 shrink-0" />
+                <Link href={`/games/${game.id}`} className="shrink-0 rounded-md px-1.5 py-1 hover:bg-muted hover:text-foreground">
+                  {game.icon ? `${game.icon} ` : ""}{game.name}
+                </Link>
+              </>
+            )}
+            {breadcrumbs.map((item) => (
+              <span key={item.id} className="contents">
+                <ChevronRight className="size-3 shrink-0" />
+                <Link
+                  href={knowledgeDocumentHref({ id: item.id, gameId: document.gameId })}
+                  className="max-w-48 shrink-0 truncate rounded-md px-1.5 py-1 last:text-foreground hover:bg-muted hover:text-foreground"
+                >
+                  {item.icon ? `${item.icon} ` : ""}{item.title}
+                </Link>
+              </span>
+            ))}
+          </nav>
+          <KnowledgeQuickSwitcher documents={serializedTree} activeDocumentId={document.id} />
+        </div>
         <div className="mx-auto max-w-4xl px-4 py-3 sm:px-8 sm:py-5">
           <KnowledgeEditorLoader
+            key={document.id}
             document={{
               id: document.id,
+              gameId: document.gameId,
+              parentId: document.parentId,
               title: document.title,
               icon: document.icon,
               coverAssetId: document.coverAssetId,
