@@ -273,7 +273,16 @@ function TaskRow({
         {!compact && task.notes && <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">{task.notes}</p>}
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
           {task.projectName && <span className="inline-flex items-center gap-1"><Folder className="size-3" style={{ color: task.projectColor ?? undefined }} />{task.projectName}</span>}
-          {task.areaName && <span>{task.areaName}</span>}
+          {task.areaName && (
+            <Badge
+              variant="secondary"
+              className="rounded-md px-1.5 text-[10px] text-muted-foreground"
+              aria-label={`영역 ${task.areaName}`}
+              title="영역"
+            >
+              {task.areaName}
+            </Badge>
+          )}
           {task.seriesId && (
             <Badge variant="outline" className="h-5 gap-1 px-1.5 text-[10px]" title="반복 작업">
               <Repeat2 className="size-3" />반복

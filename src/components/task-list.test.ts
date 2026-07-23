@@ -121,4 +121,16 @@ describe("TaskList row actions", () => {
     expect(screen.getByTitle("반복 작업")).toHaveTextContent("반복");
     expect(screen.getByTitle("이월된 반복 작업")).toHaveTextContent("2일 이월");
   });
+
+  it("distinguishes the area from the project with a compact tag", () => {
+    render(createElement(TaskList, {
+      tasks: [{ ...task, areaId: "area-1", areaName: "게임" }],
+    }));
+
+    const areaTag = screen.getByLabelText("영역 게임");
+    expect(areaTag).toHaveAttribute("data-slot", "badge");
+    expect(areaTag).toHaveAttribute("data-variant", "secondary");
+    expect(areaTag).toHaveTextContent("게임");
+    expect(screen.getByText(task.projectName!)).not.toHaveAttribute("data-slot", "badge");
+  });
 });
