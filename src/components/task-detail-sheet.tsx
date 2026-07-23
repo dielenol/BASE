@@ -378,6 +378,16 @@ function SeriesEditor({
     : frequency === "weekly"
       ? "주"
       : "개월";
+  const presetIsActive = (presetFrequency: RecurrenceFrequency, presetInterval: number) =>
+    frequency === presetFrequency && interval === presetInterval;
+
+  function applyPreset(presetFrequency: RecurrenceFrequency, presetInterval: number) {
+    setFrequency(presetFrequency);
+    setInterval(presetInterval);
+    if (presetFrequency === "weekly" && weekdays.length === 0) {
+      setWeekdays([weekdayFromDateKey(startsOn)]);
+    }
+  }
 
   function createSeries() {
     startTransition(async () => {
@@ -455,6 +465,28 @@ function SeriesEditor({
           아직 반복 설정이 없습니다. 아래 일정을 정하고 반복 설정을 누르면 현재 작업이 첫 회차가 됩니다.
         </p>
       )}
+      <div className="space-y-2">
+        <Label>빠른 설정</Label>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="반복 빠른 설정">
+          {([
+            ["daily", 1, "매일"],
+            ["weekly", 1, "매주"],
+            ["weekly", 2, "격주"],
+            ["monthly", 1, "매월"],
+          ] as const).map(([presetFrequency, presetInterval, label]) => (
+            <Button
+              key={label}
+              type="button"
+              size="sm"
+              variant={presetIsActive(presetFrequency, presetInterval) ? "default" : "outline"}
+              aria-pressed={presetIsActive(presetFrequency, presetInterval)}
+              onClick={() => applyPreset(presetFrequency, presetInterval)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="주기" id={`task-series-frequency-${detail.id}`}>
           <Select

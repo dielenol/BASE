@@ -47,6 +47,8 @@ const task: TaskSummary = {
   areaName: null,
   parentTaskId: null,
   seriesId: null,
+  seriesOccurrenceAt: null,
+  carryoverDays: 0,
   position: 0,
   completedAt: null,
   deletedAt: null,
@@ -113,9 +115,10 @@ describe("TaskList row actions", () => {
 
   it("marks recurring tasks in the row metadata", () => {
     render(createElement(TaskList, {
-      tasks: [{ ...task, seriesId: "series-1" }],
+      tasks: [{ ...task, seriesId: "series-1", carryoverDays: 2 }],
     }));
 
     expect(screen.getByTitle("반복 작업")).toHaveTextContent("반복");
+    expect(screen.getByTitle("이월된 반복 작업")).toHaveTextContent("2일 이월");
   });
 });

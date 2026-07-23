@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, CalendarClock, Check, Inbox, Loader2, MoonStar, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarClock, Check, History, Inbox, Loader2, MoonStar, Repeat2, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -14,7 +14,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import type { FreeTimeSlot } from "@/modules/calendar/layout";
-import type { TaskSummary } from "@/modules/tasks/types";
+import type { TaskDetailChild, TodayTaskSummary } from "@/modules/tasks/types";
 
 export function TodayPlanner({
   tasks: initialTasks,
@@ -25,7 +25,7 @@ export function TodayPlanner({
   tomorrow,
   timeZone,
 }: {
-  tasks: TaskSummary[];
+  tasks: TodayTaskSummary[];
   freeSlots: FreeTimeSlot[];
   busyMinutes: number;
   workMinutes: number;
@@ -68,7 +68,7 @@ export function TodayPlanner({
     });
   }
 
-  function patchTask(task: TaskSummary, payload: Record<string, unknown>, message: string) {
+  function patchTask(task: TodayTaskSummary, payload: Record<string, unknown>, message: string) {
     startTransition(async () => {
       const response = await fetch(`/api/v1/tasks/${task.id}`, {
         method: "PATCH",
@@ -82,18 +82,50 @@ export function TodayPlanner({
       toast.success(message);
       if (
         (Object.hasOwn(payload, "plannedOn") && payload.plannedOn !== today) ||
-        payload.status === "inbox"
+        payload.status === "inbox" ||
+        payload.status === "done"
       ) {
         setTasks((current) => current.filter((item) => item.id !== task.id));
       } else {
-        const taskPatch = payload as Partial<TaskSummary>;
+        const taskPatch = payload as Partial<TodayTaskSummary>;
         setTasks((current) => current.map((item) => item.id === task.id ? { ...item, ...taskPatch } : item));
       }
       router.refresh();
     });
   }
 
-  function schedule(task: TaskSummary) {
+  function patchRoutineItem(
+    task: TodayTaskSummary,
+    child: TaskDetailChild,
+    checked: boolean,
+  ) {
+    startTransition(async () => {
+      const response = await fetch(`/api/v1/tasks/${child.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ status: checked ? "done" : "active" }),
+      });
+      if (!response.ok) {
+        toast.error("루틴 항목을 변경하지 못했습니다.");
+        return;
+      }
+      setTasks((current) => current.flatMap((item) => {
+        if (item.id !== task.id) return [item];
+        const children = updateChildStatus(
+          item.children,
+          child.id,
+          checked ? "done" : "active",
+        );
+        return checked && isRoutineComplete(children)
+          ? []
+          : [{ ...item, children }];
+      }));
+      toast.success(checked ? "루틴 항목을 완료했습니다." : "루틴 항목을 다시 열었습니다.");
+      router.refresh();
+    });
+  }
+
+  function schedule(task: TodayTaskSummary) {
     const duration = task.durationMinutes ?? 60;
     const slot = freeSlots.find((candidate) => candidate.durationMinutes >= duration);
     if (!slot) {
@@ -129,19 +161,81 @@ export function TodayPlanner({
         </CardContent>
       </Card>
       <Card>
-        <CardHeader className="flex-row items-start justify-between space-y-0"><div><CardTitle>오늘의 다음 행동</CardTitle><CardDescription>순서를 정하고 빈 시간에 배치한 뒤 하루를 마감합니다.</CardDescription></div><DayCloseDialog tasks={tasks.filter((task) => task.status !== "done")} completedCount={tasks.filter((task) => task.status === "done").length} tomorrow={tomorrow} onPatch={patchTask} pending={pending} /></CardHeader>
+        <CardHeader className="flex-row items-start justify-between space-y-0">
+          <div><CardTitle>오늘의 다음 행동</CardTitle><CardDescription>순서를 정하고 빈 시간에 배치한 뒤 하루를 마감합니다.</CardDescription></div>
+          <DayCloseDialog tasks={tasks.filter((task) => task.status !== "done")} completedCount={tasks.filter((task) => task.status === "done").length} tomorrow={tomorrow} onPatch={patchTask} pending={pending} />
+        </CardHeader>
         <CardContent className="px-5">
-          {tasks.length === 0 ? <div className="py-12 text-center"><Check className="mx-auto mb-2 size-8 text-emerald-600" /><p className="font-medium">오늘 계획한 작업이 없습니다.</p><p className="mt-1 text-sm text-muted-foreground">Calendar에서 작업을 배치하거나 여유를 지키세요.</p></div> : <div className="divide-y">{tasks.map((task, index) => <div key={task.id} className="flex items-start gap-2 py-3"><Checkbox className="mt-1 size-5 rounded-full" checked={task.status === "done"} aria-label={`${task.title} 완료 상태`} onCheckedChange={(checked) => patchTask(task, { status: checked ? "done" : "active" }, checked ? "작업을 완료했습니다." : "작업을 다시 열었습니다.")} /><div className="min-w-0 flex-1"><p className={task.status === "done" ? "text-sm text-muted-foreground line-through" : "text-sm font-medium"}>{task.title}</p><p className="mt-1 text-xs text-muted-foreground">{task.durationMinutes ? `${task.durationMinutes}분` : "예상 시간 미입력"}{task.dueOn ? ` · 마감 ${task.dueOn}` : ""}</p><div className="mt-2 flex flex-wrap gap-1"><Button size="xs" variant="outline" onClick={() => schedule(task)} disabled={pending || task.status === "done"}><CalendarClock />빈 시간 배치</Button><Button size="xs" variant="ghost" onClick={() => patchTask(task, { plannedOn: tomorrow, status: "active" }, "내일로 연기했습니다.")} disabled={pending}><RotateCcw />내일</Button><DatePicker ariaLabel={`${task.title} 특정일로 연기`} className="h-7 w-32 text-xs" onValueChange={(date) => date && patchTask(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} /><Button size="xs" variant="ghost" onClick={() => patchTask(task, { plannedOn: null, status: "inbox" }, "인박스로 이동했습니다.")} disabled={pending}><Inbox />Inbox</Button><TaskDetailSheet task={task} trigger={<Button size="xs" variant="ghost">상세</Button>} /></div></div><div className="flex flex-col"><Button size="icon-xs" variant="ghost" aria-label={`${task.title} 위로`} onClick={() => move(index, -1)} disabled={pending || index === 0}><ArrowUp /></Button><Button size="icon-xs" variant="ghost" aria-label={`${task.title} 아래로`} onClick={() => move(index, 1)} disabled={pending || index === tasks.length - 1}><ArrowDown /></Button></div></div>)}</div>}
+          {tasks.length === 0 ? (
+            <div className="py-12 text-center"><Check className="mx-auto mb-2 size-8 text-emerald-600" /><p className="font-medium">오늘 계획한 작업이 없습니다.</p><p className="mt-1 text-sm text-muted-foreground">Calendar에서 작업을 배치하거나 여유를 지키세요.</p></div>
+          ) : (
+            <div className="divide-y">
+              {tasks.map((task, index) => (
+                <div key={task.id} data-today-task-kind={task.seriesId ? "routine" : "task"} className="flex items-start gap-2 py-3">
+                  <Checkbox className="mt-1 size-5 rounded-full" checked={task.status === "done"} aria-label={`${task.title} 완료 상태`} onCheckedChange={(checked) => patchTask(task, { status: checked ? "done" : "active" }, checked ? "작업을 완료했습니다." : "작업을 다시 열었습니다.")} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className={task.status === "done" ? "text-sm text-muted-foreground line-through" : "text-sm font-medium"}>{task.title}</p>
+                      {task.seriesId && <Badge variant="outline" className="h-5 gap-1 px-1.5 text-[10px]"><Repeat2 className="size-3" />루틴</Badge>}
+                      {task.carryoverDays > 0 && <Badge className="h-5 gap-1 bg-amber-100 px-1.5 text-[10px] text-amber-800 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200"><History className="size-3" />{task.carryoverDays}일 이월</Badge>}
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">{task.durationMinutes ? `${task.durationMinutes}분` : "예상 시간 미입력"}{task.dueOn ? ` · 마감 ${task.dueOn}` : ""}</p>
+                    {task.seriesId && task.children.length > 0 && (
+                      <div className="mt-3 rounded-lg border bg-muted/20 p-3">
+                        <RoutineChecklist items={task.children} pending={pending} onToggle={(child, checked) => patchRoutineItem(task, child, checked)} />
+                      </div>
+                    )}
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      <Button size="xs" variant="outline" onClick={() => schedule(task)} disabled={pending || task.status === "done"}><CalendarClock />빈 시간 배치</Button>
+                      {task.seriesId ? (
+                        <span className="inline-flex items-center px-2 text-[11px] text-muted-foreground">미완료 시 다음 날 자동 이월</span>
+                      ) : (
+                        <>
+                          <Button size="xs" variant="ghost" onClick={() => patchTask(task, { plannedOn: tomorrow, status: "active" }, "내일로 연기했습니다.")} disabled={pending}><RotateCcw />내일</Button>
+                          <DatePicker ariaLabel={`${task.title} 특정일로 연기`} className="h-7 w-32 text-xs" onValueChange={(date) => date && patchTask(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} />
+                          <Button size="xs" variant="ghost" onClick={() => patchTask(task, { plannedOn: null, status: "inbox" }, "인박스로 이동했습니다.")} disabled={pending}><Inbox />Inbox</Button>
+                        </>
+                      )}
+                      <TaskDetailSheet task={task} trigger={<Button size="xs" variant="ghost">상세</Button>} />
+                    </div>
+                  </div>
+                  <div className="flex flex-col"><Button size="icon-xs" variant="ghost" aria-label={`${task.title} 위로`} onClick={() => move(index, -1)} disabled={pending || index === 0}><ArrowUp /></Button><Button size="icon-xs" variant="ghost" aria-label={`${task.title} 아래로`} onClick={() => move(index, 1)} disabled={pending || index === tasks.length - 1}><ArrowDown /></Button></div>
+                </div>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>
   );
 }
 
-function DayCloseDialog({ tasks, completedCount, tomorrow, onPatch, pending }: { tasks: TaskSummary[]; completedCount: number; tomorrow: string; onPatch: (task: TaskSummary, payload: Record<string, unknown>, message: string) => void; pending: boolean }) {
+function DayCloseDialog({ tasks, completedCount, tomorrow, onPatch, pending }: { tasks: TodayTaskSummary[]; completedCount: number; tomorrow: string; onPatch: (task: TodayTaskSummary, payload: Record<string, unknown>, message: string) => void; pending: boolean }) {
   const [step, setStep] = useState(0);
   const [open, setOpen] = useState(false);
-  return <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) setStep(0); }}><DialogTrigger asChild><Button variant="outline"><MoonStar />하루 마감</Button></DialogTrigger><DialogContent className="sm:max-w-xl"><DialogHeader><DialogTitle>하루 마감 · {step + 1}/3</DialogTitle><DialogDescription>{step === 0 ? "완료한 일과 남은 약속을 확인합니다." : step === 1 ? "미완료 작업을 내일, 특정일, Inbox 또는 완료로 처리합니다." : "오늘의 열린 약속을 모두 정리했습니다."}</DialogDescription></DialogHeader>{step === 0 && <div className="grid grid-cols-2 gap-3"><CapacityMetric label="완료" value={completedCount} suffix="개" /><CapacityMetric label="미완료" value={tasks.length} suffix="개" /></div>}{step === 1 && <div className="max-h-80 space-y-2 overflow-y-auto">{tasks.length === 0 ? <p className="rounded-lg bg-muted p-6 text-center text-sm">처리할 미완료 작업이 없습니다.</p> : tasks.map((task) => <div key={task.id} className="rounded-lg border p-3"><p className="text-sm font-medium">{task.title}</p><div className="mt-2 flex flex-wrap gap-1"><Button size="sm" variant="outline" onClick={() => onPatch(task, { plannedOn: tomorrow, status: "active" }, "내일로 연기했습니다.")} disabled={pending}>내일</Button><DatePicker ariaLabel={`${task.title} 마감 연기일`} className="w-36" onValueChange={(date) => date && onPatch(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} /><Button size="sm" variant="outline" onClick={() => onPatch(task, { plannedOn: null, status: "inbox" }, "인박스로 이동했습니다.")} disabled={pending}>Inbox</Button><Button size="sm" onClick={() => onPatch(task, { status: "done" }, "작업을 완료했습니다.")} disabled={pending}>완료</Button></div></div>)}</div>}{step === 2 && <div className="rounded-xl border border-dashed p-10 text-center">{tasks.length === 0 ? <><Check className="mx-auto mb-3 size-9 text-emerald-600" /><p className="font-medium">오늘을 닫을 준비가 됐습니다.</p></> : <><Loader2 className="mx-auto mb-3 size-7 animate-spin text-muted-foreground" /><p className="font-medium">아직 {tasks.length}개 작업을 처리해야 합니다.</p></>}</div>}<DialogFooter className="flex-row justify-between"><Button variant="outline" onClick={() => setStep((current) => Math.max(0, current - 1))} disabled={step === 0}>이전</Button>{step < 2 ? <Button onClick={() => setStep((current) => current + 1)}>다음</Button> : <Button onClick={() => setOpen(false)} disabled={tasks.length > 0}>마감 완료</Button>}</DialogFooter></DialogContent></Dialog>;
+  const routineTasks = tasks.filter((task) => task.seriesId);
+  const manualTasks = tasks.filter((task) => !task.seriesId);
+  return <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) setStep(0); }}><DialogTrigger asChild><Button variant="outline"><MoonStar />하루 마감</Button></DialogTrigger><DialogContent className="sm:max-w-xl"><DialogHeader><DialogTitle>하루 마감 · {step + 1}/3</DialogTitle><DialogDescription>{step === 0 ? "완료한 일과 남은 약속을 확인합니다." : step === 1 ? "일반 작업을 재계획합니다. 미완료 루틴은 다음 날 자동으로 이월됩니다." : "오늘의 일반 작업을 모두 정리했습니다."}</DialogDescription></DialogHeader>{step === 0 && <div className="grid grid-cols-3 gap-3"><CapacityMetric label="완료" value={completedCount} suffix="개" /><CapacityMetric label="직접 정리" value={manualTasks.length} suffix="개" /><CapacityMetric label="자동 이월" value={routineTasks.length} suffix="개" /></div>}{step === 1 && <div className="max-h-80 space-y-2 overflow-y-auto">{routineTasks.length > 0 && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100"><History className="mr-1 inline size-3.5" />루틴 {routineTasks.length}개는 체크 상태를 유지한 채 다음 날 Today로 자동 이월됩니다.</p>}{manualTasks.length === 0 ? <p className="rounded-lg bg-muted p-6 text-center text-sm">직접 처리할 일반 작업이 없습니다.</p> : manualTasks.map((task) => <div key={task.id} className="rounded-lg border p-3"><p className="text-sm font-medium">{task.title}</p><div className="mt-2 flex flex-wrap gap-1"><Button size="sm" variant="outline" onClick={() => onPatch(task, { plannedOn: tomorrow, status: "active" }, "내일로 연기했습니다.")} disabled={pending}>내일</Button><DatePicker ariaLabel={`${task.title} 마감 연기일`} className="w-36" onValueChange={(date) => date && onPatch(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} /><Button size="sm" variant="outline" onClick={() => onPatch(task, { plannedOn: null, status: "inbox" }, "인박스로 이동했습니다.")} disabled={pending}>Inbox</Button><Button size="sm" onClick={() => onPatch(task, { status: "done" }, "작업을 완료했습니다.")} disabled={pending}>완료</Button></div></div>)}</div>}{step === 2 && <div className="rounded-xl border border-dashed p-10 text-center">{manualTasks.length === 0 ? <><Check className="mx-auto mb-3 size-9 text-emerald-600" /><p className="font-medium">오늘을 닫을 준비가 됐습니다.</p>{routineTasks.length > 0 && <p className="mt-1 text-sm text-muted-foreground">미완료 루틴은 내일 자동 이월됩니다.</p>}</> : <><Loader2 className="mx-auto mb-3 size-7 animate-spin text-muted-foreground" /><p className="font-medium">아직 일반 작업 {manualTasks.length}개를 처리해야 합니다.</p></>}</div>}<DialogFooter className="flex-row justify-between"><Button variant="outline" onClick={() => setStep((current) => Math.max(0, current - 1))} disabled={step === 0}>이전</Button>{step < 2 ? <Button onClick={() => setStep((current) => current + 1)}>다음</Button> : <Button onClick={() => setOpen(false)} disabled={manualTasks.length > 0}>마감 완료</Button>}</DialogFooter></DialogContent></Dialog>;
+}
+
+function RoutineChecklist({ items, pending, onToggle, depth = 0 }: { items: TaskDetailChild[]; pending: boolean; onToggle: (child: TaskDetailChild, checked: boolean) => void; depth?: number }) {
+  return <div className="space-y-2">{items.map((child) => <div key={child.id}><label className="flex cursor-pointer items-center gap-2 text-sm" style={depth > 0 ? { paddingLeft: `${Math.min(depth, 6)}rem` } : undefined}><Checkbox checked={child.status === "done"} disabled={pending} aria-label={`${child.title} 루틴 완료 상태`} onCheckedChange={(checked) => onToggle(child, checked === true)} /><span className={child.status === "done" ? "text-muted-foreground line-through" : ""}>{child.title}</span></label>{child.children.length > 0 && <RoutineChecklist items={child.children} pending={pending} onToggle={onToggle} depth={depth + 1} />}</div>)}</div>;
+}
+
+function updateChildStatus(items: TaskDetailChild[], taskId: string, status: "active" | "done"): TaskDetailChild[] {
+  return items.map((item) => item.id === taskId
+    ? { ...item, status, children: status === "done" ? setTreeStatus(item.children, "done") : item.children }
+    : { ...item, children: updateChildStatus(item.children, taskId, status) });
+}
+
+function setTreeStatus(items: TaskDetailChild[], status: "active" | "done"): TaskDetailChild[] {
+  return items.map((item) => ({ ...item, status, children: setTreeStatus(item.children, status) }));
+}
+
+function isRoutineComplete(items: TaskDetailChild[]): boolean {
+  return items.every((item) => item.children.length > 0
+    ? isRoutineComplete(item.children)
+    : item.status === "done");
 }
 
 function CapacityMetric({ label, value, suffix = "분" }: { label: string; value: number; suffix?: string }) {

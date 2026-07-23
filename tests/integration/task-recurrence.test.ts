@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { addDays, format, parseISO } from "date-fns";
 import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -22,8 +23,10 @@ import {
   rolloverRecurringTasks,
   updateRecurringSeries,
 } from "@/modules/tasks/recurrence";
+import { getDateKey } from "@/modules/tasks/domain";
 import {
   createTask,
+  getTaskSeries,
   listTasks,
   updateTask,
 } from "@/modules/tasks/repository";
@@ -120,11 +123,15 @@ describe("rolling recurring routines", () => {
       status: "done",
     });
     const nextRoot = occurrenceRoots.find((task) => task.id !== root.id)!;
+    const expectedPlannedOn = format(
+      addDays(parseISO(getDateKey(new Date(), "Asia/Seoul")), 1),
+      "yyyy-MM-dd",
+    );
     expect(nextRoot).toMatchObject({
       title: "운동",
       status: "active",
-      plannedOn: "2026-07-17",
-      dueOn: "2026-07-19",
+      plannedOn: expectedPlannedOn,
+      dueOn: format(addDays(parseISO(expectedPlannedOn), 2), "yyyy-MM-dd"),
       areaId: area.id,
       projectId: project.id,
       priority: 3,
@@ -146,7 +153,7 @@ describe("rolling recurring routines", () => {
     const nextGrandchild = nextTree.find((task) => task.title === "세트 기록")!;
     expect(nextChild).toMatchObject({
       parentTaskId: nextRoot.id,
-      dueOn: "2026-07-18",
+      dueOn: format(addDays(parseISO(expectedPlannedOn), 1), "yyyy-MM-dd"),
     });
     expect(nextGrandchild.parentTaskId).toBe(nextChild.id);
     const nextRootTags = await getDb()
@@ -159,7 +166,7 @@ describe("rolling recurring routines", () => {
     expect(await openRoots(series.id)).toHaveLength(1);
   });
 
-  it("marks a missed tree skipped and resets to the current due occurrence", async () => {
+  it("carries an unfinished tree forward and schedules the next occurrence after completion", async () => {
     const root = await createTask(userId, {
       title: `놓침-${randomUUID()}`,
       status: "active",
@@ -167,7 +174,14 @@ describe("rolling recurring routines", () => {
       tagIds: [],
     });
     const child = await createTask(userId, {
-      title: "놓친 하위",
+      title: "완료한 하위",
+      status: "active",
+      priority: 0,
+      parentTaskId: root.id,
+      tagIds: [],
+    });
+    const remainingChild = await createTask(userId, {
+      title: "이월할 하위",
       status: "active",
       priority: 0,
       parentTaskId: root.id,
@@ -180,19 +194,50 @@ describe("rolling recurring routines", () => {
       timeZone: "Asia/Seoul",
     }, "Asia/Seoul");
 
+    await getDb()
+      .update(tasks)
+      .set({ status: "done", completedAt: new Date("2026-07-14T03:00:00.000Z") })
+      .where(eq(tasks.id, child.id));
+
     await rolloverRecurringTasks(
       userId,
       new Date("2026-07-16T03:00:00.000Z"),
     );
 
-    const oldTree = await getDb()
+    const carriedTree = await getDb()
       .select()
       .from(tasks)
-      .where(inArray(tasks.id, [root.id, child.id]));
-    expect(oldTree.every((task) => task.status === "skipped")).toBe(true);
+      .where(inArray(tasks.id, [root.id, child.id, remainingChild.id]));
+    expect(carriedTree).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: root.id, plannedOn: "2026-07-16", status: "active" }),
+      expect.objectContaining({ id: child.id, status: "done" }),
+      expect.objectContaining({ id: remainingChild.id, status: "active" }),
+    ]));
     const open = await openRoots(series.id);
     expect(open).toEqual([
-      expect.objectContaining({ plannedOn: "2026-07-16", status: "active" }),
+      expect.objectContaining({ id: root.id, plannedOn: "2026-07-16", status: "active" }),
+    ]);
+    expect((await getTaskSeries(userId, series.id)).nextOccurrenceAt).toEqual(
+      new Date("2026-07-17T00:00:00.000Z"),
+    );
+
+    await getDb()
+      .update(tasks)
+      .set({ status: "done", completedAt: new Date("2026-07-16T03:00:00.000Z") })
+      .where(
+        and(
+          eq(tasks.seriesId, series.id),
+          eq(tasks.seriesOccurrenceAt, open[0].seriesOccurrenceAt!),
+        ),
+      );
+    await advanceRecurringSeries(
+      userId,
+      series.id,
+      open[0].seriesOccurrenceAt!,
+      new Date("2026-07-16T03:00:00.000Z"),
+    );
+    expect(await openRoots(series.id)).toEqual([
+      expect.objectContaining({ plannedOn: "2026-07-17", status: "active" }),
     ]);
   });
 

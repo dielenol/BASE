@@ -344,11 +344,10 @@ export async function updateRecurringSeries(
     const nextOccurrenceAt = !active
       ? null
       : remainingRoot?.seriesOccurrenceAt
-        ? getNextSeriesOccurrence({
-            rrule,
-            startsAt,
-            after: remainingRoot.seriesOccurrenceAt,
-          })
+        ? getNextOccurrenceAfterOpenRoot(
+            { rrule, startsAt, timeZone: finalTimeZone },
+            remainingRoot,
+          )
         : getNextSeriesOccurrence({
             rrule,
             startsAt,
@@ -413,27 +412,20 @@ export async function advanceRecurringSeries(
 
     const openRoots = await listOpenSeriesRoots(tx, userId, seriesId);
     if (openRoots.length > 0) {
-      const occurrence = openRoots[0].seriesOccurrenceAt;
       return {
         created: 0,
-        nextOccurrenceAt: occurrence
-          ? getNextSeriesOccurrence({
-              rrule: series.rrule,
-              startsAt: series.startsAt,
-              after: occurrence,
-            })
+        nextOccurrenceAt: openRoots[0].seriesOccurrenceAt
+          ? getNextOccurrenceAfterOpenRoot(series, openRoots[0])
           : null,
       };
     }
 
-    const todayStart = startOfZonedDay(
-      getDateKey(now, series.timeZone),
-      series.timeZone,
-    );
+    const today = getDateKey(now, series.timeZone);
+    const todayStart = startOfZonedDay(today, series.timeZone);
     const after =
       completedOccurrenceAt >= todayStart
         ? completedOccurrenceAt
-        : subMilliseconds(todayStart, 1);
+        : endOfZonedDay(today, series.timeZone);
     const occurrence = getNextSeriesOccurrence({
       rrule: series.rrule,
       startsAt: series.startsAt,
@@ -555,26 +547,29 @@ export async function rolloverRecurringTasks(
           .where(eq(taskSeries.id, series.id));
         return { created: 0, skipped, deleted, detached };
       }
-      if (
-        keep?.seriesOccurrenceAt &&
-        getDateKey(keep.seriesOccurrenceAt, series.timeZone) < today
-      ) {
-        skipped += await skipOccurrence(
+      const keepOccurrenceOn = keep?.seriesOccurrenceAt
+        ? getDateKey(keep.seriesOccurrenceAt, series.timeZone)
+        : null;
+      const carriedOver = Boolean(keepOccurrenceOn && keepOccurrenceOn < today);
+      if (keep?.seriesOccurrenceAt && carriedOver) {
+        await carryOccurrence(
           tx,
           userId,
           series.id,
           keep.seriesOccurrenceAt,
+          today,
           now,
         );
-        roots = [];
       }
 
       if (roots[0]?.seriesOccurrenceAt) {
-        const nextOccurrenceAt = getNextSeriesOccurrence({
-          rrule: series.rrule,
-          startsAt: series.startsAt,
-          after: roots[0].seriesOccurrenceAt,
-        });
+        const currentRoot = carriedOver
+          ? { ...roots[0], plannedOn: today }
+          : roots[0];
+        const nextOccurrenceAt = getNextOccurrenceAfterOpenRoot(
+          series,
+          currentRoot,
+        );
         await tx
           .update(taskSeries)
           .set({ nextOccurrenceAt, generatedThrough: null, updatedAt: now })
@@ -628,6 +623,27 @@ export async function rolloverRecurringTasks(
 }
 
 export const generateRecurringTasks = rolloverRecurringTasks;
+
+function getNextOccurrenceAfterOpenRoot(
+  series: Pick<SeriesRow, "rrule" | "startsAt" | "timeZone">,
+  root: { plannedOn: string | null; seriesOccurrenceAt: Date | null },
+) {
+  if (!root.seriesOccurrenceAt) return null;
+  const occurrenceOn = getDateKey(root.seriesOccurrenceAt, series.timeZone);
+  const after = root.plannedOn && root.plannedOn > occurrenceOn
+    ? endOfZonedDay(root.plannedOn, series.timeZone)
+    : root.seriesOccurrenceAt;
+  return getNextSeriesOccurrence({
+    rrule: series.rrule,
+    startsAt: series.startsAt,
+    after,
+  });
+}
+
+function endOfZonedDay(dateKey: string, timeZone: string) {
+  const nextDateKey = format(addDays(parseISO(dateKey), 1), "yyyy-MM-dd");
+  return subMilliseconds(startOfZonedDay(nextDateKey, timeZone), 1);
+}
 
 function resolveSeriesStartsAt(input: {
   frequency: "daily" | "weekly" | "monthly";
@@ -1228,6 +1244,29 @@ async function skipOccurrence(
     )
     .returning({ id: tasks.id });
   return rows.length > 0 ? 1 : 0;
+}
+
+async function carryOccurrence(
+  tx: Transaction,
+  userId: string,
+  seriesId: string,
+  occurrence: Date,
+  plannedOn: string,
+  now: Date,
+) {
+  await tx
+    .update(tasks)
+    .set({ plannedOn, updatedAt: now })
+    .where(
+      and(
+        eq(tasks.userId, userId),
+        eq(tasks.seriesId, seriesId),
+        eq(tasks.seriesOccurrenceAt, occurrence),
+        isNull(tasks.parentTaskId),
+        isNull(tasks.deletedAt),
+        notInArray(tasks.status, closedStatuses),
+      ),
+    );
 }
 
 async function detachOccurrence(

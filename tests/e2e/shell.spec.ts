@@ -268,6 +268,9 @@ test("rolls a nested daily routine one occurrence at a time", async ({ page }, t
     },
   });
   expect(grandchildResponse.status()).toBe(201);
+  const { task: grandchild } = await grandchildResponse.json() as {
+    task: { id: string };
+  };
 
   try {
     await page.goto(`/tasks?view=all&q=${encodeURIComponent(prefix)}&sort=title`);
@@ -300,14 +303,15 @@ test("rolls a nested daily routine one occurrence at a time", async ({ page }, t
 
     await page.goto("/today");
     await expect(page.getByText(rootTitle, { exact: true })).toBeVisible();
-    await expect(page.getByText(childTitle, { exact: true })).toHaveCount(0);
+    await expect(page.getByText(childTitle, { exact: true })).toBeVisible();
+    await expect(page.getByText(grandchildTitle, { exact: true })).toBeVisible();
     const completionResponse = page.waitForResponse((response) =>
       response.request().method() === "PATCH"
-      && response.url().includes(`/api/v1/tasks/${root.id}`),
+      && response.url().includes(`/api/v1/tasks/${grandchild.id}`),
     );
-    await page.getByRole("button", { name: `${rootTitle} 완료 처리` }).click();
+    await page.getByRole("checkbox", { name: `${grandchildTitle} 루틴 완료 상태` }).click();
     expect((await completionResponse).ok()).toBe(true);
-    await expect(page.getByText("작업을 완료했습니다.")).toBeVisible();
+    await expect(page.getByText("루틴 항목을 완료했습니다.")).toBeVisible();
 
     await page.goto(`/tasks?view=upcoming&q=${encodeURIComponent(prefix)}`);
     await expect(page.getByText(rootTitle, { exact: true })).toHaveCount(1);

@@ -43,7 +43,7 @@ export const updateTaskSchema = taskObject.partial().extend({
 });
 
 export const taskListQuerySchema = z.object({
-  view: z.enum(["inbox", "today", "upcoming", "waiting", "someday", "trash", "all"]).default("all"),
+  view: z.enum(["inbox", "today", "upcoming", "waiting", "someday", "routines", "trash", "all"]).default("all"),
   projectId: z.string().uuid().optional(),
   query: z.string().trim().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),

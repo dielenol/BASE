@@ -109,6 +109,26 @@ export function formatRecurrenceSchedule(rrule: string, startsOn: string) {
   return `${interval}주마다 ${dayLabels}`;
 }
 
+export function getCarryoverDays(input: {
+  seriesOccurrenceAt: Date | string | null;
+  plannedOn: string | null;
+  timeZone: string;
+}) {
+  if (!input.seriesOccurrenceAt || !input.plannedOn) return 0;
+  const occurrenceOn = dateKeyInTimeZone(
+    new Date(input.seriesOccurrenceAt),
+    input.timeZone,
+  );
+  const occurrenceDay = Date.UTC(...dateKeyParts(occurrenceOn));
+  const plannedDay = Date.UTC(...dateKeyParts(input.plannedOn));
+  return Math.max(0, Math.round((plannedDay - occurrenceDay) / 86_400_000));
+}
+
+function dateKeyParts(dateKey: string): [number, number, number] {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  return [year, month - 1, day];
+}
+
 function dateKeyInTimeZone(value: Date, timeZone: string) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone,

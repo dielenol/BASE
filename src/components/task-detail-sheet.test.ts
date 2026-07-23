@@ -36,6 +36,8 @@ const task: TaskSummary = {
   areaName: null,
   parentTaskId: null,
   seriesId: "series-1",
+  seriesOccurrenceAt: "2026-07-20T00:00:00.000Z",
+  carryoverDays: 0,
   position: 0,
   completedAt: null,
   deletedAt: null,
@@ -85,6 +87,7 @@ describe("TaskDetailSheet recurrence editor", () => {
       expect(screen.getByText("반복 중", { exact: true })).toBeInTheDocument();
     });
     expect(screen.getByText("격주 월·수", { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "격주" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByLabelText("반복 간격")).toHaveValue(2);
     expect(screen.getByRole("button", { name: "월" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "수" })).toHaveAttribute("aria-pressed", "true");

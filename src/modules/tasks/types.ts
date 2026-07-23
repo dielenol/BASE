@@ -17,6 +17,8 @@ export type TaskSummary = {
   areaName: string | null;
   parentTaskId: string | null;
   seriesId: string | null;
+  seriesOccurrenceAt: Date | string | null;
+  carryoverDays: number;
   position: number;
   completedAt: Date | string | null;
   deletedAt: Date | string | null;
@@ -40,6 +42,10 @@ export type TaskDetail = TaskSummary & {
 };
 
 export type TaskDetailChild = TaskSummary & {
+  children: TaskDetailChild[];
+};
+
+export type TodayTaskSummary = TaskSummary & {
   children: TaskDetailChild[];
 };
 

@@ -21,6 +21,7 @@ const views = [
   ["upcoming", "예정"],
   ["waiting", "대기"],
   ["someday", "언젠가"],
+  ["routines", "루틴"],
   ["trash", "휴지통"],
 ] as const;
 
@@ -43,6 +44,8 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
         title="할 일"
         description={view === "today"
           ? "계획일이 오늘이거나 마감일이 오늘까지 지난 미완료 작업을 봅니다."
+          : view === "routines"
+            ? "반복 주기와 체크리스트 원본을 관리하고 다음 실행일을 확인합니다."
           : "계획일, 마감일, 상태를 분리해 지금 할 수 있는 다음 행동을 선명하게 봅니다."}
         guide={pageGuides.tasks}
       />
@@ -53,6 +56,12 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
         <p className="mb-4 flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs leading-5 text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" />
           <span><strong className="font-medium text-foreground">오늘 표시 기준</strong> · 계획일이 오늘이거나 마감일이 오늘까지 지난 미완료 작업입니다. 반복 작업은 현재 열린 회차의 계획일이 오늘이면 함께 표시됩니다.</span>
+        </p>
+      )}
+      {view === "routines" && (
+        <p className="mb-4 flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs leading-5 text-muted-foreground">
+          <Info className="mt-0.5 size-3.5 shrink-0" />
+          <span><strong className="font-medium text-foreground">루틴 등록</strong> · 인박스에서 작업을 만든 뒤 상세의 반복 설정을 사용하세요. 열린 회차를 수정하고 ‘향후 반복에도 적용’을 누르면 다음 회차 체크리스트에도 반영됩니다.</span>
         </p>
       )}
       <form className="mb-4 grid gap-2 md:grid-cols-[minmax(180px,1fr)_180px_140px_140px_auto]">

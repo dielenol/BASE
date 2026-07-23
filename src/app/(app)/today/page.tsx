@@ -36,7 +36,7 @@ import {
 } from "@/modules/ledger/domain";
 import { readAvailableItems, readLedgerState } from "@/modules/ledger/repository";
 import { getDateKey } from "@/modules/tasks/domain";
-import { listTasks } from "@/modules/tasks/repository";
+import { listTaskChildren, listTasks } from "@/modules/tasks/repository";
 
 export const metadata: Metadata = { title: "Today" };
 
@@ -126,8 +126,18 @@ async function loadTodayTasks(userId: string) {
     listTasks(userId, { view: "today", limit: 100 }),
     listTasks(userId, { view: "inbox", limit: 5 }),
   ]);
+  const childrenByTaskId = await listTaskChildren(
+    userId,
+    todayTasks.filter((task) => task.seriesId).map((task) => task.id),
+  );
 
-  return { todayTasks, inboxTasks };
+  return {
+    todayTasks: todayTasks.map((task) => ({
+      ...task,
+      children: childrenByTaskId[task.id] ?? [],
+    })),
+    inboxTasks,
+  };
 }
 
 async function loadTodayLedger(userId: string, todayKey: string, futureKey: string) {

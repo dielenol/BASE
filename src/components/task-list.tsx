@@ -5,6 +5,7 @@ import {
   Check,
   CircleDashed,
   Folder,
+  History,
   Loader2,
   PanelRightOpen,
   Repeat2,
@@ -276,6 +277,11 @@ function TaskRow({
           {task.seriesId && (
             <Badge variant="outline" className="h-5 gap-1 px-1.5 text-[10px]" title="반복 작업">
               <Repeat2 className="size-3" />반복
+            </Badge>
+          )}
+          {task.carryoverDays > 0 && (
+            <Badge className="h-5 gap-1 bg-amber-100 px-1.5 text-[10px] text-amber-800 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200" title="이월된 반복 작업">
+              <History className="size-3" />{task.carryoverDays}일 이월
             </Badge>
           )}
           {task.plannedOn && <span className="inline-flex items-center gap-1"><CalendarClock className="size-3" />{task.plannedOn}</span>}

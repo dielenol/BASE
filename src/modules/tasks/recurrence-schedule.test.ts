@@ -8,6 +8,7 @@ import {
   buildSeriesRrule,
   endsOnFromRrule,
   formatRecurrenceSchedule,
+  getCarryoverDays,
   intervalFromRrule,
   weekdaysFromRrule,
 } from "@/modules/tasks/recurrence-schedule";
@@ -73,5 +74,18 @@ describe("recurrence schedule", () => {
 
     expect(rrule).toContain("FREQ=MONTHLY;INTERVAL=2;UNTIL=");
     expect(endsOnFromRrule(rrule, "Asia/Seoul")).toBe("2026-12-31");
+  });
+
+  it("counts carried days from the original occurrence in the series time zone", () => {
+    expect(getCarryoverDays({
+      seriesOccurrenceAt: "2026-07-20T00:00:00.000Z",
+      plannedOn: "2026-07-22",
+      timeZone: "Asia/Seoul",
+    })).toBe(2);
+    expect(getCarryoverDays({
+      seriesOccurrenceAt: null,
+      plannedOn: "2026-07-22",
+      timeZone: "Asia/Seoul",
+    })).toBe(0);
   });
 });

@@ -18,6 +18,7 @@ import {
   advanceRecurringSeries,
   rolloverRecurringTasks,
 } from "@/modules/tasks/recurrence";
+import { getCarryoverDays } from "@/modules/tasks/recurrence-schedule";
 import type {
   CreateTaskInput,
   UpdateProjectInput,
@@ -50,6 +51,7 @@ const taskSummaryColumns = {
   areaName: areas.name,
   parentTaskId: tasks.parentTaskId,
   seriesId: tasks.seriesId,
+  seriesOccurrenceAt: tasks.seriesOccurrenceAt,
   position: tasks.position,
   completedAt: tasks.completedAt,
   deletedAt: tasks.deletedAt,
@@ -66,7 +68,7 @@ export class TaskNotFoundError extends PublicHttpError {
 export async function listTasks(
   userId: string,
   input: {
-    view: "inbox" | "today" | "upcoming" | "waiting" | "someday" | "trash" | "all";
+    view: "inbox" | "today" | "upcoming" | "waiting" | "someday" | "routines" | "trash" | "all";
     projectId?: string;
     query?: string;
     limit: number;
@@ -88,6 +90,15 @@ export async function listTasks(
   if (input.view === "inbox") conditions.push(eq(tasks.status, "inbox"));
   if (input.view === "waiting") conditions.push(eq(tasks.status, "waiting"));
   if (input.view === "someday") conditions.push(eq(tasks.status, "someday"));
+  if (input.view === "routines") {
+    conditions.push(
+      and(
+        isNotNull(tasks.seriesId),
+        isNull(tasks.parentTaskId),
+        notInArray(tasks.status, ["done", "canceled", "skipped"]),
+      )!,
+    );
+  }
   if (input.view === "today") {
     conditions.push(
       and(
@@ -120,7 +131,7 @@ export async function listTasks(
     conditions.push(or(ilike(tasks.title, `%${input.query}%`), ilike(tasks.notes, `%${input.query}%`))!);
   }
 
-  return getDb()
+  const rows = await getDb()
     .select(taskSummaryColumns)
     .from(tasks)
     .leftJoin(projects, eq(tasks.projectId, projects.id))
@@ -128,6 +139,7 @@ export async function listTasks(
     .where(and(...conditions))
     .orderBy(desc(tasks.priority), asc(tasks.plannedOn), asc(tasks.dueOn), desc(tasks.createdAt))
     .limit(input.limit);
+  return rows.map((task) => withCarryover(task, timeZone));
 }
 
 export async function getReviewTaskCounts(userId: string) {
@@ -148,6 +160,7 @@ export async function getReviewTaskCounts(userId: string) {
 
 export async function getTaskDetail(userId: string, taskId: string) {
   await rolloverRecurringTasks(userId);
+  const timeZone = await getUserTimeZone(userId);
   const [task] = await getDb()
     .select(taskSummaryColumns)
     .from(tasks)
@@ -157,6 +170,7 @@ export async function getTaskDetail(userId: string, taskId: string) {
     .limit(1);
 
   if (!task) throw new TaskNotFoundError();
+  const summary = withCarryover(task, timeZone);
 
   const [tagRows, taskRows, parentRows, seriesRows] = await Promise.all([
     getDb()
@@ -172,29 +186,54 @@ export async function getTaskDetail(userId: string, taskId: string) {
       .leftJoin(areas, eq(tasks.areaId, areas.id))
       .where(and(eq(tasks.userId, userId), isNull(tasks.deletedAt)))
       .orderBy(asc(tasks.position), asc(tasks.createdAt)),
-    task.parentTaskId
+    summary.parentTaskId
       ? getDb()
           .select({ id: tasks.id, title: tasks.title })
           .from(tasks)
-          .where(and(eq(tasks.userId, userId), eq(tasks.id, task.parentTaskId)))
+          .where(and(eq(tasks.userId, userId), eq(tasks.id, summary.parentTaskId)))
           .limit(1)
       : Promise.resolve([]),
-    task.seriesId
+    summary.seriesId
       ? getDb()
           .select()
           .from(taskSeries)
-          .where(and(eq(taskSeries.userId, userId), eq(taskSeries.id, task.seriesId)))
+          .where(and(eq(taskSeries.userId, userId), eq(taskSeries.id, summary.seriesId)))
           .limit(1)
       : Promise.resolve([]),
   ]);
 
   return {
-    ...task,
+    ...summary,
     tags: tagRows,
-    children: buildTaskChildren(taskId, taskRows),
+    children: buildTaskChildren(
+      taskId,
+      taskRows.map((child) => withCarryover(child, timeZone)),
+    ),
     parent: parentRows[0] ?? null,
     series: seriesRows[0] ?? null,
   };
+}
+
+export async function listTaskChildren(
+  userId: string,
+  rootTaskIds: string[],
+) {
+  if (rootTaskIds.length === 0) return {} as Record<string, TaskDetailChild[]>;
+  const timeZone = await getUserTimeZone(userId);
+  const rows = await getDb()
+    .select(taskSummaryColumns)
+    .from(tasks)
+    .leftJoin(projects, eq(tasks.projectId, projects.id))
+    .leftJoin(areas, eq(tasks.areaId, areas.id))
+    .where(and(eq(tasks.userId, userId), isNull(tasks.deletedAt)))
+    .orderBy(asc(tasks.position), asc(tasks.createdAt));
+  const summaries = rows.map((task) => withCarryover(task, timeZone));
+  return Object.fromEntries(
+    rootTaskIds.map((rootTaskId) => [
+      rootTaskId,
+      buildTaskChildren(rootTaskId, summaries),
+    ]),
+  );
 }
 
 export async function createTask(userId: string, input: CreateTaskInput) {
@@ -834,6 +873,20 @@ function buildTaskChildren(
       ...task,
       children: buildTaskChildren(task.id, rows),
     }));
+}
+
+function withCarryover<T extends { seriesOccurrenceAt: Date | null; plannedOn: string | null }>(
+  task: T,
+  timeZone: string,
+) {
+  return {
+    ...task,
+    carryoverDays: getCarryoverDays({
+      seriesOccurrenceAt: task.seriesOccurrenceAt,
+      plannedOn: task.plannedOn,
+      timeZone,
+    }),
+  };
 }
 
 async function collectDescendantIds(
