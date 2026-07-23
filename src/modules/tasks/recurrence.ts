@@ -451,6 +451,80 @@ export async function advanceRecurringSeries(
   });
 }
 
+export async function prepareRecurringOccurrenceReopen(
+  tx: Transaction,
+  userId: string,
+  taskId: string,
+  seriesId: string,
+  occurrence: {
+    plannedOn: string | null;
+    seriesOccurrenceAt: Date;
+  },
+  now = new Date(),
+) {
+  await lockSeries(tx, seriesId);
+  const [series] = await tx
+    .select()
+    .from(taskSeries)
+    .where(
+      and(
+        eq(taskSeries.id, seriesId),
+        eq(taskSeries.userId, userId),
+      ),
+    )
+    .limit(1);
+  if (!series) throw seriesNotFound();
+
+  const openRoots = await listOpenSeriesRoots(tx, userId, seriesId);
+  const today = getDateKey(now, series.timeZone);
+  for (const root of openRoots) {
+    if (root.id === taskId || !root.seriesOccurrenceAt) continue;
+    const plannedOn =
+      root.plannedOn ??
+      getDateKey(root.seriesOccurrenceAt, series.timeZone);
+    if (
+      plannedOn <= today ||
+      await occurrenceHasTimeBlock(
+        tx,
+        userId,
+        seriesId,
+        root.seriesOccurrenceAt,
+      )
+    ) {
+      await detachOccurrence(
+        tx,
+        userId,
+        seriesId,
+        root.seriesOccurrenceAt,
+        now,
+      );
+    } else {
+      await tx
+        .delete(tasks)
+        .where(
+          and(
+            eq(tasks.id, root.id),
+            eq(tasks.userId, userId),
+            eq(tasks.seriesId, seriesId),
+          ),
+        );
+    }
+  }
+
+  const nextOccurrenceAt = series.isActive
+    ? getNextOccurrenceAfterOpenRoot(series, occurrence)
+    : null;
+  await tx
+    .update(taskSeries)
+    .set({ nextOccurrenceAt, generatedThrough: null, updatedAt: now })
+    .where(
+      and(
+        eq(taskSeries.id, seriesId),
+        eq(taskSeries.userId, userId),
+      ),
+    );
+}
+
 export async function rolloverRecurringTasks(
   userId: string,
   now = new Date(),
@@ -1274,13 +1348,14 @@ async function detachOccurrence(
   userId: string,
   seriesId: string,
   occurrence: Date,
+  now = new Date(),
 ) {
   await tx
     .update(tasks)
     .set({
       seriesId: null,
       seriesOccurrenceAt: null,
-      updatedAt: new Date(),
+      updatedAt: now,
     })
     .where(
       and(

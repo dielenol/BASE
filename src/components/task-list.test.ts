@@ -113,6 +113,56 @@ describe("TaskList row actions", () => {
     });
   });
 
+  it("sorts completed history by completion time and reopens an item", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const older = {
+      ...task,
+      id: "completed-older",
+      title: "먼저 완료한 일",
+      status: "done" as const,
+      completedAt: "2026-07-21T01:00:00.000Z",
+    };
+    const newer = {
+      ...task,
+      id: "completed-newer",
+      title: "나중에 완료한 일",
+      status: "done" as const,
+      seriesId: "series-1",
+      completedAt: "2026-07-22T01:00:00.000Z",
+    };
+    render(createElement(TaskList, {
+      tasks: [older, newer],
+      sortBy: "completed",
+      timeZone: "Asia/Seoul",
+    }));
+
+    expect(
+      screen.getAllByRole("button", { name: /상세 화면 열기/ })
+        .map((element) => element.getAttribute("aria-label")),
+    ).toEqual([
+      `${newer.title} 상세 화면 열기`,
+      `${older.title} 상세 화면 열기`,
+    ]);
+
+    fireEvent.click(screen.getByRole("button", {
+      name: `${newer.title} 완료 취소`,
+    }));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/tasks/${newer.id}`,
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({ status: "active" }),
+      }),
+    );
+    await waitFor(() => {
+      expect(toast.success)
+        .toHaveBeenCalledWith("작업을 진행 상태로 되돌렸습니다.");
+      expect(refresh).toHaveBeenCalledOnce();
+    });
+  });
+
   it("marks recurring tasks in the row metadata", () => {
     render(createElement(TaskList, {
       tasks: [{ ...task, seriesId: "series-1", carryoverDays: 2 }],

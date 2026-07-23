@@ -119,7 +119,9 @@ describe("TodayPlanner routines", () => {
       .toBeInTheDocument();
   });
 
-  it("shows completed tasks supplied by the Today server query", () => {
+  it("shows and reopens completed tasks supplied by the Today server query", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ task: {} }));
+    vi.stubGlobal("fetch", fetchMock);
     render(createElement(TodayPlanner, {
       tasks: [],
       completedTasks: [{
@@ -143,5 +145,25 @@ describe("TodayPlanner routines", () => {
       .toBeInTheDocument();
     expect(within(completedHistory as HTMLElement).getByText("운동 루틴"))
       .toBeInTheDocument();
+
+    fireEvent.click(
+      within(completedHistory as HTMLElement).getByLabelText(
+        "운동 루틴 완료 취소",
+      ),
+    );
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/tasks/routine-root",
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({ status: "active" }),
+      }),
+    );
+    await waitFor(() => {
+      expect(document.querySelector("[data-today-completed]")).toBeNull();
+      expect(toast.success)
+        .toHaveBeenCalledWith("작업을 진행 상태로 되돌렸습니다.");
+      expect(refresh).toHaveBeenCalledOnce();
+    });
   });
 });

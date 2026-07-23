@@ -1,4 +1,4 @@
-import { CheckCircle2, Folder, Info, ListTodo, Repeat2, Search } from "lucide-react";
+import { CheckCircle2, Info, ListTodo, Search } from "lucide-react";
 import type { Metadata } from "next";
 
 import { EmptyState } from "@/components/empty-state";
@@ -6,14 +6,12 @@ import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { PageHeader } from "@/components/page-header";
 import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { TaskList } from "@/components/task-list";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { pageGuides } from "@/content/page-guides";
 import { requirePageUser } from "@/modules/auth/page";
 import { listProjects, listTasks } from "@/modules/tasks/repository";
-import type { TaskSummary } from "@/modules/tasks/types";
 
 export const metadata: Metadata = { title: "할 일" };
 
@@ -72,7 +70,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
       {view === "completed" && (
         <p className="mb-4 flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs leading-5 text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" />
-          <span><strong className="font-medium text-foreground">완료 기록</strong> · 반복 작업은 완료한 회차별로 보존됩니다. 기록에서 현재 루틴 상태가 바뀌지 않도록 이 화면은 읽기 전용입니다.</span>
+          <span><strong className="font-medium text-foreground">완료 기록</strong> · 완료 취소로 작업을 진행 상태로 되돌릴 수 있습니다. 반복 작업은 다음 회차와 중복되지 않도록 함께 정리됩니다.</span>
         </p>
       )}
       <form className={`mb-4 grid gap-2 ${view === "completed" ? "md:grid-cols-[minmax(180px,1fr)_180px_auto]" : "md:grid-cols-[minmax(180px,1fr)_180px_140px_140px_auto]"}`}>
@@ -91,7 +89,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
         <CardContent className="px-5">
           {taskRows.length > 0
             ? view === "completed"
-              ? <CompletedTaskHistory tasks={taskRows} timeZone={user.timeZone} />
+              ? <TaskList tasks={taskRows} sortBy="completed" timeZone={user.timeZone} />
               : <TaskList tasks={taskRows} projects={projectRows} selectable groupBy={group} sortBy={sort} />
             : <EmptyState
                 icon={view === "completed" ? CheckCircle2 : ListTodo}
@@ -101,41 +99,5 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
         </CardContent>
       </Card>
     </>
-  );
-}
-
-function CompletedTaskHistory({
-  tasks,
-  timeZone,
-}: {
-  tasks: TaskSummary[];
-  timeZone: string;
-}) {
-  const formatter = new Intl.DateTimeFormat("ko-KR", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone,
-  });
-
-  return (
-    <div className="divide-y">
-      {tasks.map((task) => (
-        <div key={task.id} className="flex items-start gap-3 py-3">
-          <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600" />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <p className="text-sm font-medium">{task.title}</p>
-              {task.seriesId && <Badge variant="outline" className="h-5 gap-1 px-1.5 text-[10px]"><Repeat2 className="size-3" />반복 회차</Badge>}
-            </div>
-            {task.notes && <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">{task.notes}</p>}
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-              <span>{task.completedAt ? `완료 ${formatter.format(new Date(task.completedAt))}` : "완료 시각 없음"}</span>
-              {task.projectName && <span className="inline-flex items-center gap-1"><Folder className="size-3" style={{ color: task.projectColor ?? undefined }} />{task.projectName}</span>}
-              {task.plannedOn && <span>계획일 {task.plannedOn}</span>}
-            </div>
-          </div>
-        </div>
-      ))}
-    </div>
   );
 }

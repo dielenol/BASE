@@ -110,6 +110,25 @@ export function TodayPlanner({
     });
   }
 
+  function reopenTask(task: TaskSummary) {
+    startTransition(async () => {
+      const response = await fetch(`/api/v1/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ status: "active" }),
+      });
+      if (!response.ok) {
+        toast.error("완료를 취소하지 못했습니다.");
+        return;
+      }
+      setCompletedTasks((current) =>
+        current.filter((item) => item.id !== task.id),
+      );
+      toast.success("작업을 진행 상태로 되돌렸습니다.");
+      router.refresh();
+    });
+  }
+
   function patchRoutineItem(
     task: TodayTaskSummary,
     child: TaskDetailChild,
@@ -246,6 +265,15 @@ export function TodayPlanner({
                         {task.projectName ? ` · ${task.projectName}` : ""}
                       </p>
                     </div>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      aria-label={`${task.title} 완료 취소`}
+                      onClick={() => reopenTask(task)}
+                      disabled={pending}
+                    >
+                      <RotateCcw />완료 취소
+                    </Button>
                   </div>
                 ))}
               </div>

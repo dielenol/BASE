@@ -46,7 +46,8 @@ type TaskListProps = {
   selectable?: boolean;
   projects?: ProjectSummary[];
   groupBy?: "none" | "project" | "status" | "planned";
-  sortBy?: "priority" | "planned" | "due" | "created" | "title";
+  sortBy?: "priority" | "planned" | "due" | "created" | "title" | "completed";
+  timeZone?: string;
 };
 
 export function TaskList({
@@ -56,6 +57,7 @@ export function TaskList({
   projects = [],
   groupBy = "none",
   sortBy = "priority",
+  timeZone,
 }: TaskListProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkStatus, setBulkStatus] = useState<TaskStatus | "keep">("keep");
@@ -152,6 +154,7 @@ export function TaskList({
                 compact={compact}
                 selectable={selectable}
                 selected={selectedIds.includes(task.id)}
+                timeZone={timeZone}
                 onSelectedChange={(checked) =>
                   setSelectedIds((current) =>
                     checked
@@ -186,6 +189,7 @@ function TaskRow({
   compact,
   selectable,
   selected,
+  timeZone,
   onSelectedChange,
   onOpenDetail,
 }: {
@@ -194,6 +198,7 @@ function TaskRow({
   compact: boolean;
   selectable: boolean;
   selected: boolean;
+  timeZone?: string;
   onSelectedChange: (checked: boolean) => void;
   onOpenDetail: () => void;
 }) {
@@ -296,6 +301,7 @@ function TaskRow({
           {task.plannedOn && <span className="inline-flex items-center gap-1"><CalendarClock className="size-3" />{task.plannedOn}</span>}
           {task.dueOn && <Badge variant="outline" className="h-5 px-1.5 text-[10px]">마감 {task.dueOn}</Badge>}
           {task.durationMinutes && <span>{task.durationMinutes}분</span>}
+          {done && task.completedAt && <span>{formatCompletedAt(task.completedAt, timeZone)}</span>}
           {task.status === "waiting" && <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300"><CircleDashed className="size-3" />{task.waitingFor}</span>}
         </div>
       </div>
@@ -326,6 +332,7 @@ function sortTasks(tasks: TaskSummary[], sortBy: NonNullable<TaskListProps["sort
     if (sortBy === "planned") return compareNullable(left.plannedOn, right.plannedOn);
     if (sortBy === "due") return compareNullable(left.dueOn, right.dueOn);
     if (sortBy === "created") return String(right.createdAt).localeCompare(String(left.createdAt));
+    if (sortBy === "completed") return compareDateDescending(left.completedAt, right.completedAt);
     return right.priority - left.priority || compareNullable(left.plannedOn, right.plannedOn);
   });
 }
@@ -403,4 +410,22 @@ function compareNullable(left: string | null, right: string | null) {
   if (!left) return 1;
   if (!right) return -1;
   return left.localeCompare(right);
+}
+
+function compareDateDescending(
+  left: Date | string | null,
+  right: Date | string | null,
+) {
+  if (left === right) return 0;
+  if (!left) return 1;
+  if (!right) return -1;
+  return new Date(right).getTime() - new Date(left).getTime();
+}
+
+function formatCompletedAt(value: Date | string, timeZone?: string) {
+  return `완료 ${new Intl.DateTimeFormat("ko-KR", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    ...(timeZone ? { timeZone } : {}),
+  }).format(new Date(value))}`;
 }

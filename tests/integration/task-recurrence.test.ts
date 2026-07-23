@@ -166,6 +166,148 @@ describe("rolling recurring routines", () => {
     expect(await openRoots(series.id)).toHaveLength(1);
   });
 
+  it("reopens a completed occurrence and removes the generated next tree", async () => {
+    const today = getDateKey(new Date(), "Asia/Seoul");
+    const root = await createTask(userId, {
+      title: `완료취소-${randomUUID()}`,
+      status: "active",
+      priority: 0,
+      plannedOn: today,
+      tagIds: [],
+    });
+    await createTask(userId, {
+      title: "완료취소 하위",
+      status: "active",
+      priority: 0,
+      parentTaskId: root.id,
+      tagIds: [],
+    });
+    const { series } = await createRecurringSeries(userId, {
+      sourceTaskId: root.id,
+      frequency: "daily",
+      startsOn: today,
+      timeZone: "Asia/Seoul",
+    }, "Asia/Seoul");
+
+    await updateTask(userId, root.id, { status: "done" });
+    const [generatedNext] = await openRoots(series.id);
+    expect(generatedNext.id).not.toBe(root.id);
+    const generatedTree = await getDb()
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.seriesId, series.id),
+          eq(tasks.seriesOccurrenceAt, generatedNext.seriesOccurrenceAt!),
+        ),
+      );
+
+    await updateTask(userId, root.id, { status: "active" });
+
+    expect(await openRoots(series.id)).toEqual([
+      expect.objectContaining({
+        id: root.id,
+        status: "active",
+        completedAt: null,
+      }),
+    ]);
+    expect(
+      await getDb()
+        .select({ id: tasks.id })
+        .from(tasks)
+        .where(inArray(tasks.id, generatedTree.map((task) => task.id))),
+    ).toHaveLength(0);
+  });
+
+  it("preserves a time-blocked next occurrence as an independent task when reopening", async () => {
+    const today = getDateKey(new Date(), "Asia/Seoul");
+    const root = await createTask(userId, {
+      title: `시간블록완료취소-${randomUUID()}`,
+      status: "active",
+      priority: 0,
+      plannedOn: today,
+      tagIds: [],
+    });
+    const { series } = await createRecurringSeries(userId, {
+      sourceTaskId: root.id,
+      frequency: "daily",
+      startsOn: today,
+      timeZone: "Asia/Seoul",
+    }, "Asia/Seoul");
+
+    await updateTask(userId, root.id, { status: "done" });
+    const [generatedNext] = await openRoots(series.id);
+    const startsAt = generatedNext.seriesOccurrenceAt!;
+    await getDb().insert(timeBlocks).values({
+      userId,
+      taskId: generatedNext.id,
+      startsAt,
+      endsAt: new Date(startsAt.getTime() + 60 * 60 * 1_000),
+      timeZone: "Asia/Seoul",
+    });
+
+    await updateTask(userId, root.id, { status: "active" });
+
+    expect(await openRoots(series.id)).toEqual([
+      expect.objectContaining({ id: root.id, status: "active" }),
+    ]);
+    const [preserved] = await getDb()
+      .select()
+      .from(tasks)
+      .where(eq(tasks.id, generatedNext.id));
+    expect(preserved).toMatchObject({
+      seriesId: null,
+      seriesOccurrenceAt: null,
+      status: "active",
+    });
+    expect(
+      await getDb()
+        .select({ taskId: timeBlocks.taskId })
+        .from(timeBlocks)
+        .where(eq(timeBlocks.taskId, generatedNext.id)),
+    ).toEqual([{ taskId: generatedNext.id }]);
+  });
+
+  it("preserves a next occurrence already moved into the current day", async () => {
+    const today = getDateKey(new Date(), "Asia/Seoul");
+    const root = await createTask(userId, {
+      title: `현재회차완료취소-${randomUUID()}`,
+      status: "active",
+      priority: 0,
+      plannedOn: today,
+      tagIds: [],
+    });
+    const { series } = await createRecurringSeries(userId, {
+      sourceTaskId: root.id,
+      frequency: "daily",
+      startsOn: today,
+      timeZone: "Asia/Seoul",
+    }, "Asia/Seoul");
+
+    await updateTask(userId, root.id, { status: "done" });
+    const [generatedNext] = await openRoots(series.id);
+    await getDb()
+      .update(tasks)
+      .set({ plannedOn: today })
+      .where(eq(tasks.id, generatedNext.id));
+
+    await updateTask(userId, root.id, { status: "active" });
+
+    expect(await openRoots(series.id)).toEqual([
+      expect.objectContaining({ id: root.id, status: "active" }),
+    ]);
+    const [preserved] = await getDb()
+      .select()
+      .from(tasks)
+      .where(eq(tasks.id, generatedNext.id));
+    expect(preserved).toMatchObject({
+      plannedOn: today,
+      seriesId: null,
+      seriesOccurrenceAt: null,
+      status: "active",
+    });
+  });
+
   it("carries an unfinished tree forward and schedules the next occurrence after completion", async () => {
     const root = await createTask(userId, {
       title: `놓침-${randomUUID()}`,

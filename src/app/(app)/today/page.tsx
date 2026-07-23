@@ -229,6 +229,7 @@ async function TodayPlan({
 
   return (
     <TodayPlanner
+      key={`${todayTasks.map((task) => task.id).join(",")}|${completedTasks.map((task) => task.id).join(",")}`}
       tasks={todayTasks}
       completedTasks={completedTasks}
       freeSlots={freeSlots}

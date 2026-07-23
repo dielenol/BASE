@@ -18,6 +18,7 @@ import { startOfZonedDay } from "@/lib/time-zone";
 import { canTransitionTask, getDateKey, getUpcomingDateKey, taskCompletionPatch } from "@/modules/tasks/domain";
 import {
   advanceRecurringSeries,
+  prepareRecurringOccurrenceReopen,
   rolloverRecurringTasks,
 } from "@/modules/tasks/recurrence";
 import { getCarryoverDays } from "@/modules/tasks/recurrence-schedule";
@@ -417,7 +418,33 @@ export async function updateTask(userId: string, taskId: string, input: UpdateTa
       nextSeries = { seriesId: null, seriesOccurrenceAt: null };
     }
 
-    const statusPatch = patch.status ? taskCompletionPatch(patch.status) : {};
+    const now = new Date();
+    if (
+      existing.status === "done" &&
+      patch.status === "active" &&
+      !existing.parentTaskId &&
+      !patch.parentTaskId &&
+      existing.seriesId &&
+      existing.seriesOccurrenceAt
+    ) {
+      await prepareRecurringOccurrenceReopen(
+        tx,
+        userId,
+        taskId,
+        existing.seriesId,
+        {
+          plannedOn: patch.plannedOn === undefined
+            ? existing.plannedOn
+            : patch.plannedOn,
+          seriesOccurrenceAt: existing.seriesOccurrenceAt,
+        },
+        now,
+      );
+    }
+
+    const statusPatch = patch.status
+      ? taskCompletionPatch(patch.status, now)
+      : {};
     const [updated] = await tx
       .update(tasks)
       .set({
@@ -425,7 +452,7 @@ export async function updateTask(userId: string, taskId: string, input: UpdateTa
         ...statusPatch,
         ...(nextSeries ?? {}),
         ...(restore ? { deletedAt: null } : {}),
-        updatedAt: new Date(),
+        updatedAt: now,
       })
       .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId)))
       .returning();
