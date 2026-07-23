@@ -22,6 +22,13 @@ test("shows the right desktop guide and preserves existing header actions", asyn
   await expect(dialog.getByText("예시 · 여름휴가 준비")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "확인했어요" })).toBeInViewport();
 
+  await dialog.getByRole("tab", { name: "사용 원칙" }).click();
+  await expect(dialog.locator("[data-page-guide-principles]")).toBeVisible();
+  await expect(dialog.locator("[data-page-guide-principle-list] > article")).toHaveCount(5);
+  await expect(dialog.locator("[data-page-guide-caution-list] > li")).toHaveCount(4);
+  await expect(dialog.getByText("외부 약속이나 실제 불이익 때문에 그날까지 끝내야 할 때만 사용하세요.", { exact: false })).toBeVisible();
+  await expect(dialog.getByText("예시 · Life-OS 운영·개선")).toBeVisible();
+
   await dialog.getByRole("tab", { name: "이 페이지" }).click();
   await expect(dialog.locator("[data-page-guide-page]")).toBeVisible();
   await expect(dialog.locator("[data-page-guide-page-steps] > li")).toHaveCount(3);
@@ -64,6 +71,9 @@ test("shows the same work system guide on all four connected pages", async ({ pa
     await expect(system.getByRole("heading", { name: "네 화면은 하나의 작업 시스템입니다" })).toBeVisible();
     await expect(system.locator("[data-page-guide-role]:visible")).toHaveCount(4);
     await expect(system.getByText("Today와 프로젝트에 보이는 항목은 복사본이 아닙니다.", { exact: false })).toBeVisible();
+    await dialog.getByRole("tab", { name: "사용 원칙" }).click();
+    await expect(dialog.locator("[data-page-guide-principles]")).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "날짜와 상태는 약속의 종류로 고릅니다" })).toBeVisible();
     await page.keyboard.press("Escape");
   }
 });
@@ -117,6 +127,10 @@ test("uses a scrollable bottom sheet without horizontal overflow on mobile", asy
   }));
   expect(scrollState.overflowY).toBe("auto");
   expect(scrollState.scrollHeight).toBeGreaterThan(scrollState.clientHeight);
+
+  await dialog.getByRole("tab", { name: "사용 원칙" }).click();
+  await expect(dialog.locator("[data-page-guide-principles]")).toBeVisible();
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 
   await scrollArea.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
   await expect(confirmButton).toBeVisible();

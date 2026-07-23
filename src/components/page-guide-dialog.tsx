@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowRight,
   CircleHelp,
@@ -84,15 +85,19 @@ export function PageGuideDialog({
         <div ref={scrollAreaRef} data-page-guide-scroll className="min-h-0 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
           {flow ? (
             <Tabs defaultValue="system" onValueChange={() => scrollAreaRef.current?.scrollTo({ top: 0 })}>
-              <TabsList className="sticky top-0 z-10 mb-4 grid h-9 w-full grid-cols-2 bg-muted/95 shadow-sm backdrop-blur">
+              <TabsList className="sticky top-0 z-10 mb-4 grid h-9 w-full grid-cols-3 bg-muted/95 shadow-sm backdrop-blur">
                 <TabsTrigger value="system">전체 흐름</TabsTrigger>
                 <TabsTrigger value="page">이 페이지</TabsTrigger>
+                <TabsTrigger value="principles">사용 원칙</TabsTrigger>
               </TabsList>
               <TabsContent value="system">
                 <TaskSystemGuide flow={flow} />
               </TabsContent>
               <TabsContent value="page">
                 <PageGuideSteps guide={guide} />
+              </TabsContent>
+              <TabsContent value="principles">
+                <TaskSystemPrinciples flow={flow} />
               </TabsContent>
             </Tabs>
           ) : (
@@ -182,6 +187,53 @@ function TaskSystemGuide({ flow }: { flow: PageGuideFlow }) {
         <div>
           <h3 className="text-sm font-medium">핵심 규칙</h3>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">{flow.note}</p>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+function TaskSystemPrinciples({ flow }: { flow: PageGuideFlow }) {
+  return (
+    <div data-page-guide-principles>
+      <section className="rounded-2xl border bg-muted/30 p-4" aria-labelledby="task-principles-title">
+        <p className="text-[11px] font-semibold tracking-[0.16em] text-primary uppercase">선택 기준</p>
+        <h3 id="task-principles-title" className="mt-1 text-base font-semibold">{flow.usage.title}</h3>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">{flow.usage.description}</p>
+
+        <div data-page-guide-principle-list className="mt-4 grid gap-2 sm:grid-cols-2">
+          {flow.usage.principles.map((principle) => (
+            <article key={principle.title} className="rounded-xl border bg-background/90 p-3.5 sm:last:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-medium">{principle.title}</h4>
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">{principle.badge}</span>
+              </div>
+              <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{principle.description}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="mt-5" aria-labelledby="task-cautions-title">
+        <div className="flex items-center gap-2">
+          <AlertTriangle className="size-4 text-amber-600 dark:text-amber-300" />
+          <h3 id="task-cautions-title" className="font-semibold">헷갈리기 쉬운 점</h3>
+        </div>
+        <ul data-page-guide-caution-list className="mt-3 space-y-2">
+          {flow.usage.cautions.map((caution) => (
+            <li key={caution.title} className="rounded-xl border bg-card p-3.5">
+              <h4 className="font-medium leading-5">{caution.title}</h4>
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">{caution.description}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <aside data-page-guide-principles-example className="mt-4 flex gap-3 rounded-xl border border-dashed bg-card p-3.5" aria-label={flow.usage.example.title}>
+        <Lightbulb className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" />
+        <div>
+          <h3 className="text-sm font-medium">{flow.usage.example.title}</h3>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">{flow.usage.example.description}</p>
         </div>
       </aside>
     </div>

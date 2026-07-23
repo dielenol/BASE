@@ -5,6 +5,8 @@ export type PageGuideStep = Readonly<{
 
 export type PageGuideFlowRole = PageGuideStep & Readonly<{ badge: string }>;
 
+export type PageGuidePrinciple = PageGuideStep & Readonly<{ badge: string }>;
+
 export type PageGuideFlow = Readonly<{
   title: string;
   description: string;
@@ -17,6 +19,13 @@ export type PageGuideFlow = Readonly<{
   steps: readonly [PageGuideStep, PageGuideStep, PageGuideStep, PageGuideStep, PageGuideStep];
   example: PageGuideStep;
   note: string;
+  usage: Readonly<{
+    title: string;
+    description: string;
+    principles: readonly PageGuidePrinciple[];
+    cautions: readonly PageGuideStep[];
+    example: PageGuideStep;
+  }>;
 }>;
 
 export type PageGuideConfig = Readonly<{
@@ -100,6 +109,59 @@ const taskSystemFlow = {
     description: "인박스에 '숙소 알아보기'를 수집 → 할 일에서 진행 상태로 정리 → '여름휴가 준비' 프로젝트에 연결 → 계획일을 오늘로 지정 → Today에서 완료하면 프로젝트 진행률도 함께 올라갑니다.",
   },
   note: "Today와 프로젝트에 보이는 항목은 복사본이 아닙니다. 어느 화면에서 수정해도 같은 할 일의 상태·날짜·연결이 바뀝니다.",
+  usage: {
+    title: "날짜와 상태는 약속의 종류로 고릅니다",
+    description: "마감일은 동기부여 장치가 아니라 신뢰해야 할 약속입니다. 모든 일에 날짜를 넣기보다, 무엇을 약속하는 필드인지 먼저 구분하세요.",
+    principles: [
+      {
+        title: "마감일",
+        badge: "반드시 언제까지",
+        description: "외부 약속이나 실제 불이익 때문에 그날까지 끝내야 할 때만 사용하세요. 단순한 동기부여용 날짜는 마감일로 만들지 않습니다.",
+      },
+      {
+        title: "계획일",
+        badge: "언제 손댈지",
+        description: "그날 실제로 실행할 생각인 일을 Today에 올릴 때 사용하세요. 끝내야 하는 최종 기한과는 다를 수 있습니다.",
+      },
+      {
+        title: "검토 주기",
+        badge: "언제 다시 판단할지",
+        description: "장기 프로젝트의 상태와 다음 행동을 잊지 않고 점검하는 간격입니다. 직접 실행하는 날짜가 아니라 방향을 다시 확인하는 약속입니다.",
+      },
+      {
+        title: "반복",
+        badge: "같은 행동을 다시",
+        description: "매일·매주처럼 같은 행동을 되풀이하고 각 회차를 따로 완료할 수 있을 때 사용하세요. 끝나지 않는 책임 자체를 반복 작업으로 만들지는 않습니다.",
+      },
+      {
+        title: "언젠가",
+        badge: "아직 착수 약속 없음",
+        description: "하고 싶지만 지금 시작하겠다고 약속하지 않은 일에 사용하세요. 주간 리뷰에서 다시 보고, 시작하기로 정하면 진행으로 옮깁니다.",
+      },
+    ],
+    cautions: [
+      {
+        title: "끝나지 않는 책임은 영역으로 두세요",
+        description: "'Life-OS 운영·개선'처럼 완료를 선언할 수 없는 책임은 영역으로 두고, 그 안에 완료 가능한 프로젝트와 반복 행동을 만드세요.",
+      },
+      {
+        title: "날짜 없는 진행 작업을 방치하지 마세요",
+        description: "계획일과 마감일이 모두 없으면 Today와 예정에 자동으로 나타나지 않습니다. 검토할 프로젝트에 연결하거나 아직 약속 전이라면 언젠가로 두세요.",
+      },
+      {
+        title: "반복 회차는 매번 끝낼 수 있게 적으세요",
+        description: "'매일 Life-OS 개선하기'보다 '평일 30분 동안 개선 항목 1개 처리'처럼 한 회차의 완료 여부가 분명한 표현이 좋습니다.",
+      },
+      {
+        title: "미뤄 적는 마감일은 신호를 흐립니다",
+        description: "근거 없는 마감일이 계속 지연되면 Today와 알림을 믿기 어려워집니다. 놓친 실제 약속만 의식적으로 다시 협의하고 날짜를 바꾸세요.",
+      },
+    ],
+    example: {
+      title: "예시 · Life-OS 운영·개선",
+      description: "지속 책임은 'Life-OS 운영·개선' 영역 → 끝나는 결과는 '반복 작업 UX 개선 배포' 프로젝트 → 계속할 행동은 '매주 개선 백로그 검토' 반복 → 오늘 할 일은 '이월 안내 문구 수정'에 계획일을 지정합니다.",
+    },
+  },
 } satisfies PageGuideFlow;
 
 export const pageGuides = {

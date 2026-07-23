@@ -51,6 +51,21 @@ describe("page guide catalog", () => {
         expect(guide.flow.example.title.trim(), `${key} flow example title`).not.toBe("");
         expect(guide.flow.example.description.trim(), `${key} flow example description`).not.toBe("");
         expect(guide.flow.note.trim(), `${key} flow note`).not.toBe("");
+        expect(guide.flow.usage.title.trim(), `${key} flow usage title`).not.toBe("");
+        expect(guide.flow.usage.description.trim(), `${key} flow usage description`).not.toBe("");
+        expect(guide.flow.usage.principles, `${key} flow usage principles`).toHaveLength(5);
+        for (const [index, principle] of guide.flow.usage.principles.entries()) {
+          expect(principle.title.trim(), `${key} principle ${index + 1} title`).not.toBe("");
+          expect(principle.badge.trim(), `${key} principle ${index + 1} badge`).not.toBe("");
+          expect(principle.description.trim(), `${key} principle ${index + 1} description`).not.toBe("");
+        }
+        expect(guide.flow.usage.cautions, `${key} flow usage cautions`).toHaveLength(4);
+        for (const [index, caution] of guide.flow.usage.cautions.entries()) {
+          expect(caution.title.trim(), `${key} caution ${index + 1} title`).not.toBe("");
+          expect(caution.description.trim(), `${key} caution ${index + 1} description`).not.toBe("");
+        }
+        expect(guide.flow.usage.example.title.trim(), `${key} flow usage example title`).not.toBe("");
+        expect(guide.flow.usage.example.description.trim(), `${key} flow usage example description`).not.toBe("");
       }
       if ("note" in guide) expect(guide.note?.trim(), `${key} note`).not.toBe("");
     }
@@ -64,5 +79,6 @@ describe("page guide catalog", () => {
     expect(Object.values(pageGuides.today.flow.roles).map((role) => role.title)).toEqual(["인박스", "할 일", "프로젝트", "Today"]);
     expect(pageGuides.today.flow.roles.projects.badge).toBe("선택 묶음");
     expect(pageGuides.today.flow.steps.map((step) => step.title)).toContain("Today에서 완료하거나 재계획");
+    expect(pageGuides.today.flow.usage.principles.map((principle) => principle.title)).toEqual(["마감일", "계획일", "검토 주기", "반복", "언젠가"]);
   });
 });
