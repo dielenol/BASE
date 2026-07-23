@@ -42,6 +42,8 @@ import {
 type LedgerEntryDialogProps = {
   entry?: LedgerEntry;
   trigger?: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   defaultCadence?: LedgerEntry["cadence"];
   defaultRepeat?: LedgerEntry["repeat"];
 };
@@ -49,17 +51,28 @@ type LedgerEntryDialogProps = {
 export function LedgerEntryDialog({
   entry,
   trigger,
+  open: controlledOpen,
+  onOpenChange,
   defaultCadence = "variable",
   defaultRepeat = "none",
 }: LedgerEntryDialogProps = {}) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const [cadence, setCadence] = useState<LedgerEntry["cadence"]>(entry?.cadence ?? defaultCadence);
+  const [repeat, setRepeat] = useState<LedgerEntry["repeat"]>(entry?.repeat ?? defaultRepeat);
   const [settled, setSettled] = useState(entry?.settled ?? false);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
+  const isFixed = cadence === "fixed";
 
   function handleOpenChange(nextOpen: boolean) {
-    setOpen(nextOpen);
-    if (nextOpen) setSettled(entry?.settled ?? false);
+    if (controlledOpen === undefined) setInternalOpen(nextOpen);
+    if (nextOpen) {
+      setCadence(entry?.cadence ?? defaultCadence);
+      setRepeat(entry?.repeat ?? defaultRepeat);
+      setSettled(entry?.settled ?? false);
+    }
+    onOpenChange?.(nextOpen);
   }
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -68,19 +81,22 @@ export function LedgerEntryDialog({
     const data = new FormData(form);
     const totalAmount = Number(data.get("installmentTotalAmount"));
     const totalMonths = Number(data.get("installmentTotalMonths"));
+    const endDate = data.get("endDate") || null;
     const payload = {
       title: data.get("title"),
       amount: Number(data.get("amount")),
       kind: data.get("kind"),
-      cadence: data.get("cadence"),
+      cadence,
       category: data.get("category"),
       date: data.get("date"),
-      repeat: data.get("repeat"),
+      repeat,
       occurrenceDay: data.get("occurrenceDay") ? Number(data.get("occurrenceDay")) : null,
-      endDate: data.get("endDate") || null,
+      ...(isFixed
+        ? entry?.cadence === "fixed" ? {} : { endDate: null }
+        : { endDate }),
       account: data.get("account"),
       memo: data.get("memo") || null,
-      settled,
+      settled: isFixed ? false : settled,
       paymentMethod: data.get("paymentMethod"),
       aggregationStatus: data.get("aggregationStatus"),
       ...(entry
@@ -89,7 +105,9 @@ export function LedgerEntryDialog({
             source: "manual",
           }),
       installment:
-        totalAmount > 0 && totalMonths > 1 ? { totalAmount, totalMonths } : null,
+        !isFixed && totalAmount > 0 && totalMonths > 1
+          ? { totalAmount, totalMonths }
+          : null,
     };
 
     startTransition(async () => {
@@ -104,7 +122,7 @@ export function LedgerEntryDialog({
       }
       toast.success(entry ? "원장 항목을 수정했습니다." : "원장에 반영했습니다.");
       if (!entry) form.reset();
-      setOpen(false);
+      handleOpenChange(false);
       router.refresh();
     });
   }
@@ -118,20 +136,22 @@ export function LedgerEntryDialog({
         return;
       }
       toast.success("원장 항목을 삭제했습니다.");
-      setOpen(false);
+      handleOpenChange(false);
       router.refresh();
     });
   }
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>
-        {trigger ?? (
-          <Button>
-            <Plus />원장 항목
-          </Button>
-        )}
-      </DialogTrigger>
+      {trigger !== null && (
+        <DialogTrigger asChild>
+          {trigger ?? (
+            <Button>
+              <Plus />원장 항목
+            </Button>
+          )}
+        </DialogTrigger>
+      )}
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
@@ -149,7 +169,11 @@ export function LedgerEntryDialog({
               </Select>
             </Field>
             <Field label="고정/변동" id="entry-cadence">
-              <Select name="cadence" defaultValue={entry?.cadence ?? defaultCadence}>
+              <Select
+                name="cadence"
+                value={cadence}
+                onValueChange={(value) => setCadence(value as LedgerEntry["cadence"])}
+              >
                 <SelectTrigger id="entry-cadence" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="variable">변동</SelectItem><SelectItem value="fixed">고정</SelectItem></SelectContent>
               </Select>
@@ -178,13 +202,20 @@ export function LedgerEntryDialog({
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="반복" id="entry-repeat">
-              <Select name="repeat" defaultValue={entry?.repeat ?? defaultRepeat}>
+              <Select
+                name="repeat"
+                value={repeat}
+                onValueChange={(value) => setRepeat(value as LedgerEntry["repeat"])}
+              >
                 <SelectTrigger id="entry-repeat" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="none">없음</SelectItem><SelectItem value="monthly">매월</SelectItem><SelectItem value="daily">매일</SelectItem></SelectContent>
               </Select>
             </Field>
             <Field label="매월 발생일" id="entry-occurrence-day"><Input id="entry-occurrence-day" name="occurrenceDay" type="number" min="1" max="31" defaultValue={entry?.occurrenceDay ?? undefined} /></Field>
-            <Field label="반복 종료일" id="entry-end-date"><DatePicker id="entry-end-date" name="endDate" defaultValue={entry?.endDate} /></Field>
+            <Field label="반복 종료일" id="entry-end-date">
+              <DatePicker id="entry-end-date" name="endDate" defaultValue={entry?.endDate} disabled={isFixed} />
+              {isFixed && <p className="text-xs leading-5 text-muted-foreground">고정 항목의 종료·재개는 반복·대출 화면에서 관리합니다.</p>}
+            </Field>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="결제수단" id="entry-payment">
@@ -196,14 +227,30 @@ export function LedgerEntryDialog({
             <Field label="계좌/수단" id="entry-account"><Input id="entry-account" name="account" required defaultValue={entry?.account} /></Field>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="할부 총액" id="entry-installment-total"><Input id="entry-installment-total" name="installmentTotalAmount" type="number" min="0" step="1" defaultValue={entry?.installment?.totalAmount} /></Field>
-            <Field label="할부 개월" id="entry-installment-months"><Input id="entry-installment-months" name="installmentTotalMonths" type="number" min="2" step="1" defaultValue={entry?.installment?.totalMonths} /></Field>
+            <Field label="할부 총액" id="entry-installment-total">
+              <Input id="entry-installment-total" name="installmentTotalAmount" type="number" min="0" step="1" defaultValue={entry?.installment?.totalAmount} disabled={isFixed} />
+              {isFixed && <p className="text-xs leading-5 text-muted-foreground">할부 정보는 변동 지출에만 적용할 수 있습니다.</p>}
+            </Field>
+            <Field label="할부 개월" id="entry-installment-months"><Input id="entry-installment-months" name="installmentTotalMonths" type="number" min="2" step="1" defaultValue={entry?.installment?.totalMonths} disabled={isFixed} /></Field>
           </div>
           <Field label="메모" id="entry-memo"><Textarea id="entry-memo" name="memo" maxLength={2000} defaultValue={entry?.memo ?? undefined} /></Field>
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={settled} onCheckedChange={(value) => setSettled(value === true)} />
-            정산 완료
-          </label>
+          <div className="rounded-lg border bg-muted/30 p-3">
+            <label htmlFor="entry-settled" className="flex items-center gap-2 text-sm font-medium">
+              <Checkbox
+                id="entry-settled"
+                checked={isFixed ? false : settled}
+                disabled={isFixed}
+                aria-describedby="entry-settled-help"
+                onCheckedChange={(value) => setSettled(value === true)}
+              />
+              정산 완료
+            </label>
+            <p id="entry-settled-help" className="mt-1.5 pl-6 text-xs leading-5 text-muted-foreground">
+              {isFixed
+                ? "고정 항목은 예정 회차를 만드는 템플릿이므로 정산 완료를 미리 표시하지 않습니다."
+                : "계좌·카드에서 실제 입출금이 확인된 거래만 체크합니다. 집계 포함 여부와는 별개입니다."}
+            </p>
+          </div>
 
           <DialogFooter className="items-center sm:justify-between">
             {entry ? (

@@ -154,7 +154,7 @@ export function DatePicker({
           <CalendarDays className="text-muted-foreground" />
         </Button>
       </PopoverTrigger>
-      <input ref={hiddenInputRef} type="hidden" name={name} value={currentValue} />
+      <input ref={hiddenInputRef} type="hidden" name={name} value={currentValue} disabled={disabled} />
       <PopoverContent
         ref={calendarRef}
         align="start"

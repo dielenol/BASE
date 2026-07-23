@@ -1,0 +1,95 @@
+/** @vitest-environment jsdom */
+import "@testing-library/jest-dom/vitest";
+
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createElement, type ComponentType } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { LedgerEntryDialog } from "@/components/ledger-entry-dialog";
+import type { LedgerEntry } from "@/modules/ledger/domain";
+
+const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+const ControlledLedgerEntryDialog = LedgerEntryDialog as ComponentType<
+  NonNullable<Parameters<typeof LedgerEntryDialog>[0]>
+>;
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh }),
+}));
+
+const fixedEntry: LedgerEntry = {
+  id: "fixed-entry",
+  title: "월 고정 지출",
+  amount: 250_000,
+  kind: "expense",
+  cadence: "fixed",
+  category: "공용 고정지출",
+  date: "2026-07-20",
+  repeat: "monthly",
+  occurrenceDay: 20,
+  endDate: "2026-12-31",
+  account: "생활비 카드",
+  settled: true,
+  aggregationStatus: "included",
+  installment: { totalAmount: 750_000, totalMonths: 3 },
+};
+
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("LedgerEntryDialog fixed entries", () => {
+  it("disables fields that do not apply and explains settlement", () => {
+    render(createElement(ControlledLedgerEntryDialog, {
+      entry: fixedEntry,
+      trigger: null,
+      open: true,
+    }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByLabelText("금액")).toHaveValue("250,000");
+    expect(within(dialog).getByLabelText("반복 종료일")).toBeDisabled();
+    expect(within(dialog).getByLabelText("할부 총액")).toBeDisabled();
+    expect(within(dialog).getByLabelText("할부 개월")).toBeDisabled();
+    expect(within(dialog).getByRole("checkbox", { name: "정산 완료" })).toBeDisabled();
+    expect(within(dialog).getByText("고정 항목의 종료·재개는 반복·대출 화면에서 관리합니다."))
+      .toBeInTheDocument();
+    expect(within(dialog).getByText("고정 항목은 예정 회차를 만드는 템플릿이므로 정산 완료를 미리 표시하지 않습니다."))
+      .toBeInTheDocument();
+  });
+
+  it("does not submit installment or settlement values for a fixed entry", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(ControlledLedgerEntryDialog, {
+      entry: fixedEntry,
+      trigger: null,
+      open: true,
+    }));
+
+    const form = screen.getByRole("dialog").querySelector("form");
+    expect(form).not.toBeNull();
+    fireEvent.submit(form!);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const [, request] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const payload = JSON.parse(String(request.body)) as Record<string, unknown>;
+
+    expect(payload).toMatchObject({
+      cadence: "fixed",
+      installment: null,
+      settled: false,
+    });
+    expect(payload).not.toHaveProperty("endDate");
+  });
+});

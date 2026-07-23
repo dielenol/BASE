@@ -250,7 +250,46 @@ export function LedgerDashboard({
 
 function LedgerRow({ entry, selected, onSelectedChange }: { entry: LedgerOccurrence; selected: boolean; onSelectedChange: (checked: boolean) => void }) {
   const status = getEntryAggregationStatus(entry);
-  return <div className="flex items-center gap-3 py-3"><Checkbox checked={selected} onCheckedChange={(value) => onSelectedChange(value === true)} /><div className={`grid size-8 shrink-0 place-items-center rounded-lg text-xs font-semibold ${entry.kind === "income" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300"}`}>{entry.kind === "income" ? "+" : "−"}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{entry.title}</p><p className="mt-0.5 truncate text-[11px] text-muted-foreground">{entry.occurrenceDate} · {entry.category} · {entry.account}</p></div><div className="text-right"><p className="text-sm font-semibold tabular-nums">{formatCurrency(entry.amount)}</p>{status !== "included" && <Badge variant={status === "review" ? "destructive" : "outline"} className="mt-1">{AGGREGATION_STATUS_LABELS[status]}</Badge>}</div><LedgerEntryDialog entry={entry} trigger={<Button variant="ghost" size="icon-sm" aria-label={`${entry.title} 수정`}><ReceiptText /></Button>} /></div>;
+  const [editorOpen, setEditorOpen] = useState(false);
+  return (
+    <div className="flex items-center gap-3 py-3">
+      <Checkbox
+        checked={selected}
+        aria-label={`${entry.title} 일괄 선택`}
+        className="cursor-pointer"
+        onCheckedChange={(value) => onSelectedChange(value === true)}
+      />
+      <div className={`grid size-8 shrink-0 place-items-center rounded-lg text-xs font-semibold ${entry.kind === "income" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300"}`}>{entry.kind === "income" ? "+" : "−"}</div>
+      <button
+        type="button"
+        className="min-w-0 flex-1 cursor-pointer rounded-md px-1 py-0.5 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50"
+        aria-label={`${entry.title} 수정 화면 열기`}
+        title="원장 항목 수정"
+        onClick={() => setEditorOpen(true)}
+      >
+        <p className="truncate text-sm font-medium">{entry.title}</p>
+        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{entry.occurrenceDate} · {entry.category} · {entry.account}</p>
+      </button>
+      <div className="text-right"><p className="text-sm font-semibold tabular-nums">{formatCurrency(entry.amount)}</p>{status !== "included" && <Badge variant={status === "review" ? "destructive" : "outline"} className="mt-1">{AGGREGATION_STATUS_LABELS[status]}</Badge>}</div>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`${entry.title} 수정`}
+        title="원장 항목 수정"
+        onClick={() => setEditorOpen(true)}
+      >
+        <ReceiptText />
+      </Button>
+      {editorOpen && (
+        <LedgerEntryDialog
+          entry={entry}
+          trigger={null}
+          open
+          onOpenChange={setEditorOpen}
+        />
+      )}
+    </div>
+  );
 }
 
 function Metric({ icon: Icon, label, value, detail }: { icon: typeof TrendingUp; label: string; value: string; detail: string }) {
