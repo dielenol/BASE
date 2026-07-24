@@ -84,7 +84,7 @@
 | ID | 심각도 | 사용자 여정 | 상태 | 요약 | 커밋 |
 | --- | --- | --- | --- | --- | --- |
 | Q-001 | P1 | Tasks → 반복 작업 | `Verified` | 새 반복 모드 전환과 단일 열린 회차 E2E 통과 | 이번 작업 |
-| Q-002 | P1 | Knowledge → 복제·삭제·이동 | `Open` | 삭제된 URL 새로고침 및 모바일 트리 재렌더 경쟁 | — |
+| Q-002 | P1 | Knowledge → 복제·삭제·이동 | `Verified` | 유효한 부모/홈으로 단일 replace, 삭제 route 404 없음 | 이번 작업 |
 | Q-003 | P1 | 전 route → 오류·404 복구 | `Open` | 앱 오류 경계와 한국어 404가 없음 | — |
 | Q-004 | P1 | 클라이언트 mutation → 실패·재시도 | `Open` | HTTP·네트워크 실패 처리가 컴포넌트별로 달라 pending 고착 가능 | — |
 | Q-005 | P2 | Calendar 모바일 → 작업 배치 | `Open` | 시간표보다 후보 목록이 우선되고 터치 배치 경로가 불명확 | — |
@@ -116,9 +116,9 @@
 - 실제 결과: 삭제 후 삭제된 URL을 새로고침해 404에 머무를 수 있으며, 트리 재렌더 중 클릭 대상이 분리되어 실행마다 다른 지점에서 실패한다.
 - 기대 결과: 삭제 성공 후 유효한 부모 또는 Knowledge 홈으로 한 번만 이동하고, 트리 조작 대상이 안정적으로 유지된다.
 - 수용 기준: 동일 시나리오를 반복 실행해 삭제된 URL 요청, 기본 404 노출, 분리된 클릭 대상이 발생하지 않는다.
-- 상태: `Open`
-- 검증 명령: `pnpm playwright test tests/e2e/knowledge.spec.ts --project=mobile-chrome --repeat-each=3`
-- 커밋: —
+- 상태: `Verified`
+- 검증 명령: `pnpm playwright test tests/e2e/knowledge-notebook.spec.ts --project=mobile-chromium --grep "creates and edits" --repeat-each=3`
+- 커밋: 이번 작업
 
 ### Q-003 — 공용 오류·404 복구 화면 부재
 

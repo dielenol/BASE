@@ -192,7 +192,6 @@ function TreePanel({
         return;
       }
       router.push(knowledgeDocumentHref(result.document));
-      router.refresh();
       onNavigate?.();
     });
   }
@@ -294,7 +293,6 @@ function TreePanel({
       }
       toast.success("페이지를 복제했습니다.");
       router.push(knowledgeDocumentHref(result.document));
-      router.refresh();
       onNavigate?.();
     });
   }
@@ -314,9 +312,15 @@ function TreePanel({
       const deletedIds = new Set<string>(Array.isArray(result.ids) ? result.ids : [target.id]);
       if (deletedIds.has(activeDocumentId)) {
         const fallback = findDeleteFallback(tree, target, deletedIds);
-        if (fallback) router.push(knowledgeDocumentHref(fallback));
-        else router.push(gameId ? "/games" : "/knowledge");
+        router.replace(
+          fallback
+            ? knowledgeDocumentHref(fallback)
+            : gameId
+              ? "/games"
+              : "/knowledge",
+        );
         onNavigate?.();
+        return;
       }
       router.refresh();
     });

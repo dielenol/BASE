@@ -5,11 +5,22 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
   const gameName = `PALWORLD ${stamp}`;
   const searchTerm = `팔월드백업-${stamp}`;
   const browserErrors: string[] = [];
+  const deletedRouteNotFoundResponses: string[] = [];
+  let deletedDocumentPath: string | undefined;
   let gameId: string | undefined;
   page.on("console", (message) => {
     if (message.type() === "error") browserErrors.push(message.text());
   });
   page.on("pageerror", (error) => browserErrors.push(error.message));
+  page.on("response", (response) => {
+    if (
+      deletedDocumentPath
+      && new URL(response.url()).pathname === deletedDocumentPath
+      && response.status() === 404
+    ) {
+      deletedRouteNotFoundResponses.push(response.url());
+    }
+  });
 
   try {
     await page.addInitScript(() => localStorage.setItem("theme", "dark"));
@@ -120,6 +131,7 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
     await page.getByRole("menuitem", { name: "복제" }).click();
     await expect(page).not.toHaveURL(homeUrl);
     await expect(page.getByLabel("문서 제목")).toHaveValue("서버 명령어 복사본");
+    deletedDocumentPath = new URL(page.url()).pathname;
     await openPageTree(page, gameName, testInfo.project.name === "mobile-chromium");
     await page.getByRole("button", { name: "서버 명령어 복사본 메뉴" }).click();
     await page.getByRole("menuitem", { name: "휴지통으로 이동" }).click();
@@ -130,6 +142,7 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
     await expect(page.getByRole("heading", { level: 3, name: gameName, exact: true }).first()).toBeVisible();
     await expect(page.getByText(searchTerm, { exact: false })).toBeVisible();
     expect(browserErrors).toEqual([]);
+    expect(deletedRouteNotFoundResponses).toEqual([]);
   } finally {
     if (gameId) {
       await page.request.delete(`/api/v1/knowledge/games/${gameId}`, { timeout: 5_000 }).catch(() => undefined);

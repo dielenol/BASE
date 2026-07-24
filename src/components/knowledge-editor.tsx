@@ -393,17 +393,21 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
 
   async function moveToTrash() {
     setDeleting(true);
-    const response = await fetch(`/api/v1/knowledge/documents/${document.id}`, { method: "DELETE" });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
+    try {
+      const response = await fetch(`/api/v1/knowledge/documents/${document.id}`, { method: "DELETE" });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        toast.error(result.message ?? "문서를 휴지통으로 옮기지 못했습니다.");
+        return;
+      }
+      await deleteKnowledgeDraft(document.id);
+      toast.success("문서를 휴지통으로 옮겼습니다.");
+      router.replace(onDeletedHref);
+    } catch {
+      toast.error("문서를 휴지통으로 옮기지 못했습니다. 연결을 확인하고 다시 시도해주세요.");
+    } finally {
       setDeleting(false);
-      toast.error(result.message ?? "문서를 휴지통으로 옮기지 못했습니다.");
-      return;
     }
-    await deleteKnowledgeDraft(document.id);
-    toast.success("문서를 휴지통으로 옮겼습니다.");
-    router.push(onDeletedHref);
-    router.refresh();
   }
 
   async function preserveConflictCopy() {
@@ -429,7 +433,6 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
       await deleteKnowledgeDraft(document.id);
       toast.success("내 변경 내용을 새 페이지로 보존했습니다.");
       router.push(knowledgeDocumentHref(result.document));
-      router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "로컬 사본을 만들지 못했습니다.");
       setCopyingConflict(false);
