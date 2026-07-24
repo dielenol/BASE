@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { ExternalLink, Loader2, Pencil, Plus, Trash2, Users, Video } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -51,6 +51,8 @@ export function CalendarEventDialog({
   const router = useRouter();
   const canEdit = !event || event.editable;
   const effectiveTimeZone = event?.timeZone ?? timeZone;
+  const hangoutLink = safeExternalUrl(event?.hangoutLink);
+  const htmlLink = safeExternalUrl(event?.htmlLink);
   const defaults = event
     ? eventDefaults(event, effectiveTimeZone)
     : createDefaults(effectiveTimeZone);
@@ -161,6 +163,7 @@ export function CalendarEventDialog({
               <DialogDescription>{event?.timeBlockId ? "Life OS 작업 시간 블록입니다. 시간 변경과 해제가 Google에 함께 반영됩니다." : event ? "권한이 있는 일정만 수정하거나 삭제할 수 있습니다." : "대상 Google 캘린더를 명시해 저장합니다."}</DialogDescription>
             </DialogHeader>
             {event && event.syncState !== "synced" && <div className="rounded-lg bg-muted p-3 text-xs">동기화 상태: <b>{event.syncState}</b>{event.timeBlockSyncError ? ` · ${event.timeBlockSyncError}` : ""}</div>}
+            {event && <EventAttendanceDetails event={event} hangoutLink={hangoutLink} />}
             <Field label="제목" id={`event-summary-${event?.id ?? "new"}`}><Input id={`event-summary-${event?.id ?? "new"}`} name="summary" required maxLength={1024} autoFocus defaultValue={event?.title} disabled={!canEdit} /></Field>
             {!event && <Field label="캘린더" id="event-calendar"><Select name="calendarId" defaultValue={family?.id ?? writable[0]?.id}><SelectTrigger id="event-calendar" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{writable.map((calendar) => <SelectItem key={calendar.id} value={calendar.id}>{calendar.kind === "family" ? "👪 " : ""}{calendar.name}</SelectItem>)}</SelectContent></Select></Field>}
             <label className="flex items-center gap-2 text-sm"><Checkbox checked={allDay} onCheckedChange={(checked) => setAllDay(checked === true)} disabled={!canEdit || Boolean(event?.timeBlockId)} />종일 일정</label>
@@ -173,7 +176,7 @@ export function CalendarEventDialog({
             <DialogFooter className="items-center sm:justify-between">
               <div className="flex gap-2">
                 {event && canEdit && <AlertDialog><AlertDialogTrigger asChild><Button type="button" variant="destructive"><Trash2 />{event.timeBlockId ? "블록 해제" : "삭제"}</Button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{event.timeBlockId ? "시간 블록을 해제할까요?" : "일정을 삭제할까요?"}</AlertDialogTitle><AlertDialogDescription>Google Calendar에도 같은 변경이 반영되며 실패 시 재시도 대기열에서 확인할 수 있습니다.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>취소</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={remove}>확인</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>}
-                {event?.htmlLink && <Button type="button" variant="outline" asChild><a href={event.htmlLink} target="_blank" rel="noreferrer">Google <ExternalLink /></a></Button>}
+                {htmlLink && <Button type="button" variant="outline" asChild><a href={htmlLink} target="_blank" rel="noreferrer">Google <ExternalLink /></a></Button>}
               </div>
               {canEdit && <Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : event ? <Pencil /> : <Plus />}{event ? "변경 저장" : "Google에 저장"}</Button>}
             </DialogFooter>
@@ -187,8 +190,117 @@ export function CalendarEventDialog({
   );
 }
 
+function EventAttendanceDetails({
+  event,
+  hangoutLink,
+}: {
+  event: CalendarDisplayEvent;
+  hangoutLink: string | null;
+}) {
+  const attendees = event.attendees ?? [];
+  const hasAttendanceDetails = Boolean(
+    hangoutLink ||
+    event.selfResponseStatus ||
+    attendees.length > 0 ||
+    !event.busy,
+  );
+  if (!hasAttendanceDetails) return null;
+
+  return (
+    <section className="space-y-3 rounded-lg border bg-muted/20 p-3" aria-label="회의 및 참석 정보">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-sm font-medium">
+          <Users className="size-4" />
+          회의 및 참석 정보
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {event.selfResponseStatus && (
+            <Badge variant={responseBadgeVariant(event.selfResponseStatus)}>
+              내 응답 · {responseStatusLabel(event.selfResponseStatus)}
+            </Badge>
+          )}
+          <Badge variant="outline">
+            {event.busy ? "바쁨으로 표시" : "한가함으로 표시"}
+          </Badge>
+        </div>
+      </div>
+      {hangoutLink && (
+        <Button type="button" className="w-full" asChild>
+          <a href={hangoutLink} target="_blank" rel="noreferrer">
+            <Video />
+            Google Meet 참여
+            <ExternalLink />
+          </a>
+        </Button>
+      )}
+      {attendees.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-muted-foreground">참석자 {attendees.length}명</p>
+          <div className="max-h-40 divide-y overflow-y-auto rounded-md border bg-background px-3">
+            {attendees.map((attendee, index) => (
+              <div
+                key={`${attendee.email ?? attendee.displayName ?? "attendee"}-${index}`}
+                className="flex items-center gap-3 py-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">
+                    {attendee.displayName || attendee.email || "이름 없는 참석자"}
+                    {attendee.self ? " (나)" : ""}
+                  </p>
+                  {attendee.displayName && attendee.email && (
+                    <p className="truncate text-xs text-muted-foreground">{attendee.email}</p>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  {attendee.organizer && <Badge variant="outline">주최자</Badge>}
+                  {attendee.responseStatus && (
+                    <Badge variant={responseBadgeVariant(attendee.responseStatus)}>
+                      {responseStatusLabel(attendee.responseStatus)}
+                    </Badge>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function Field({ label, id, children }: { label: string; id: string; children: ReactNode }) {
   return <div className="space-y-2"><Label htmlFor={id}>{label}</Label>{children}</div>;
+}
+
+function responseStatusLabel(status: string) {
+  switch (status) {
+    case "accepted":
+      return "참석";
+    case "declined":
+      return "불참";
+    case "tentative":
+      return "미정";
+    case "needsAction":
+      return "응답 필요";
+    default:
+      return "상태 미확인";
+  }
+}
+
+function responseBadgeVariant(status: string): "secondary" | "destructive" | "outline" {
+  if (status === "accepted") return "secondary";
+  if (status === "declined") return "destructive";
+  return "outline";
+}
+
+function safeExternalUrl(value: string | null | undefined) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 function readRange(data: FormData, allDay: boolean, timeZone: string) {
