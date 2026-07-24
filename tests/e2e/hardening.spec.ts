@@ -115,7 +115,19 @@ test("prioritizes the calendar grid and keeps the mobile task tray collapsed", a
     });
     expect(positions.gridTop).toBeLessThan(positions.trayTop);
     expect(positions.gridTop).toBeLessThan(positions.viewportHeight);
-    await expect(grid.locator('[aria-current="date"]').first()).toBeVisible();
+    const currentDate = grid.locator('[aria-current="date"]').first();
+    await expect(currentDate).toBeVisible();
+    await expect.poll(async () => currentDate.evaluate((element) => {
+      const scrollContainer = element.closest("[data-calendar-time-scroll]");
+      if (!scrollContainer) return false;
+      const dateBounds = element.parentElement?.getBoundingClientRect();
+      const scrollBounds = scrollContainer.getBoundingClientRect();
+      return Boolean(
+        dateBounds
+        && dateBounds.left >= scrollBounds.left + 52
+        && dateBounds.right <= scrollBounds.right,
+      );
+    }), { message: "the current date should be inside the initial mobile viewport" }).toBe(true);
 
     await page.getByRole("button", { name: "열기" }).click();
     await expect(trayContent).toBeVisible();

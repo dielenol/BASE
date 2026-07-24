@@ -22,7 +22,7 @@ import { ko } from "date-fns/locale";
 import { CalendarClock, ChevronDown, Clock3, GripVertical, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { CalendarEventDialog } from "@/components/calendar-event-dialog";
@@ -398,12 +398,29 @@ function TimeGrid({
   today: string;
   now: Date;
 }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const container = scrollRef.current;
+    const currentDay = container?.querySelector<HTMLElement>(`[data-calendar-day="${today}"]`);
+    if (!container || !currentDay || container.scrollWidth <= container.clientWidth) return;
+    const frame = requestAnimationFrame(() => {
+      container.scrollTo({
+        left: Math.max(0, currentDay.offsetLeft - (container.clientWidth - currentDay.offsetWidth) / 2),
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [days, today]);
+
   return (
-    <div className={cn("overflow-x-auto rounded-xl border bg-card", pending && "opacity-70")}>
+    <div
+      ref={scrollRef}
+      className={cn("overflow-x-auto rounded-xl border bg-card", pending && "opacity-70")}
+      data-calendar-time-scroll
+    >
       <div className="min-w-[760px]">
         <div style={{ display: "grid", gridTemplateColumns: `52px repeat(${days.length}, minmax(100px, 1fr))` }}>
           <div className="sticky left-0 z-20 border-b bg-card" />
-          {days.map((day) => <div key={day} className={cn("border-b border-l p-3 text-center", day === today && "bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-200")}><p className="text-xs font-semibold">{format(new Date(`${day}T12:00:00`), "E", { locale: ko })}</p><time dateTime={day} aria-current={day === today ? "date" : undefined} className="mt-1 block text-lg font-semibold">{Number(day.slice(8))}</time></div>)}
+          {days.map((day) => <div key={day} data-calendar-day={day} className={cn("border-b border-l p-3 text-center", day === today && "bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-200")}><p className="text-xs font-semibold">{format(new Date(`${day}T12:00:00`), "E", { locale: ko })}</p><time dateTime={day} aria-current={day === today ? "date" : undefined} className="mt-1 block text-lg font-semibold">{Number(day.slice(8))}</time></div>)}
           <div className="sticky left-0 z-20 border-b bg-card px-2 py-2 text-[10px] text-muted-foreground">종일</div>
           {days.map((day) => <div key={`all-${day}`} className={cn("min-h-12 space-y-1 border-b border-l p-1", day === today && "bg-violet-50/40 dark:bg-violet-950/20")}>{(eventsByDay.get(day) ?? []).filter((event) => event.allDay).map((event) => <EventChip key={event.id} event={event} timeZone={timeZone} />)}</div>)}
         </div>
