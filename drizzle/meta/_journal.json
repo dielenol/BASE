@@ -43,6 +43,13 @@
       "when": 1784711980188,
       "tag": "0005_worthless_squadron_sinister",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1784855834978,
+      "tag": "0006_harsh_tyrannus",
+      "breakpoints": true
     }
   ]
 }

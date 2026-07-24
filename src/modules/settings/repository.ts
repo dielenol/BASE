@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import {
@@ -23,9 +23,17 @@ export async function getSettingsDiagnostics(userId: string) {
       .from(calendarSyncChannels)
       .where(and(eq(calendarSyncChannels.userId, userId), isNull(calendarSyncChannels.stoppedAt))),
     getDb()
-      .select({ lastError: calendarMutationQueue.lastError })
+      .select({
+        status: calendarMutationQueue.status,
+        lastError: calendarMutationQueue.lastError,
+      })
       .from(calendarMutationQueue)
-      .where(and(eq(calendarMutationQueue.userId, userId), isNull(calendarMutationQueue.completedAt))),
+      .where(
+        and(
+          eq(calendarMutationQueue.userId, userId),
+          inArray(calendarMutationQueue.status, ["pending", "processing", "failed"]),
+        ),
+      ),
     getDb()
       .select({ lastUsedAt: pushSubscriptions.lastUsedAt })
       .from(pushSubscriptions)
@@ -37,8 +45,10 @@ export async function getSettingsDiagnostics(userId: string) {
     googleTokenExpiresAt: connection[0]?.expiresAt ?? null,
     activeCalendarChannels: channelRows.length,
     expiringCalendarChannels: channelRows.filter((channel) => channel.expiresAt.getTime() < expiringBefore).length,
-    pendingCalendarMutations: mutationRows.length,
-    failedCalendarMutations: mutationRows.filter((mutation) => Boolean(mutation.lastError)).length,
+    pendingCalendarMutations: mutationRows.filter((mutation) =>
+      ["pending", "processing"].includes(mutation.status),
+    ).length,
+    failedCalendarMutations: mutationRows.filter((mutation) => mutation.status === "failed").length,
     pushSubscriptions: pushRows.length,
     pushLastUsedAt: pushRows.reduce<Date | null>(
       (latest, subscription) =>

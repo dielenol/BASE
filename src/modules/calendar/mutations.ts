@@ -3,7 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import { addMinutes } from "date-fns";
-import { and, asc, eq, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, lte, or } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import {
@@ -17,6 +17,7 @@ import { PublicHttpError } from "@/lib/errors";
 import { GoogleCalendarApiError } from "@/modules/calendar/errors";
 import { calendarPath, googleCalendarRequest } from "@/modules/calendar/google-client";
 import { normalizeGoogleEvent, toGoogleEventBody } from "@/modules/calendar/normalization";
+import { withCalendarOperationLease } from "@/modules/calendar/operation-lease";
 import { isEtagConflict, isRetryableCalendarError } from "@/modules/calendar/policy";
 import {
   findSchedulingConflicts,
@@ -150,6 +151,73 @@ async function queueMutation(input: {
   return queued.id;
 }
 
+async function queueCalendarEventCreate(
+  userId: string,
+  calendar: typeof externalCalendars.$inferSelect,
+  createInput: CalendarEventInput & { googleEventId: string },
+): Promise<CreateResult> {
+  const event = await persistPendingEvent(userId, calendar, createInput);
+  const queueId = await queueMutation({
+    userId,
+    calendarId: calendar.id,
+    externalEventId: event.id,
+    operation: "create_event",
+    payload: createInput as unknown as Record<string, unknown>,
+  });
+  return { queued: true, queueId, event };
+}
+
+async function queueCalendarEventUpdate(
+  userId: string,
+  calendar: typeof externalCalendars.$inferSelect,
+  event: typeof externalEvents.$inferSelect,
+  input: CalendarEventInput & { expectedEtag: string },
+) {
+  await getDb()
+    .update(externalEvents)
+    .set({
+      title: input.summary,
+      description: input.description ?? null,
+      location: input.location ?? null,
+      startsAt: new Date(input.startsAt),
+      endsAt: new Date(input.endsAt),
+      allDay: Boolean(input.allDay),
+      timeZone: input.timeZone ?? calendar.timeZone,
+      syncState: "pending",
+      syncError: "Google update queued",
+      deletedAt: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(externalEvents.id, event.id));
+  const queueId = await queueMutation({
+    userId,
+    calendarId: calendar.id,
+    externalEventId: event.id,
+    operation: "update_event",
+    payload: input as unknown as Record<string, unknown>,
+    expectedEtag: input.expectedEtag,
+  });
+  return { queued: true as const, queueId };
+}
+
+async function queueCalendarEventDelete(
+  userId: string,
+  calendar: typeof externalCalendars.$inferSelect,
+  event: typeof externalEvents.$inferSelect,
+  expectedEtag: string,
+) {
+  const queueId = await queueMutation({
+    userId,
+    calendarId: calendar.id,
+    externalEventId: event.id,
+    operation: "delete_event",
+    payload: {},
+    expectedEtag,
+  });
+  await markEventDeleted(event.id);
+  return { queued: true as const, queueId };
+}
+
 export async function createCalendarEvent(
   userId: string,
   calendarRecordId: string,
@@ -163,29 +231,29 @@ export async function createCalendarEvent(
     googleEventId: input.googleEventId ?? randomUUID().replaceAll("-", ""),
   };
 
-  try {
-    const remote = await googleCalendarRequest<GoogleCalendarEvent>(
-      userId,
-      calendarPath(calendar.googleCalendarId, "/events"),
-      { method: "POST", body: JSON.stringify(toGoogleEventBody(createInput)) },
-    );
-    return { queued: false, event: await persistRemoteEvent(userId, calendar, remote) };
-  } catch (error) {
-    if (!isRetryable(error)) throw error;
-    const event = await persistPendingEvent(
-      userId,
-      calendar,
-      createInput as CalendarEventInput & { googleEventId: string },
-    );
-    const queueId = await queueMutation({
-      userId,
-      calendarId: calendar.id,
-      externalEventId: event.id,
-      operation: "create_event",
-      payload: createInput as unknown as Record<string, unknown>,
-    });
-    return { queued: true, queueId, event };
+  const queuedInput = createInput as CalendarEventInput & { googleEventId: string };
+  const lease = await withCalendarOperationLease(calendar, async (lockedCalendar) => {
+    try {
+      const remote = await googleCalendarRequest<GoogleCalendarEvent>(
+        userId,
+        calendarPath(lockedCalendar.googleCalendarId, "/events"),
+        { method: "POST", body: JSON.stringify(toGoogleEventBody(createInput)) },
+      );
+      return {
+        queued: false as const,
+        event: await persistRemoteEvent(userId, lockedCalendar, remote),
+      };
+    } catch (error) {
+      if (!isRetryable(error)) throw error;
+      return queueCalendarEventCreate(userId, lockedCalendar, queuedInput);
+    }
+  });
+
+  if (!lease.acquired) {
+    return queueCalendarEventCreate(userId, calendar, queuedInput);
   }
+
+  return lease.value;
 }
 
 export async function updateCalendarEvent(
@@ -199,52 +267,54 @@ export async function updateCalendarEvent(
   if (!calendar) throw new PublicHttpError(404, "CALENDAR_NOT_FOUND", "캘린더를 찾을 수 없습니다.");
   assertCalendarWritable(calendar);
 
-  try {
-    const remote = await googleCalendarRequest<GoogleCalendarEvent>(
-      userId,
-      calendarPath(calendar.googleCalendarId, `/events/${encodeURIComponent(event.googleEventId)}`),
-      {
-        method: "PATCH",
-        headers: { "If-Match": input.expectedEtag },
-        body: JSON.stringify(toGoogleEventBody(input)),
-      },
-    );
-    return { queued: false as const, event: await persistRemoteEvent(userId, calendar, remote) };
-  } catch (error) {
-    if (error instanceof GoogleCalendarApiError && error.status === 404) {
-      await markEventDeleted(event.id);
-      throw new PublicHttpError(
-        409,
-        "EVENT_DELETED",
-        "이 일정은 Google Calendar에서 이미 삭제됐습니다.",
+  const lease = await withCalendarOperationLease(calendar, async (lockedCalendar) => {
+    try {
+      const remote = await googleCalendarRequest<GoogleCalendarEvent>(
+        userId,
+        calendarPath(
+          lockedCalendar.googleCalendarId,
+          `/events/${encodeURIComponent(event.googleEventId)}`,
+        ),
+        {
+          method: "PATCH",
+          headers: { "If-Match": input.expectedEtag },
+          body: JSON.stringify(toGoogleEventBody(input)),
+        },
       );
+      return {
+        queued: false as const,
+        event: await persistRemoteEvent(userId, lockedCalendar, remote),
+      };
+    } catch (error) {
+      if (error instanceof GoogleCalendarApiError && error.status === 404) {
+        await markEventDeleted(event.id);
+        throw new PublicHttpError(
+          409,
+          "EVENT_DELETED",
+          "이 일정은 Google Calendar에서 이미 삭제됐습니다.",
+        );
+      }
+      if (isEtagConflict(error)) {
+        await getDb()
+          .update(externalEvents)
+          .set({ syncState: "conflict", syncError: "Google event changed since it was opened." })
+          .where(eq(externalEvents.id, event.id));
+        throw new PublicHttpError(
+          409,
+          "ETAG_CONFLICT",
+          "배우자 또는 다른 기기에서 일정이 먼저 수정됐습니다. 새 내용을 동기화한 뒤 다시 확인하세요.",
+        );
+      }
+      if (!isRetryable(error)) throw error;
+      return queueCalendarEventUpdate(userId, lockedCalendar, event, input);
     }
-    if (isEtagConflict(error)) {
-      await getDb()
-        .update(externalEvents)
-        .set({ syncState: "conflict", syncError: "Google event changed since it was opened." })
-        .where(eq(externalEvents.id, event.id));
-      throw new PublicHttpError(
-        409,
-        "ETAG_CONFLICT",
-        "배우자 또는 다른 기기에서 일정이 먼저 수정됐습니다. 새 내용을 동기화한 뒤 다시 확인하세요.",
-      );
-    }
-    if (!isRetryable(error)) throw error;
-    await getDb()
-      .update(externalEvents)
-      .set({ syncState: "pending", syncError: "Google update queued", updatedAt: new Date() })
-      .where(eq(externalEvents.id, event.id));
-    const queueId = await queueMutation({
-      userId,
-      calendarId: calendar.id,
-      externalEventId: event.id,
-      operation: "update_event",
-      payload: input as unknown as Record<string, unknown>,
-      expectedEtag: input.expectedEtag,
-    });
-    return { queued: true as const, queueId };
+  });
+
+  if (!lease.acquired) {
+    return queueCalendarEventUpdate(userId, calendar, event, input);
   }
+
+  return lease.value;
 }
 
 export async function deleteCalendarEvent(
@@ -258,34 +328,36 @@ export async function deleteCalendarEvent(
   if (!calendar) throw new PublicHttpError(404, "CALENDAR_NOT_FOUND", "캘린더를 찾을 수 없습니다.");
   assertCalendarWritable(calendar);
 
-  try {
-    await googleCalendarRequest<void>(
-      userId,
-      calendarPath(calendar.googleCalendarId, `/events/${encodeURIComponent(event.googleEventId)}`),
-      { method: "DELETE", headers: { "If-Match": expectedEtag } },
-    );
-    await markEventDeleted(event.id);
-    return { queued: false as const };
-  } catch (error) {
-    if (error instanceof GoogleCalendarApiError && error.status === 404) {
+  const lease = await withCalendarOperationLease(calendar, async (lockedCalendar) => {
+    try {
+      await googleCalendarRequest<void>(
+        userId,
+        calendarPath(
+          lockedCalendar.googleCalendarId,
+          `/events/${encodeURIComponent(event.googleEventId)}`,
+        ),
+        { method: "DELETE", headers: { "If-Match": expectedEtag } },
+      );
       await markEventDeleted(event.id);
       return { queued: false as const };
+    } catch (error) {
+      if (error instanceof GoogleCalendarApiError && error.status === 404) {
+        await markEventDeleted(event.id);
+        return { queued: false as const };
+      }
+      if (isEtagConflict(error)) {
+        throw new PublicHttpError(409, "ETAG_CONFLICT", "일정이 이미 변경됐습니다. 동기화 후 다시 시도하세요.");
+      }
+      if (!isRetryable(error)) throw error;
+      return queueCalendarEventDelete(userId, lockedCalendar, event, expectedEtag);
     }
-    if (isEtagConflict(error)) {
-      throw new PublicHttpError(409, "ETAG_CONFLICT", "일정이 이미 변경됐습니다. 동기화 후 다시 시도하세요.");
-    }
-    if (!isRetryable(error)) throw error;
-    const queueId = await queueMutation({
-      userId,
-      calendarId: calendar.id,
-      externalEventId: event.id,
-      operation: "delete_event",
-      payload: {},
-      expectedEtag,
-    });
-    await markEventDeleted(event.id);
-    return { queued: true as const, queueId };
+  });
+
+  if (!lease.acquired) {
+    return queueCalendarEventDelete(userId, calendar, event, expectedEtag);
   }
+
+  return lease.value;
 }
 
 async function markEventDeleted(eventId: string) {
@@ -404,7 +476,27 @@ export async function updateTimeBlock(
   }
 
   if (block.externalEventId && block.eventSyncState === "pending") {
-    const queueId = await updatePendingTimeBlock(userId, block.externalEventId, block.id, eventInput);
+    const calendar = block.externalCalendarId
+      ? await getOwnedCalendar(userId, block.externalCalendarId)
+      : null;
+    if (!calendar) {
+      throw new PublicHttpError(
+        409,
+        "TIME_BLOCK_CALENDAR_MISSING",
+        "시간 블록의 Google 캘린더 연결을 찾을 수 없습니다.",
+      );
+    }
+    const lease = await withCalendarOperationLease(calendar, () =>
+      updatePendingTimeBlock(userId, block.externalEventId!, block.id, eventInput),
+    );
+    if (!lease.acquired) {
+      throw new PublicHttpError(
+        409,
+        "CALENDAR_BUSY",
+        "캘린더 동기화가 진행 중입니다. 잠시 후 다시 시도하세요.",
+      );
+    }
+    const queueId = lease.value;
     return { queued: true as const, queueId, conflicts, timeBlockId: block.id };
   }
 
@@ -424,25 +516,60 @@ export async function deleteTimeBlock(userId: string, timeBlockId: string) {
     return deleteCalendarEvent(userId, block.externalEventId, block.eventEtag);
   }
   if (block.externalEventId && block.eventSyncState === "pending") {
-    await getDb().transaction(async (tx) => {
-      await tx
-        .delete(calendarMutationQueue)
-        .where(
-          and(
-            eq(calendarMutationQueue.userId, userId),
-            eq(calendarMutationQueue.externalEventId, block.externalEventId!),
-            isNull(calendarMutationQueue.completedAt),
-          ),
-        );
-      await tx.delete(timeBlocks).where(eq(timeBlocks.id, block.id));
-      await tx.delete(externalEvents).where(eq(externalEvents.id, block.externalEventId!));
-    });
+    const calendar = block.externalCalendarId
+      ? await getOwnedCalendar(userId, block.externalCalendarId)
+      : null;
+    if (!calendar) {
+      throw new PublicHttpError(
+        409,
+        "TIME_BLOCK_CALENDAR_MISSING",
+        "시간 블록의 Google 캘린더 연결을 찾을 수 없습니다.",
+      );
+    }
+    const lease = await withCalendarOperationLease(calendar, () =>
+      cancelPendingTimeBlock(userId, block.id, block.externalEventId!),
+    );
+    if (!lease.acquired) {
+      throw new PublicHttpError(
+        409,
+        "CALENDAR_BUSY",
+        "캘린더 동기화가 진행 중입니다. 잠시 후 다시 시도하세요.",
+      );
+    }
     return { queued: false as const, canceledPendingCreate: true };
   }
   await getDb()
     .delete(timeBlocks)
     .where(and(eq(timeBlocks.id, block.id), eq(timeBlocks.userId, userId)));
   return { queued: false as const };
+}
+
+async function cancelPendingTimeBlock(
+  userId: string,
+  timeBlockId: string,
+  externalEventId: string,
+) {
+  await getDb().transaction(async (tx) => {
+    const canceled = await tx
+      .delete(calendarMutationQueue)
+      .where(
+        and(
+          eq(calendarMutationQueue.userId, userId),
+          eq(calendarMutationQueue.externalEventId, externalEventId),
+          eq(calendarMutationQueue.status, "pending"),
+        ),
+      )
+      .returning({ id: calendarMutationQueue.id });
+    if (canceled.length === 0) {
+      throw new PublicHttpError(
+        409,
+        "TIME_BLOCK_QUEUE_BUSY",
+        "Google 생성 요청이 처리 중입니다. 잠시 후 다시 시도하세요.",
+      );
+    }
+    await tx.delete(timeBlocks).where(eq(timeBlocks.id, timeBlockId));
+    await tx.delete(externalEvents).where(eq(externalEvents.id, externalEventId));
+  });
 }
 
 async function updatePendingTimeBlock(
@@ -460,7 +587,7 @@ async function updatePendingTimeBlock(
           eq(calendarMutationQueue.userId, userId),
           eq(calendarMutationQueue.externalEventId, externalEventId),
           eq(calendarMutationQueue.operation, "create_event"),
-          isNull(calendarMutationQueue.completedAt),
+          eq(calendarMutationQueue.status, "pending"),
         ),
       )
       .limit(1);
@@ -502,19 +629,9 @@ async function updatePendingTimeBlock(
   });
 }
 
-export async function processCalendarMutationQueue(limit = 25) {
+export async function processCalendarMutationQueue(limit = 25, userId?: string) {
   const db = getDb();
-  const queued = await db
-    .select()
-    .from(calendarMutationQueue)
-    .where(
-      and(
-        isNull(calendarMutationQueue.completedAt),
-        lte(calendarMutationQueue.availableAt, new Date()),
-      ),
-    )
-    .orderBy(asc(calendarMutationQueue.createdAt))
-    .limit(limit);
+  const queued = await claimCalendarMutations(limit, userId);
   const results: Array<{ id: string; status: string }> = [];
 
   for (const item of queued) {
@@ -522,50 +639,71 @@ export async function processCalendarMutationQueue(limit = 25) {
     if (!calendar) {
       await db
         .update(calendarMutationQueue)
-        .set({ completedAt: new Date(), updatedAt: new Date(), lastError: "Calendar no longer exists." })
+        .set({
+          status: "failed",
+          processingStartedAt: null,
+          completedAt: new Date(),
+          updatedAt: new Date(),
+          lastError: "Calendar no longer exists.",
+        })
         .where(eq(calendarMutationQueue.id, item.id));
       results.push({ id: item.id, status: "failed" });
       continue;
     }
+
     try {
-      if (item.operation === "create_event") {
-        const input = item.payload as CalendarEventInput;
-        let remote: GoogleCalendarEvent;
-        try {
-          remote = await googleCalendarRequest<GoogleCalendarEvent>(
-            item.userId,
-            calendarPath(calendar.googleCalendarId, "/events"),
-            { method: "POST", body: JSON.stringify(toGoogleEventBody(input)) },
-          );
-        } catch (error) {
-          // A response can be lost after Google has already created the event.
-          // Re-reading the stable ID turns that retry into an idempotent success.
-          if (!(error instanceof GoogleCalendarApiError) || error.status !== 409 || !input.googleEventId) {
-            throw error;
+      const lease = await withCalendarOperationLease(calendar, async (lockedCalendar) => {
+        if (item.operation === "create_event") {
+          const input = item.payload as CalendarEventInput;
+          let remote: GoogleCalendarEvent;
+          try {
+            remote = await googleCalendarRequest<GoogleCalendarEvent>(
+              item.userId,
+              calendarPath(lockedCalendar.googleCalendarId, "/events"),
+              { method: "POST", body: JSON.stringify(toGoogleEventBody(input)) },
+            );
+          } catch (error) {
+            // A response can be lost after Google has already created the event.
+            // Re-reading the stable ID turns that retry into an idempotent success.
+            if (
+              !(error instanceof GoogleCalendarApiError) ||
+              error.status !== 409 ||
+              !input.googleEventId
+            ) {
+              throw error;
+            }
+            remote = await googleCalendarRequest<GoogleCalendarEvent>(
+              item.userId,
+              calendarPath(
+                lockedCalendar.googleCalendarId,
+                `/events/${encodeURIComponent(input.googleEventId)}`,
+              ),
+            );
           }
-          remote = await googleCalendarRequest<GoogleCalendarEvent>(
-            item.userId,
-            calendarPath(
-              calendar.googleCalendarId,
-              `/events/${encodeURIComponent(input.googleEventId)}`,
-            ),
-          );
+          await persistRemoteEvent(item.userId, lockedCalendar, remote);
+          return;
         }
-        await persistRemoteEvent(item.userId, calendar, remote);
-      } else if (item.externalEventId) {
+
+        if (!item.externalEventId) {
+          throw new Error("Queued event no longer exists.");
+        }
         const event = await getOwnedEvent(item.userId, item.externalEventId);
         if (!event) throw new Error("Queued event no longer exists.");
         const path = calendarPath(
-          calendar.googleCalendarId,
+          lockedCalendar.googleCalendarId,
           `/events/${encodeURIComponent(event.googleEventId)}`,
         );
         if (item.operation === "update_event") {
-          const remote = await googleCalendarRequest<GoogleCalendarEvent>(item.userId, path, {
-            method: "PATCH",
-            headers: item.expectedEtag ? { "If-Match": item.expectedEtag } : {},
-            body: JSON.stringify(toGoogleEventBody(item.payload as CalendarEventInput)),
-          });
-          await persistRemoteEvent(item.userId, calendar, remote);
+          const remote = await googleCalendarRequest<GoogleCalendarEvent>(
+            item.userId,
+            path,
+            {
+              method: "PATCH",
+              headers: item.expectedEtag ? { "If-Match": item.expectedEtag } : {},
+              body: JSON.stringify(toGoogleEventBody(item.payload as CalendarEventInput)),
+            },
+          );
+          await persistRemoteEvent(item.userId, lockedCalendar, remote);
         } else {
           try {
             await googleCalendarRequest<void>(item.userId, path, {
@@ -577,11 +715,31 @@ export async function processCalendarMutationQueue(limit = 25) {
           }
           await markEventDeleted(event.id);
         }
+      });
+
+      if (!lease.acquired) {
+        await db
+          .update(calendarMutationQueue)
+          .set({
+            status: "pending",
+            processingStartedAt: null,
+            availableAt: addMinutes(new Date(), 1),
+            updatedAt: new Date(),
+          })
+          .where(eq(calendarMutationQueue.id, item.id));
+        results.push({ id: item.id, status: "deferred" });
+        continue;
       }
 
       await db
         .update(calendarMutationQueue)
-        .set({ completedAt: new Date(), updatedAt: new Date(), lastError: null })
+        .set({
+          status: "succeeded",
+          processingStartedAt: null,
+          completedAt: new Date(),
+          updatedAt: new Date(),
+          lastError: null,
+        })
         .where(eq(calendarMutationQueue.id, item.id));
       results.push({ id: item.id, status: "completed" });
     } catch (error) {
@@ -590,10 +748,12 @@ export async function processCalendarMutationQueue(limit = 25) {
       await db
         .update(calendarMutationQueue)
         .set({
+          status: final ? "failed" : "pending",
+          processingStartedAt: null,
           attempts,
           availableAt: addMinutes(new Date(), Math.min(2 ** attempts, 60)),
           lastError: error instanceof Error ? error.message.slice(0, 500) : "Retry failed",
-          ...(final ? { completedAt: new Date() } : {}),
+          completedAt: final ? new Date() : null,
           updatedAt: new Date(),
         })
         .where(eq(calendarMutationQueue.id, item.id));
@@ -612,4 +772,55 @@ export async function processCalendarMutationQueue(limit = 25) {
     }
   }
   return results;
+}
+
+async function claimCalendarMutations(limit: number, userId?: string) {
+  const db = getDb();
+  const now = new Date();
+  const staleProcessingBefore = addMinutes(now, -15);
+
+  return db.transaction(async (tx) => {
+    const queued = await tx
+      .select()
+      .from(calendarMutationQueue)
+      .where(
+        and(
+          userId ? eq(calendarMutationQueue.userId, userId) : undefined,
+          or(
+            and(
+              eq(calendarMutationQueue.status, "pending"),
+              lte(calendarMutationQueue.availableAt, now),
+            ),
+            and(
+              eq(calendarMutationQueue.status, "processing"),
+              lt(calendarMutationQueue.processingStartedAt, staleProcessingBefore),
+            ),
+          ),
+        ),
+      )
+      .orderBy(asc(calendarMutationQueue.createdAt))
+      .limit(limit)
+      .for("update", { skipLocked: true });
+
+    if (queued.length === 0) {
+      return queued;
+    }
+
+    await tx
+      .update(calendarMutationQueue)
+      .set({
+        status: "processing",
+        processingStartedAt: now,
+        completedAt: null,
+        updatedAt: now,
+      })
+      .where(inArray(calendarMutationQueue.id, queued.map((item) => item.id)));
+
+    return queued.map((item) => ({
+      ...item,
+      status: "processing",
+      processingStartedAt: now,
+      completedAt: null,
+    }));
+  });
 }

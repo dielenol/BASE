@@ -241,6 +241,8 @@ export const externalCalendars = pgTable(
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
     lastFullSyncAt: timestamp("last_full_sync_at", { withTimezone: true }),
     permissionLostAt: timestamp("permission_lost_at", { withTimezone: true }),
+    operationLeaseToken: uuid("operation_lease_token"),
+    operationLeaseUntil: timestamp("operation_lease_until", { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
@@ -355,18 +357,20 @@ export const calendarMutationQueue = pgTable(
       .notNull()
       .references(() => externalCalendars.id, { onDelete: "cascade" }),
     externalEventId: uuid("external_event_id").references(() => externalEvents.id, {
-      onDelete: "cascade",
+      onDelete: "set null",
     }),
     operation: text("operation").notNull(),
     payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
     expectedEtag: text("expected_etag"),
+    status: text("status").default("pending").notNull(),
+    processingStartedAt: timestamp("processing_started_at", { withTimezone: true }),
     attempts: integer("attempts").default(0).notNull(),
     availableAt: timestamp("available_at", { withTimezone: true }).defaultNow().notNull(),
     lastError: text("last_error"),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     ...timestamps,
   },
-  (table) => [index("calendar_mutation_queue_due_idx").on(table.completedAt, table.availableAt)],
+  (table) => [index("calendar_mutation_queue_due_idx").on(table.status, table.availableAt)],
 );
 
 export const ledgerEntries = pgTable(

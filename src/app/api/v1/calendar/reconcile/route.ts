@@ -8,8 +8,8 @@ import { generateAllRecurringTasks } from "@/modules/tasks/recurrence";
 export async function GET(request: Request) {
   try {
     assertCronAuthorization(request);
-    const [mutations, sync, watches, notifications, recurringTasks] = await Promise.all([
-      processCalendarMutationQueue(),
+    const mutations = await processCalendarMutationQueue();
+    const [sync, watches, notifications, recurringTasks] = await Promise.all([
       reconcileAllCalendars(),
       renewExpiringWatches(),
       sendDueNotifications(),

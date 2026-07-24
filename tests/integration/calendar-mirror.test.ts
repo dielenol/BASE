@@ -1,17 +1,25 @@
 import { randomUUID } from "node:crypto";
 
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
 import { calendarMutationQueue, externalCalendars, externalEvents, taskSeries, tasks, timeBlocks, users } from "@/db/schema";
-import { deleteTimeBlock, updateTimeBlock } from "@/modules/calendar/mutations";
+import { saveGoogleConnection } from "@/modules/auth/repository";
+import {
+  deleteTimeBlock,
+  processCalendarMutationQueue,
+  updateTimeBlock,
+} from "@/modules/calendar/mutations";
+import { withCalendarOperationLease } from "@/modules/calendar/operation-lease";
 import { releaseTimeBlocksForEvents } from "@/modules/calendar/repository";
+import { syncCalendar } from "@/modules/calendar/sync";
 import { generateRecurringTasks } from "@/modules/tasks/recurrence";
 
 const email = `calendar-test-${randomUUID()}@life-os.local`;
 let userId: string;
 let calendarId: string;
+let calendarRecord: typeof externalCalendars.$inferSelect;
 
 beforeAll(async () => {
   const [user] = await getDb().insert(users).values({ email }).returning();
@@ -27,6 +35,17 @@ beforeAll(async () => {
     })
     .returning();
   calendarId = calendar.id;
+  calendarRecord = calendar;
+  process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
+  await saveGoogleConnection(userId, {
+    accessToken: "calendar-test-token",
+    expiresAt: new Date(Date.now() + 60 * 60_000),
+    scope: "calendar",
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 afterAll(async () => {
@@ -161,6 +180,226 @@ describe("calendar mirror persistence", () => {
     expect(
       await getDb().select().from(calendarMutationQueue).where(eq(calendarMutationQueue.id, queued.id)),
     ).toEqual([]);
+  });
+
+  it("serializes operations for the same calendar and releases the lease", async () => {
+    let releaseFirst!: () => void;
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const hold = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    const first = withCalendarOperationLease(calendarRecord, async () => {
+      markStarted();
+      await hold;
+      return "first";
+    });
+    await started;
+
+    expect(await withCalendarOperationLease(calendarRecord, async () => "second")).toEqual({
+      acquired: false,
+    });
+    releaseFirst();
+    expect(await first).toEqual({ acquired: true, value: "first" });
+    expect(await withCalendarOperationLease(calendarRecord, async () => "third")).toEqual({
+      acquired: true,
+      value: "third",
+    });
+  });
+
+  it("keeps queued changes through a 410 full resync", async () => {
+    const [event] = await getDb()
+      .insert(externalEvents)
+      .values({
+        userId,
+        externalCalendarId: calendarId,
+        googleEventId: `queued-update-${randomUUID()}`,
+        title: "대기 중인 수정",
+        startsAt: new Date("2026-07-18T00:00:00.000Z"),
+        endsAt: new Date("2026-07-18T01:00:00.000Z"),
+        syncState: "pending",
+        lastSyncedAt: new Date("2026-07-01T00:00:00.000Z"),
+      })
+      .returning();
+    const [queued] = await getDb()
+      .insert(calendarMutationQueue)
+      .values({
+        userId,
+        externalCalendarId: calendarId,
+        externalEventId: event.id,
+        operation: "update_event",
+        payload: {
+          summary: "대기 중인 수정",
+          startsAt: event.startsAt.toISOString(),
+          endsAt: event.endsAt.toISOString(),
+        },
+      })
+      .returning();
+    await getDb()
+      .update(externalCalendars)
+      .set({ syncToken: "expired-token" })
+      .where(eq(externalCalendars.id, calendarId));
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ error: { errors: [{ reason: "fullSyncRequired" }] } }),
+          { status: 410, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ items: [], nextSyncToken: "fresh-token" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await syncCalendar(userId, calendarId)).toMatchObject({
+      calendarId,
+      mode: "full",
+    });
+    expect(
+      await getDb().select().from(calendarMutationQueue).where(eq(calendarMutationQueue.id, queued.id)),
+    ).toEqual([expect.objectContaining({ status: "pending", externalEventId: event.id })]);
+    expect(await getDb().select().from(externalEvents).where(eq(externalEvents.id, event.id))).toEqual([
+      expect.objectContaining({ deletedAt: null, syncState: "pending" }),
+    ]);
+
+    await getDb().delete(calendarMutationQueue).where(eq(calendarMutationQueue.id, queued.id));
+    await getDb().delete(externalEvents).where(eq(externalEvents.id, event.id));
+  });
+
+  it("keeps the existing mirror when the 410 recovery fetch fails", async () => {
+    const [event] = await getDb()
+      .insert(externalEvents)
+      .values({
+        userId,
+        externalCalendarId: calendarId,
+        googleEventId: `recovery-failure-${randomUUID()}`,
+        title: "기존 일정",
+        startsAt: new Date("2026-07-18T03:00:00.000Z"),
+        endsAt: new Date("2026-07-18T04:00:00.000Z"),
+      })
+      .returning();
+    await getDb()
+      .update(externalCalendars)
+      .set({ syncToken: "expired-again" })
+      .where(eq(externalCalendars.id, calendarId));
+
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({ error: { errors: [{ reason: "fullSyncRequired" }] } }),
+            { status: 410, headers: { "content-type": "application/json" } },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({ error: { errors: [{ reason: "backendError" }] } }),
+            { status: 503, headers: { "content-type": "application/json" } },
+          ),
+        ),
+    );
+
+    await expect(syncCalendar(userId, calendarId)).rejects.toThrow("backendError");
+    expect(await getDb().select().from(externalEvents).where(eq(externalEvents.id, event.id))).toEqual([
+      expect.objectContaining({ deletedAt: null, title: "기존 일정" }),
+    ]);
+
+    await getDb().delete(externalEvents).where(eq(externalEvents.id, event.id));
+  });
+
+  it("claims a queued mutation once across concurrent workers", async () => {
+    const googleEventId = randomUUID().replaceAll("-", "");
+    const [event] = await getDb()
+      .insert(externalEvents)
+      .values({
+        userId,
+        externalCalendarId: calendarId,
+        googleEventId,
+        title: "한 번만 생성",
+        startsAt: new Date("2026-07-19T00:00:00.000Z"),
+        endsAt: new Date("2026-07-19T01:00:00.000Z"),
+        syncState: "pending",
+      })
+      .returning();
+    const [queued] = await getDb()
+      .insert(calendarMutationQueue)
+      .values({
+        userId,
+        externalCalendarId: calendarId,
+        externalEventId: event.id,
+        operation: "create_event",
+        payload: {
+          googleEventId,
+          summary: "한 번만 생성",
+          startsAt: event.startsAt.toISOString(),
+          endsAt: event.endsAt.toISOString(),
+        },
+      })
+      .returning();
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: googleEventId,
+          etag: "created-once",
+          summary: "한 번만 생성",
+          start: { dateTime: event.startsAt.toISOString() },
+          end: { dateTime: event.endsAt.toISOString() },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await Promise.all([
+      processCalendarMutationQueue(1),
+      processCalendarMutationQueue(1),
+    ]);
+    expect(results.flat()).toEqual([
+      expect.objectContaining({ id: queued.id, status: "completed" }),
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(
+      await getDb().select().from(calendarMutationQueue).where(eq(calendarMutationQueue.id, queued.id)),
+    ).toEqual([expect.objectContaining({ status: "succeeded" })]);
+  });
+
+  it("keeps queue diagnostics when a mirrored event is removed", async () => {
+    const [event] = await getDb()
+      .insert(externalEvents)
+      .values({
+        userId,
+        externalCalendarId: calendarId,
+        googleEventId: `removed-${randomUUID()}`,
+        title: "삭제된 미러",
+        startsAt: new Date("2026-07-20T00:00:00.000Z"),
+        endsAt: new Date("2026-07-20T01:00:00.000Z"),
+      })
+      .returning();
+    const [queued] = await getDb()
+      .insert(calendarMutationQueue)
+      .values({
+        userId,
+        externalCalendarId: calendarId,
+        externalEventId: event.id,
+        operation: "update_event",
+        payload: {},
+      })
+      .returning();
+
+    await getDb().delete(externalEvents).where(eq(externalEvents.id, event.id));
+    expect(
+      await getDb().select().from(calendarMutationQueue).where(eq(calendarMutationQueue.id, queued.id)),
+    ).toEqual([expect.objectContaining({ externalEventId: null, status: "pending" })]);
   });
 });
 

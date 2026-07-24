@@ -1,10 +1,11 @@
 import "server-only";
 
 import { addMinutes } from "date-fns";
-import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, notInArray, or } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import {
+  calendarMutationQueue,
   calendarSyncChannels,
   externalCalendars,
   externalEvents,
@@ -14,6 +15,7 @@ import { getServerEnv } from "@/lib/env";
 import { GoogleCalendarApiError } from "@/modules/calendar/errors";
 import { calendarPath, googleCalendarRequest } from "@/modules/calendar/google-client";
 import { normalizeGoogleEvent } from "@/modules/calendar/normalization";
+import { withCalendarOperationLease } from "@/modules/calendar/operation-lease";
 import { buildEventsListQuery, shouldResetExpiredSyncToken } from "@/modules/calendar/policy";
 import type {
   GoogleCalendarEvent,
@@ -100,27 +102,41 @@ export async function syncCalendar(userId: string, calendarRecordId: string, for
 
   if (!calendar) throw new Error("Calendar not found.");
 
-  try {
-    return await performCalendarSync(userId, calendar, forceFull);
-  } catch (error) {
-    if (shouldResetExpiredSyncToken(error) && !forceFull) {
-      await clearCalendarMirror(calendar.id);
-      return performCalendarSync(userId, { ...calendar, syncToken: null }, true);
+  const lease = await withCalendarOperationLease(calendar, async (lockedCalendar) => {
+    try {
+      try {
+        return await performCalendarSync(userId, lockedCalendar, forceFull);
+      } catch (error) {
+        if (shouldResetExpiredSyncToken(error) && !forceFull) {
+          return await performCalendarSync(
+            userId,
+            { ...lockedCalendar, syncToken: null },
+            true,
+          );
+        }
+        throw error;
+      }
+    } catch (error) {
+      const permissionLost =
+        error instanceof GoogleCalendarApiError && [401, 403, 404].includes(error.status);
+      await db
+        .update(externalCalendars)
+        .set({
+          syncState: permissionLost ? "failed" : "pending",
+          syncError: error instanceof Error ? error.message.slice(0, 500) : "Calendar sync failed",
+          permissionLostAt: permissionLost ? new Date() : lockedCalendar.permissionLostAt,
+          updatedAt: new Date(),
+        })
+        .where(eq(externalCalendars.id, lockedCalendar.id));
+      throw error;
     }
+  });
 
-    const permissionLost =
-      error instanceof GoogleCalendarApiError && [401, 403, 404].includes(error.status);
-    await db
-      .update(externalCalendars)
-      .set({
-        syncState: permissionLost ? "failed" : "pending",
-        syncError: error instanceof Error ? error.message.slice(0, 500) : "Calendar sync failed",
-        permissionLostAt: permissionLost ? new Date() : calendar.permissionLostAt,
-        updatedAt: new Date(),
-      })
-      .where(eq(externalCalendars.id, calendar.id));
-    throw error;
+  if (!lease.acquired) {
+    return { calendarId: calendar.id, skipped: true as const, reason: "busy" as const };
   }
+
+  return lease.value;
 }
 
 async function performCalendarSync(
@@ -128,6 +144,7 @@ async function performCalendarSync(
   calendar: typeof externalCalendars.$inferSelect,
   forceFull: boolean,
 ) {
+  const snapshotStartedAt = new Date();
   const events: GoogleCalendarEvent[] = [];
   let pageToken: string | undefined;
   let nextSyncToken: string | undefined;
@@ -200,10 +217,55 @@ async function performCalendarSync(
       }
     }
 
+    if (forceFull) {
+      const protectedRows = await tx
+        .select({ id: calendarMutationQueue.externalEventId })
+        .from(calendarMutationQueue)
+        .where(
+          and(
+            eq(calendarMutationQueue.externalCalendarId, calendar.id),
+            inArray(calendarMutationQueue.status, ["pending", "processing"]),
+            isNotNull(calendarMutationQueue.externalEventId),
+          ),
+        );
+      const protectedEventIds = protectedRows
+        .map((row) => row.id)
+        .filter((id): id is string => Boolean(id));
+      const staleRows = await tx
+        .select({ id: externalEvents.id })
+        .from(externalEvents)
+        .where(
+          and(
+            eq(externalEvents.externalCalendarId, calendar.id),
+            isNull(externalEvents.deletedAt),
+            lt(externalEvents.lastSyncedAt, snapshotStartedAt),
+            protectedEventIds.length > 0
+              ? notInArray(externalEvents.id, protectedEventIds)
+              : undefined,
+          ),
+        );
+
+      if (staleRows.length > 0) {
+        const staleEventIds = staleRows.map((row) => row.id);
+        await tx.delete(timeBlocks).where(inArray(timeBlocks.externalEventId, staleEventIds));
+        await tx
+          .update(externalEvents)
+          .set({
+            syncState: "deleted",
+            syncError: null,
+            deletedAt: new Date(),
+            lastSyncedAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .where(inArray(externalEvents.id, staleEventIds));
+        deleted += staleRows.length;
+      }
+    }
+
     await tx
       .update(externalCalendars)
       .set({
-        syncToken: nextSyncToken ?? calendar.syncToken,
+        syncToken: forceFull ? (nextSyncToken ?? null) : (nextSyncToken ?? calendar.syncToken),
         syncState: "synced",
         syncError: null,
         permissionLostAt: null,
@@ -215,29 +277,6 @@ async function performCalendarSync(
   });
 
   return { calendarId: calendar.id, mode: syncToken ? "incremental" : "full", upserted, deleted };
-}
-
-async function clearCalendarMirror(calendarId: string) {
-  const db = getDb();
-  await db.transaction(async (tx) => {
-    await tx
-      .update(timeBlocks)
-      .set({ externalEventId: null, syncState: "pending", updatedAt: new Date() })
-      .where(
-        inArray(
-          timeBlocks.externalEventId,
-          tx
-            .select({ id: externalEvents.id })
-            .from(externalEvents)
-            .where(eq(externalEvents.externalCalendarId, calendarId)),
-        ),
-      );
-    await tx.delete(externalEvents).where(eq(externalEvents.externalCalendarId, calendarId));
-    await tx
-      .update(externalCalendars)
-      .set({ syncToken: null, syncState: "pending", updatedAt: new Date() })
-      .where(eq(externalCalendars.id, calendarId));
-  });
 }
 
 export async function reconcileStaleCalendars(userId: string, staleMinutes = 15) {
