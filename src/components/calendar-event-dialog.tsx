@@ -84,59 +84,67 @@ export function CalendarEventDialog({
 
   function mutate(payload: Record<string, unknown>, force: boolean) {
     startTransition(async () => {
-      const target = event?.timeBlockId
-        ? `/api/v1/calendar/time-blocks/${event.timeBlockId}`
-        : event
-          ? `/api/v1/calendar/events/${event.id}`
-          : "/api/v1/calendar/events";
-      const response = await fetch(target, {
-        method: event ? "PATCH" : "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...payload, ...(event?.timeBlockId ? { force } : {}) }),
-      });
-      const responsePayload = await response.json().catch(() => ({}));
-      if (response.status === 409 && responsePayload.error === "FAMILY_SCHEDULE_CONFLICT") {
-        setForcePayload(payload);
-        return;
-      }
-      if (!response.ok) {
-        toast.error(responsePayload.message ?? "일정을 저장하지 못했습니다.");
-        return;
-      }
-      toast.success(
-        response.status === 202
-          ? "Google 동기화 대기열에 반영했습니다."
+      try {
+        const target = event?.timeBlockId
+          ? `/api/v1/calendar/time-blocks/${event.timeBlockId}`
           : event
-            ? "일정을 수정했습니다."
-            : "일정을 만들었습니다.",
-      );
-      setOpen(false);
-      setForcePayload(null);
-      router.refresh();
+            ? `/api/v1/calendar/events/${event.id}`
+            : "/api/v1/calendar/events";
+        const response = await fetch(target, {
+          method: event ? "PATCH" : "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ...payload, ...(event?.timeBlockId ? { force } : {}) }),
+        });
+        const responsePayload = await response.json().catch(() => ({}));
+        if (response.status === 409 && responsePayload.error === "FAMILY_SCHEDULE_CONFLICT") {
+          setForcePayload(payload);
+          return;
+        }
+        if (!response.ok) {
+          toast.error(responsePayload.message ?? "일정을 저장하지 못했습니다.");
+          return;
+        }
+        toast.success(
+          response.status === 202
+            ? "Google 동기화 대기열에 반영했습니다."
+            : event
+              ? "일정을 수정했습니다."
+              : "일정을 만들었습니다.",
+        );
+        setOpen(false);
+        setForcePayload(null);
+        router.refresh();
+      } catch {
+        toast.error("네트워크 연결을 확인한 뒤 다시 시도해주세요.");
+      }
     });
   }
 
   function remove() {
     if (!event) return;
     startTransition(async () => {
-      const response = await fetch(
-        event.timeBlockId
-          ? `/api/v1/calendar/time-blocks/${event.timeBlockId}`
-          : `/api/v1/calendar/events/${event.id}`,
-        {
-          method: "DELETE",
-          headers: { "content-type": "application/json" },
-          ...(event.timeBlockId ? {} : { body: JSON.stringify({ expectedEtag: event.etag }) }),
-        },
-      );
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        toast.error(payload.message ?? "일정을 삭제하지 못했습니다.");
-        return;
+      try {
+        const response = await fetch(
+          event.timeBlockId
+            ? `/api/v1/calendar/time-blocks/${event.timeBlockId}`
+            : `/api/v1/calendar/events/${event.id}`,
+          {
+            method: "DELETE",
+            headers: { "content-type": "application/json" },
+            ...(event.timeBlockId ? {} : { body: JSON.stringify({ expectedEtag: event.etag }) }),
+          },
+        );
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          toast.error(payload.message ?? "일정을 삭제하지 못했습니다.");
+          return;
+        }
+        toast.success(event.timeBlockId ? "시간 블록을 해제했습니다." : "일정을 삭제했습니다.");
+        setOpen(false);
+        router.refresh();
+      } catch {
+        toast.error("네트워크 연결을 확인한 뒤 다시 시도해주세요.");
       }
-      toast.success(event.timeBlockId ? "시간 블록을 해제했습니다." : "일정을 삭제했습니다.");
-      setOpen(false);
-      router.refresh();
     });
   }
 
@@ -199,8 +207,8 @@ function localInputToUtc(value: string, timeZone: string) {
 }
 
 function eventDefaults(event: CalendarDisplayEvent, timeZone: string) {
-  const startDate = zonedValue(event.startsAt, timeZone, false).slice(0, 10);
-  const candidateEndDate = zonedValue(event.endsAt, timeZone, false).slice(0, 10);
+  const startDate = event.startDate ?? zonedValue(event.startsAt, timeZone, false).slice(0, 10);
+  const candidateEndDate = event.endDate ?? zonedValue(event.endsAt, timeZone, false).slice(0, 10);
   return {
     startDate,
     endDate: candidateEndDate > startDate ? candidateEndDate : nextDateKey(startDate),

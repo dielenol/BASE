@@ -24,7 +24,9 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   const user = await requirePageUser();
   const params = await searchParams;
   const view = params.view === "day" || params.view === "month" ? params.view : "week";
-  const today = parseISO(getDateKey(new Date(), user.timeZone));
+  const now = new Date();
+  const todayKey = getDateKey(now, user.timeZone);
+  const today = parseISO(todayKey);
   const requestedDate = typeof params.date === "string" ? parseISO(params.date) : today;
   const anchor = Number.isNaN(requestedDate.getTime()) ? today : requestedDate;
   const rangeStart = view === "day"
@@ -51,13 +53,14 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
     : view === "day"
       ? format(anchor, "M월 d일")
       : `${format(rangeStart, "M월 d일")} – ${format(addDays(rangeEnd, -1), "M월 d일")}`;
+  const isToday = format(anchor, "yyyy-MM-dd") === todayKey;
 
   return (
     <>
       <PageHeader
         eyebrow="Google Calendar"
         title={title}
-        description="가족 일정은 분홍색, Life OS 시간 블록은 보라색입니다. 작업을 30분 단위 시간축으로 끌어 놓으세요."
+        description="가족 일정은 분홍색, Life OS 시간 블록은 보라색입니다. 작업을 눌러 시간을 고르거나 30분 단위 시간축으로 끌어 놓으세요."
         guide={pageGuides.calendar}
         actions={(
           <>
@@ -83,7 +86,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
             </IntentPrefetchLink>
           </Button>
           <Button variant="outline" size="sm" asChild>
-            <IntentPrefetchLink href={`/calendar?view=${view}`}>
+            <IntentPrefetchLink href={`/calendar?view=${view}`} aria-current={isToday ? "date" : undefined}>
               오늘
               <PendingLinkIndicator className="size-3.5" />
             </IntentPrefetchLink>
@@ -100,7 +103,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
         <div className="flex rounded-lg border bg-card p-0.5">
           {(["day", "week", "month"] as const).map((item) => (
             <Button key={item} size="sm" variant={view === item ? "default" : "ghost"} asChild>
-              <IntentPrefetchLink href={`/calendar?view=${item}&date=${format(anchor, "yyyy-MM-dd")}`}>
+              <IntentPrefetchLink href={`/calendar?view=${item}&date=${format(anchor, "yyyy-MM-dd")}`} aria-current={view === item ? "page" : undefined}>
                 {item === "day" ? "일" : item === "week" ? "주" : "월"}
                 <PendingLinkIndicator className="size-3.5" />
               </IntentPrefetchLink>
@@ -114,6 +117,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
           days={days}
           timeZone={user.timeZone}
           view={view}
+          initialNow={now.toISOString()}
         />
       </Suspense>
     </>
@@ -151,11 +155,13 @@ async function CalendarContent({
   days,
   timeZone,
   view,
+  initialNow,
 }: {
   dataPromise: ReturnType<typeof loadCalendarPageData>;
   days: string[];
   timeZone: string;
   view: "day" | "week" | "month";
+  initialNow: string;
 }) {
   const { events, taskRows, calendarRows } = await dataPromise;
 
@@ -177,6 +183,7 @@ async function CalendarContent({
         isSelected: calendar.isSelected,
       }))}
       timeZone={timeZone}
+      initialNow={initialNow}
     />
   );
 }

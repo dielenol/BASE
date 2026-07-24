@@ -3,8 +3,14 @@
 import {
   DndContext,
   type DragEndEvent,
+  KeyboardCode,
+  KeyboardSensor,
   PointerSensor,
   TouchSensor,
+  type Announcements,
+  type KeyboardCoordinateGetter,
+  closestCorners,
+  getFirstCollision,
   useDraggable,
   useDroppable,
   useSensor,
@@ -13,16 +19,22 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { format } from "date-fns";
 import { ko } from "date-fns/locale";
-import { CalendarClock, GripVertical, Users } from "lucide-react";
+import { CalendarClock, Clock3, GripVertical, Users } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { CalendarEventDialog } from "@/components/calendar-event-dialog";
 import type { TaskListItem } from "@/components/task-list";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { zonedDateTimeToUtc } from "@/lib/time-zone";
 import { eventOccursOnDay, layoutDayEvents } from "@/modules/calendar/layout";
@@ -48,6 +60,67 @@ type Placement = {
 const GRID_START_MINUTE = 6 * 60;
 const GRID_END_MINUTE = 24 * 60;
 const GRID_HEIGHT = GRID_END_MINUTE - GRID_START_MINUTE;
+const calendarKeyboardCoordinates: KeyboardCoordinateGetter = (event, { context }) => {
+  if (
+    ![
+      KeyboardCode.Down,
+      KeyboardCode.Right,
+      KeyboardCode.Up,
+      KeyboardCode.Left,
+    ].includes(event.code as KeyboardCode)
+  ) {
+    return undefined;
+  }
+  event.preventDefault();
+  const {
+    active,
+    collisionRect,
+    droppableContainers,
+    droppableRects,
+    over,
+  } = context;
+  if (!active || !collisionRect) return undefined;
+
+  const candidates = droppableContainers.getEnabled().filter((container) => {
+    const rect = droppableRects.get(container.id);
+    if (!rect) return false;
+    if (event.code === KeyboardCode.Down) return rect.top > collisionRect.top;
+    if (event.code === KeyboardCode.Up) return rect.top < collisionRect.top;
+    if (event.code === KeyboardCode.Right) return rect.left > collisionRect.left;
+    return rect.left < collisionRect.left;
+  });
+  const collisions = closestCorners({
+    active,
+    collisionRect,
+    droppableRects,
+    droppableContainers: candidates,
+    pointerCoordinates: null,
+  });
+  const targetId =
+    collisions.find((collision) => collision.id !== over?.id)?.id ??
+    getFirstCollision(collisions, "id");
+  const targetRect = targetId ? droppableRects.get(targetId) : null;
+  return targetRect ? { x: targetRect.left, y: targetRect.top } : undefined;
+};
+const calendarAnnouncements: Announcements = {
+  onDragStart({ active }) {
+    return `${active.data.current?.title ?? "항목"} 이동을 시작했습니다.`;
+  },
+  onDragOver({ active, over }) {
+    if (!over?.data.current?.day || over.data.current.minute === undefined) {
+      return `${active.data.current?.title ?? "항목"}을 놓을 시간을 선택하세요.`;
+    }
+    return `${over.data.current.day} ${minuteLabel(over.data.current.minute)} 위치입니다.`;
+  },
+  onDragEnd({ active, over }) {
+    return over
+      ? `${active.data.current?.title ?? "항목"} 이동을 완료했습니다.`
+      : `${active.data.current?.title ?? "항목"} 이동을 취소했습니다.`;
+  },
+  onDragCancel({ active }) {
+    return `${active.data.current?.title ?? "항목"} 이동을 취소했습니다.`;
+  },
+};
 
 export function CalendarBoard({
   view,
@@ -56,6 +129,7 @@ export function CalendarBoard({
   tasks,
   calendars,
   timeZone,
+  initialNow,
 }: {
   view: "day" | "week" | "month";
   days: string[];
@@ -63,17 +137,27 @@ export function CalendarBoard({
   tasks: TaskListItem[];
   calendars: CalendarFilter[];
   timeZone: string;
+  initialNow: string;
 }) {
   const router = useRouter();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: calendarKeyboardCoordinates }),
   );
   const [selectedCalendarIds, setSelectedCalendarIds] = useState(
     calendars.filter((calendar) => calendar.isSelected).map((calendar) => calendar.id),
   );
   const [conflict, setConflict] = useState<Placement | null>(null);
+  const [schedulingTask, setSchedulingTask] = useState<TaskListItem | null>(null);
+  const [now, setNow] = useState(() => new Date(initialNow));
   const [pending, startTransition] = useTransition();
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const currentDay = dateKeyInTimeZone(now, timeZone);
+  const canScheduleTasks = calendars.some((calendar) => calendar.kind === "life_os");
   const filteredEvents = useMemo(
     () => events.filter((event) => selectedCalendarIds.includes(event.calendarId)),
     [events, selectedCalendarIds],
@@ -101,48 +185,63 @@ export function CalendarBoard({
 
   function mutatePlacement(placement: Placement, force: boolean) {
     startTransition(async () => {
-      const startsAt = minuteToUtc(placement.day, placement.minute, timeZone);
-      const endsAt = new Date(startsAt.getTime() + placement.durationMinutes * 60_000);
-      const movingBlock = placement.type === "block";
-      const response = await fetch(
-        movingBlock
-          ? `/api/v1/calendar/time-blocks/${placement.timeBlockId}`
-          : "/api/v1/calendar/time-blocks",
-        {
-          method: movingBlock ? "PATCH" : "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            ...(movingBlock ? {} : { taskId: placement.taskId }),
-            startsAt,
-            endsAt,
-            timeZone,
-            force,
-          }),
-        },
-      );
-      const payload = await response.json().catch(() => ({}));
-      if (response.status === 409 && payload.error === "FAMILY_SCHEDULE_CONFLICT") {
-        setConflict(placement);
-        return;
+      try {
+        const startsAt = minuteToUtc(placement.day, placement.minute, timeZone);
+        const endsAt = new Date(startsAt.getTime() + placement.durationMinutes * 60_000);
+        const movingBlock = placement.type === "block";
+        const response = await fetch(
+          movingBlock
+            ? `/api/v1/calendar/time-blocks/${placement.timeBlockId}`
+            : "/api/v1/calendar/time-blocks",
+          {
+            method: movingBlock ? "PATCH" : "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              ...(movingBlock ? {} : { taskId: placement.taskId }),
+              startsAt,
+              endsAt,
+              timeZone,
+              force,
+            }),
+          },
+        );
+        const payload = await response.json().catch(() => ({}));
+        if (response.status === 409 && payload.error === "FAMILY_SCHEDULE_CONFLICT") {
+          setConflict(placement);
+          return;
+        }
+        if (!response.ok) {
+          toast.error(payload.message ?? "시간 블록을 변경하지 못했습니다.");
+          return;
+        }
+        setConflict(null);
+        toast.success(
+          response.status === 202
+            ? "Google 동기화 대기열에 반영했습니다."
+            : movingBlock
+              ? "시간 블록을 이동했습니다."
+              : "시간 블록을 만들었습니다.",
+        );
+        router.refresh();
+      } catch {
+        toast.error("네트워크 연결을 확인한 뒤 다시 시도해주세요.");
       }
-      if (!response.ok) {
-        toast.error(payload.message ?? "시간 블록을 변경하지 못했습니다.");
-        return;
-      }
-      setConflict(null);
-      toast.success(
-        response.status === 202
-          ? "Google 동기화 대기열에 반영했습니다."
-          : movingBlock
-            ? "시간 블록을 이동했습니다."
-            : "시간 블록을 만들었습니다.",
-      );
-      router.refresh();
     });
   }
 
   return (
-    <DndContext id="calendar-board" sensors={sensors} onDragEnd={handleDragEnd}>
+    <DndContext
+      id="calendar-board"
+      sensors={sensors}
+      onDragEnd={handleDragEnd}
+      accessibility={{
+        announcements: calendarAnnouncements,
+        screenReaderInstructions: {
+          draggable:
+            "이동 버튼에서 Enter 또는 Space를 누르고, 방향키로 날짜와 시간을 고른 뒤 다시 Enter 또는 Space를 누르세요. Escape로 취소할 수 있습니다.",
+        },
+      }}
+    >
       <div className="grid gap-4 xl:grid-cols-[220px_minmax(0,1fr)]">
         <aside className="grid h-fit gap-4">
           <div className="rounded-xl border bg-card p-3">
@@ -151,15 +250,31 @@ export function CalendarBoard({
           </div>
           <div className="rounded-xl border bg-card p-3">
             <div className="mb-3 flex items-center justify-between"><h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">배치할 작업</h2><Badge variant="outline">{tasks.length}</Badge></div>
-            <div className="space-y-2">{tasks.slice(0, 30).map((task) => <DraggableTask key={task.id} task={task} />)}{tasks.length === 0 && <p className="rounded-lg bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">활성 작업이 없습니다. 인박스를 정리한 뒤 여기로 드래그하세요.</p>}</div>
+            {!canScheduleTasks && <p className="mb-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">작업을 배치하려면 <Link href="/settings" className="font-medium underline underline-offset-2">설정에서 Google Calendar를 연결</Link>해주세요.</p>}
+            {tasks.length > 0 && canScheduleTasks && <p className="mb-2 text-[11px] leading-4 text-muted-foreground">작업을 누르면 시간을 직접 고를 수 있고, 이동 핸들로 끌어 놓을 수도 있습니다.</p>}
+            <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">{tasks.map((task) => <DraggableTask key={task.id} task={task} disabled={!canScheduleTasks} onSchedule={() => setSchedulingTask(task)} />)}{tasks.length === 0 && <p className="rounded-lg bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">활성 작업이 없습니다. 인박스를 정리한 뒤 여기로 드래그하세요.</p>}</div>
           </div>
         </aside>
         {view === "month" ? (
-          <MonthGrid days={days} events={filteredEvents} pending={pending} timeZone={timeZone} />
+          <MonthGrid days={days} events={filteredEvents} pending={pending} timeZone={timeZone} today={currentDay} />
         ) : (
-          <TimeGrid days={days} events={filteredEvents} pending={pending} timeZone={timeZone} />
+          <TimeGrid days={days} events={filteredEvents} pending={pending} timeZone={timeZone} today={currentDay} now={now} />
         )}
       </div>
+      {schedulingTask && (
+        <TaskPlacementDialog
+          key={schedulingTask.id}
+          task={schedulingTask}
+          days={days}
+          defaultDay={days.includes(currentDay) ? currentDay : days[0]}
+          pending={pending}
+          onClose={() => setSchedulingTask(null)}
+          onPlace={(placement) => {
+            setSchedulingTask(null);
+            mutatePlacement(placement, false);
+          }}
+        />
+      )}
       <AlertDialog open={Boolean(conflict)} onOpenChange={(open) => !open && setConflict(null)}>
         <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>가족 일정과 겹칩니다</AlertDialogTitle><AlertDialogDescription>같은 시간에 가족 일정이 있습니다. 내용을 확인한 뒤에도 필요하면 이 시간에 강제로 배치할 수 있습니다.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>다른 시간 선택</AlertDialogCancel><AlertDialogAction onClick={() => conflict && mutatePlacement(conflict, true)}>그래도 배치</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
       </AlertDialog>
@@ -167,32 +282,90 @@ export function CalendarBoard({
   );
 }
 
-function DraggableTask({ task }: { task: TaskListItem }) {
+function DraggableTask({
+  task,
+  disabled,
+  onSchedule,
+}: {
+  task: TaskListItem;
+  disabled: boolean;
+  onSchedule: () => void;
+}) {
   const durationMinutes = task.durationMinutes ?? 60;
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+  const {
+    attributes,
+    listeners,
+    setActivatorNodeRef,
+    setNodeRef,
+    transform,
+    isDragging,
+  } = useDraggable({
     id: `task:${task.id}`,
-    data: { type: "task", taskId: task.id, durationMinutes },
+    data: { type: "task", taskId: task.id, durationMinutes, title: task.title },
+    disabled,
   });
   return (
-    <button ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform) }} className={cn("flex w-full items-start gap-2 rounded-lg border bg-background p-2.5 text-left shadow-sm transition", isDragging && "z-50 opacity-70 shadow-xl")} {...listeners} {...attributes}>
-      <GripVertical className="mt-0.5 size-3.5 text-muted-foreground" /><span className="min-w-0 flex-1"><span className="line-clamp-2 text-xs font-medium leading-4">{task.title}</span><span className="mt-1 block text-[10px] text-muted-foreground">{durationMinutes}분</span></span>
-    </button>
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform) }}
+      className={cn(
+        "flex w-full items-stretch rounded-lg border bg-background shadow-sm transition",
+        disabled && "opacity-50",
+        isDragging && "z-50 opacity-70 shadow-xl",
+      )}
+    >
+      <button
+        type="button"
+        onClick={onSchedule}
+        disabled={disabled}
+        className="min-w-0 flex-1 p-2.5 text-left"
+        aria-label={`${task.title}, 시간 선택해 배치`}
+      >
+        <span className="line-clamp-2 text-xs font-medium leading-4">{task.title}</span>
+        <span className="mt-1 block text-[10px] text-muted-foreground">{durationMinutes}분</span>
+      </button>
+      <button
+        ref={setActivatorNodeRef}
+        type="button"
+        disabled={disabled}
+        className="grid w-9 shrink-0 cursor-grab place-items-center border-l text-muted-foreground hover:bg-muted active:cursor-grabbing disabled:cursor-not-allowed disabled:hover:bg-transparent"
+        aria-label={`${task.title}, 캘린더로 이동`}
+        {...listeners}
+        {...attributes}
+      >
+        <GripVertical className="size-3.5" />
+      </button>
+    </div>
   );
 }
 
-function TimeGrid({ days, events, pending, timeZone }: { days: string[]; events: CalendarDisplayEvent[]; pending: boolean; timeZone: string }) {
+function TimeGrid({
+  days,
+  events,
+  pending,
+  timeZone,
+  today,
+  now,
+}: {
+  days: string[];
+  events: CalendarDisplayEvent[];
+  pending: boolean;
+  timeZone: string;
+  today: string;
+  now: Date;
+}) {
   return (
     <div className={cn("overflow-x-auto rounded-xl border bg-card", pending && "opacity-70")}>
       <div className="min-w-[760px]">
         <div style={{ display: "grid", gridTemplateColumns: `52px repeat(${days.length}, minmax(100px, 1fr))` }}>
           <div className="sticky left-0 z-20 border-b bg-card" />
-          {days.map((day) => <div key={day} className="border-b border-l p-3 text-center"><p className="text-xs font-semibold">{format(new Date(`${day}T12:00:00`), "E", { locale: ko })}</p><p className="mt-1 text-lg font-semibold">{Number(day.slice(8))}</p></div>)}
+          {days.map((day) => <div key={day} className={cn("border-b border-l p-3 text-center", day === today && "bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-200")}><p className="text-xs font-semibold">{format(new Date(`${day}T12:00:00`), "E", { locale: ko })}</p><time dateTime={day} aria-current={day === today ? "date" : undefined} className="mt-1 block text-lg font-semibold">{Number(day.slice(8))}</time></div>)}
           <div className="sticky left-0 z-20 border-b bg-card px-2 py-2 text-[10px] text-muted-foreground">종일</div>
-          {days.map((day) => <div key={`all-${day}`} className="min-h-12 space-y-1 border-b border-l p-1">{events.filter((event) => event.allDay && eventOccursOnDay(event, day, timeZone)).map((event) => <EventChip key={event.id} event={event} timeZone={timeZone} />)}</div>)}
+          {days.map((day) => <div key={`all-${day}`} className={cn("min-h-12 space-y-1 border-b border-l p-1", day === today && "bg-violet-50/40 dark:bg-violet-950/20")}>{events.filter((event) => event.allDay && eventOccursOnDay(event, day, timeZone)).map((event) => <EventChip key={event.id} event={event} timeZone={timeZone} />)}</div>)}
         </div>
         <div style={{ display: "grid", gridTemplateColumns: `52px repeat(${days.length}, minmax(100px, 1fr))` }}>
           <TimeLabels />
-          {days.map((day) => <DayColumn key={day} day={day} events={events} timeZone={timeZone} />)}
+          {days.map((day) => <DayColumn key={day} day={day} events={events} timeZone={timeZone} today={today} now={now} />)}
         </div>
       </div>
     </div>
@@ -203,17 +376,31 @@ function TimeLabels() {
   return <div className="sticky left-0 z-20 bg-card" style={{ height: GRID_HEIGHT }}>{Array.from({ length: 19 }, (_, index) => index + 6).map((hour) => <div key={hour} className="absolute w-full border-t px-2 pt-1 text-[10px] text-muted-foreground" style={{ top: (hour - 6) * 60 }}>{String(hour).padStart(2, "0")}:00</div>)}</div>;
 }
 
-function DayColumn({ day, events, timeZone }: { day: string; events: CalendarDisplayEvent[]; timeZone: string }) {
+function DayColumn({
+  day,
+  events,
+  timeZone,
+  today,
+  now,
+}: {
+  day: string;
+  events: CalendarDisplayEvent[];
+  timeZone: string;
+  today: string;
+  now: Date;
+}) {
   const dayEvents = events.filter((event) => !event.allDay && eventOccursOnDay(event, day, timeZone));
   const positions = layoutDayEvents(dayEvents, day, timeZone, GRID_START_MINUTE, GRID_END_MINUTE);
+  const eventById = new Map(dayEvents.map((event) => [event.id, event]));
   return (
-    <div className="relative border-l" style={{ height: GRID_HEIGHT }}>
+    <div className={cn("relative border-l", day === today && "bg-violet-50/30 dark:bg-violet-950/10")} style={{ height: GRID_HEIGHT }}>
       {Array.from({ length: (GRID_END_MINUTE - GRID_START_MINUTE) / 30 }, (_, index) => <DropSlot key={index} day={day} minute={GRID_START_MINUTE + index * 30} />)}
       {Array.from({ length: 19 }, (_, index) => <div key={index} className="pointer-events-none absolute w-full border-t" style={{ top: index * 60 }} />)}
       {positions.map((position) => {
-        const event = dayEvents.find((item) => item.id === position.id);
+        const event = eventById.get(position.id);
         return event ? <PositionedEvent key={event.id} event={event} position={position} timeZone={timeZone} /> : null;
       })}
+      {day === today && <CurrentTimeLine now={now} timeZone={timeZone} />}
     </div>
   );
 }
@@ -234,7 +421,7 @@ function PositionedEvent({ event, position, timeZone }: { event: CalendarDisplay
 }
 
 function DraggableEvent({ event, top, height, left, width, duration, timeZone }: { event: CalendarDisplayEvent; top: number; height: number; left: number; width: number; duration: number; timeZone: string }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: `block:${event.timeBlockId}`, data: { type: "block", timeBlockId: event.timeBlockId, durationMinutes: duration } });
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: `block:${event.timeBlockId}`, data: { type: "block", timeBlockId: event.timeBlockId, durationMinutes: duration, title: event.title } });
   return <div ref={setNodeRef} className={cn("absolute z-10", isDragging && "z-50 opacity-75")} style={{ top, height: Math.max(24, height), left: `calc(${left}% + 2px)`, width: `calc(${width}% - 4px)`, transform: CSS.Translate.toString(transform) }}><CalendarEventDialog event={event} timeZone={timeZone} trigger={<button type="button" className="h-full w-full overflow-hidden rounded px-1.5 py-1 text-left text-[10px] leading-3 text-white shadow-sm" style={{ backgroundColor: event.calendarColor }}><span className="block truncate font-medium">{event.title}</span><span className="mt-0.5 block truncate opacity-80">{formatTime(event.startsAt, timeZone)}–{formatTime(event.endsAt, timeZone)}</span></button>} /><button type="button" aria-label={`${event.title} 이동`} className="absolute right-0 top-0 grid size-5 cursor-grab place-items-center rounded-bl bg-black/20 text-white" {...listeners} {...attributes}><GripVertical className="size-3" /></button></div>;
 }
 
@@ -242,17 +429,127 @@ function EventBox({ event, top, height, left, width, timeZone }: { event: Calend
   return <div className="absolute z-10" style={{ top, height: Math.max(24, height), left: `calc(${left}% + 2px)`, width: `calc(${width}% - 4px)` }}><CalendarEventDialog event={event} timeZone={timeZone} trigger={<button type="button" className="h-full w-full overflow-hidden rounded px-1.5 py-1 text-left text-[10px] leading-3 text-white shadow-sm" style={{ backgroundColor: event.calendarColor }}><span className="block truncate font-medium">{event.title}</span><span className="mt-0.5 block truncate opacity-80">{formatTime(event.startsAt, timeZone)}–{formatTime(event.endsAt, timeZone)}</span></button>} /></div>;
 }
 
-function MonthGrid({ days, events, pending, timeZone }: { days: string[]; events: CalendarDisplayEvent[]; pending: boolean; timeZone: string }) {
-  return <div className={cn("overflow-hidden rounded-xl border bg-card", pending && "opacity-70")}><div className="grid grid-cols-7 border-b bg-muted/30">{["월", "화", "수", "목", "금", "토", "일"].map((day) => <div key={day} className="p-2 text-center text-[11px] font-medium text-muted-foreground">{day}</div>)}</div><div className="grid grid-cols-7">{days.map((day) => <MonthDay key={day} day={day} events={events.filter((event) => eventOccursOnDay(event, day, timeZone))} timeZone={timeZone} />)}</div></div>;
+function MonthGrid({ days, events, pending, timeZone, today }: { days: string[]; events: CalendarDisplayEvent[]; pending: boolean; timeZone: string; today: string }) {
+  return <div className={cn("overflow-x-auto rounded-xl border bg-card", pending && "opacity-70")}><div className="min-w-[700px]"><div className="grid grid-cols-7 border-b bg-muted/30">{["월", "화", "수", "목", "금", "토", "일"].map((day) => <div key={day} className="p-2 text-center text-[11px] font-medium text-muted-foreground">{day}</div>)}</div><div className="grid grid-cols-7">{days.map((day) => <MonthDay key={day} day={day} events={events.filter((event) => eventOccursOnDay(event, day, timeZone))} timeZone={timeZone} today={today} />)}</div></div></div>;
 }
 
-function MonthDay({ day, events, timeZone }: { day: string; events: CalendarDisplayEvent[]; timeZone: string }) {
+function MonthDay({ day, events, timeZone, today }: { day: string; events: CalendarDisplayEvent[]; timeZone: string; today: string }) {
   const { setNodeRef, isOver } = useDroppable({ id: `day-${day}`, data: { day, minute: 9 * 60 } });
-  return <div ref={setNodeRef} className={cn("min-h-28 border-b border-r p-1.5 transition-colors", isOver && "bg-violet-100 dark:bg-violet-950")}><p className="mb-1 text-xs font-medium">{Number(day.slice(8))}</p><div className="space-y-1">{events.slice(0, 3).map((event) => <EventChip key={event.id} event={event} timeZone={timeZone} />)}{events.length > 3 && <p className="px-1 text-[10px] text-muted-foreground">+{events.length - 3}개</p>}</div></div>;
+  return <div ref={setNodeRef} className={cn("min-h-28 border-b border-r p-1.5 transition-colors", day === today && "bg-violet-50 dark:bg-violet-950/30", isOver && "bg-violet-100 dark:bg-violet-950")}><time dateTime={day} aria-current={day === today ? "date" : undefined} className={cn("mb-1 block w-fit rounded-full px-1.5 py-0.5 text-xs font-medium", day === today && "bg-violet-600 text-white")}>{Number(day.slice(8))}</time><div className="space-y-1">{events.slice(0, 3).map((event) => <EventChip key={event.id} event={event} timeZone={timeZone} />)}{events.length > 3 && <MonthOverflowDialog day={day} events={events} timeZone={timeZone} />}</div></div>;
+}
+
+function MonthOverflowDialog({ day, events, timeZone }: { day: string; events: CalendarDisplayEvent[]; timeZone: string }) {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <button type="button" className="w-full rounded px-1 py-0.5 text-left text-[10px] text-muted-foreground hover:bg-muted" aria-label={`${day} 일정 ${events.length}개 모두 보기`}>
+          +{events.length - 3}개 더 보기
+        </button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{format(new Date(`${day}T12:00:00`), "M월 d일 EEEE", { locale: ko })}</DialogTitle>
+          <DialogDescription>이 날짜에 걸쳐 있는 일정 {events.length}개입니다.</DialogDescription>
+        </DialogHeader>
+        <div className="max-h-[60dvh] space-y-2 overflow-y-auto">
+          {events.map((event) => <EventChip key={event.id} event={event} timeZone={timeZone} />)}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function EventChip({ event, timeZone }: { event: CalendarDisplayEvent; timeZone: string }) {
   return <CalendarEventDialog event={event} timeZone={timeZone} trigger={<button type="button" className="flex w-full min-w-0 items-center gap-1 rounded px-1.5 py-1 text-left text-[10px] leading-3 text-white" style={{ backgroundColor: event.calendarColor }} title={`${event.title} · ${event.calendarName}`}>{event.calendarKind === "family" ? <Users className="size-2.5" /> : <CalendarClock className="size-2.5" />}<span className="truncate">{event.title}</span>{event.syncState !== "synced" && <span aria-label={event.syncState}>•</span>}</button>} />;
+}
+
+function TaskPlacementDialog({
+  task,
+  days,
+  defaultDay,
+  pending,
+  onClose,
+  onPlace,
+}: {
+  task: TaskListItem;
+  days: string[];
+  defaultDay: string;
+  pending: boolean;
+  onClose: () => void;
+  onPlace: (placement: Placement) => void;
+}) {
+  const [day, setDay] = useState(defaultDay);
+  const [time, setTime] = useState("09:00");
+
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const [hour, minute] = time.split(":").map(Number);
+    const startMinute = hour * 60 + minute;
+    if (!day || !Number.isFinite(startMinute) || startMinute < GRID_START_MINUTE || startMinute >= GRID_END_MINUTE) {
+      toast.error("06:00부터 23:30 사이의 시간을 선택해주세요.");
+      return;
+    }
+    onPlace({
+      type: "task",
+      taskId: task.id,
+      day,
+      minute: startMinute,
+      durationMinutes: task.durationMinutes ?? 60,
+    });
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <form onSubmit={submit} className="space-y-5">
+          <DialogHeader>
+            <DialogTitle>작업을 캘린더에 배치</DialogTitle>
+            <DialogDescription>{task.title} · {task.durationMinutes ?? 60}분</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="task-placement-day">날짜</Label>
+              <Select value={day} onValueChange={setDay}>
+                <SelectTrigger id="task-placement-day" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {days.map((item) => (
+                    <SelectItem key={item} value={item}>
+                      {format(new Date(`${item}T12:00:00`), "M월 d일 EEE", { locale: ko })}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="task-placement-time">시작 시간</Label>
+              <Input id="task-placement-time" type="time" min="06:00" max="23:30" step={1800} value={time} onChange={(event) => setTime(event.target.value)} required />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>취소</Button>
+            <Button type="submit" disabled={pending}><Clock3 />이 시간에 배치</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function CurrentTimeLine({ now, timeZone }: { now: Date; timeZone: string }) {
+  const minute = minuteInTimeZone(now, timeZone);
+  if (minute < GRID_START_MINUTE || minute >= GRID_END_MINUTE) return null;
+  return (
+    <div
+      data-current-time-line="true"
+      className="pointer-events-none absolute inset-x-0 z-20 border-t border-rose-500"
+      style={{ top: minute - GRID_START_MINUTE }}
+      aria-label={`현재 시각 ${minuteLabel(minute)}`}
+    >
+      <span className="absolute -left-px -top-1 size-2 rounded-full bg-rose-500" />
+    </div>
+  );
 }
 
 function minuteToUtc(day: string, minute: number, timeZone: string) {
@@ -263,4 +560,38 @@ function minuteToUtc(day: string, minute: number, timeZone: string) {
 
 function formatTime(value: string, timeZone: string) {
   return new Intl.DateTimeFormat("ko-KR", { timeZone, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(value));
+}
+
+function minuteInTimeZone(value: Date, timeZone: string) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(value)
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value]),
+  );
+  return Number(parts.hour) * 60 + Number(parts.minute);
+}
+
+function dateKeyInTimeZone(value: Date, timeZone: string) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    })
+      .formatToParts(value)
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function minuteLabel(minute: number) {
+  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 }
