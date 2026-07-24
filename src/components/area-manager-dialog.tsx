@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 
 type Area = { id: string; name: string; color: string };
 
@@ -25,51 +26,55 @@ export function AreaManagerDialog({ areas: initialAreas }: { areas: Area[] }) {
   function createArea() {
     if (!name.trim()) return;
     startTransition(async () => {
-      const response = await fetch("/api/v1/areas", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name, color }),
-      });
-      const payload = await response.json() as { area?: Area };
-      if (!response.ok || !payload.area) {
-        toast.error("영역을 만들지 못했습니다.");
-        return;
+      try {
+        const payload = await requestJson<{ area?: Area }>("/api/v1/areas", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name, color }),
+        }, "영역을 만들지 못했습니다.");
+        if (!payload.area) throw new Error("Missing area");
+        setAreas((current) => [...current, payload.area!]);
+        setName("");
+        setColor(DEFAULT_AREA_COLOR);
+        setOpen(false);
+        toast.success("영역을 만들었습니다.");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "영역을 만들지 못했습니다."));
       }
-      setAreas((current) => [...current, payload.area!]);
-      setName("");
-      setColor(DEFAULT_AREA_COLOR);
-      setOpen(false);
-      toast.success("영역을 만들었습니다.");
-      router.refresh();
     });
   }
 
   function updateArea(area: Area) {
     startTransition(async () => {
-      const response = await fetch(`/api/v1/areas/${area.id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: area.name, color: area.color }),
-      });
-      if (!response.ok) {
-        toast.error("영역을 수정하지 못했습니다.");
-        return;
+      try {
+        await requestJson(`/api/v1/areas/${area.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: area.name, color: area.color }),
+        }, "영역을 수정하지 못했습니다.");
+        toast.success("영역을 수정했습니다.");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "영역을 수정하지 못했습니다."));
       }
-      toast.success("영역을 수정했습니다.");
-      router.refresh();
     });
   }
 
   function archiveArea(areaId: string) {
     startTransition(async () => {
-      const response = await fetch(`/api/v1/areas/${areaId}`, { method: "DELETE" });
-      if (!response.ok) {
-        toast.error("영역을 보관하지 못했습니다.");
-        return;
+      try {
+        await requestJson(
+          `/api/v1/areas/${areaId}`,
+          { method: "DELETE" },
+          "영역을 보관하지 못했습니다.",
+        );
+        setAreas((current) => current.filter((area) => area.id !== areaId));
+        toast.success("영역을 보관했습니다. 연결된 프로젝트는 유지됩니다.");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "영역을 보관하지 못했습니다."));
       }
-      setAreas((current) => current.filter((area) => area.id !== areaId));
-      toast.success("영역을 보관했습니다. 연결된 프로젝트는 유지됩니다.");
-      router.refresh();
     });
   }
 

@@ -28,6 +28,7 @@ import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { pageGuides } from "@/content/page-guides";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import { getProjectNextReviewAt } from "@/modules/tasks/domain";
 import type { ProjectSummary, TaskSummary } from "@/modules/tasks/types";
 
@@ -56,17 +57,17 @@ export function ProjectDetail({ project, areas }: { project: ProjectDetailValue;
 
   function patchProject(payload: Record<string, unknown>, message: string) {
     startTransition(async () => {
-      const response = await fetch(`/api/v1/projects/${project.id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) {
-        toast.error("프로젝트를 변경하지 못했습니다.");
-        return;
+      try {
+        await requestJson(`/api/v1/projects/${project.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        }, "프로젝트를 변경하지 못했습니다.");
+        toast.success(message);
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "프로젝트를 변경하지 못했습니다."));
       }
-      toast.success(message);
-      router.refresh();
     });
   }
 
@@ -92,18 +93,16 @@ export function ProjectDetail({ project, areas }: { project: ProjectDetailValue;
     creatingTaskRef.current = true;
     startTransition(async () => {
       try {
-        const response = await fetch("/api/v1/tasks", {
+        await requestJson("/api/v1/tasks", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ title, status: "active", projectId: project.id, areaId: project.areaId }),
-        });
-        if (!response.ok) {
-          toast.error("프로젝트 작업을 만들지 못했습니다.");
-          return;
-        }
+        }, "프로젝트 작업을 만들지 못했습니다.");
         setTaskTitle("");
         toast.success("프로젝트 작업을 만들었습니다.");
         router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "프로젝트 작업을 만들지 못했습니다."));
       } finally {
         creatingTaskRef.current = false;
       }
@@ -112,14 +111,17 @@ export function ProjectDetail({ project, areas }: { project: ProjectDetailValue;
 
   function deleteProject() {
     startTransition(async () => {
-      const response = await fetch(`/api/v1/projects/${project.id}`, { method: "DELETE" });
-      if (!response.ok) {
-        toast.error("프로젝트를 삭제하지 못했습니다.");
-        return;
+      try {
+        await requestJson(
+          `/api/v1/projects/${project.id}`,
+          { method: "DELETE" },
+          "프로젝트를 삭제하지 못했습니다.",
+        );
+        toast.success("프로젝트를 삭제했습니다. 작업은 프로젝트 없음으로 유지됩니다.");
+        router.push("/projects");
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "프로젝트를 삭제하지 못했습니다."));
       }
-      toast.success("프로젝트를 삭제했습니다. 작업은 프로젝트 없음으로 유지됩니다.");
-      router.push("/projects");
-      router.refresh();
     });
   }
 

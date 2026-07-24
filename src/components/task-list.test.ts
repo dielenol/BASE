@@ -113,6 +113,34 @@ describe("TaskList row actions", () => {
     });
   });
 
+  it("releases the pending state after a network failure and allows retry", async () => {
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch internal-host"))
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(TaskList, { tasks: [task] }));
+
+    fireEvent.click(screen.getByRole("button", {
+      name: `${task.title} 완료 처리`,
+    }));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith("네트워크 연결을 확인한 뒤 다시 시도해주세요.");
+      expect(screen.getByRole("button", { name: `${task.title} 완료 처리` })).toBeEnabled();
+    });
+    expect(refresh).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", {
+      name: `${task.title} 완료 처리`,
+    }));
+
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledWith("작업을 완료했습니다.");
+      expect(refresh).toHaveBeenCalledOnce();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("sorts completed history by completion time and reopens an item", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);

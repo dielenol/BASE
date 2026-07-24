@@ -34,6 +34,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import {
   endsOnFromRrule,
   formatRecurrenceSchedule,
@@ -115,11 +116,11 @@ export function TaskDetailSheet({
     if (!open) return;
     let active = true;
     Promise.all([
-      fetch(`/api/v1/tasks/${task.id}`).then(readJson),
-      fetch("/api/v1/projects").then(readJson),
-      fetch("/api/v1/areas").then(readJson),
-      fetch("/api/v1/tags").then(readJson),
-      fetch("/api/v1/tasks?view=all&limit=200").then(readJson),
+      requestJson<Record<string, unknown>>(`/api/v1/tasks/${task.id}`),
+      requestJson<Record<string, unknown>>("/api/v1/projects"),
+      requestJson<Record<string, unknown>>("/api/v1/areas"),
+      requestJson<Record<string, unknown>>("/api/v1/tags"),
+      requestJson<Record<string, unknown>>("/api/v1/tasks?view=all&limit=200"),
     ])
       .then(([taskPayload, projectPayload, areaPayload, tagPayload, taskListPayload]) => {
         if (!active) return;
@@ -171,18 +172,18 @@ export function TaskDetailSheet({
       tagIds: selectedTagIds,
     };
     startTransition(async () => {
-      const response = await fetch(`/api/v1/tasks/${task.id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) {
-        toast.error("작업을 저장하지 못했습니다.");
-        return;
+      try {
+        await requestJson(`/api/v1/tasks/${task.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        }, "작업을 저장하지 못했습니다.");
+        toast.success("작업 상세를 저장했습니다.");
+        setOpen(false);
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "작업을 저장하지 못했습니다."));
       }
-      toast.success("작업 상세를 저장했습니다.");
-      setOpen(false);
-      router.refresh();
     });
   }
 
@@ -190,48 +191,48 @@ export function TaskDetailSheet({
     const title = subtaskTitle.trim();
     if (!title || !detail) return;
     startTransition(async () => {
-      const response = await fetch("/api/v1/tasks", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          title,
-          status: "active",
-          parentTaskId: detail.id,
-          projectId: detail.projectId,
-          areaId: detail.areaId,
-        }),
-      });
-      if (!response.ok) {
-        toast.error("하위 작업을 추가하지 못했습니다.");
-        return;
+      try {
+        await requestJson("/api/v1/tasks", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            title,
+            status: "active",
+            parentTaskId: detail.id,
+            projectId: detail.projectId,
+            areaId: detail.areaId,
+          }),
+        }, "하위 작업을 추가하지 못했습니다.");
+        toast.success("하위 작업을 추가했습니다.");
+        setSubtaskTitle("");
+        await refreshDetail();
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "하위 작업을 추가하지 못했습니다."));
       }
-      toast.success("하위 작업을 추가했습니다.");
-      setSubtaskTitle("");
-      await refreshDetail();
-      router.refresh();
     });
   }
 
   function toggleSubtask(child: TaskDetailChild, checked: boolean) {
     if (!detail) return;
     startTransition(async () => {
-      const response = await fetch(`/api/v1/tasks/${child.id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ status: checked ? "done" : "active" }),
-      });
-      if (!response.ok) {
-        toast.error("하위 작업 상태를 변경하지 못했습니다.");
-        return;
+      try {
+        await requestJson(`/api/v1/tasks/${child.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ status: checked ? "done" : "active" }),
+        }, "하위 작업 상태를 변경하지 못했습니다.");
+        await refreshDetail();
+        toast.success(checked ? "하위 작업을 완료했습니다." : "하위 작업을 다시 열었습니다.");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "하위 작업 상태를 변경하지 못했습니다."));
       }
-      await refreshDetail();
-      toast.success(checked ? "하위 작업을 완료했습니다." : "하위 작업을 다시 열었습니다.");
-      router.refresh();
     });
   }
 
   async function refreshDetail() {
-    const payload = await fetch(`/api/v1/tasks/${task.id}`).then(readJson);
+    const payload = await requestJson<Record<string, unknown>>(`/api/v1/tasks/${task.id}`);
     const nextDetail = payload.task as TaskDetail;
     setDetail(nextDetail);
     setStatus(nextDetail.status);
@@ -710,12 +711,6 @@ function OptionSelect({ name, label, defaultValue, options }: { name: string; la
 
 function Field({ label, id, children }: { label: string; id: string; children: ReactNode }) {
   return <div className="space-y-2"><Label htmlFor={id}>{label}</Label>{children}</div>;
-}
-
-async function readJson(response: Response) {
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.message ?? "Request failed");
-  return payload as Record<string, unknown>;
 }
 
 function nullableValue(value: FormDataEntryValue | null) {

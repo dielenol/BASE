@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import { cn } from "@/lib/utils";
 import type { ProjectSummary, TaskStatus, TaskSummary } from "@/modules/tasks/types";
 
@@ -90,21 +91,21 @@ export function TaskList({
       return;
     }
     startTransition(async () => {
-      const response = await fetch("/api/v1/tasks/bulk", {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ids: selectedIds, patch }),
-      });
-      if (!response.ok) {
-        toast.error("작업을 일괄 변경하지 못했습니다.");
-        return;
+      try {
+        await requestJson("/api/v1/tasks/bulk", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ids: selectedIds, patch }),
+        }, "작업을 일괄 변경하지 못했습니다.");
+        toast.success(`${selectedIds.length}개 작업을 정리했습니다.`);
+        setSelectedIds([]);
+        setBulkStatus("keep");
+        setBulkProjectId("keep");
+        setBulkPlannedOn("");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "작업을 일괄 변경하지 못했습니다."));
       }
-      toast.success(`${selectedIds.length}개 작업을 정리했습니다.`);
-      setSelectedIds([]);
-      setBulkStatus("keep");
-      setBulkProjectId("keep");
-      setBulkPlannedOn("");
-      router.refresh();
     });
   }
 
@@ -210,32 +211,33 @@ function TaskRow({
 
   function patch(payload: Record<string, unknown>, message?: string) {
     startTransition(async () => {
-      const response = await fetch(`/api/v1/tasks/${task.id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) {
+      try {
+        await requestJson(`/api/v1/tasks/${task.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        }, "작업을 변경하지 못했습니다.");
+        if (message) toast.success(message);
+        router.refresh();
+      } catch (error) {
         setOptimisticStatus(task.status);
-        toast.error("작업을 변경하지 못했습니다.");
-        return;
+        toast.error(getClientRequestMessage(error, "작업을 변경하지 못했습니다."));
       }
-      if (message) toast.success(message);
-      router.refresh();
     });
   }
 
   function remove(permanent = false) {
     startTransition(async () => {
-      const response = await fetch(
-        `/api/v1/tasks/${task.id}${permanent ? "?permanent=true" : ""}`,
-        { method: "DELETE" },
-      );
-      if (response.ok) {
+      try {
+        await requestJson(
+          `/api/v1/tasks/${task.id}${permanent ? "?permanent=true" : ""}`,
+          { method: "DELETE" },
+          "작업을 삭제하지 못했습니다.",
+        );
         toast.success(permanent ? "작업을 영구 삭제했습니다." : "휴지통으로 이동했습니다.");
         router.refresh();
-      } else {
-        toast.error("작업을 삭제하지 못했습니다.");
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "작업을 삭제하지 못했습니다."));
       }
     });
   }

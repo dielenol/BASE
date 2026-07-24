@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import type { FreeTimeSlot } from "@/modules/calendar/layout";
 import type { TaskDetailChild, TaskSummary, TodayTaskSummary } from "@/modules/tasks/types";
 
@@ -69,63 +70,63 @@ export function TodayPlanner({
     [next[index], next[target]] = [next[target], next[index]];
     setTasks(next);
     startTransition(async () => {
-      const response = await fetch("/api/v1/tasks/reorder", {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ids: next.map((task) => task.id) }),
-      });
-      if (!response.ok) {
+      try {
+        await requestJson("/api/v1/tasks/reorder", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ids: next.map((task) => task.id) }),
+        }, "작업 순서를 저장하지 못했습니다.");
+        router.refresh();
+      } catch (error) {
         setTasks(previous);
-        toast.error("작업 순서를 저장하지 못했습니다.");
-        return;
+        toast.error(getClientRequestMessage(error, "작업 순서를 저장하지 못했습니다."));
       }
-      router.refresh();
     });
   }
 
   function patchTask(task: TodayTaskSummary, payload: Record<string, unknown>, message: string) {
     startTransition(async () => {
-      const response = await fetch(`/api/v1/tasks/${task.id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) {
-        toast.error("작업을 변경하지 못했습니다.");
-        return;
+      try {
+        await requestJson(`/api/v1/tasks/${task.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        }, "작업을 변경하지 못했습니다.");
+        toast.success(message);
+        if (payload.status === "done") rememberCompletion(task);
+        if (
+          (Object.hasOwn(payload, "plannedOn") && payload.plannedOn !== today) ||
+          payload.status === "inbox" ||
+          payload.status === "done"
+        ) {
+          setTasks((current) => current.filter((item) => item.id !== task.id));
+        } else {
+          const taskPatch = payload as Partial<TodayTaskSummary>;
+          setTasks((current) => current.map((item) => item.id === task.id ? { ...item, ...taskPatch } : item));
+        }
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "작업을 변경하지 못했습니다."));
       }
-      toast.success(message);
-      if (payload.status === "done") rememberCompletion(task);
-      if (
-        (Object.hasOwn(payload, "plannedOn") && payload.plannedOn !== today) ||
-        payload.status === "inbox" ||
-        payload.status === "done"
-      ) {
-        setTasks((current) => current.filter((item) => item.id !== task.id));
-      } else {
-        const taskPatch = payload as Partial<TodayTaskSummary>;
-        setTasks((current) => current.map((item) => item.id === task.id ? { ...item, ...taskPatch } : item));
-      }
-      router.refresh();
     });
   }
 
   function reopenTask(task: TaskSummary) {
     startTransition(async () => {
-      const response = await fetch(`/api/v1/tasks/${task.id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ status: "active" }),
-      });
-      if (!response.ok) {
-        toast.error("완료를 취소하지 못했습니다.");
-        return;
+      try {
+        await requestJson(`/api/v1/tasks/${task.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ status: "active" }),
+        }, "완료를 취소하지 못했습니다.");
+        setCompletedTasks((current) =>
+          current.filter((item) => item.id !== task.id),
+        );
+        toast.success("작업을 진행 상태로 되돌렸습니다.");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "완료를 취소하지 못했습니다."));
       }
-      setCompletedTasks((current) =>
-        current.filter((item) => item.id !== task.id),
-      );
-      toast.success("작업을 진행 상태로 되돌렸습니다.");
-      router.refresh();
     });
   }
 
@@ -135,31 +136,31 @@ export function TodayPlanner({
     checked: boolean,
   ) {
     startTransition(async () => {
-      const response = await fetch(`/api/v1/tasks/${child.id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ status: checked ? "done" : "active" }),
-      });
-      if (!response.ok) {
-        toast.error("루틴 항목을 변경하지 못했습니다.");
-        return;
+      try {
+        await requestJson(`/api/v1/tasks/${child.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ status: checked ? "done" : "active" }),
+        }, "루틴 항목을 변경하지 못했습니다.");
+        const children = updateChildStatus(
+          task.children,
+          child.id,
+          checked ? "done" : "active",
+        );
+        const completed = checked && isRoutineComplete(children);
+        setTasks((current) => current.flatMap((item) =>
+          item.id !== task.id
+            ? [item]
+            : completed
+              ? []
+              : [{ ...item, children }],
+        ));
+        if (completed) rememberCompletion(task);
+        toast.success(checked ? "루틴 항목을 완료했습니다." : "루틴 항목을 다시 열었습니다.");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "루틴 항목을 변경하지 못했습니다."));
       }
-      const children = updateChildStatus(
-        task.children,
-        child.id,
-        checked ? "done" : "active",
-      );
-      const completed = checked && isRoutineComplete(children);
-      setTasks((current) => current.flatMap((item) =>
-        item.id !== task.id
-          ? [item]
-          : completed
-            ? []
-            : [{ ...item, children }],
-      ));
-      if (completed) rememberCompletion(task);
-      toast.success(checked ? "루틴 항목을 완료했습니다." : "루틴 항목을 다시 열었습니다.");
-      router.refresh();
     });
   }
 
@@ -173,18 +174,17 @@ export function TodayPlanner({
     startTransition(async () => {
       const startsAt = new Date(slot.startsAt);
       const endsAt = new Date(startsAt.getTime() + duration * 60_000);
-      const response = await fetch("/api/v1/calendar/time-blocks", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ taskId: task.id, startsAt, endsAt, timeZone, force: false }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        toast.error(payload.message ?? "시간 블록을 만들지 못했습니다.");
-        return;
+      try {
+        await requestJson("/api/v1/calendar/time-blocks", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ taskId: task.id, startsAt, endsAt, timeZone, force: false }),
+        }, "시간 블록을 만들지 못했습니다.");
+        toast.success(`${formatTime(slot.startsAt, timeZone)}에 ${duration}분을 배치했습니다.`);
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "시간 블록을 만들지 못했습니다."));
       }
-      toast.success(`${formatTime(slot.startsAt, timeZone)}에 ${duration}분을 배치했습니다.`);
-      router.refresh();
     });
   }
 

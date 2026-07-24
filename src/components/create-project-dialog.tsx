@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 
 export function CreateProjectDialog({ areas }: { areas: Array<{ id: string; name: string }> }) {
   const router = useRouter();
@@ -27,21 +28,21 @@ export function CreateProjectDialog({ areas }: { areas: Array<{ id: string; name
   function submit(event: React.FormEvent) {
     event.preventDefault();
     startTransition(async () => {
-      const response = await fetch("/api/v1/projects", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name, description: description || null, areaId: areaId === "none" ? null : areaId, dueOn: dueOn || null, color, reviewIntervalDays }),
-      });
-      if (!response.ok) {
-        toast.error("프로젝트를 만들지 못했습니다.");
-        return;
+      try {
+        await requestJson("/api/v1/projects", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name, description: description || null, areaId: areaId === "none" ? null : areaId, dueOn: dueOn || null, color, reviewIntervalDays }),
+        }, "프로젝트를 만들지 못했습니다.");
+        toast.success("프로젝트를 만들었습니다.");
+        setOpen(false);
+        setName("");
+        setDescription("");
+        setDueOn("");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "프로젝트를 만들지 못했습니다."));
       }
-      toast.success("프로젝트를 만들었습니다.");
-      setOpen(false);
-      setName("");
-      setDescription("");
-      setDueOn("");
-      router.refresh();
     });
   }
 

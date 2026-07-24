@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import { getProjectNextReviewAt } from "@/modules/tasks/domain";
 import type { ProjectSummary } from "@/modules/tasks/types";
 
@@ -26,18 +27,18 @@ export function ReviewFlow({ steps, projects: initialProjects }: { steps: Review
   function completeProjectReview() {
     if (!currentProject) return;
     startTransition(async () => {
-      const response = await fetch(`/api/v1/projects/${currentProject.id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ reviewed: true }),
-      });
-      if (!response.ok) {
-        toast.error("프로젝트 검토를 저장하지 못했습니다.");
-        return;
+      try {
+        await requestJson(`/api/v1/projects/${currentProject.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ reviewed: true }),
+        }, "프로젝트 검토를 저장하지 못했습니다.");
+        setProjects((current) => current.slice(1));
+        toast.success("검토를 완료하고 다음 프로젝트로 이동했습니다.");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "프로젝트 검토를 저장하지 못했습니다."));
       }
-      setProjects((current) => current.slice(1));
-      toast.success("검토를 완료하고 다음 프로젝트로 이동했습니다.");
-      router.refresh();
     });
   }
 
