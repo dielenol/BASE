@@ -1,0 +1,223 @@
+# Life OS 실사용 품질대장
+
+> 이 문서는 Life OS의 현재 실사용 품질 상태를 기록하는 살아있는 문서다.
+> 페이지별 기능 구현 이력은 [`docs/product-improvement`](../product-improvement/README.md)에 보존하고, 현재 결함·수용 기준·검증 근거는 이 문서만 기준으로 삼는다.
+
+## 현재 상태
+
+- 단계: 전 화면 감사 및 P0/P1 목록 고정 중
+- 마지막 갱신: 2026-07-24
+- 완료 판정: 미충족
+- 완료 조건: 열린 P0/P1 0건, 확인된 P2 해결, 핵심 여정의 데스크톱·모바일 회귀 검증 통과
+- 감사 범위: Today, Inbox, Tasks, Projects, Calendar, Ledger, Knowledge, Games, Tools, Review, Settings, sign-in, offline, 404
+- 제외 범위: `../toolbox` 제품 자체. Life OS의 Tools 런처와 연결 상태까지만 포함한다.
+
+## 운영 원칙
+
+1. 실제 로컬 데이터는 읽기 전용으로 관찰한다.
+2. 생성·수정·삭제와 복원 검증은 `life_os_test` 전용 데이터베이스에서만 수행한다.
+3. 전 화면을 한 차례 감사해 목록을 고정한 뒤 심각도 순으로 구현한다. 데이터 손실 가능성이 있는 P0는 즉시 보호 조치한다.
+4. 각 항목은 `재현 테스트 → 최소 구현 → 정확성 리뷰 → 범위 리뷰 → 검증 → 대장 갱신 → 분리 커밋` 순서로 닫는다.
+5. 기존 내비게이션, 데이터 개념, API 응답 형태는 기본적으로 유지한다. 새 API·스키마가 필요하면 호환성, migration, rollback 기준을 해당 항목에 먼저 기록한다.
+6. 품질 상태는 추정으로 닫지 않는다. 수용 기준과 검증 명령이 모두 통과한 항목만 `Verified`로 바꾼다.
+
+## 심각도와 상태
+
+### 심각도
+
+| 등급 | 기준 |
+| --- | --- |
+| P0 | 데이터 손실, 보안, 금융 또는 백업 손상 |
+| P1 | 크래시, 핵심 흐름 차단, 잘못된 상태, migration 실패 |
+| P2 | 불명확한 UX, 모바일·접근성 문제, 피드백·복구 경로 누락 |
+| P3 | 기능을 막지 않는 시각적 다듬기 |
+
+### 상태
+
+| 상태 | 의미 |
+| --- | --- |
+| `Audit` | 감사 대상이며 아직 결함 여부를 확정하지 않음 |
+| `Open` | 재현되었고 수용 기준을 충족하지 않음 |
+| `In progress` | 재현 테스트 또는 구현을 진행 중 |
+| `Verified` | 수용 기준과 지정 검증을 모두 통과함 |
+| `Deferred` | P3 또는 외부 의존성으로 미뤘으며 이유를 기록함 |
+
+## 기준선
+
+아래 결과는 2026-07-23 감사에서 확보한 시작점이다. 현재 HEAD의 최종 결과는 구현 종료 후 다시 기록한다.
+
+| 게이트 | 시작점 | 판정 |
+| --- | --- | --- |
+| `pnpm lint` | 통과 | 기준선 통과 |
+| `pnpm typecheck` | 통과 | 기준선 통과 |
+| `pnpm test:coverage` | 단위 테스트 100개 통과 | 대상 모듈이 제한적이므로 전 제품 보증으로 보지 않음 |
+| `TEST_DATABASE_URL=postgresql://life_os:life_os@127.0.0.1:55432/life_os_test pnpm test:integration` | 통합 테스트 39개 통과 | 기준선 통과 |
+| 유효한 테스트 환경값을 사용한 `pnpm build` | 통과 | 로컬 production 환경값이 없으면 실패 |
+| `pnpm test:e2e` | 21개 통과, 6개 조건부 제외, 3개 실패 | 기준선 실패 |
+
+확정된 E2E 실패는 반복 작업 2건이며, 모바일 Knowledge 장기 여정 1건은 재실행 때 실패 지점이 달라지는 불안정 상태다.
+
+## 감사 범위표
+
+| 영역 | 데스크톱 | 모바일 | 데이터 변경 검증 | 현재 상태 |
+| --- | --- | --- | --- | --- |
+| Today | 예정 | 예정 | test DB | `Audit` |
+| Inbox | 예정 | 예정 | test DB | `Audit` |
+| Tasks / Upcoming | 진행 중 | 진행 중 | test DB | `Audit` |
+| Projects | 예정 | 예정 | test DB | `Audit` |
+| Calendar | 진행 중 | 진행 중 | test DB | `Audit` |
+| Ledger | 예정 | 예정 | test DB | `Audit` |
+| Knowledge | 진행 중 | 진행 중 | test DB | `Audit` |
+| Games | 예정 | 예정 | test DB | `Audit` |
+| Tools | 예정 | 예정 | 연결만 확인 | `Audit` |
+| Review | 예정 | 예정 | test DB | `Audit` |
+| Settings | 예정 | 예정 | test DB | `Audit` |
+| sign-in / sign-out | 예정 | 예정 | test DB | `Audit` |
+| offline / PWA | 예정 | 예정 | test DB | `Audit` |
+| 오류 경계 / 404 | 진행 중 | 진행 중 | 불필요 | `Audit` |
+
+## 품질 항목 요약
+
+| ID | 심각도 | 사용자 여정 | 상태 | 요약 | 커밋 |
+| --- | --- | --- | --- | --- | --- |
+| Q-001 | P1 | Tasks → 반복 작업 | `Open` | E2E가 새 반복 활성화 흐름과 불일치 | — |
+| Q-002 | P1 | Knowledge → 복제·삭제·이동 | `Open` | 삭제된 URL 새로고침 및 모바일 트리 재렌더 경쟁 | — |
+| Q-003 | P1 | 전 route → 오류·404 복구 | `Open` | 앱 오류 경계와 한국어 404가 없음 | — |
+| Q-004 | P1 | 클라이언트 mutation → 실패·재시도 | `Open` | HTTP·네트워크 실패 처리가 컴포넌트별로 달라 pending 고착 가능 | — |
+| Q-005 | P2 | Calendar 모바일 → 작업 배치 | `Open` | 시간표보다 후보 목록이 우선되고 터치 배치 경로가 불명확 | — |
+| Q-006 | P2 | CI·회귀 검증 | `Open` | 핵심 E2E skip과 제한적인 coverage 수집 범위 | — |
+| Q-007 | P1 | 배포·기존 DB 업그레이드 | `Audit` | migration과 상태 불변식의 실제 업그레이드 경로 재검증 필요 | — |
+| Q-008 | P2 | Tasks 목록 → 맥락 파악 | `Open` | 프로젝트명과 영역명이 같은 형태로 이어져 구분하기 어려움 | — |
+| Q-009 | P2 | Task 상세 → 반복 안 함 | `Audit` | 일반 작업에서 반복을 명시적으로 끄고 켜는 흐름의 회귀 검증 필요 | — |
+
+## 상세 항목
+
+### Q-001 — 반복 작업 E2E와 실제 제어 흐름 불일치
+
+- 심각도: P1
+- 사용자 여정: Tasks → 일반 작업 상세 → 반복 설정 → 회차 완료
+- 재현 절차: 전체 E2E에서 데스크톱·모바일의 중첩 일일 반복 시나리오를 실행한다.
+- 실제 결과: 테스트가 숨겨진 `주기` 필드를 먼저 조작해 두 시나리오가 확정적으로 실패한다.
+- 기대 결과: 기본 상태가 `반복 안 함`임을 확인하고, 반복을 켠 뒤 주기와 시작일을 설정하며, 완료할 때 열린 회차가 하나만 유지된다.
+- 수용 기준: 일반·반복 두 모드, 반복 설정 생성·완료·다음 회차 생성이 데스크톱·모바일에서 통과한다.
+- 상태: `Open`
+- 검증 명령: `pnpm playwright test tests/e2e/shell.spec.ts --grep "rolls a nested daily routine"`
+- 커밋: —
+
+### Q-002 — Knowledge 삭제·이동 경쟁 상태
+
+- 심각도: P1
+- 사용자 여정: Knowledge → 하위 문서 생성 → 복제 → 삭제 → 부모·홈 이동
+- 재현 절차: 모바일 Knowledge 장기 E2E를 반복 실행하고 삭제 직후 URL과 트리 상태를 관찰한다.
+- 실제 결과: 삭제 후 삭제된 URL을 새로고침해 404에 머무를 수 있으며, 트리 재렌더 중 클릭 대상이 분리되어 실행마다 다른 지점에서 실패한다.
+- 기대 결과: 삭제 성공 후 유효한 부모 또는 Knowledge 홈으로 한 번만 이동하고, 트리 조작 대상이 안정적으로 유지된다.
+- 수용 기준: 동일 시나리오를 반복 실행해 삭제된 URL 요청, 기본 404 노출, 분리된 클릭 대상이 발생하지 않는다.
+- 상태: `Open`
+- 검증 명령: `pnpm playwright test tests/e2e/knowledge.spec.ts --project=mobile-chrome --repeat-each=3`
+- 커밋: —
+
+### Q-003 — 공용 오류·404 복구 화면 부재
+
+- 심각도: P1
+- 사용자 여정: 모든 앱 route → 예기치 않은 오류 또는 존재하지 않는 URL
+- 재현 절차: 존재하지 않는 앱 URL을 열고, 테스트용 route 오류를 발생시킨다.
+- 실제 결과: `(app)` 오류 경계가 없고 404가 기본 영문 화면으로 노출된다.
+- 기대 결과: 내부 오류 내용은 숨기고 한국어 설명, 재시도, Today 또는 안전한 홈 이동을 제공한다.
+- 수용 기준: route 오류가 앱 셸을 벗어나지 않으며 재시도가 동작하고, 미등록 URL은 한국어 404와 안전한 이동을 표시한다.
+- 상태: `Open`
+- 검증 명령: focused component test, `pnpm typecheck`, 데스크톱·모바일 Playwright
+- 커밋: —
+
+### Q-004 — 클라이언트 요청 실패 처리 불일치
+
+- 심각도: P1
+- 사용자 여정: 저장·삭제·일괄 변경 → HTTP 오류 또는 네트워크 단절 → 재시도
+- 재현 절차: 대표 mutation 요청에 4xx, 5xx, 비 JSON 응답, 네트워크 거절을 주입한다.
+- 실제 결과: 일부 컴포넌트가 HTTP 상태만 확인하거나 rejection을 처리하지 않아 미처리 Promise와 멈춘 pending 상태가 가능하다.
+- 기대 결과: 공용 요청 처리가 안전한 응답 파싱, HTTP 상태, 네트워크 실패, 사용자용 기본 메시지를 일관되게 제공한다.
+- 수용 기준: 대표 mutation 모두 실패 메시지를 표시하고 pending을 해제하며 같은 화면에서 재시도할 수 있다.
+- 상태: `Open`
+- 검증 명령: 공용 요청 단위 테스트, 관련 컴포넌트 테스트, `pnpm lint`, `pnpm typecheck`
+- 커밋: —
+
+### Q-005 — 모바일 Calendar 정보 우선순위와 터치 배치
+
+- 심각도: P2
+- 사용자 여정: Calendar 모바일 → 오늘 시간표 확인 → 미배치 작업 배치
+- 재현 절차: 모바일 viewport에서 배치 후보가 여러 개인 Calendar를 연다.
+- 실제 결과: 후보 목록이 시간표보다 먼저 길게 노출되고 드래그 외 배치 경로가 분명하지 않다.
+- 기대 결과: 시간표를 먼저 보여주고 후보는 기본 접힘 패널에서 열며, 날짜·시각을 선택하는 터치 배치 경로를 제공한다.
+- 수용 기준: 첫 viewport에서 시간표와 현재 날짜를 확인할 수 있고, 키보드·터치만으로 작업을 지정 시각에 배치할 수 있다.
+- 상태: `Open`
+- 검증 명령: Calendar component test, mobile Playwright, 가로 overflow·키보드 focus 수동 확인
+- 커밋: —
+
+### Q-006 — 회귀 게이트의 skip과 coverage 공백
+
+- 심각도: P2
+- 사용자 여정: 변경 배포 전 회귀 검증
+- 재현 절차: coverage 설정과 전체 E2E skip 조건을 확인한다.
+- 실제 결과: coverage 수집 대상이 일부 domain 파일에 한정되고 E2E 6건이 조건부 제외된다.
+- 기대 결과: 핵심 여정은 skip 없이 실행되고, 수집 범위와 제외 사유가 제품 위험을 설명할 수 있다.
+- 수용 기준: 핵심 여정 skip 0건, 최종 E2E 통과, coverage 범위 또는 명시적 위험 근거를 대장에 기록한다.
+- 상태: `Open`
+- 검증 명령: `pnpm test:coverage`, `pnpm test:e2e`
+- 커밋: —
+
+### Q-007 — migration과 핵심 상태 불변식 재감사
+
+- 심각도: P1
+- 사용자 여정: 기존 배포 DB 업그레이드 → 앱 시작 → Calendar·Ledger·반복 작업 사용
+- 재현 절차: 기존 스키마 snapshot과 빈 test DB에 migration을 적용한 뒤 앱 조회·mutation을 실행한다.
+- 실제 결과: 최근 migration 자동 적용과 Calendar queue 변경이 있어 전체 업그레이드 단위를 다시 증명해야 한다.
+- 기대 결과: migration이 코드와 함께 배포되고 기존·빈 DB 모두 업그레이드되며 rollback 기준과 상태 불변식이 유지된다.
+- 수용 기준: 기존 DB 업그레이드, 빈 DB 적용, 앱 조회, 반복 작업 단일 열린 회차, Calendar queue/lease, Ledger import·backup transaction/idempotency 검증 통과.
+- 상태: `Audit`
+- 검증 명령: migration script, 전용 DB integration, 관련 focused test
+- 커밋: —
+
+### Q-008 — Tasks의 프로젝트·영역 구분 부족
+
+- 심각도: P2
+- 사용자 여정: Tasks 목록 → 작업의 프로젝트와 영역 맥락 파악
+- 재현 절차: 프로젝트와 영역이 모두 지정된 작업 행을 확인한다.
+- 실제 결과: 프로젝트명과 영역명이 같은 텍스트 스타일로 연속 배치되어 서로 다른 개념임을 즉시 알기 어렵다.
+- 기대 결과: 프로젝트와 영역이 라벨, 아이콘, 구분자 또는 시각적 위계로 명확히 구분된다.
+- 수용 기준: 색상만 의존하지 않고 데스크톱·모바일에서 두 메타데이터의 역할을 식별할 수 있으며 긴 이름도 레이아웃을 깨지 않는다.
+- 상태: `Open`
+- 검증 명령: Task list component test, desktop/mobile Playwright, 가로 overflow 확인
+- 커밋: —
+
+### Q-009 — 일반 작업의 반복 안 함 제어
+
+- 심각도: P2
+- 사용자 여정: 일반 작업 상세 → 반복 안 함 확인 → 반복 켜기·끄기
+- 재현 절차: 반복 설정이 없는 작업 상세를 열고 반복 섹션의 기본 상태와 제어 가능 여부를 확인한다.
+- 실제 결과: 과거에는 반복이 활성화된 형태로 보이고 요일 선택 오류까지 노출됐다. 최근 수정이 실제 흐름 전체에서 유지되는지 재검증이 필요하다.
+- 기대 결과: 일반 작업은 `반복 안 함`으로 명시되고 설정 필드는 숨겨지며, 사용자가 반복을 켠 경우에만 주기·요일 검증이 활성화된다.
+- 수용 기준: 반복 안 함 저장, 반복 켜기, 반복 해제, 기존 반복 작업 표시가 컴포넌트와 E2E에서 통과한다.
+- 상태: `Audit`
+- 검증 명령: `pnpm vitest run src/components/task-detail-sheet.test.ts`, 관련 데스크톱·모바일 E2E
+- 커밋: —
+
+## 최종 검증 게이트
+
+다음 게이트를 모두 통과하기 전에는 완료로 판정하지 않는다.
+
+```text
+pnpm lint
+pnpm typecheck
+pnpm test:coverage
+TEST_DATABASE_URL=postgresql://life_os:life_os@127.0.0.1:55432/life_os_test pnpm test:integration
+AUTH_SECRET=ci-only-not-a-production-secret-please-change ALLOWED_GOOGLE_EMAIL=ci@life-os.local pnpm build
+pnpm test:e2e
+```
+
+추가 수동 게이트:
+
+- 모든 route의 데스크톱·모바일 렌더링
+- console error와 page error 0건
+- 가로 overflow 없음
+- 키보드 접근과 focus 이동
+- 저장 전 변경, pending, 빈 상태, 실패 후 재시도, 화면 이동 중 상태 보존
+- 최종 작업 트리와 분리 커밋 상태
