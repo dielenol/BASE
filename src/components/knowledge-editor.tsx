@@ -44,6 +44,11 @@ import {
   saveKnowledgeDraft,
   type KnowledgeDraft,
 } from "@/lib/knowledge-drafts";
+import {
+  ClientRequestError,
+  getClientRequestMessage,
+  requestJson,
+} from "@/lib/client-request";
 import { LatestSaveQueue } from "@/lib/latest-save-queue";
 import { extractKnowledgeAssetIds, type KnowledgePageBodyV1 } from "@/modules/knowledge/domain";
 import { knowledgeDocumentHref } from "@/modules/knowledge/paths";
@@ -129,21 +134,30 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
   useEffect(() => {
     const queue = new LatestSaveQueue<SaveSnapshot>(async (snapshot) => {
       setSaveState("saving");
-      const response = await fetch(`/api/v1/knowledge/documents/${document.id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          title: snapshot.title,
-          icon: snapshot.icon,
-          coverAssetId: snapshot.coverAssetId,
-          coverPosition: snapshot.coverPosition,
-          body: snapshot.body,
-          baseUpdatedAt: baseUpdatedAtRef.current,
-        }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (response.status === 409) throw new SaveConflictError();
-      if (!response.ok) throw new Error(result.message ?? "문서를 저장하지 못했습니다.");
+      let result: { document: { updatedAt: string } };
+      try {
+        result = await requestJson<{ document: { updatedAt: string } }>(
+          `/api/v1/knowledge/documents/${document.id}`,
+          {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              title: snapshot.title,
+              icon: snapshot.icon,
+              coverAssetId: snapshot.coverAssetId,
+              coverPosition: snapshot.coverPosition,
+              body: snapshot.body,
+              baseUpdatedAt: baseUpdatedAtRef.current,
+            }),
+          },
+          "문서를 저장하지 못했습니다.",
+        );
+      } catch (error) {
+        if (error instanceof ClientRequestError && error.status === 409) {
+          throw new SaveConflictError();
+        }
+        throw error;
+      }
       baseUpdatedAtRef.current = String(result.document.updatedAt);
       if (snapshot.revision === revisionRef.current) {
         const nextAssetIds = snapshotAssetIds(snapshot);
@@ -279,9 +293,11 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
   async function uploadFile(file: File) {
     const formData = new FormData();
     formData.set("file", file);
-    const response = await fetch("/api/v1/knowledge/assets", { method: "POST", body: formData });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.message ?? "파일을 업로드하지 못했습니다.");
+    const result = await requestJson<{ asset: { url: string } }>(
+      "/api/v1/knowledge/assets",
+      { method: "POST", body: formData },
+      "파일을 업로드하지 못했습니다.",
+    );
     return String(result.asset.url);
   }
 
@@ -394,17 +410,16 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
   async function moveToTrash() {
     setDeleting(true);
     try {
-      const response = await fetch(`/api/v1/knowledge/documents/${document.id}`, { method: "DELETE" });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        toast.error(result.message ?? "문서를 휴지통으로 옮기지 못했습니다.");
-        return;
-      }
+      await requestJson(
+        `/api/v1/knowledge/documents/${document.id}`,
+        { method: "DELETE" },
+        "문서를 휴지통으로 옮기지 못했습니다.",
+      );
       await deleteKnowledgeDraft(document.id);
       toast.success("문서를 휴지통으로 옮겼습니다.");
       router.replace(onDeletedHref);
-    } catch {
-      toast.error("문서를 휴지통으로 옮기지 못했습니다. 연결을 확인하고 다시 시도해주세요.");
+    } catch (error) {
+      toast.error(getClientRequestMessage(error, "문서를 휴지통으로 옮기지 못했습니다."));
     } finally {
       setDeleting(false);
     }
@@ -415,21 +430,23 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
     try {
       const snapshot = createSnapshot(revisionRef.current, latestMetadataRef.current);
       const suffix = " (충돌 사본)";
-      const response = await fetch("/api/v1/knowledge/documents", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          gameId: document.gameId,
-          parentId: document.isHome ? document.id : document.parentId,
-          title: `${snapshot.title.slice(0, 200 - suffix.length)}${suffix}`,
-          icon: snapshot.icon,
-          coverAssetId: snapshot.coverAssetId,
-          coverPosition: snapshot.coverPosition,
-          body: snapshot.body,
-        }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.message ?? "로컬 사본을 만들지 못했습니다.");
+      const result = await requestJson<{ document: { id: string; gameId: string | null } }>(
+        "/api/v1/knowledge/documents",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            gameId: document.gameId,
+            parentId: document.isHome ? document.id : document.parentId,
+            title: `${snapshot.title.slice(0, 200 - suffix.length)}${suffix}`,
+            icon: snapshot.icon,
+            coverAssetId: snapshot.coverAssetId,
+            coverPosition: snapshot.coverPosition,
+            body: snapshot.body,
+          }),
+        },
+        "로컬 사본을 만들지 못했습니다.",
+      );
       await deleteKnowledgeDraft(document.id);
       toast.success("내 변경 내용을 새 페이지로 보존했습니다.");
       router.push(knowledgeDocumentHref(result.document));
@@ -687,8 +704,15 @@ function documentAssetIds(body: KnowledgePageBodyV1, coverAssetId: string | null
 
 async function deleteUnusedAssets(assetIds: string[]) {
   await Promise.all(assetIds.map(async (assetId) => {
-    const response = await fetch(`/api/v1/knowledge/assets/${assetId}`, { method: "DELETE" });
-    if (response.ok || response.status === 404 || response.status === 409) return;
-    throw new Error("미사용 첨부파일을 정리하지 못했습니다.");
+    try {
+      await requestJson(
+        `/api/v1/knowledge/assets/${assetId}`,
+        { method: "DELETE" },
+        "미사용 첨부파일을 정리하지 못했습니다.",
+      );
+    } catch (error) {
+      if (error instanceof ClientRequestError && (error.status === 404 || error.status === 409)) return;
+      throw error;
+    }
   })).catch(() => undefined);
 }

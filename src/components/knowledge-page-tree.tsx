@@ -74,6 +74,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import { cn } from "@/lib/utils";
 import { knowledgeDocumentHref } from "@/modules/knowledge/paths";
 
@@ -181,18 +182,21 @@ function TreePanel({
   function createPage(parentId: string | null) {
     if (parentId) setCollapsedIds((current) => withoutValue(current, parentId));
     startTransition(async () => {
-      const response = await fetch("/api/v1/knowledge/documents", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ gameId, parentId, title: "제목 없음" }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        toast.error(result.message ?? "페이지를 만들지 못했습니다.");
-        return;
+      try {
+        const result = await requestJson<{ document: { id: string; gameId: string | null } }>(
+          "/api/v1/knowledge/documents",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ gameId, parentId, title: "제목 없음" }),
+          },
+          "페이지를 만들지 못했습니다.",
+        );
+        router.push(knowledgeDocumentHref(result.document));
+        onNavigate?.();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "페이지를 만들지 못했습니다."));
       }
-      router.push(knowledgeDocumentHref(result.document));
-      onNavigate?.();
     });
   }
 
@@ -201,21 +205,20 @@ function TreePanel({
       setCollapsedIds((current) => withoutValue(current, projection.parentId!));
     }
     startTransition(async () => {
-      const response = await fetch("/api/v1/knowledge/documents/reorder", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          documentId,
-          parentId: projection.parentId,
-          position: projection.position,
-        }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        toast.error(result.message ?? "페이지 위치를 바꾸지 못했습니다.");
-        return;
+      try {
+        await requestJson("/api/v1/knowledge/documents/reorder", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            documentId,
+            parentId: projection.parentId,
+            position: projection.position,
+          }),
+        }, "페이지 위치를 바꾸지 못했습니다.");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "페이지 위치를 바꾸지 못했습니다."));
       }
-      router.refresh();
     });
   }
 
@@ -265,35 +268,35 @@ function TreePanel({
     const title = renameValue.trim();
     if (!target || !title) return;
     startTransition(async () => {
-      const response = await fetch(`/api/v1/knowledge/documents/${target.id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title, baseUpdatedAt: target.updatedAt }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        toast.error(result.message ?? "페이지 이름을 바꾸지 못했습니다.");
-        return;
+      try {
+        await requestJson(`/api/v1/knowledge/documents/${target.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title, baseUpdatedAt: target.updatedAt }),
+        }, "페이지 이름을 바꾸지 못했습니다.");
+        setRenameTarget(null);
+        toast.success("페이지 이름을 변경했습니다.");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "페이지 이름을 바꾸지 못했습니다."));
       }
-      setRenameTarget(null);
-      toast.success("페이지 이름을 변경했습니다.");
-      router.refresh();
     });
   }
 
   function duplicatePage(document: FlatTreeDocument) {
     startTransition(async () => {
-      const response = await fetch(`/api/v1/knowledge/documents/${document.id}/duplicate`, {
-        method: "POST",
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        toast.error(result.message ?? "페이지를 복제하지 못했습니다.");
-        return;
+      try {
+        const result = await requestJson<{ document: { id: string; gameId: string | null } }>(
+          `/api/v1/knowledge/documents/${document.id}/duplicate`,
+          { method: "POST" },
+          "페이지를 복제하지 못했습니다.",
+        );
+        toast.success("페이지를 복제했습니다.");
+        router.push(knowledgeDocumentHref(result.document));
+        onNavigate?.();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "페이지를 복제하지 못했습니다."));
       }
-      toast.success("페이지를 복제했습니다.");
-      router.push(knowledgeDocumentHref(result.document));
-      onNavigate?.();
     });
   }
 
@@ -301,28 +304,31 @@ function TreePanel({
     const target = deleteTarget;
     if (!target) return;
     startTransition(async () => {
-      const response = await fetch(`/api/v1/knowledge/documents/${target.id}`, { method: "DELETE" });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        toast.error(result.message ?? "페이지를 휴지통으로 옮기지 못했습니다.");
-        return;
-      }
-      setDeleteTarget(null);
-      toast.success("페이지를 휴지통으로 옮겼습니다.");
-      const deletedIds = new Set<string>(Array.isArray(result.ids) ? result.ids : [target.id]);
-      if (deletedIds.has(activeDocumentId)) {
-        const fallback = findDeleteFallback(tree, target, deletedIds);
-        router.replace(
-          fallback
-            ? knowledgeDocumentHref(fallback)
-            : gameId
-              ? "/games"
-              : "/knowledge",
+      try {
+        const result = await requestJson<{ ids?: string[] }>(
+          `/api/v1/knowledge/documents/${target.id}`,
+          { method: "DELETE" },
+          "페이지를 휴지통으로 옮기지 못했습니다.",
         );
-        onNavigate?.();
-        return;
+        setDeleteTarget(null);
+        toast.success("페이지를 휴지통으로 옮겼습니다.");
+        const deletedIds = new Set<string>(Array.isArray(result.ids) ? result.ids : [target.id]);
+        if (deletedIds.has(activeDocumentId)) {
+          const fallback = findDeleteFallback(tree, target, deletedIds);
+          router.replace(
+            fallback
+              ? knowledgeDocumentHref(fallback)
+              : gameId
+                ? "/games"
+                : "/knowledge",
+          );
+          onNavigate?.();
+          return;
+        }
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "페이지를 휴지통으로 옮기지 못했습니다."));
       }
-      router.refresh();
     });
   }
 

@@ -35,6 +35,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  ClientRequestError,
+  getClientRequestMessage,
+  requestJsonResponse,
+} from "@/lib/client-request";
 import { cn } from "@/lib/utils";
 import { zonedDateTimeToUtc } from "@/lib/time-zone";
 import { eventOccursOnDay, layoutDayEvents } from "@/modules/calendar/layout";
@@ -202,7 +207,7 @@ export function CalendarBoard({
         const startsAt = minuteToUtc(placement.day, placement.minute, timeZone);
         const endsAt = new Date(startsAt.getTime() + placement.durationMinutes * 60_000);
         const movingBlock = placement.type === "block";
-        const response = await fetch(
+        const { status } = await requestJsonResponse(
           movingBlock
             ? `/api/v1/calendar/time-blocks/${placement.timeBlockId}`
             : "/api/v1/calendar/time-blocks",
@@ -217,27 +222,27 @@ export function CalendarBoard({
               force,
             }),
           },
+          "시간 블록을 변경하지 못했습니다.",
         );
-        const payload = await response.json().catch(() => ({}));
-        if (response.status === 409 && payload.error === "FAMILY_SCHEDULE_CONFLICT") {
-          setConflict(placement);
-          return;
-        }
-        if (!response.ok) {
-          toast.error(payload.message ?? "시간 블록을 변경하지 못했습니다.");
-          return;
-        }
         setConflict(null);
         toast.success(
-          response.status === 202
+          status === 202
             ? "Google 동기화 대기열에 반영했습니다."
             : movingBlock
               ? "시간 블록을 이동했습니다."
               : "시간 블록을 만들었습니다.",
         );
         router.refresh();
-      } catch {
-        toast.error("네트워크 연결을 확인한 뒤 다시 시도해주세요.");
+      } catch (error) {
+        if (
+          error instanceof ClientRequestError
+          && error.status === 409
+          && error.code === "FAMILY_SCHEDULE_CONFLICT"
+        ) {
+          setConflict(placement);
+          return;
+        }
+        toast.error(getClientRequestMessage(error, "시간 블록을 변경하지 못했습니다."));
       }
     });
   }

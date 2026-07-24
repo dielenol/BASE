@@ -6,6 +6,7 @@ import { useTransition } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 
 export function KnowledgeRestoreButton({ documentId }: { documentId: string }) {
   const router = useRouter();
@@ -16,18 +17,17 @@ export function KnowledgeRestoreButton({ documentId }: { documentId: string }) {
       variant="outline"
       disabled={pending}
       onClick={() => startTransition(async () => {
-        const response = await fetch(`/api/v1/knowledge/documents/${documentId}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ restore: true }),
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          toast.error(result.message ?? "문서를 복원하지 못했습니다.");
-          return;
+        try {
+          await requestJson(`/api/v1/knowledge/documents/${documentId}`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ restore: true }),
+          }, "문서를 복원하지 못했습니다.");
+          toast.success("문서를 복원했습니다.");
+          router.refresh();
+        } catch (error) {
+          toast.error(getClientRequestMessage(error, "문서를 복원하지 못했습니다."));
         }
-        toast.success("문서를 복원했습니다.");
-        router.refresh();
       })}
     >
       {pending ? <Loader2 className="animate-spin" /> : <RotateCcw />} 복원

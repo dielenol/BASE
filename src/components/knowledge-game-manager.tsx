@@ -30,6 +30,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 
 type GameItem = { id: string; name: string; icon: string | null; description: string | null };
 
@@ -56,38 +57,42 @@ export function KnowledgeGameManager({
       description: String(data.get("description") ?? "").trim() || null,
     };
     startTransition(async () => {
-      const response = await fetch(
-        editing ? `/api/v1/knowledge/games/${editing.id}` : "/api/v1/knowledge/games",
-        {
-          method: editing ? "PATCH" : "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(payload),
-        },
-      );
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        toast.error(result.message ?? "게임을 저장하지 못했습니다.");
-        return;
+      try {
+        const result = await requestJson<{ game: { id: string } }>(
+          editing ? `/api/v1/knowledge/games/${editing.id}` : "/api/v1/knowledge/games",
+          {
+            method: editing ? "PATCH" : "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(payload),
+          },
+          "게임을 저장하지 못했습니다.",
+        );
+        toast.success(editing ? "게임 정보를 수정했습니다." : "게임 노트북을 만들었습니다.");
+        setEditing(undefined);
+        setOpen(false);
+        if (editing) router.refresh();
+        else router.push(`/games/${result.game.id}`);
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "게임을 저장하지 못했습니다."));
       }
-      toast.success(editing ? "게임 정보를 수정했습니다." : "게임 노트북을 만들었습니다.");
-      setEditing(undefined);
-      setOpen(false);
-      if (editing) router.refresh();
-      else router.push(`/games/${result.game.id}`);
     });
   }
 
   function archive(game: GameItem) {
     startTransition(async () => {
-      const response = await fetch(`/api/v1/knowledge/games/${game.id}`, { method: "DELETE" });
-      if (!response.ok) {
-        toast.error("게임을 보관하지 못했습니다.");
-        return;
+      try {
+        await requestJson(
+          `/api/v1/knowledge/games/${game.id}`,
+          { method: "DELETE" },
+          "게임을 보관하지 못했습니다.",
+        );
+        toast.success("게임과 연결된 자료를 보관함에서 숨겼습니다.");
+        setEditing(undefined);
+        setOpen(false);
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "게임을 보관하지 못했습니다."));
       }
-      toast.success("게임과 연결된 자료를 보관함에서 숨겼습니다.");
-      setEditing(undefined);
-      setOpen(false);
-      router.refresh();
     });
   }
 
@@ -95,21 +100,16 @@ export function KnowledgeGameManager({
     setRestoringId(game.id);
     startTransition(async () => {
       try {
-        const response = await fetch(`/api/v1/knowledge/games/${game.id}`, {
+        await requestJson(`/api/v1/knowledge/games/${game.id}`, {
           method: "PATCH",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ archived: false }),
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          toast.error(result.message ?? "게임을 복원하지 못했습니다.");
-          return;
-        }
+        }, "게임을 복원하지 못했습니다.");
         toast.success(`${game.name}을 게임 목록으로 복원했습니다.`);
         setArchiveOpen(false);
         router.refresh();
-      } catch {
-        toast.error("게임을 복원하지 못했습니다.");
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "게임을 복원하지 못했습니다."));
       } finally {
         setRestoringId(undefined);
       }

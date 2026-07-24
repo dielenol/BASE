@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 
 export function KnowledgeHubToolbar({
   games,
@@ -47,18 +48,20 @@ export function KnowledgeHubToolbar({
 
   function createPage() {
     startTransition(async () => {
-      const response = await fetch("/api/v1/knowledge/documents", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: "제목 없음" }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        toast.error(result.message ?? "페이지를 만들지 못했습니다.");
-        return;
+      try {
+        const result = await requestJson<{ document: { id: string } }>(
+          "/api/v1/knowledge/documents",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ title: "제목 없음" }),
+          },
+          "페이지를 만들지 못했습니다.",
+        );
+        router.push(`/knowledge/pages/${result.document.id}`);
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "페이지를 만들지 못했습니다."));
       }
-      router.push(`/knowledge/pages/${result.document.id}`);
-      router.refresh();
     });
   }
 

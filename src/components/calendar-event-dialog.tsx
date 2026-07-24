@@ -24,6 +24,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  ClientRequestError,
+  getClientRequestMessage,
+  requestJson,
+  requestJsonResponse,
+} from "@/lib/client-request";
 import { zonedDateTimeToUtc } from "@/lib/time-zone";
 import type { CalendarDisplayEvent } from "@/modules/calendar/types";
 
@@ -92,22 +98,13 @@ export function CalendarEventDialog({
           : event
             ? `/api/v1/calendar/events/${event.id}`
             : "/api/v1/calendar/events";
-        const response = await fetch(target, {
+        const { status } = await requestJsonResponse(target, {
           method: event ? "PATCH" : "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ ...payload, ...(event?.timeBlockId ? { force } : {}) }),
-        });
-        const responsePayload = await response.json().catch(() => ({}));
-        if (response.status === 409 && responsePayload.error === "FAMILY_SCHEDULE_CONFLICT") {
-          setForcePayload(payload);
-          return;
-        }
-        if (!response.ok) {
-          toast.error(responsePayload.message ?? "일정을 저장하지 못했습니다.");
-          return;
-        }
+        }, "일정을 저장하지 못했습니다.");
         toast.success(
-          response.status === 202
+          status === 202
             ? "Google 동기화 대기열에 반영했습니다."
             : event
               ? "일정을 수정했습니다."
@@ -116,8 +113,16 @@ export function CalendarEventDialog({
         setOpen(false);
         setForcePayload(null);
         router.refresh();
-      } catch {
-        toast.error("네트워크 연결을 확인한 뒤 다시 시도해주세요.");
+      } catch (error) {
+        if (
+          error instanceof ClientRequestError
+          && error.status === 409
+          && error.code === "FAMILY_SCHEDULE_CONFLICT"
+        ) {
+          setForcePayload(payload);
+          return;
+        }
+        toast.error(getClientRequestMessage(error, "일정을 저장하지 못했습니다."));
       }
     });
   }
@@ -126,7 +131,7 @@ export function CalendarEventDialog({
     if (!event) return;
     startTransition(async () => {
       try {
-        const response = await fetch(
+        await requestJson(
           event.timeBlockId
             ? `/api/v1/calendar/time-blocks/${event.timeBlockId}`
             : `/api/v1/calendar/events/${event.id}`,
@@ -135,17 +140,13 @@ export function CalendarEventDialog({
             headers: { "content-type": "application/json" },
             ...(event.timeBlockId ? {} : { body: JSON.stringify({ expectedEtag: event.etag }) }),
           },
+          "일정을 삭제하지 못했습니다.",
         );
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          toast.error(payload.message ?? "일정을 삭제하지 못했습니다.");
-          return;
-        }
         toast.success(event.timeBlockId ? "시간 블록을 해제했습니다." : "일정을 삭제했습니다.");
         setOpen(false);
         router.refresh();
-      } catch {
-        toast.error("네트워크 연결을 확인한 뒤 다시 시도해주세요.");
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "일정을 삭제하지 못했습니다."));
       }
     });
   }

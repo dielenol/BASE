@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 
 type CalendarSetting = {
   id: string;
@@ -39,16 +40,11 @@ export function CalendarSettings({
   function connect() {
     startTransition(async () => {
       try {
-        const response = await fetch("/api/v1/calendars", { method: "POST" });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          toast.error(payload.message ?? "캘린더 목록을 가져오지 못했습니다.");
-          return;
-        }
+        await requestJson("/api/v1/calendars", { method: "POST" }, "캘린더 목록을 가져오지 못했습니다.");
         toast.success("캘린더 목록을 새로 가져왔습니다. 동기화는 자동으로 이어집니다.");
         router.refresh();
-      } catch {
-        toast.error("네트워크 연결을 확인한 뒤 다시 시도해주세요.");
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "캘린더 목록을 가져오지 못했습니다."));
       }
     });
   }
@@ -57,19 +53,15 @@ export function CalendarSettings({
     setPendingId(calendarId);
     startTransition(async () => {
       try {
-        const response = await fetch(`/api/v1/calendars/${calendarId}`, {
+        await requestJson(`/api/v1/calendars/${calendarId}`, {
           method: "PATCH",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ isSelected }),
-        });
-        if (!response.ok) {
-          toast.error("캘린더 표시 설정을 바꾸지 못했습니다.");
-          return;
-        }
+        }, "캘린더 표시 설정을 바꾸지 못했습니다.");
         toast.success(isSelected ? "표시를 켰습니다. 동기화를 시작합니다." : "표시를 껐습니다.");
         router.refresh();
-      } catch {
-        toast.error("네트워크 연결을 확인한 뒤 다시 시도해주세요.");
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "캘린더 표시 설정을 바꾸지 못했습니다."));
       } finally {
         setPendingId(undefined);
       }
@@ -80,20 +72,15 @@ export function CalendarSettings({
     setPendingId(calendarId);
     startTransition(async () => {
       try {
-        const response = await fetch("/api/v1/calendar/sync", {
+        const payload = await requestJson<{ mode?: string }>("/api/v1/calendar/sync", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ calendarId }),
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          toast.error(payload.message ?? "동기화에 실패했습니다.");
-          return;
-        }
+        }, "동기화에 실패했습니다.");
         toast.success(`${payload.mode === "full" ? "전체" : "증분"} 동기화를 완료했습니다.`);
         router.refresh();
-      } catch {
-        toast.error("네트워크 연결을 확인한 뒤 다시 시도해주세요.");
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "동기화에 실패했습니다."));
       } finally {
         setPendingId(undefined);
       }
@@ -103,18 +90,13 @@ export function CalendarSettings({
   function retryFailed() {
     startTransition(async () => {
       try {
-        const response = await fetch("/api/v1/calendar/mutations/retry", {
+        const payload = await requestJson<{ retried?: number }>("/api/v1/calendar/mutations/retry", {
           method: "POST",
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          toast.error(payload.message ?? "실패한 변경을 다시 시도하지 못했습니다.");
-          return;
-        }
+        }, "실패한 변경을 다시 시도하지 못했습니다.");
         toast.success(`${payload.retried ?? 0}개 변경을 다시 동기화합니다.`);
         router.refresh();
-      } catch {
-        toast.error("네트워크 연결을 확인한 뒤 다시 시도해주세요.");
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "실패한 변경을 다시 시도하지 못했습니다."));
       }
     });
   }
