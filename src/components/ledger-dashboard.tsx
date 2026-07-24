@@ -33,6 +33,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import {
   AGGREGATION_STATUS_LABELS,
   CATEGORIES,
@@ -117,25 +118,25 @@ export function LedgerDashboard({
     const ids = [...new Set(selectedIds)];
     if (ids.length === 0) return;
     startTransition(async () => {
-      const response = await fetch("/api/v1/ledger/bulk", {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          ids,
-          patch: {
+      try {
+        await requestJson("/api/v1/ledger/bulk", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            ids,
+            patch: {
               category: bulkCategory,
               aggregationStatus: bulkAggregation,
               ...(bulkPaymentMethod === "keep" ? {} : { paymentMethod: bulkPaymentMethod }),
-          },
-        }),
-      });
-      if (!response.ok) {
-        toast.error("원장 항목을 일괄 수정하지 못했습니다.");
-        return;
+            },
+          }),
+        }, "원장 항목을 일괄 수정하지 못했습니다.");
+        toast.success(`${ids.length}개 원장 항목을 정리했습니다.`);
+        setSelectedIds([]);
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "원장 항목을 일괄 수정하지 못했습니다."));
       }
-      toast.success(`${ids.length}개 원장 항목을 정리했습니다.`);
-      setSelectedIds([]);
-      router.refresh();
     });
   }
 

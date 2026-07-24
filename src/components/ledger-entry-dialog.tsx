@@ -32,6 +32,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import {
   AGGREGATION_STATUS_LABELS,
   CATEGORIES,
@@ -111,33 +112,38 @@ export function LedgerEntryDialog({
     };
 
     startTransition(async () => {
-      const response = await fetch(entry ? `/api/v1/ledger/${entry.id}` : "/api/v1/ledger", {
-        method: entry ? "PATCH" : "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) {
-        toast.error(entry ? "원장 항목을 수정하지 못했습니다." : "원장 항목을 추가하지 못했습니다.");
-        return;
+      const errorMessage = entry ? "원장 항목을 수정하지 못했습니다." : "원장 항목을 추가하지 못했습니다.";
+      try {
+        await requestJson(entry ? `/api/v1/ledger/${entry.id}` : "/api/v1/ledger", {
+          method: entry ? "PATCH" : "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        }, errorMessage);
+        toast.success(entry ? "원장 항목을 수정했습니다." : "원장에 반영했습니다.");
+        if (!entry) form.reset();
+        handleOpenChange(false);
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, errorMessage));
       }
-      toast.success(entry ? "원장 항목을 수정했습니다." : "원장에 반영했습니다.");
-      if (!entry) form.reset();
-      handleOpenChange(false);
-      router.refresh();
     });
   }
 
   function deleteEntry() {
     if (!entry) return;
     startTransition(async () => {
-      const response = await fetch(`/api/v1/ledger/${entry.id}`, { method: "DELETE" });
-      if (!response.ok) {
-        toast.error("원장 항목을 삭제하지 못했습니다.");
-        return;
+      try {
+        await requestJson(
+          `/api/v1/ledger/${entry.id}`,
+          { method: "DELETE" },
+          "원장 항목을 삭제하지 못했습니다.",
+        );
+        toast.success("원장 항목을 삭제했습니다.");
+        handleOpenChange(false);
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "원장 항목을 삭제하지 못했습니다."));
       }
-      toast.success("원장 항목을 삭제했습니다.");
-      handleOpenChange(false);
-      router.refresh();
     });
   }
 

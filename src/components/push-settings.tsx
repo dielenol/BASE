@@ -5,6 +5,7 @@ import { useEffect, useState, useSyncExternalStore, useTransition } from "react"
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 
 export function PushSettings() {
   const supported = useSyncExternalStore(
@@ -21,38 +22,50 @@ export function PushSettings() {
 
   function enable() {
     startTransition(async () => {
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") {
-        toast.error("브라우저 알림 권한이 필요합니다.");
-        return;
+      try {
+        const permission = await Notification.requestPermission();
+        if (permission !== "granted") {
+          toast.error("브라우저 알림 권한이 필요합니다.");
+          return;
+        }
+        const key = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+        if (!key) {
+          toast.error("VAPID public key가 설정되지 않았습니다.");
+          return;
+        }
+        const registration = await navigator.serviceWorker.ready;
+        const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToUint8Array(key) });
+        await requestJson("/api/v1/push/subscriptions", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(subscription),
+        }, "알림 구독을 저장하지 못했습니다.");
+        setSubscribed(true);
+        toast.success("작업 마감과 시간 블록 알림을 켰습니다.");
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "알림을 켜지 못했습니다."));
       }
-      const key = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-      if (!key) {
-        toast.error("VAPID public key가 설정되지 않았습니다.");
-        return;
-      }
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToUint8Array(key) });
-      const response = await fetch("/api/v1/push/subscriptions", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(subscription) });
-      if (!response.ok) {
-        toast.error("알림 구독을 저장하지 못했습니다.");
-        return;
-      }
-      setSubscribed(true);
-      toast.success("작업 마감과 시간 블록 알림을 켰습니다.");
     });
   }
 
   function disable() {
     startTransition(async () => {
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.getSubscription();
-      if (subscription) {
-        await fetch("/api/v1/push/subscriptions", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ endpoint: subscription.endpoint }) });
-        await subscription.unsubscribe();
+      try {
+        const registration = await navigator.serviceWorker.ready;
+        const subscription = await registration.pushManager.getSubscription();
+        if (subscription) {
+          await requestJson("/api/v1/push/subscriptions", {
+            method: "DELETE",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ endpoint: subscription.endpoint }),
+          }, "알림 구독을 해제하지 못했습니다.");
+          await subscription.unsubscribe();
+        }
+        setSubscribed(false);
+        toast.success("Life OS 알림을 껐습니다.");
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "알림을 끄지 못했습니다."));
       }
-      setSubscribed(false);
-      toast.success("Life OS 알림을 껐습니다.");
     });
   }
 

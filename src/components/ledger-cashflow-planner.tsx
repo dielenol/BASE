@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { pageGuides } from "@/content/page-guides";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import {
   buildAvailableCashflowRows,
   buildCashflowCalendarDays,
@@ -79,27 +80,27 @@ export function LedgerCashflowPlanner({
 
   function persist(nextItems: AvailableItem[], successMessage: string) {
     startTransition(async () => {
-      const response = await fetch("/api/v1/ledger/available", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(nextItems),
-      });
-      const payload = await response.json() as { items?: Array<{
-        id: string;
-        date: string | null;
-        name: string;
-        amount: number;
-        kind: string | null;
-        paymentMethod: string | null;
-        memo: string | null;
-      }> };
-      if (!response.ok || !payload.items) {
-        toast.error("가용현금 항목을 저장하지 못했습니다.");
-        return;
+      try {
+        const payload = await requestJson<{ items?: Array<{
+          id: string;
+          date: string | null;
+          name: string;
+          amount: number;
+          kind: string | null;
+          paymentMethod: string | null;
+          memo: string | null;
+        }> }>("/api/v1/ledger/available", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(nextItems),
+        }, "가용현금 항목을 저장하지 못했습니다.");
+        if (!payload.items) throw new Error("Missing available cash items");
+        setItems(normalizeAvailableItems(payload.items, today));
+        setEditingItem(null);
+        toast.success(successMessage);
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "가용현금 항목을 저장하지 못했습니다."));
       }
-      setItems(normalizeAvailableItems(payload.items, today));
-      setEditingItem(null);
-      toast.success(successMessage);
     });
   }
 

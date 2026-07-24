@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import {
   AGGREGATION_STATUS_LABELS,
   CATEGORIES,
@@ -108,25 +109,25 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
 
   function save() {
     startTransition(async () => {
-      const response = await fetch("/api/v1/ledger/settings", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          cashReserve: Math.max(0, Math.round(cashReserve)),
-          budgets: Object.fromEntries(
-            CATEGORIES.map((category) => [category, Math.max(0, Math.round(budgets[category] ?? 0))]),
-          ),
-          budgetExcludedCategories: excluded,
-          classificationRules: rules,
-        }),
-      });
-      if (!response.ok) {
-        toast.error("가계부 설정을 저장하지 못했습니다.");
-        return;
+      try {
+        await requestJson("/api/v1/ledger/settings", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            cashReserve: Math.max(0, Math.round(cashReserve)),
+            budgets: Object.fromEntries(
+              CATEGORIES.map((category) => [category, Math.max(0, Math.round(budgets[category] ?? 0))]),
+            ),
+            budgetExcludedCategories: excluded,
+            classificationRules: rules,
+          }),
+        }, "가계부 설정을 저장하지 못했습니다.");
+        toast.success("예산과 분류 규칙을 저장했습니다.");
+        setOpen(false);
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "가계부 설정을 저장하지 못했습니다."));
       }
-      toast.success("예산과 분류 규칙을 저장했습니다.");
-      setOpen(false);
-      router.refresh();
     });
   }
 

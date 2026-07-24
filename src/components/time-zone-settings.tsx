@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 
 const commonTimeZones = [
   "Asia/Seoul",
@@ -27,18 +28,17 @@ export function TimeZoneSettings({ currentTimeZone }: { currentTimeZone: string 
 
   function save() {
     startTransition(async () => {
-      const response = await fetch("/api/v1/settings/profile", {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ timeZone }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        toast.error(payload.message ?? "시간대를 변경하지 못했습니다.");
-        return;
+      try {
+        await requestJson("/api/v1/settings/profile", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ timeZone }),
+        }, "시간대를 변경하지 못했습니다.");
+        toast.success("표시·계획 시간대를 변경했습니다.");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "시간대를 변경하지 못했습니다."));
       }
-      toast.success("표시·계획 시간대를 변경했습니다.");
-      router.refresh();
     });
   }
 

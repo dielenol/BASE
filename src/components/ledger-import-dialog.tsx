@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import { formatCurrency, type LedgerEntry } from "@/modules/ledger/domain";
 import type { LedgerImportSource } from "@/modules/ledger/imports";
 
@@ -49,13 +50,17 @@ export function LedgerImportDialog() {
       return;
     }
     startTransition(async () => {
-      const response = await fetch("/api/v1/ledger/imports/preview", { method: "POST", body: data });
-      const payload = await response.json() as { preview?: Preview; message?: string };
-      if (!response.ok || !payload.preview) {
-        toast.error(payload.message ?? "파일 미리보기에 실패했습니다.");
-        return;
+      try {
+        const payload = await requestJson<{ preview?: Preview }>(
+          "/api/v1/ledger/imports/preview",
+          { method: "POST", body: data },
+          "파일 미리보기에 실패했습니다.",
+        );
+        if (!payload.preview) throw new Error("Missing preview");
+        setPreview(payload.preview);
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "파일 미리보기에 실패했습니다."));
       }
-      setPreview(payload.preview);
     });
   }
 
@@ -63,17 +68,21 @@ export function LedgerImportDialog() {
     const data = buildFormData(true);
     if (!data || !preview) return;
     startTransition(async () => {
-      const response = await fetch("/api/v1/ledger/imports/commit", { method: "POST", body: data });
-      const payload = await response.json() as { sync?: { importedCount: number; skippedCount: number }; message?: string };
-      if (!response.ok || !payload.sync) {
-        toast.error(payload.message ?? "파일 가져오기에 실패했습니다.");
-        return;
+      try {
+        const payload = await requestJson<{ sync?: { importedCount: number; skippedCount: number } }>(
+          "/api/v1/ledger/imports/commit",
+          { method: "POST", body: data },
+          "파일 가져오기에 실패했습니다.",
+        );
+        if (!payload.sync) throw new Error("Missing import result");
+        toast.success(`${payload.sync.importedCount}건을 가져오고 ${payload.sync.skippedCount}건을 건너뛰었습니다.`);
+        setOpen(false);
+        setPreview(null);
+        setFile(null);
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "파일 가져오기에 실패했습니다."));
       }
-      toast.success(`${payload.sync.importedCount}건을 가져오고 ${payload.sync.skippedCount}건을 건너뛰었습니다.`);
-      setOpen(false);
-      setPreview(null);
-      setFile(null);
-      router.refresh();
     });
   }
 

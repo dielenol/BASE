@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { pageGuides } from "@/content/page-guides";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import {
   PAYMENT_METHOD_LABELS,
   buildLoanSummary,
@@ -39,17 +40,17 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
   function toggleActive(entry: LedgerEntry) {
     const active = !entry.endDate || entry.endDate >= today;
     startTransition(async () => {
-      const response = await fetch(`/api/v1/ledger/${entry.id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ endDate: active ? today : null }),
-      });
-      if (!response.ok) {
-        toast.error("반복 상태를 변경하지 못했습니다.");
-        return;
+      try {
+        await requestJson(`/api/v1/ledger/${entry.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ endDate: active ? today : null }),
+        }, "반복 상태를 변경하지 못했습니다.");
+        toast.success(active ? "오늘 날짜로 반복을 종료했습니다." : "반복을 다시 활성화했습니다.");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "반복 상태를 변경하지 못했습니다."));
       }
-      toast.success(active ? "오늘 날짜로 반복을 종료했습니다." : "반복을 다시 활성화했습니다.");
-      router.refresh();
     });
   }
 
@@ -133,32 +134,36 @@ function LoanDialog({ today, entry, trigger }: { today: string; entry?: LedgerEn
       },
     };
     startTransition(async () => {
-      const response = await fetch(entry ? `/api/v1/ledger/${entry.id}` : "/api/v1/ledger", {
-        method: entry ? "PATCH" : "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) {
-        toast.error("대출 정보를 저장하지 못했습니다.");
-        return;
+      try {
+        await requestJson(entry ? `/api/v1/ledger/${entry.id}` : "/api/v1/ledger", {
+          method: entry ? "PATCH" : "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        }, "대출 정보를 저장하지 못했습니다.");
+        toast.success(entry ? "대출 정보를 수정했습니다." : "대출을 등록했습니다.");
+        setOpen(false);
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "대출 정보를 저장하지 못했습니다."));
       }
-      toast.success(entry ? "대출 정보를 수정했습니다." : "대출을 등록했습니다.");
-      setOpen(false);
-      router.refresh();
     });
   }
 
   function remove() {
     if (!entry || !window.confirm("대출 항목을 삭제할까요? 과거 발생 내역도 함께 사라집니다.")) return;
     startTransition(async () => {
-      const response = await fetch(`/api/v1/ledger/${entry.id}`, { method: "DELETE" });
-      if (!response.ok) {
-        toast.error("대출을 삭제하지 못했습니다.");
-        return;
+      try {
+        await requestJson(
+          `/api/v1/ledger/${entry.id}`,
+          { method: "DELETE" },
+          "대출을 삭제하지 못했습니다.",
+        );
+        toast.success("대출을 삭제했습니다.");
+        setOpen(false);
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "대출을 삭제하지 못했습니다."));
       }
-      toast.success("대출을 삭제했습니다.");
-      setOpen(false);
-      router.refresh();
     });
   }
 
