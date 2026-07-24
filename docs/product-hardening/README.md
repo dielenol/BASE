@@ -5,9 +5,9 @@
 
 ## 현재 상태
 
-- 단계: 전 화면 감사 완료, P0/P1 안정성 보강 중
+- 단계: 전 화면 감사·P0/P1/P2 안정화와 최종 회귀 검증 완료
 - 마지막 갱신: 2026-07-24
-- 완료 판정: 미충족
+- 완료 판정: 충족 — 열린 P0/P1/P2 0건
 - 완료 조건: 열린 P0/P1 0건, 확인된 P2 해결, 핵심 여정의 데스크톱·모바일 회귀 검증 통과
 - 감사 범위: Today, Inbox, Tasks, Projects, Calendar, Ledger, Knowledge, Games, Tools, Review, Settings, sign-in, offline, 404
 - 제외 범위: `../toolbox` 제품 자체. Life OS의 Tools 런처와 연결 상태까지만 포함한다.
@@ -45,7 +45,7 @@
 
 ## 기준선
 
-아래 결과는 2026-07-24 전 화면 감사에서 다시 실행한 시작점이다. 현재 HEAD의 최종 결과는 구현 종료 후 다시 기록한다.
+아래 결과는 2026-07-24 전 화면 감사에서 다시 실행한 시작점이다.
 
 | 게이트 | 시작점 | 판정 |
 | --- | --- | --- |
@@ -57,6 +57,21 @@
 | `pnpm test:e2e` | 22개 통과, 6개 viewport 조건부 제외, 2개 실패 | 기준선 실패 |
 
 확정된 E2E 실패는 같은 반복 작업 시나리오의 데스크톱·모바일 2건이다. 모바일 Knowledge 장기 여정은 이번 전체 실행에서는 통과했지만, 삭제 직후 이동과 새로고침이 경쟁하는 코드 경로가 남아 있어 결함으로 유지한다. 조건부 제외 6건은 동일 흐름을 중복 실행하지 않기 위한 프로젝트별 분기이며, 핵심 사용자 여정 자체를 제외한 skip은 아니다.
+
+### 최종 결과
+
+| 게이트 | 최종 결과 | 판정 |
+| --- | --- | --- |
+| `pnpm lint` | 경고 0건 | 통과 |
+| `pnpm typecheck` | route type 생성과 TypeScript 검사 통과 | 통과 |
+| `pnpm test:coverage` | 36개 파일, 단위 테스트 116개 통과 | 통과 |
+| 선택한 위험 중심 coverage 범위 | statements 91.64%, branches 75.45%, functions 92.64%, lines 92.36% | 임계치 통과 |
+| 전용 DB `pnpm test:integration` | 7개 파일, 통합 테스트 44개 통과 | 통과 |
+| 유효한 테스트 환경값을 사용한 `pnpm build` | Next.js 16.2.10 production build와 54개 static page 생성 단계 통과 | 통과 |
+| 전용 DB `pnpm test:e2e` | 36개 통과, 6개 반대 viewport 조건부 제외, 실패 0개 | 통과 |
+| 상위 route 회귀 | 17개 route × 데스크톱·모바일, console/page error 0건, 문서 가로 overflow 0건 | 통과 |
+
+E2E의 조건부 제외 6건은 desktop 전용 5건과 mobile 전용 1건의 반대 프로젝트 실행만 제외한다. 각 테스트는 지정 viewport에서 실행되었고, 핵심 여정의 무조건 skip은 0건이다. 연결된 개인 Chrome에서는 확장 프로그램이 hydration 전에 `style` 속성을 주입해 확장 프로그램 출처의 React 경고가 관찰됐지만, 동일 코드를 깨끗한 Playwright Chrome에서 실행한 상위 route 게이트는 console/page error 0건이었다.
 
 ## 감사 범위표
 
@@ -83,16 +98,16 @@
 
 | ID | 심각도 | 사용자 여정 | 상태 | 요약 | 커밋 |
 | --- | --- | --- | --- | --- | --- |
-| Q-001 | P1 | Tasks → 반복 작업 | `Verified` | 새 반복 모드 전환과 단일 열린 회차 E2E 통과 | 이번 작업 |
-| Q-002 | P1 | Knowledge → 복제·삭제·이동 | `Verified` | 유효한 부모/홈으로 단일 replace, 삭제 route 404 없음 | 이번 작업 |
-| Q-003 | P1 | 전 route → 오류·404 복구 | `Verified` | 내부 오류 비노출, 재시도·안전 이동과 한국어 404 제공 | 이번 작업 |
-| Q-004 | P1 | 클라이언트 mutation → 실패·재시도 | `Verified` | 공용 안전 파싱·상태 오류·네트워크 복구 적용 | `fc1f516`, `5349093`, `0b8b68a` |
-| Q-005 | P2 | Calendar 모바일 → 작업 배치 | `Verified` | 시간표 우선·후보 기본 접힘·날짜/시각 직접 배치 제공 | 이번 작업 |
-| Q-006 | P2 | CI·회귀 검증 | `Open` | 핵심 E2E skip과 제한적인 coverage 수집 범위 | — |
-| Q-007 | P1 | 배포·기존 DB 업그레이드 | `Verified` | 빈 DB·기존 test DB migration과 핵심 불변식 검증 완료 | — |
+| Q-001 | P1 | Tasks → 반복 작업 | `Verified` | 새 반복 모드 전환과 단일 열린 회차 E2E 통과 | `15247ee` |
+| Q-002 | P1 | Knowledge → 복제·삭제·이동 | `Verified` | 유효한 부모/홈으로 단일 replace, 삭제 route 404 없음 | `2d0d5d8` |
+| Q-003 | P1 | 전 route → 오류·404 복구 | `Verified` | 내부 오류 비노출, 재시도·안전 이동과 한국어 404 제공 | `88a3e50` |
+| Q-004 | P1 | 클라이언트 mutation → 실패·재시도 | `Verified` | 공용 안전 파싱·상태 오류·네트워크 복구 적용 | `fc1f516`, `5349093`, `0b8b68a`, `096edd6` |
+| Q-005 | P2 | Calendar 모바일 → 작업 배치 | `Verified` | 시간표 우선·오늘 자동 노출·후보 접힘·날짜/시각 직접 배치 | `e0647ff`, `13e76c1` |
+| Q-006 | P2 | CI·회귀 검증 | `Verified` | 위험 중심 coverage 확대와 전 route 양 viewport 회귀 추가 | `ba049cd` |
+| Q-007 | P1 | 배포·기존 DB 업그레이드 | `Verified` | 빈 DB·기존 test DB migration과 핵심 불변식 검증 완료 | `f8d7fb4` |
 | Q-008 | P2 | Tasks 목록 → 맥락 파악 | `Verified` | 프로젝트는 폴더 표기, 영역은 명시적 badge로 구분 | `9f6d641` |
-| Q-009 | P2 | Task 상세 → 반복 안 함 | `Verified` | 일반·반복 모드 단위 테스트와 양 viewport E2E 통과 | `afcbc59`, 이번 작업 |
-| Q-010 | P2 | Ledger → 예정·대출 삭제 | `Open` | 브라우저 기본 확인창에 의존해 앱 피드백·접근성이 불일치 | — |
+| Q-009 | P2 | Task 상세 → 반복 안 함 | `Verified` | 일반·반복 모드 단위 테스트와 양 viewport E2E 통과 | `afcbc59`, `15247ee` |
+| Q-010 | P2 | Ledger → 예정·대출 삭제 | `Verified` | 앱 확인창, focus 복원, pending·실패 재시도를 통일 | `dafefcd` |
 
 ## 상세 항목
 
@@ -106,7 +121,7 @@
 - 수용 기준: 일반·반복 두 모드, 반복 설정 생성·완료·다음 회차 생성이 데스크톱·모바일에서 통과한다.
 - 상태: `Verified`
 - 검증 명령: `pnpm playwright test tests/e2e/shell.spec.ts --grep "rolls a nested daily routine"`
-- 커밋: 이번 작업
+- 커밋: `15247ee`
 
 ### Q-002 — Knowledge 삭제·이동 경쟁 상태
 
@@ -118,7 +133,7 @@
 - 수용 기준: 동일 시나리오를 반복 실행해 삭제된 URL 요청, 기본 404 노출, 분리된 클릭 대상이 발생하지 않는다.
 - 상태: `Verified`
 - 검증 명령: `pnpm playwright test tests/e2e/knowledge-notebook.spec.ts --project=mobile-chromium --grep "creates and edits" --repeat-each=3`
-- 커밋: 이번 작업
+- 커밋: `2d0d5d8`
 
 ### Q-003 — 공용 오류·404 복구 화면 부재
 
@@ -130,7 +145,7 @@
 - 수용 기준: route 오류가 앱 셸을 벗어나지 않으며 재시도가 동작하고, 미등록 URL은 한국어 404와 안전한 이동을 표시한다.
 - 상태: `Verified`
 - 검증 명령: focused component test, `pnpm typecheck`, 데스크톱·모바일 Playwright
-- 커밋: 이번 작업
+- 커밋: `88a3e50`
 
 ### Q-004 — 클라이언트 요청 실패 처리 불일치
 
@@ -142,31 +157,31 @@
 - 수용 기준: 대표 mutation 모두 실패 메시지를 표시하고 pending을 해제하며 같은 화면에서 재시도할 수 있다.
 - 상태: `Verified`
 - 검증 명령: 공용 요청 단위 테스트, 관련 컴포넌트 테스트, `pnpm lint`, `pnpm typecheck`
-- 커밋: `fc1f516`, `5349093`, `0b8b68a`
+- 커밋: `fc1f516`, `5349093`, `0b8b68a`, `096edd6`
 
 ### Q-005 — 모바일 Calendar 정보 우선순위와 터치 배치
 
 - 심각도: P2
 - 사용자 여정: Calendar 모바일 → 오늘 시간표 확인 → 미배치 작업 배치
 - 재현 절차: 모바일 viewport에서 배치 후보가 여러 개인 Calendar를 연다.
-- 실제 결과: 후보 목록이 시간표보다 먼저 길게 노출되고 드래그 외 배치 경로가 분명하지 않다.
+- 실제 결과: 후보 목록이 시간표보다 먼저 길게 노출되고 드래그 외 배치 경로가 분명하지 않았다. 첫 보강 뒤 실제 모바일 Chrome 점검에서는 주간 표가 월요일부터 열려 오늘 열이 첫 viewport 밖에 남는 문제도 재현됐다.
 - 기대 결과: 시간표를 먼저 보여주고 후보는 기본 접힘 패널에서 열며, 날짜·시각을 선택하는 터치 배치 경로를 제공한다.
 - 수용 기준: 첫 viewport에서 시간표와 현재 날짜를 확인할 수 있고, 키보드·터치만으로 작업을 지정 시각에 배치할 수 있다.
 - 상태: `Verified`
 - 검증 명령: Calendar component test, mobile Playwright, 가로 overflow·키보드 focus 수동 확인
-- 커밋: 이번 작업
+- 커밋: `e0647ff`, `13e76c1`
 
 ### Q-006 — 회귀 게이트의 skip과 coverage 공백
 
 - 심각도: P2
 - 사용자 여정: 변경 배포 전 회귀 검증
 - 재현 절차: coverage 설정과 전체 E2E skip 조건을 확인한다.
-- 실제 결과: coverage 수집 대상이 일부 domain 파일에 한정된다. E2E의 6개 skip은 viewport별 중복 실행을 막는 명시적 분기이며, 해당 테스트는 지정 프로젝트에서 실행된다.
+- 실제 결과: 시작점의 coverage 수집 대상은 일부 domain 파일에 한정됐다. 위험 중심 공용 로직·스키마·Calendar·Ledger·Tasks 모듈로 범위를 넓혀 92.36% line coverage를 확보했고, 17개 상위 route를 양 viewport에서 순회하는 오류·overflow 게이트를 추가했다. E2E의 조건부 제외 6건은 반대 viewport의 중복 실행만 제외하며 각 테스트는 지정 프로젝트에서 실행됐다.
 - 기대 결과: 핵심 여정은 최소 한 프로젝트에서 반드시 실행되고, 데스크톱·모바일 차이가 있는 흐름은 양쪽에서 실행되며, 수집 범위와 제외 사유가 제품 위험을 설명할 수 있다.
 - 수용 기준: 핵심 여정의 무조건 skip 0건, 양 viewport 핵심 흐름과 최종 E2E 통과, coverage 범위 또는 명시적 위험 근거를 대장에 기록한다.
-- 상태: `Open`
+- 상태: `Verified`
 - 검증 명령: `pnpm test:coverage`, `pnpm test:e2e`
-- 커밋: —
+- 커밋: `ba049cd`
 
 ### Q-007 — migration과 핵심 상태 불변식 재감사
 
@@ -178,7 +193,7 @@
 - 수용 기준: 기존 DB 업그레이드, 빈 DB 적용, 앱 조회, 반복 작업 단일 열린 회차, Calendar queue/lease, Ledger import·backup transaction/idempotency 검증 통과.
 - 상태: `Verified`
 - 검증 명령: `pnpm exec tsx scripts/migrate.ts`, 빈 DB seed·`listTasks` 조회, `pnpm test:integration`
-- 커밋: —
+- 커밋: `f8d7fb4`
 
 ### Q-008 — Tasks의 프로젝트·영역 구분 부족
 
@@ -190,35 +205,35 @@
 - 수용 기준: 색상만 의존하지 않고 데스크톱·모바일에서 두 메타데이터의 역할을 식별할 수 있으며 긴 이름도 레이아웃을 깨지 않는다.
 - 상태: `Verified`
 - 검증 명령: Task list component test, desktop/mobile Playwright, 가로 overflow 확인
-- 커밋: —
+- 커밋: `9f6d641`
 
 ### Q-009 — 일반 작업의 반복 안 함 제어
 
 - 심각도: P2
 - 사용자 여정: 일반 작업 상세 → 반복 안 함 확인 → 반복 켜기·끄기
 - 재현 절차: 반복 설정이 없는 작업 상세를 열고 반복 섹션의 기본 상태와 제어 가능 여부를 확인한다.
-- 실제 결과: `afcbc59`에서 기본 `반복 안 함` 모드와 명시적 전환이 추가됐고 단위 테스트와 실제 화면 확인은 통과했다. 기존 E2E가 새 전환 순서를 따르지 않아 전체 게이트만 실패 중이다.
+- 실제 결과: `afcbc59`에서 기본 `반복 안 함` 모드와 명시적 전환이 추가됐고, `15247ee`에서 기존 E2E를 새 전환 순서에 맞춰 일반·반복 모드를 함께 검증했다.
 - 기대 결과: 일반 작업은 `반복 안 함`으로 명시되고 설정 필드는 숨겨지며, 사용자가 반복을 켠 경우에만 주기·요일 검증이 활성화된다.
 - 수용 기준: 반복 안 함 저장, 반복 켜기, 반복 해제, 기존 반복 작업 표시가 컴포넌트와 E2E에서 통과한다.
 - 상태: `Verified`
 - 검증 명령: `pnpm vitest run src/components/task-detail-sheet.test.ts`, 관련 데스크톱·모바일 E2E
-- 커밋: `afcbc59`, 이번 작업
+- 커밋: `afcbc59`, `15247ee`
 
 ### Q-010 — Ledger 삭제 확인 경험 불일치
 
 - 심각도: P2
 - 사용자 여정: Ledger → 현금흐름 예정 항목 또는 반복 대출 → 삭제
 - 재현 절차: 예정 항목과 대출 항목의 삭제 버튼을 누른다.
-- 실제 결과: 브라우저 기본 `confirm`이 표시되어 앱의 dialog, focus 복원, pending·오류 피드백 규칙과 다르게 동작한다.
+- 실제 결과: 브라우저 기본 `confirm`을 앱 `AlertDialog`로 교체했다. 확정 전 mutation 0건, 키보드 취소 뒤 원래 버튼 focus 복원, 요청 중 중복 방지, 네트워크 실패 뒤 같은 dialog 재시도를 검증했다.
 - 기대 결과: 앱 공용 확인 dialog가 삭제 대상과 영향을 설명하고, 취소·삭제 focus와 진행 상태를 일관되게 제공한다.
 - 수용 기준: 두 삭제 흐름 모두 키보드로 취소·확정할 수 있고, 확정 전 mutation이 발생하지 않으며 실패 후 dialog 또는 화면에서 재시도할 수 있다.
-- 상태: `Open`
+- 상태: `Verified`
 - 검증 명령: 관련 component test, `pnpm typecheck`, desktop/mobile Playwright
-- 커밋: —
+- 커밋: `dafefcd`
 
 ## 최종 검증 게이트
 
-다음 게이트를 모두 통과하기 전에는 완료로 판정하지 않는다.
+2026-07-24 최종 HEAD에서 다음 게이트를 모두 통과했다.
 
 ```text
 pnpm lint
@@ -226,14 +241,22 @@ pnpm typecheck
 pnpm test:coverage
 TEST_DATABASE_URL=postgresql://life_os:life_os@127.0.0.1:55432/life_os_test pnpm test:integration
 AUTH_SECRET=ci-only-not-a-production-secret-please-change ALLOWED_GOOGLE_EMAIL=ci@life-os.local pnpm build
-pnpm test:e2e
+TEST_DATABASE_URL=postgresql://life_os:life_os@127.0.0.1:55432/life_os_test pnpm test:e2e
 ```
 
 추가 수동 게이트:
 
-- 모든 route의 데스크톱·모바일 렌더링
-- console error와 page error 0건
-- 가로 overflow 없음
-- 키보드 접근과 focus 이동
-- 저장 전 변경, pending, 빈 상태, 실패 후 재시도, 화면 이동 중 상태 보존
-- 최종 작업 트리와 분리 커밋 상태
+- 통과 — 모든 상위 route의 데스크톱·모바일 렌더링
+- 통과 — 깨끗한 브라우저에서 console error와 page error 0건
+- 통과 — 문서 가로 overflow 없음
+- 통과 — Calendar 직접 배치와 Ledger 삭제 확인의 키보드 접근·focus 이동
+- 통과 — 저장 전 변경, pending, 빈 상태, 실패 후 재시도, 화면 이동 중 상태 보존
+- 통과 — 사용자 실데이터는 읽기 전용으로 유지하고 mutation 검증은 전용 DB에서만 실행
+- 통과 — 기능·테스트·문서 작업을 분리 커밋하고 최종 작업 트리 상태 확인
+
+## 종료 판정과 남은 제한
+
+- 열린 P0/P1/P2는 0건이며 감사에서 별도 P3 결함은 확정되지 않았다.
+- coverage 92.36%는 전체 `src`가 아니라 실패 영향이 큰 공용 요청, 오프라인 큐, 스키마, Calendar·Knowledge·Ledger·Tasks 순수 로직 범위다. UI와 route 동작은 양 viewport E2E, 서버 저장소와 transaction은 통합 테스트로 보완한다.
+- 실제 Google·Push 계정에 파괴적인 쓰기를 수행하지 않았다. Calendar queue/lease·동기화 실패·재시도와 Push 설정 경계는 전용 DB·mock·수동 읽기 전용 점검으로 검증했다.
+- 연결된 개인 Chrome의 확장 프로그램 주입 경고는 제품 코드의 열린 결함으로 분류하지 않았다. 같은 화면을 확장 프로그램 없는 E2E Chrome에서 재검증해 오류 0건을 확인했다.
