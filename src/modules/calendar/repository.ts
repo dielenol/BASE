@@ -12,7 +12,22 @@ import {
 
 export function listCalendars(userId: string) {
   return getDb()
-    .select()
+    .select({
+      id: externalCalendars.id,
+      name: externalCalendars.name,
+      description: externalCalendars.description,
+      kind: externalCalendars.kind,
+      accessRole: externalCalendars.accessRole,
+      color: externalCalendars.color,
+      timeZone: externalCalendars.timeZone,
+      isSelected: externalCalendars.isSelected,
+      isPrimary: externalCalendars.isPrimary,
+      syncState: externalCalendars.syncState,
+      syncError: externalCalendars.syncError,
+      lastSyncedAt: externalCalendars.lastSyncedAt,
+      lastFullSyncAt: externalCalendars.lastFullSyncAt,
+      permissionLostAt: externalCalendars.permissionLostAt,
+    })
     .from(externalCalendars)
     .where(eq(externalCalendars.userId, userId))
     .orderBy(asc(externalCalendars.name));

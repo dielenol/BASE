@@ -159,8 +159,21 @@ export function CalendarBoard({
   const currentDay = dateKeyInTimeZone(now, timeZone);
   const canScheduleTasks = calendars.some((calendar) => calendar.kind === "life_os");
   const filteredEvents = useMemo(
-    () => events.filter((event) => selectedCalendarIds.includes(event.calendarId)),
+    () => {
+      const selected = new Set(selectedCalendarIds);
+      return events.filter((event) => selected.has(event.calendarId));
+    },
     [events, selectedCalendarIds],
+  );
+  const eventsByDay = useMemo(
+    () =>
+      new Map(
+        days.map((day) => [
+          day,
+          filteredEvents.filter((event) => eventOccursOnDay(event, day, timeZone)),
+        ]),
+      ),
+    [days, filteredEvents, timeZone],
   );
 
   function handleDragEnd(event: DragEndEvent) {
@@ -256,9 +269,9 @@ export function CalendarBoard({
           </div>
         </aside>
         {view === "month" ? (
-          <MonthGrid days={days} events={filteredEvents} pending={pending} timeZone={timeZone} today={currentDay} />
+          <MonthGrid days={days} eventsByDay={eventsByDay} pending={pending} timeZone={timeZone} today={currentDay} />
         ) : (
-          <TimeGrid days={days} events={filteredEvents} pending={pending} timeZone={timeZone} today={currentDay} now={now} />
+          <TimeGrid days={days} eventsByDay={eventsByDay} pending={pending} timeZone={timeZone} today={currentDay} now={now} />
         )}
       </div>
       {schedulingTask && (
@@ -341,14 +354,14 @@ function DraggableTask({
 
 function TimeGrid({
   days,
-  events,
+  eventsByDay,
   pending,
   timeZone,
   today,
   now,
 }: {
   days: string[];
-  events: CalendarDisplayEvent[];
+  eventsByDay: ReadonlyMap<string, CalendarDisplayEvent[]>;
   pending: boolean;
   timeZone: string;
   today: string;
@@ -361,11 +374,11 @@ function TimeGrid({
           <div className="sticky left-0 z-20 border-b bg-card" />
           {days.map((day) => <div key={day} className={cn("border-b border-l p-3 text-center", day === today && "bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-200")}><p className="text-xs font-semibold">{format(new Date(`${day}T12:00:00`), "E", { locale: ko })}</p><time dateTime={day} aria-current={day === today ? "date" : undefined} className="mt-1 block text-lg font-semibold">{Number(day.slice(8))}</time></div>)}
           <div className="sticky left-0 z-20 border-b bg-card px-2 py-2 text-[10px] text-muted-foreground">종일</div>
-          {days.map((day) => <div key={`all-${day}`} className={cn("min-h-12 space-y-1 border-b border-l p-1", day === today && "bg-violet-50/40 dark:bg-violet-950/20")}>{events.filter((event) => event.allDay && eventOccursOnDay(event, day, timeZone)).map((event) => <EventChip key={event.id} event={event} timeZone={timeZone} />)}</div>)}
+          {days.map((day) => <div key={`all-${day}`} className={cn("min-h-12 space-y-1 border-b border-l p-1", day === today && "bg-violet-50/40 dark:bg-violet-950/20")}>{(eventsByDay.get(day) ?? []).filter((event) => event.allDay).map((event) => <EventChip key={event.id} event={event} timeZone={timeZone} />)}</div>)}
         </div>
         <div style={{ display: "grid", gridTemplateColumns: `52px repeat(${days.length}, minmax(100px, 1fr))` }}>
           <TimeLabels />
-          {days.map((day) => <DayColumn key={day} day={day} events={events} timeZone={timeZone} today={today} now={now} />)}
+          {days.map((day) => <DayColumn key={day} day={day} events={eventsByDay.get(day) ?? []} timeZone={timeZone} today={today} now={now} />)}
         </div>
       </div>
     </div>
@@ -389,7 +402,7 @@ function DayColumn({
   today: string;
   now: Date;
 }) {
-  const dayEvents = events.filter((event) => !event.allDay && eventOccursOnDay(event, day, timeZone));
+  const dayEvents = events.filter((event) => !event.allDay);
   const positions = layoutDayEvents(dayEvents, day, timeZone, GRID_START_MINUTE, GRID_END_MINUTE);
   const eventById = new Map(dayEvents.map((event) => [event.id, event]));
   return (
@@ -429,8 +442,8 @@ function EventBox({ event, top, height, left, width, timeZone }: { event: Calend
   return <div className="absolute z-10" style={{ top, height: Math.max(24, height), left: `calc(${left}% + 2px)`, width: `calc(${width}% - 4px)` }}><CalendarEventDialog event={event} timeZone={timeZone} trigger={<button type="button" className="h-full w-full overflow-hidden rounded px-1.5 py-1 text-left text-[10px] leading-3 text-white shadow-sm" style={{ backgroundColor: event.calendarColor }}><span className="block truncate font-medium">{event.title}</span><span className="mt-0.5 block truncate opacity-80">{formatTime(event.startsAt, timeZone)}–{formatTime(event.endsAt, timeZone)}</span></button>} /></div>;
 }
 
-function MonthGrid({ days, events, pending, timeZone, today }: { days: string[]; events: CalendarDisplayEvent[]; pending: boolean; timeZone: string; today: string }) {
-  return <div className={cn("overflow-x-auto rounded-xl border bg-card", pending && "opacity-70")}><div className="min-w-[700px]"><div className="grid grid-cols-7 border-b bg-muted/30">{["월", "화", "수", "목", "금", "토", "일"].map((day) => <div key={day} className="p-2 text-center text-[11px] font-medium text-muted-foreground">{day}</div>)}</div><div className="grid grid-cols-7">{days.map((day) => <MonthDay key={day} day={day} events={events.filter((event) => eventOccursOnDay(event, day, timeZone))} timeZone={timeZone} today={today} />)}</div></div></div>;
+function MonthGrid({ days, eventsByDay, pending, timeZone, today }: { days: string[]; eventsByDay: ReadonlyMap<string, CalendarDisplayEvent[]>; pending: boolean; timeZone: string; today: string }) {
+  return <div className={cn("overflow-x-auto rounded-xl border bg-card", pending && "opacity-70")}><div className="min-w-[700px]"><div className="grid grid-cols-7 border-b bg-muted/30">{["월", "화", "수", "목", "금", "토", "일"].map((day) => <div key={day} className="p-2 text-center text-[11px] font-medium text-muted-foreground">{day}</div>)}</div><div className="grid grid-cols-7">{days.map((day) => <MonthDay key={day} day={day} events={eventsByDay.get(day) ?? []} timeZone={timeZone} today={today} />)}</div></div></div>;
 }
 
 function MonthDay({ day, events, timeZone, today }: { day: string; events: CalendarDisplayEvent[]; timeZone: string; today: string }) {

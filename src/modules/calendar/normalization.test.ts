@@ -86,8 +86,8 @@ describe("calendar normalization and sync policy", () => {
           responseStatus: "declined",
         },
       ],
-      raw: null,
     });
+    expect(event).not.toHaveProperty("raw");
   });
 
   it("builds token-compatible incremental queries without time filters", () => {

@@ -19,6 +19,7 @@ import { getDateKey } from "@/modules/tasks/domain";
 import { listSchedulableTasks } from "@/modules/tasks/repository";
 
 export const metadata: Metadata = { title: "캘린더" };
+type CalendarRows = Awaited<ReturnType<typeof listCalendars>>;
 
 export default async function CalendarPage({ searchParams }: PageProps<"/calendar">) {
   const user = await requirePageUser();
@@ -38,8 +39,11 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   const rangeEnd = addDays(rangeStart, daysCount);
   const queryStart = startOfZonedDay(format(rangeStart, "yyyy-MM-dd"), user.timeZone);
   const queryEnd = startOfZonedDay(format(rangeEnd, "yyyy-MM-dd"), user.timeZone);
-  const dataPromise = measureServerOperation("calendar.page_data", () =>
-    loadCalendarPageData(user.id, queryStart, queryEnd),
+  const calendarsPromise = measureServerOperation("calendar.calendars", () =>
+    listCalendars(user.id),
+  );
+  const boardDataPromise = measureServerOperation("calendar.board_data", () =>
+    loadCalendarBoardData(user.id, queryStart, queryEnd),
   );
   const days = Array.from(
     { length: daysCount },
@@ -70,7 +74,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
               </IntentPrefetchLink>
             </Button>
             <Suspense fallback={<Button disabled><Loader2 className="animate-spin" />일정</Button>}>
-              <CalendarCreateAction dataPromise={dataPromise} timeZone={user.timeZone} />
+              <CalendarCreateAction calendarsPromise={calendarsPromise} timeZone={user.timeZone} />
             </Suspense>
           </>
         )}
@@ -113,7 +117,8 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       </div>
       <Suspense fallback={<CalendarBoardSkeleton view={view} />}>
         <CalendarContent
-          dataPromise={dataPromise}
+          boardDataPromise={boardDataPromise}
+          calendarsPromise={calendarsPromise}
           days={days}
           timeZone={user.timeZone}
           view={view}
@@ -124,46 +129,55 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   );
 }
 
-async function loadCalendarPageData(userId: string, queryStart: Date, queryEnd: Date) {
-  const [events, taskRows, calendarRows] = await Promise.all([
+async function loadCalendarBoardData(userId: string, queryStart: Date, queryEnd: Date) {
+  const [events, taskRows] = await Promise.all([
     listCalendarEvents(userId, queryStart, queryEnd),
     listSchedulableTasks(userId),
-    listCalendars(userId),
   ]);
 
-  return { events, taskRows, calendarRows };
+  return { events, taskRows };
 }
 
 async function CalendarCreateAction({
-  dataPromise,
+  calendarsPromise,
   timeZone,
 }: {
-  dataPromise: ReturnType<typeof loadCalendarPageData>;
+  calendarsPromise: Promise<CalendarRows>;
   timeZone: string;
 }) {
-  const { calendarRows } = await dataPromise;
+  const calendarRows = await calendarsPromise;
   return (
     <CalendarEventDialog
-      calendars={calendarRows.filter((calendar) => calendar.isSelected)}
+      calendars={calendarRows.filter((calendar) => calendar.isSelected).map((calendar) => ({
+        id: calendar.id,
+        name: calendar.name,
+        kind: calendar.kind,
+        accessRole: calendar.accessRole,
+      }))}
       timeZone={timeZone}
     />
   );
 }
 
 async function CalendarContent({
-  dataPromise,
+  boardDataPromise,
+  calendarsPromise,
   days,
   timeZone,
   view,
   initialNow,
 }: {
-  dataPromise: ReturnType<typeof loadCalendarPageData>;
+  boardDataPromise: ReturnType<typeof loadCalendarBoardData>;
+  calendarsPromise: Promise<CalendarRows>;
   days: string[];
   timeZone: string;
   view: "day" | "week" | "month";
   initialNow: string;
 }) {
-  const { events, taskRows, calendarRows } = await dataPromise;
+  const [{ events, taskRows }, calendarRows] = await Promise.all([
+    boardDataPromise,
+    calendarsPromise,
+  ]);
 
   return (
     <CalendarBoard

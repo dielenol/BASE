@@ -294,7 +294,6 @@ export const externalEvents = pgTable(
     htmlLink: text("html_link"),
     syncState: syncStateEnum("sync_state").default("synced").notNull(),
     syncError: text("sync_error"),
-    raw: jsonb("raw").$type<Record<string, unknown>>(),
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }).defaultNow().notNull(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps,
@@ -304,8 +303,12 @@ export const externalEvents = pgTable(
       table.externalCalendarId,
       table.googleEventId,
     ),
-    index("external_events_user_start_idx").on(table.userId, table.startsAt),
-    index("external_events_calendar_start_idx").on(table.externalCalendarId, table.startsAt),
+    index("external_events_user_start_idx")
+      .on(table.userId, table.startsAt, table.endsAt)
+      .where(sql`${table.deletedAt} is null`),
+    index("external_events_calendar_start_idx")
+      .on(table.externalCalendarId, table.startsAt, table.endsAt)
+      .where(sql`${table.deletedAt} is null`),
   ],
 );
 

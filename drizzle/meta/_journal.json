@@ -57,6 +57,13 @@
       "when": 1784856697084,
       "tag": "0007_big_liz_osborn",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1784858221932,
+      "tag": "0008_stormy_cardiac",
+      "breakpoints": true
     }
   ]
 }

@@ -63,7 +63,17 @@ export default async function SettingsPage() {
         </div>
         <SettingsCard icon={CalendarDays} title="Google Calendar" description="표시할 캘린더와 연결 상태를 관리합니다. 동기화와 변경 감지는 자동으로 유지됩니다.">
           <CalendarSettings
-            calendars={calendars}
+            calendars={calendars.map((calendar) => ({
+              id: calendar.id,
+              name: calendar.name,
+              kind: calendar.kind,
+              accessRole: calendar.accessRole,
+              color: calendar.color,
+              isSelected: calendar.isSelected,
+              syncState: calendar.syncState,
+              syncError: calendar.syncError,
+              lastSyncedAt: calendar.lastSyncedAt,
+            }))}
             googleConnected={diagnostics.googleConnected}
             failedMutationCount={diagnostics.failedCalendarMutations}
             connectionAction={(

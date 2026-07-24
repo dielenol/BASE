@@ -24,6 +24,7 @@ import {
 import { withCalendarOperationLease } from "@/modules/calendar/operation-lease";
 import {
   findSchedulingConflicts,
+  listCalendars,
   releaseTimeBlocksForEvents,
 } from "@/modules/calendar/repository";
 import { syncCalendar } from "@/modules/calendar/sync";
@@ -71,6 +72,15 @@ afterAll(async () => {
 });
 
 describe("calendar mirror persistence", () => {
+  it("keeps Google IDs, sync tokens and operation leases out of calendar summaries", async () => {
+    const calendar = (await listCalendars(userId)).find((item) => item.id === calendarId);
+    expect(calendar).toBeDefined();
+    expect(calendar).not.toHaveProperty("googleCalendarId");
+    expect(calendar).not.toHaveProperty("syncToken");
+    expect(calendar).not.toHaveProperty("operationLeaseToken");
+    expect(calendar).not.toHaveProperty("operationLeaseUntil");
+  });
+
   it("does not treat transparent or declined family events as conflicts", async () => {
     const [familyCalendar] = await getDb()
       .insert(externalCalendars)

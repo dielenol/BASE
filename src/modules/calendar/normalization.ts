@@ -58,7 +58,6 @@ export function normalizeGoogleEvent(event: GoogleCalendarEvent, fallbackTimeZon
     htmlLink: event.htmlLink ?? null,
     syncState: "synced" as const,
     syncError: null,
-    raw: null,
     lastSyncedAt: new Date(),
     deletedAt: null,
     updatedAt: new Date(),

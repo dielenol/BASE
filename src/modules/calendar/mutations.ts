@@ -99,7 +99,6 @@ async function persistPendingEvent(
       timeZone: input.timeZone ?? calendar.timeZone,
       syncState: "pending",
       syncError: "Google create queued",
-      raw: null,
     })
     .onConflictDoNothing()
     .returning();
