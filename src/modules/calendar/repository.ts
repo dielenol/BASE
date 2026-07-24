@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, eq, gt, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lt, ne, or } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import {
@@ -34,7 +34,13 @@ export async function listCalendarEvents(
       startsAt: externalEvents.startsAt,
       endsAt: externalEvents.endsAt,
       allDay: externalEvents.allDay,
+      startDate: externalEvents.startDate,
+      endDate: externalEvents.endDate,
       timeZone: externalEvents.timeZone,
+      transparency: externalEvents.transparency,
+      selfResponseStatus: externalEvents.selfResponseStatus,
+      hangoutLink: externalEvents.hangoutLink,
+      attendees: externalEvents.attendees,
       syncState: externalEvents.syncState,
       htmlLink: externalEvents.htmlLink,
       calendarId: externalCalendars.id,
@@ -68,6 +74,9 @@ export async function listCalendarEvents(
     .orderBy(asc(externalEvents.startsAt));
   return rows.map((event) => ({
     ...event,
+    busy:
+      event.transparency !== "transparent" &&
+      event.selfResponseStatus !== "declined",
     editable:
       (event.calendarAccessRole === "writer" || event.calendarAccessRole === "owner") &&
       (Boolean(event.etag) || Boolean(event.timeBlockId)),
@@ -93,6 +102,11 @@ export async function findSchedulingConflicts(
         eq(externalEvents.userId, userId),
         eq(externalCalendars.kind, "family"),
         isNull(externalEvents.deletedAt),
+        ne(externalEvents.transparency, "transparent"),
+        or(
+          isNull(externalEvents.selfResponseStatus),
+          ne(externalEvents.selfResponseStatus, "declined"),
+        ),
         lt(externalEvents.startsAt, endsAt),
         gt(externalEvents.endsAt, startsAt),
       ),

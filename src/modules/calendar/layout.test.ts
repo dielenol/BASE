@@ -50,4 +50,31 @@ describe("calendar layout", () => {
       ),
     ).toBe(60);
   });
+
+  it("uses Google's exclusive date boundaries for all-day events", () => {
+    expect(
+      eventOccursOnDay(
+        {
+          startsAt: "2026-07-13T15:00:00.000Z",
+          endsAt: "2026-07-15T15:00:00.000Z",
+          startDate: "2026-07-14",
+          endDate: "2026-07-16",
+        },
+        "2026-07-15",
+        "America/Los_Angeles",
+      ),
+    ).toBe(true);
+    expect(
+      eventOccursOnDay(
+        {
+          startsAt: "2026-07-13T15:00:00.000Z",
+          endsAt: "2026-07-15T15:00:00.000Z",
+          startDate: "2026-07-14",
+          endDate: "2026-07-16",
+        },
+        "2026-07-16",
+        "America/Los_Angeles",
+      ),
+    ).toBe(false);
+  });
 });

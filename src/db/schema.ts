@@ -275,8 +275,22 @@ export const externalEvents = pgTable(
     startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
     endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
     allDay: boolean("all_day").default(false).notNull(),
+    startDate: date("start_date"),
+    endDate: date("end_date"),
     timeZone: text("time_zone").default("Asia/Seoul").notNull(),
     googleStatus: text("google_status").default("confirmed").notNull(),
+    transparency: text("transparency").default("opaque").notNull(),
+    selfResponseStatus: text("self_response_status"),
+    hangoutLink: text("hangout_link"),
+    attendees: jsonb("attendees").$type<
+      Array<{
+        email: string | null;
+        displayName: string | null;
+        self: boolean;
+        organizer: boolean;
+        responseStatus: string | null;
+      }>
+    >(),
     htmlLink: text("html_link"),
     syncState: syncStateEnum("sync_state").default("synced").notNull(),
     syncError: text("sync_error"),

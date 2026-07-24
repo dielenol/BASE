@@ -34,12 +34,31 @@ export function normalizeGoogleEvent(event: GoogleCalendarEvent, fallbackTimeZon
     startsAt,
     endsAt,
     allDay: Boolean(event.start?.date),
+    startDate: event.start?.date ?? null,
+    endDate: event.end?.date ?? null,
     timeZone: event.start?.timeZone ?? fallbackTimeZone,
     googleStatus: event.status ?? "confirmed",
+    transparency: event.transparency ?? "opaque",
+    selfResponseStatus:
+      event.attendees?.find((attendee) => attendee.self)?.responseStatus ?? null,
+    hangoutLink:
+      event.hangoutLink ??
+      event.conferenceData?.entryPoints?.find(
+        (entryPoint) => entryPoint.entryPointType === "video",
+      )?.uri ??
+      null,
+    attendees:
+      event.attendees?.map((attendee) => ({
+        email: attendee.email ?? null,
+        displayName: attendee.displayName ?? null,
+        self: Boolean(attendee.self),
+        organizer: Boolean(attendee.organizer),
+        responseStatus: attendee.responseStatus ?? null,
+      })) ?? null,
     htmlLink: event.htmlLink ?? null,
     syncState: "synced" as const,
     syncError: null,
-    raw: event as unknown as Record<string, unknown>,
+    raw: null,
     lastSyncedAt: new Date(),
     deletedAt: null,
     updatedAt: new Date(),

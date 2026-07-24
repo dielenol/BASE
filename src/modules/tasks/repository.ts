@@ -162,6 +162,36 @@ export async function listTasks(
   return rows.map((task) => withCarryover(task, timeZone));
 }
 
+export async function listSchedulableTasks(
+  userId: string,
+  limit = 30,
+  now = new Date(),
+) {
+  await rolloverRecurringTasks(userId, now);
+  const timeZone = await getUserTimeZone(userId);
+  const rows = await getDb()
+    .select(taskSummaryColumns)
+    .from(tasks)
+    .leftJoin(projects, eq(tasks.projectId, projects.id))
+    .leftJoin(areas, eq(tasks.areaId, areas.id))
+    .where(
+      and(
+        eq(tasks.userId, userId),
+        isNull(tasks.deletedAt),
+        notInArray(tasks.status, ["done", "canceled", "skipped"]),
+        or(isNull(tasks.seriesId), isNull(tasks.parentTaskId)),
+      ),
+    )
+    .orderBy(
+      desc(tasks.priority),
+      asc(tasks.plannedOn),
+      asc(tasks.dueOn),
+      desc(tasks.createdAt),
+    )
+    .limit(limit);
+  return rows.map((task) => withCarryover(task, timeZone));
+}
+
 export async function getReviewTaskCounts(userId: string) {
   await rolloverRecurringTasks(userId);
   const today = getDateKey(new Date(), await getUserTimeZone(userId));

@@ -26,6 +26,8 @@ describe("calendar normalization and sync policy", () => {
       googleEventId: "instance-1",
       recurringEventId: "series-1",
       allDay: true,
+      startDate: "2026-07-14",
+      endDate: "2026-07-15",
       title: "(제목 없음)",
       startsAt: new Date("2026-07-13T15:00:00.000Z"),
     });
@@ -45,6 +47,47 @@ describe("calendar normalization and sync policy", () => {
       "UTC",
     );
     expect(event?.startsAt.toISOString()).toBe("2026-07-14T00:00:00.000Z");
+  });
+
+  it("keeps availability, RSVP, attendee and video-call semantics without raw payloads", () => {
+    const event = normalizeGoogleEvent(
+      {
+        id: "meeting",
+        start: { dateTime: "2026-07-14T09:00:00+09:00" },
+        end: { dateTime: "2026-07-14T10:00:00+09:00" },
+        transparency: "transparent",
+        attendees: [
+          {
+            email: "me@example.com",
+            displayName: "나",
+            self: true,
+            responseStatus: "declined",
+          },
+        ],
+        conferenceData: {
+          entryPoints: [
+            { entryPointType: "video", uri: "https://meet.google.com/abc-defg-hij" },
+          ],
+        },
+      },
+      "Asia/Seoul",
+    );
+
+    expect(event).toMatchObject({
+      transparency: "transparent",
+      selfResponseStatus: "declined",
+      hangoutLink: "https://meet.google.com/abc-defg-hij",
+      attendees: [
+        {
+          email: "me@example.com",
+          displayName: "나",
+          self: true,
+          organizer: false,
+          responseStatus: "declined",
+        },
+      ],
+      raw: null,
+    });
   });
 
   it("builds token-compatible incremental queries without time filters", () => {

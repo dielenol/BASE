@@ -16,7 +16,7 @@ import { measureServerOperation } from "@/lib/server-performance";
 import { requirePageUser } from "@/modules/auth/page";
 import { listCalendarEvents, listCalendars } from "@/modules/calendar/repository";
 import { getDateKey } from "@/modules/tasks/domain";
-import { listTasks } from "@/modules/tasks/repository";
+import { listSchedulableTasks } from "@/modules/tasks/repository";
 
 export const metadata: Metadata = { title: "캘린더" };
 
@@ -123,7 +123,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
 async function loadCalendarPageData(userId: string, queryStart: Date, queryEnd: Date) {
   const [events, taskRows, calendarRows] = await Promise.all([
     listCalendarEvents(userId, queryStart, queryEnd),
-    listTasks(userId, { view: "all", limit: 200 }),
+    listSchedulableTasks(userId),
     listCalendars(userId),
   ]);
 
@@ -138,7 +138,12 @@ async function CalendarCreateAction({
   timeZone: string;
 }) {
   const { calendarRows } = await dataPromise;
-  return <CalendarEventDialog calendars={calendarRows} timeZone={timeZone} />;
+  return (
+    <CalendarEventDialog
+      calendars={calendarRows.filter((calendar) => calendar.isSelected)}
+      timeZone={timeZone}
+    />
+  );
 }
 
 async function CalendarContent({
@@ -163,10 +168,8 @@ async function CalendarContent({
         startsAt: event.startsAt.toISOString(),
         endsAt: event.endsAt.toISOString(),
       }))}
-      tasks={taskRows.filter(
-        (task) => task.status !== "done" && task.status !== "canceled" && !task.deletedAt,
-      )}
-      calendars={calendarRows.map((calendar) => ({
+      tasks={taskRows}
+      calendars={calendarRows.filter((calendar) => calendar.isSelected).map((calendar) => ({
         id: calendar.id,
         name: calendar.name,
         color: calendar.color,

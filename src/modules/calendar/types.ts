@@ -16,6 +16,14 @@ export type GoogleEventDateTime = {
   timeZone?: string;
 };
 
+export type GoogleEventAttendee = {
+  email?: string;
+  displayName?: string;
+  self?: boolean;
+  organizer?: boolean;
+  responseStatus?: "needsAction" | "declined" | "tentative" | "accepted";
+};
+
 export type GoogleCalendarEvent = {
   id: string;
   etag?: string;
@@ -26,6 +34,16 @@ export type GoogleCalendarEvent = {
   location?: string;
   start?: GoogleEventDateTime;
   end?: GoogleEventDateTime;
+  attendees?: GoogleEventAttendee[];
+  transparency?: "opaque" | "transparent";
+  hangoutLink?: string;
+  conferenceData?: {
+    entryPoints?: Array<{
+      entryPointType?: string;
+      uri?: string;
+      label?: string;
+    }>;
+  };
   recurringEventId?: string;
   originalStartTime?: GoogleEventDateTime;
   htmlLink?: string;
@@ -78,7 +96,20 @@ export type CalendarDisplayEvent = {
   startsAt: string;
   endsAt: string;
   allDay: boolean;
+  startDate: string | null;
+  endDate: string | null;
   timeZone: string;
+  busy: boolean;
+  transparency: string;
+  selfResponseStatus: string | null;
+  hangoutLink: string | null;
+  attendees: Array<{
+    email: string | null;
+    displayName: string | null;
+    self: boolean;
+    organizer: boolean;
+    responseStatus: string | null;
+  }> | null;
   syncState: string;
   htmlLink: string | null;
   calendarId: string;

@@ -12,7 +12,10 @@ import {
   updateTimeBlock,
 } from "@/modules/calendar/mutations";
 import { withCalendarOperationLease } from "@/modules/calendar/operation-lease";
-import { releaseTimeBlocksForEvents } from "@/modules/calendar/repository";
+import {
+  findSchedulingConflicts,
+  releaseTimeBlocksForEvents,
+} from "@/modules/calendar/repository";
 import { syncCalendar } from "@/modules/calendar/sync";
 import { generateRecurringTasks } from "@/modules/tasks/recurrence";
 
@@ -54,6 +57,56 @@ afterAll(async () => {
 });
 
 describe("calendar mirror persistence", () => {
+  it("does not treat transparent or declined family events as conflicts", async () => {
+    const [familyCalendar] = await getDb()
+      .insert(externalCalendars)
+      .values({
+        userId,
+        googleCalendarId: `family-${randomUUID()}`,
+        name: "Family Test",
+        kind: "family",
+        accessRole: "reader",
+      })
+      .returning();
+    const startsAt = new Date("2026-07-17T00:00:00.000Z");
+    const endsAt = new Date("2026-07-17T01:00:00.000Z");
+    const inserted = await getDb()
+      .insert(externalEvents)
+      .values([
+        {
+          userId,
+          externalCalendarId: familyCalendar.id,
+          googleEventId: `busy-${randomUUID()}`,
+          title: "바쁜 일정",
+          startsAt,
+          endsAt,
+        },
+        {
+          userId,
+          externalCalendarId: familyCalendar.id,
+          googleEventId: `free-${randomUUID()}`,
+          title: "한가함 일정",
+          startsAt,
+          endsAt,
+          transparency: "transparent",
+        },
+        {
+          userId,
+          externalCalendarId: familyCalendar.id,
+          googleEventId: `declined-${randomUUID()}`,
+          title: "거절한 일정",
+          startsAt,
+          endsAt,
+          selfResponseStatus: "declined",
+        },
+      ])
+      .returning();
+
+    const conflicts = await findSchedulingConflicts(userId, startsAt, endsAt);
+    expect(conflicts.map((event) => event.id)).toEqual([inserted[0].id]);
+    await getDb().delete(externalCalendars).where(eq(externalCalendars.id, familyCalendar.id));
+  });
+
   it("upserts duplicate webhook payloads without duplicating an event", async () => {
     const values = {
       userId,

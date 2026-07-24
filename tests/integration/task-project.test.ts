@@ -4,13 +4,14 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
-import { tags, taskTags, users } from "@/db/schema";
+import { tags, taskTags, tasks, users } from "@/db/schema";
 import {
   createProject,
   createTask,
   getTaskDetail,
   hardDeleteTask,
   listProjects,
+  listSchedulableTasks,
   reorderTasks,
   softDeleteProject,
   softDeleteTask,
@@ -45,6 +46,36 @@ afterAll(async () => {
 });
 
 describe("task and project persistence", () => {
+  it("returns only open root tasks as calendar scheduling candidates", async () => {
+    const open = await createTask(ownerId, {
+      title: "배치 가능한 작업",
+      status: "active",
+      priority: 0,
+      tagIds: [],
+    });
+    const done = await createTask(ownerId, {
+      title: "완료된 배치 제외 작업",
+      status: "done",
+      priority: 0,
+      tagIds: [],
+    });
+    const [skipped] = await getDb()
+      .insert(tasks)
+      .values({
+        userId: ownerId,
+        title: "건너뛴 배치 제외 작업",
+        status: "skipped",
+        priority: 0,
+      })
+      .returning();
+
+    const candidates = await listSchedulableTasks(ownerId, 100);
+    expect(candidates.map((task) => task.id)).toContain(open.id);
+    expect(candidates.map((task) => task.id)).not.toContain(done.id);
+    expect(candidates.map((task) => task.id)).not.toContain(skipped.id);
+    expect(await listSchedulableTasks(ownerId, 1)).toHaveLength(1);
+  });
+
   it("returns task detail relations and real project progress", async () => {
     const project = await createProject(ownerId, {
       name: "통합 테스트 프로젝트",

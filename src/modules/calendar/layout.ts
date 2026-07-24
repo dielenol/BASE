@@ -7,6 +7,8 @@ type CalendarInterval = {
   startsAt: Date | string;
   endsAt: Date | string;
   allDay?: boolean;
+  startDate?: string | null;
+  endDate?: string | null;
 };
 
 export type PositionedCalendarEvent = {
@@ -110,10 +112,13 @@ export function buildFreeTimeSlots(
 }
 
 export function eventOccursOnDay(
-  event: Pick<CalendarInterval, "startsAt" | "endsAt">,
+  event: Pick<CalendarInterval, "startsAt" | "endsAt" | "startDate" | "endDate">,
   day: string,
   timeZone: string,
 ) {
+  if (event.startDate && event.endDate) {
+    return event.startDate <= day && event.endDate > day;
+  }
   const start = zonedDateTimeToUtc(day, "00:00:00", timeZone);
   const nextDay = format(addDays(parseISO(day), 1), "yyyy-MM-dd");
   const end = zonedDateTimeToUtc(nextDay, "00:00:00", timeZone);

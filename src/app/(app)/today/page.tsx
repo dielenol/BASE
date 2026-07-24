@@ -224,8 +224,9 @@ async function TodayPlan({
   timeZone: string;
 }) {
   const [{ todayTasks, completedTasks }, events] = await Promise.all([tasksPromise, eventsPromise]);
-  const busyMinutes = getBusyMinutes(events, today, timeZone);
-  const freeSlots = buildFreeTimeSlots(events, today, timeZone);
+  const busyEvents = events.filter((event) => event.busy);
+  const busyMinutes = getBusyMinutes(busyEvents, today, timeZone);
+  const freeSlots = buildFreeTimeSlots(busyEvents, today, timeZone);
 
   return (
     <TodayPlanner
