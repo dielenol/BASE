@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "pnpm run db:migrate:vercel && pnpm run build",
   "fluid": true,
   "regions": ["sin1"],
   "crons": [
