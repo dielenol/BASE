@@ -5,7 +5,7 @@
 
 ## 현재 상태
 
-- 단계: 전 화면 감사 및 P0/P1 목록 고정 중
+- 단계: 전 화면 감사 완료, P0/P1 안정성 보강 중
 - 마지막 갱신: 2026-07-24
 - 완료 판정: 미충족
 - 완료 조건: 열린 P0/P1 0건, 확인된 P2 해결, 핵심 여정의 데스크톱·모바일 회귀 검증 통과
@@ -37,6 +37,7 @@
 | 상태 | 의미 |
 | --- | --- |
 | `Audit` | 감사 대상이며 아직 결함 여부를 확정하지 않음 |
+| `Audited` | 정적·동적 감사를 완료했고 발견한 결함을 별도 품질 항목으로 고정함 |
 | `Open` | 재현되었고 수용 기준을 충족하지 않음 |
 | `In progress` | 재현 테스트 또는 구현을 진행 중 |
 | `Verified` | 수용 기준과 지정 검증을 모두 통과함 |
@@ -44,37 +45,39 @@
 
 ## 기준선
 
-아래 결과는 2026-07-23 감사에서 확보한 시작점이다. 현재 HEAD의 최종 결과는 구현 종료 후 다시 기록한다.
+아래 결과는 2026-07-24 전 화면 감사에서 다시 실행한 시작점이다. 현재 HEAD의 최종 결과는 구현 종료 후 다시 기록한다.
 
 | 게이트 | 시작점 | 판정 |
 | --- | --- | --- |
 | `pnpm lint` | 통과 | 기준선 통과 |
 | `pnpm typecheck` | 통과 | 기준선 통과 |
-| `pnpm test:coverage` | 단위 테스트 100개 통과 | 대상 모듈이 제한적이므로 전 제품 보증으로 보지 않음 |
-| `TEST_DATABASE_URL=postgresql://life_os:life_os@127.0.0.1:55432/life_os_test pnpm test:integration` | 통합 테스트 39개 통과 | 기준선 통과 |
+| `pnpm test:coverage` | 32개 파일, 단위 테스트 102개 통과 | 대상 모듈이 제한적이므로 전 제품 보증으로 보지 않음 |
+| `TEST_DATABASE_URL=postgresql://life_os:life_os@127.0.0.1:55432/life_os_test pnpm test:integration` | 7개 파일, 통합 테스트 43개 통과 | 기준선 통과 |
 | 유효한 테스트 환경값을 사용한 `pnpm build` | 통과 | 로컬 production 환경값이 없으면 실패 |
-| `pnpm test:e2e` | 21개 통과, 6개 조건부 제외, 3개 실패 | 기준선 실패 |
+| `pnpm test:e2e` | 22개 통과, 6개 viewport 조건부 제외, 2개 실패 | 기준선 실패 |
 
-확정된 E2E 실패는 반복 작업 2건이며, 모바일 Knowledge 장기 여정 1건은 재실행 때 실패 지점이 달라지는 불안정 상태다.
+확정된 E2E 실패는 같은 반복 작업 시나리오의 데스크톱·모바일 2건이다. 모바일 Knowledge 장기 여정은 이번 전체 실행에서는 통과했지만, 삭제 직후 이동과 새로고침이 경쟁하는 코드 경로가 남아 있어 결함으로 유지한다. 조건부 제외 6건은 동일 흐름을 중복 실행하지 않기 위한 프로젝트별 분기이며, 핵심 사용자 여정 자체를 제외한 skip은 아니다.
 
 ## 감사 범위표
 
 | 영역 | 데스크톱 | 모바일 | 데이터 변경 검증 | 현재 상태 |
 | --- | --- | --- | --- | --- |
-| Today | 예정 | 예정 | test DB | `Audit` |
-| Inbox | 예정 | 예정 | test DB | `Audit` |
-| Tasks / Upcoming | 진행 중 | 진행 중 | test DB | `Audit` |
-| Projects | 예정 | 예정 | test DB | `Audit` |
-| Calendar | 진행 중 | 진행 중 | test DB | `Audit` |
-| Ledger | 예정 | 예정 | test DB | `Audit` |
-| Knowledge | 진행 중 | 진행 중 | test DB | `Audit` |
-| Games | 예정 | 예정 | test DB | `Audit` |
-| Tools | 예정 | 예정 | 연결만 확인 | `Audit` |
-| Review | 예정 | 예정 | test DB | `Audit` |
-| Settings | 예정 | 예정 | test DB | `Audit` |
-| sign-in / sign-out | 예정 | 예정 | test DB | `Audit` |
-| offline / PWA | 예정 | 예정 | test DB | `Audit` |
-| 오류 경계 / 404 | 진행 중 | 진행 중 | 불필요 | `Audit` |
+| Today | 완료 | 완료 | test DB | `Audited` |
+| Inbox | 완료 | 완료 | test DB | `Audited` |
+| Tasks / Upcoming | 완료 | 완료 | test DB | `Audited` |
+| Projects | 완료 | 완료 | test DB | `Audited` |
+| Calendar | 완료 | 완료 | test DB | `Audited` |
+| Ledger | 완료 | 완료 | test DB | `Audited` |
+| Knowledge | 완료 | 완료 | test DB | `Audited` |
+| Games | 완료 | 완료 | test DB | `Audited` |
+| Tools | 완료 | 완료 | 연결만 확인 | `Audited` |
+| Review | 완료 | 완료 | test DB | `Audited` |
+| Settings | 완료 | 완료 | test DB | `Audited` |
+| sign-in / sign-out | 완료 | 완료 | test DB | `Audited` |
+| offline / PWA | 완료 | 완료 | test DB | `Audited` |
+| 오류 경계 / 404 | 완료 | 완료 | 불필요 | `Audited` |
+
+실데이터는 읽기 전용으로 데스크톱 `1440×900`, 모바일 `390×844`에서 순회했다. 모든 정상 route가 한국어 제목과 앱 셸을 렌더링했고 문서 단위 가로 overflow는 없었다. 테스트 DB에서 실행한 E2E와 통합 테스트로 생성·수정·삭제·복원 흐름을 분리 검증했다. 감사에서 P0는 발견되지 않았다.
 
 ## 품질 항목 요약
 
@@ -86,9 +89,10 @@
 | Q-004 | P1 | 클라이언트 mutation → 실패·재시도 | `Open` | HTTP·네트워크 실패 처리가 컴포넌트별로 달라 pending 고착 가능 | — |
 | Q-005 | P2 | Calendar 모바일 → 작업 배치 | `Open` | 시간표보다 후보 목록이 우선되고 터치 배치 경로가 불명확 | — |
 | Q-006 | P2 | CI·회귀 검증 | `Open` | 핵심 E2E skip과 제한적인 coverage 수집 범위 | — |
-| Q-007 | P1 | 배포·기존 DB 업그레이드 | `Audit` | migration과 상태 불변식의 실제 업그레이드 경로 재검증 필요 | — |
-| Q-008 | P2 | Tasks 목록 → 맥락 파악 | `Open` | 프로젝트명과 영역명이 같은 형태로 이어져 구분하기 어려움 | — |
-| Q-009 | P2 | Task 상세 → 반복 안 함 | `Audit` | 일반 작업에서 반복을 명시적으로 끄고 켜는 흐름의 회귀 검증 필요 | — |
+| Q-007 | P1 | 배포·기존 DB 업그레이드 | `Verified` | 빈 DB·기존 test DB migration과 핵심 불변식 검증 완료 | — |
+| Q-008 | P2 | Tasks 목록 → 맥락 파악 | `Verified` | 프로젝트는 폴더 표기, 영역은 명시적 badge로 구분 | `9f6d641` |
+| Q-009 | P2 | Task 상세 → 반복 안 함 | `In progress` | 제어와 단위 테스트는 반영됨, E2E 회귀 갱신 중 | `afcbc59` |
+| Q-010 | P2 | Ledger → 예정·대출 삭제 | `Open` | 브라우저 기본 확인창에 의존해 앱 피드백·접근성이 불일치 | — |
 
 ## 상세 항목
 
@@ -157,9 +161,9 @@
 - 심각도: P2
 - 사용자 여정: 변경 배포 전 회귀 검증
 - 재현 절차: coverage 설정과 전체 E2E skip 조건을 확인한다.
-- 실제 결과: coverage 수집 대상이 일부 domain 파일에 한정되고 E2E 6건이 조건부 제외된다.
-- 기대 결과: 핵심 여정은 skip 없이 실행되고, 수집 범위와 제외 사유가 제품 위험을 설명할 수 있다.
-- 수용 기준: 핵심 여정 skip 0건, 최종 E2E 통과, coverage 범위 또는 명시적 위험 근거를 대장에 기록한다.
+- 실제 결과: coverage 수집 대상이 일부 domain 파일에 한정된다. E2E의 6개 skip은 viewport별 중복 실행을 막는 명시적 분기이며, 해당 테스트는 지정 프로젝트에서 실행된다.
+- 기대 결과: 핵심 여정은 최소 한 프로젝트에서 반드시 실행되고, 데스크톱·모바일 차이가 있는 흐름은 양쪽에서 실행되며, 수집 범위와 제외 사유가 제품 위험을 설명할 수 있다.
+- 수용 기준: 핵심 여정의 무조건 skip 0건, 양 viewport 핵심 흐름과 최종 E2E 통과, coverage 범위 또는 명시적 위험 근거를 대장에 기록한다.
 - 상태: `Open`
 - 검증 명령: `pnpm test:coverage`, `pnpm test:e2e`
 - 커밋: —
@@ -169,11 +173,11 @@
 - 심각도: P1
 - 사용자 여정: 기존 배포 DB 업그레이드 → 앱 시작 → Calendar·Ledger·반복 작업 사용
 - 재현 절차: 기존 스키마 snapshot과 빈 test DB에 migration을 적용한 뒤 앱 조회·mutation을 실행한다.
-- 실제 결과: 최근 migration 자동 적용과 Calendar queue 변경이 있어 전체 업그레이드 단위를 다시 증명해야 한다.
+- 실제 결과: 9개 migration을 빈 `life_os_hardening_test`와 기존 `life_os_test`에 적용했고, 빈 DB의 seed 사용자로 앱 저장소 조회까지 통과했다. 반복 작업 단일 열린 회차, Calendar queue/lease, Ledger import·backup transaction/idempotency도 통합 테스트에서 통과했다.
 - 기대 결과: migration이 코드와 함께 배포되고 기존·빈 DB 모두 업그레이드되며 rollback 기준과 상태 불변식이 유지된다.
 - 수용 기준: 기존 DB 업그레이드, 빈 DB 적용, 앱 조회, 반복 작업 단일 열린 회차, Calendar queue/lease, Ledger import·backup transaction/idempotency 검증 통과.
-- 상태: `Audit`
-- 검증 명령: migration script, 전용 DB integration, 관련 focused test
+- 상태: `Verified`
+- 검증 명령: `pnpm exec tsx scripts/migrate.ts`, 빈 DB seed·`listTasks` 조회, `pnpm test:integration`
 - 커밋: —
 
 ### Q-008 — Tasks의 프로젝트·영역 구분 부족
@@ -181,10 +185,10 @@
 - 심각도: P2
 - 사용자 여정: Tasks 목록 → 작업의 프로젝트와 영역 맥락 파악
 - 재현 절차: 프로젝트와 영역이 모두 지정된 작업 행을 확인한다.
-- 실제 결과: 프로젝트명과 영역명이 같은 텍스트 스타일로 연속 배치되어 서로 다른 개념임을 즉시 알기 어렵다.
+- 실제 결과: `9f6d641`에서 프로젝트는 폴더 아이콘과 이름, 영역은 `영역 {이름}` 접근성 이름을 가진 별도 badge로 구분되었다.
 - 기대 결과: 프로젝트와 영역이 라벨, 아이콘, 구분자 또는 시각적 위계로 명확히 구분된다.
 - 수용 기준: 색상만 의존하지 않고 데스크톱·모바일에서 두 메타데이터의 역할을 식별할 수 있으며 긴 이름도 레이아웃을 깨지 않는다.
-- 상태: `Open`
+- 상태: `Verified`
 - 검증 명령: Task list component test, desktop/mobile Playwright, 가로 overflow 확인
 - 커밋: —
 
@@ -193,11 +197,23 @@
 - 심각도: P2
 - 사용자 여정: 일반 작업 상세 → 반복 안 함 확인 → 반복 켜기·끄기
 - 재현 절차: 반복 설정이 없는 작업 상세를 열고 반복 섹션의 기본 상태와 제어 가능 여부를 확인한다.
-- 실제 결과: 과거에는 반복이 활성화된 형태로 보이고 요일 선택 오류까지 노출됐다. 최근 수정이 실제 흐름 전체에서 유지되는지 재검증이 필요하다.
+- 실제 결과: `afcbc59`에서 기본 `반복 안 함` 모드와 명시적 전환이 추가됐고 단위 테스트와 실제 화면 확인은 통과했다. 기존 E2E가 새 전환 순서를 따르지 않아 전체 게이트만 실패 중이다.
 - 기대 결과: 일반 작업은 `반복 안 함`으로 명시되고 설정 필드는 숨겨지며, 사용자가 반복을 켠 경우에만 주기·요일 검증이 활성화된다.
 - 수용 기준: 반복 안 함 저장, 반복 켜기, 반복 해제, 기존 반복 작업 표시가 컴포넌트와 E2E에서 통과한다.
-- 상태: `Audit`
+- 상태: `In progress`
 - 검증 명령: `pnpm vitest run src/components/task-detail-sheet.test.ts`, 관련 데스크톱·모바일 E2E
+- 커밋: —
+
+### Q-010 — Ledger 삭제 확인 경험 불일치
+
+- 심각도: P2
+- 사용자 여정: Ledger → 현금흐름 예정 항목 또는 반복 대출 → 삭제
+- 재현 절차: 예정 항목과 대출 항목의 삭제 버튼을 누른다.
+- 실제 결과: 브라우저 기본 `confirm`이 표시되어 앱의 dialog, focus 복원, pending·오류 피드백 규칙과 다르게 동작한다.
+- 기대 결과: 앱 공용 확인 dialog가 삭제 대상과 영향을 설명하고, 취소·삭제 focus와 진행 상태를 일관되게 제공한다.
+- 수용 기준: 두 삭제 흐름 모두 키보드로 취소·확정할 수 있고, 확정 전 mutation이 발생하지 않으며 실패 후 dialog 또는 화면에서 재시도할 수 있다.
+- 상태: `Open`
+- 검증 명령: 관련 component test, `pnpm typecheck`, desktop/mobile Playwright
 - 커밋: —
 
 ## 최종 검증 게이트
