@@ -620,6 +620,25 @@ export const blobAssets = pgTable(
   (table) => [uniqueIndex("blob_assets_path_unique").on(table.pathname)],
 );
 
+export const customEmojis = pgTable(
+  "custom_emojis",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    assetId: uuid("asset_id")
+      .notNull()
+      .references(() => blobAssets.id, { onDelete: "cascade" }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("custom_emojis_user_name_unique").on(table.userId, table.name),
+    uniqueIndex("custom_emojis_asset_unique").on(table.assetId),
+  ],
+);
+
 export const pushSubscriptions = pgTable(
   "push_subscriptions",
   {

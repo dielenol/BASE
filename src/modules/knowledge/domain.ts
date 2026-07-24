@@ -114,6 +114,14 @@ export function extractKnowledgePlainText(value: unknown) {
     }
     if (!isRecord(item)) return;
 
+    if (
+      item.type === "customEmoji" &&
+      isRecord(item.props) &&
+      typeof item.props.name === "string" &&
+      item.props.name.trim()
+    ) {
+      fragments.push(`:${item.props.name.trim()}:`);
+    }
     if (typeof item.text === "string") visit(item.text);
     if (item.content !== undefined) visit(item.content);
     if (item.children !== undefined) visit(item.children);
@@ -130,6 +138,26 @@ export function extractKnowledgeAssetIds(value: unknown) {
   const serialized = JSON.stringify(value);
   const pattern = /\/api\/v1\/knowledge\/assets\/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})/gi;
   for (const match of serialized.matchAll(pattern)) ids.add(match[1].toLowerCase());
+
+  const visit = (item: unknown) => {
+    if (Array.isArray(item)) {
+      for (const child of item) visit(child);
+      return;
+    }
+    if (!isRecord(item)) return;
+    if (
+      item.type === "customEmoji" &&
+      isRecord(item.props) &&
+      typeof item.props.assetId === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        item.props.assetId,
+      )
+    ) {
+      ids.add(item.props.assetId.toLowerCase());
+    }
+    for (const child of Object.values(item)) visit(child);
+  };
+  visit(value);
   return ids;
 }
 

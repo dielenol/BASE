@@ -54,13 +54,39 @@ describe("knowledge page body", () => {
   it("finds private knowledge asset ids in block URLs", () => {
     const first = "11111111-1111-4111-8111-111111111111";
     const second = "22222222-2222-4222-8222-222222222222";
+    const customEmoji = "33333333-3333-4333-8333-333333333333";
     expect(extractKnowledgeAssetIds({
       blocks: [
         { type: "image", props: { url: `/api/v1/knowledge/assets/${first}` } },
         { type: "file", props: { url: `/api/v1/knowledge/assets/${second}` } },
         { type: "paragraph", content: `/api/v1/knowledge/assets/${first}` },
+        {
+          type: "paragraph",
+          content: [{ type: "customEmoji", props: { name: "party", assetId: customEmoji } }],
+        },
       ],
-    })).toEqual(new Set([first, second]));
+    })).toEqual(new Set([first, second, customEmoji]));
+  });
+
+  it("indexes custom emoji shortcodes as searchable document text", () => {
+    expect(extractKnowledgePlainText({
+      version: 1,
+      blocks: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "축하", styles: {} },
+            {
+              type: "customEmoji",
+              props: {
+                name: "party_parrot",
+                assetId: "33333333-3333-4333-8333-333333333333",
+              },
+            },
+          ],
+        },
+      ],
+    })).toBe("축하\n:party_parrot:");
   });
 
   it("rejects unsupported blocks and excessive nesting", () => {

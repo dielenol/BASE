@@ -31,11 +31,13 @@ export function KnowledgeWorkspace({
   game,
   tree,
   breadcrumbs,
+  customEmojis,
 }: {
   document: WorkspaceDocument;
   game: { id: string; name: string; icon: string | null } | null;
   tree: TreeDocument[];
   breadcrumbs: Array<{ id: string; title: string; icon: string | null }>;
+  customEmojis: Array<{ id: string; name: string; assetId: string }>;
 }) {
   const label = game?.name ?? "일반 문서";
   const serializedTree = tree.map((item) => ({
@@ -96,6 +98,7 @@ export function KnowledgeWorkspace({
               body: document.body,
               updatedAt: document.updatedAt.toISOString(),
             }}
+            customEmojis={customEmojis}
             onDeletedHref={game ? `/games/${game.id}` : "/knowledge"}
           />
         </div>

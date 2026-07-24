@@ -1,4 +1,4 @@
-import { del, get } from "@vercel/blob";
+import { get } from "@vercel/blob";
 import { and, eq } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
@@ -6,7 +6,7 @@ import { blobAssets } from "@/db/schema";
 import { requireEnv } from "@/lib/env";
 import { assertSameOrigin, jsonError, PublicHttpError } from "@/lib/http";
 import { requireUser } from "@/modules/auth/session";
-import { deleteUnusedKnowledgeAsset } from "@/modules/knowledge/assets";
+import { removeUnusedKnowledgeAsset } from "@/modules/knowledge/assets";
 
 export async function GET(
   _request: Request,
@@ -62,9 +62,7 @@ export async function DELETE(
     assertSameOrigin(request);
     const user = await requireUser();
     const { assetId } = await context.params;
-    const asset = await deleteUnusedKnowledgeAsset(user.id, assetId, async (pathname) => {
-      await del(pathname, { token: requireEnv("BLOB_READ_WRITE_TOKEN") });
-    });
+    const asset = await removeUnusedKnowledgeAsset(user.id, assetId);
     return Response.json({ asset: { id: asset.id } });
   } catch (error) {
     return jsonError(error);

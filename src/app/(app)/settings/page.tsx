@@ -1,9 +1,18 @@
-import { Bell, CalendarDays, Clock3, DatabaseBackup, Palette, ShieldCheck } from "lucide-react";
+import {
+  Bell,
+  CalendarDays,
+  Clock3,
+  DatabaseBackup,
+  Palette,
+  ShieldCheck,
+  SmilePlus,
+} from "lucide-react";
 import type { Metadata } from "next";
 
 import { signIn } from "@/auth";
 import { BackupSettings } from "@/components/backup-settings";
 import { CalendarSettings } from "@/components/calendar-settings";
+import { CustomEmojiSettings } from "@/components/custom-emoji-settings";
 import { PageHeader } from "@/components/page-header";
 import { PushSettings } from "@/components/push-settings";
 import { ThemeSettings } from "@/components/theme-settings";
@@ -15,16 +24,18 @@ import { pageGuides } from "@/content/page-guides";
 import { requirePageUser } from "@/modules/auth/page";
 import { listBackups } from "@/modules/backups/service";
 import { listCalendars } from "@/modules/calendar/repository";
+import { listCustomEmojis } from "@/modules/knowledge/custom-emojis";
 import { getSettingsDiagnostics } from "@/modules/settings/repository";
 
 export const metadata: Metadata = { title: "설정" };
 
 export default async function SettingsPage() {
   const user = await requirePageUser();
-  const [calendars, diagnostics, backups] = await Promise.all([
+  const [calendars, diagnostics, backups, customEmojis] = await Promise.all([
     listCalendars(user.id),
     getSettingsDiagnostics(user.id),
     listBackups(user.id, 8),
+    listCustomEmojis(user.id),
   ]);
   const calendarErrors = calendars.filter((calendar) => calendar.syncError || calendar.permissionLostAt).length;
   const latestCalendarSync = calendars
@@ -39,7 +50,7 @@ export default async function SettingsPage() {
     diagnostics.missingCalendarChannels > 0;
   return (
     <>
-      <PageHeader eyebrow="Control center" title="설정" description="캘린더·알림·시간대·화면·백업의 연결 상태와 설정을 관리합니다." guide={pageGuides.settings} />
+      <PageHeader eyebrow="Control center" title="설정" description="캘린더·알림·시간대·화면·이모지·백업의 연결 상태와 설정을 관리합니다." guide={pageGuides.settings} />
       <div className="space-y-4">
         <div className="grid gap-3 md:grid-cols-3">
           <StatusCard
@@ -85,6 +96,7 @@ export default async function SettingsPage() {
           <SettingsCard icon={Bell} title="알림" description="작업 마감과 시간 블록은 Life OS Web Push로 보냅니다."><PushSettings /></SettingsCard>
           <SettingsCard icon={Clock3} title="시간대" description="Calendar·Today·날짜 계산의 표시 기준입니다."><TimeZoneSettings currentTimeZone={user.timeZone} /></SettingsCard>
           <SettingsCard icon={Palette} title="화면" description="PWA와 웹에서 같은 테마를 사용합니다."><ThemeSettings /></SettingsCard>
+          <SettingsCard icon={SmilePlus} title="커스텀 이모지" description="지식과 게임 문서의 : 이모지 메뉴에 내 이미지를 추가합니다."><CustomEmojiSettings initialEmojis={customEmojis} /></SettingsCard>
           <SettingsCard icon={DatabaseBackup} title="백업" description="AES-256-GCM 백업 이력, 수동 실행과 preview 기반 복원을 관리합니다."><BackupSettings backups={backups} timeZone={user.timeZone} /></SettingsCard>
           <SettingsCard icon={ShieldCheck} title="보안" description="운영 로그에는 제목, 설명, 금액이나 메모를 기록하지 않습니다."><p className="text-xs leading-5 text-muted-foreground">OAuth 토큰은 서버에서 암호화해 저장하고, API마다 사용자 소유권을 다시 확인합니다. 다른 Google 계정은 allowlist에서 거부됩니다.</p></SettingsCard>
         </div>

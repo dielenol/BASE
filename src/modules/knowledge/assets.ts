@@ -1,12 +1,56 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
+
+import { del, put } from "@vercel/blob";
 import { and, asc, eq, like, lt, sql } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
-import { blobAssets, documents, games } from "@/db/schema";
+import { blobAssets, customEmojis, documents, games } from "@/db/schema";
+import { requireEnv } from "@/lib/env";
 import { PublicHttpError } from "@/lib/errors";
 
 type DeleteBlob = (pathname: string) => Promise<void>;
+
+export const MAX_KNOWLEDGE_ASSET_BYTES = 20 * 1024 * 1024;
+
+export async function createKnowledgeAsset(
+  userId: string,
+  file: File,
+  maxBytes = MAX_KNOWLEDGE_ASSET_BYTES,
+) {
+  if (file.size > maxBytes) throw assetTooLarge(maxBytes);
+
+  const id = randomUUID();
+  const filename = sanitizeFilename(file.name);
+  const pathname = `knowledge/${userId}/${id}/${filename}`;
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (bytes.byteLength > maxBytes) throw assetTooLarge(maxBytes);
+
+  const blob = await put(pathname, bytes, {
+    access: "private",
+    addRandomSuffix: false,
+    contentType: file.type || "application/octet-stream",
+    token: requireEnv("BLOB_READ_WRITE_TOKEN"),
+  });
+  try {
+    const [asset] = await getDb()
+      .insert(blobAssets)
+      .values({
+        id,
+        userId,
+        pathname,
+        contentType: file.type || "application/octet-stream",
+        size: bytes.byteLength,
+        downloadUrl: blob.downloadUrl,
+      })
+      .returning();
+    return asset;
+  } catch (error) {
+    await del(pathname, { token: requireEnv("BLOB_READ_WRITE_TOKEN") }).catch(() => undefined);
+    throw error;
+  }
+}
 
 export async function getUnusedKnowledgeAsset(userId: string, assetId: string) {
   const [asset] = await getDb()
@@ -34,6 +78,12 @@ export async function deleteUnusedKnowledgeAsset(
     .delete(blobAssets)
     .where(and(eq(blobAssets.userId, userId), eq(blobAssets.id, asset.id)));
   return asset;
+}
+
+export function removeUnusedKnowledgeAsset(userId: string, assetId: string) {
+  return deleteUnusedKnowledgeAsset(userId, assetId, async (pathname) => {
+    await del(pathname, { token: requireEnv("BLOB_READ_WRITE_TOKEN") });
+  });
 }
 
 export function listKnowledgeAssetCleanupCandidates({
@@ -68,6 +118,11 @@ export function listKnowledgeAssetCleanupCandidates({
           where ${games.userId} = ${blobAssets.userId}
             and ${games.coverAssetId} = ${blobAssets.id}
         )`,
+        sql<boolean>`not exists (
+          select 1 from ${customEmojis}
+          where ${customEmojis.userId} = ${blobAssets.userId}
+            and ${customEmojis.assetId} = ${blobAssets.id}
+        )`,
       ),
     )
     .orderBy(asc(blobAssets.createdAt))
@@ -75,7 +130,7 @@ export function listKnowledgeAssetCleanupCandidates({
 }
 
 export async function isKnowledgeAssetReferenced(userId: string, assetId: string) {
-  const [documentCover, gameCover, documentBody] = await Promise.all([
+  const [documentCover, gameCover, documentBody, customEmoji] = await Promise.all([
     getDb()
       .select({ id: documents.id })
       .from(documents)
@@ -96,6 +151,24 @@ export async function isKnowledgeAssetReferenced(userId: string, assetId: string
         ),
       )
       .limit(1),
+    getDb()
+      .select({ id: customEmojis.id })
+      .from(customEmojis)
+      .where(and(eq(customEmojis.userId, userId), eq(customEmojis.assetId, assetId)))
+      .limit(1),
   ]);
-  return Boolean(documentCover[0] || gameCover[0] || documentBody[0]);
+  return Boolean(documentCover[0] || gameCover[0] || documentBody[0] || customEmoji[0]);
+}
+
+function sanitizeFilename(value: string) {
+  return value.replace(/[^a-zA-Z0-9가-힣._-]+/g, "-").slice(-120) || "attachment";
+}
+
+function assetTooLarge(maxBytes: number) {
+  const megabytes = Math.max(1, Math.floor(maxBytes / 1024 / 1024));
+  return new PublicHttpError(
+    413,
+    "ASSET_TOO_LARGE",
+    `파일은 ${megabytes}MB까지 업로드할 수 있습니다.`,
+  );
 }

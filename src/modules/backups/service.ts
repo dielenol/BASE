@@ -15,6 +15,7 @@ import {
   cardSyncs,
   collectionRecords,
   collections,
+  customEmojis,
   documents,
   externalCalendars,
   externalEvents,
@@ -63,6 +64,7 @@ const restoreDatasetNames = [
   "collectionRecords",
   "notionImports",
   "blobAssets",
+  "customEmojis",
   "sideProjects",
 ] as const;
 
@@ -93,6 +95,7 @@ export async function buildBackupEnvelope(userId: string) {
     collectionRecordRows,
     notionImportRows,
     assetRows,
+    customEmojiRows,
     sideProjectRows,
   ] = await Promise.all([
     db.select().from(areas).where(eq(areas.userId, userId)),
@@ -118,6 +121,7 @@ export async function buildBackupEnvelope(userId: string) {
     db.select().from(collectionRecords).where(eq(collectionRecords.userId, userId)),
     db.select().from(notionImports).where(eq(notionImports.userId, userId)),
     db.select().from(blobAssets).where(eq(blobAssets.userId, userId)),
+    db.select().from(customEmojis).where(eq(customEmojis.userId, userId)),
     db.select().from(sideProjects).where(eq(sideProjects.userId, userId)),
   ]);
 
@@ -146,6 +150,7 @@ export async function buildBackupEnvelope(userId: string) {
       collectionRecords: collectionRecordRows,
       notionImports: notionImportRows,
       blobAssets: assetRows,
+      customEmojis: customEmojiRows,
       sideProjects: sideProjectRows,
     },
   };
@@ -263,6 +268,7 @@ export async function restoreEncryptedBackup(
     await tx.delete(collections).where(eq(collections.userId, userId));
     await tx.delete(notionImports).where(eq(notionImports.userId, userId));
     await tx.delete(games).where(eq(games.userId, userId));
+    await tx.delete(customEmojis).where(eq(customEmojis.userId, userId));
     await tx.delete(blobAssets).where(eq(blobAssets.userId, userId));
     await tx.delete(ledgerEntries).where(eq(ledgerEntries.userId, userId));
     await tx.delete(ledgerSettings).where(eq(ledgerSettings.userId, userId));
@@ -294,6 +300,7 @@ export async function restoreEncryptedBackup(
     const recordRows = restoreRows<typeof collectionRecords.$inferInsert>(envelope, "collectionRecords");
     const importRows = restoreRows<typeof notionImports.$inferInsert>(envelope, "notionImports");
     const assetRows = restoreRows<typeof blobAssets.$inferInsert>(envelope, "blobAssets");
+    const customEmojiRows = restoreRows<typeof customEmojis.$inferInsert>(envelope, "customEmojis");
     const sideProjectRows = restoreRows<typeof sideProjects.$inferInsert>(envelope, "sideProjects");
 
     if (areaRows.length) await tx.insert(areas).values(areaRows);
@@ -315,6 +322,7 @@ export async function restoreEncryptedBackup(
     if (recordRows.length) await tx.insert(collectionRecords).values(recordRows);
     if (importRows.length) await tx.insert(notionImports).values(importRows);
     if (assetRows.length) await tx.insert(blobAssets).values(assetRows);
+    if (customEmojiRows.length) await tx.insert(customEmojis).values(customEmojiRows);
     if (sideProjectRows.length) await tx.insert(sideProjects).values(sideProjectRows);
     await tx
       .update(users)
@@ -423,6 +431,9 @@ function assertBackupRelations(envelope: BackupEnvelope) {
   for (const record of rows("collections")) reference("collections", record, "gameId", "games");
   for (const record of rows("collectionRecords")) {
     reference("collectionRecords", record, "collectionId", "collections");
+  }
+  for (const record of rows("customEmojis")) {
+    reference("customEmojis", record, "assetId", "blobAssets");
   }
 }
 

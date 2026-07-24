@@ -1,5 +1,16 @@
 import { z } from "zod";
 
+export const customEmojiNameSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(2, "이모지 이름은 2자 이상 입력해 주세요.")
+  .max(32, "이모지 이름은 32자까지 입력할 수 있습니다.")
+  .regex(
+    /^[a-z0-9가-힣][a-z0-9가-힣_-]*$/,
+    "이모지 이름에는 영문자, 숫자, 한글, 밑줄, 하이픈만 사용할 수 있습니다.",
+  );
+
 export const gameSchema = z.object({
   name: z.string().trim().min(1).max(120),
   icon: z.string().trim().max(16).optional().nullable(),

@@ -4,7 +4,15 @@ import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
-import { blobAssets, collectionRecords, collections, documents, games, users } from "@/db/schema";
+import {
+  blobAssets,
+  collectionRecords,
+  collections,
+  customEmojis,
+  documents,
+  games,
+  users,
+} from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
 import {
   deleteUnusedKnowledgeAsset,
@@ -188,7 +196,7 @@ describe("knowledge notebook persistence", () => {
   });
 
   it("deletes only unreferenced assets owned by the current user", async () => {
-    const [unused, referenced] = await getDb()
+    const [unused, referenced, customEmojiAsset] = await getDb()
       .insert(blobAssets)
       .values([
         {
@@ -205,9 +213,21 @@ describe("knowledge notebook persistence", () => {
           size: 4,
           downloadUrl: "https://example.invalid/referenced",
         },
+        {
+          userId: ownerId,
+          pathname: `knowledge/${ownerId}/${randomUUID()}/custom-emoji.png`,
+          contentType: "image/png",
+          size: 4,
+          downloadUrl: "https://example.invalid/custom-emoji",
+        },
       ])
       .returning();
     await createDocument(ownerId, { title: "자산 참조", coverAssetId: referenced.id });
+    await getDb().insert(customEmojis).values({
+      userId: ownerId,
+      name: `emoji_${randomUUID().slice(0, 8)}`,
+      assetId: customEmojiAsset.id,
+    });
 
     const candidates = await listKnowledgeAssetCleanupCandidates({
       olderThan: new Date(Date.now() + 1_000),
@@ -215,6 +235,7 @@ describe("knowledge notebook persistence", () => {
     });
     expect(candidates.map((candidate) => candidate.id)).toContain(unused.id);
     expect(candidates.map((candidate) => candidate.id)).not.toContain(referenced.id);
+    expect(candidates.map((candidate) => candidate.id)).not.toContain(customEmojiAsset.id);
 
     const deletedPaths: string[] = [];
     await deleteUnusedKnowledgeAsset(ownerId, unused.id, async (pathname) => {
@@ -223,6 +244,9 @@ describe("knowledge notebook persistence", () => {
     expect(deletedPaths).toEqual([unused.pathname]);
     await expect(
       deleteUnusedKnowledgeAsset(ownerId, referenced.id, async () => undefined),
+    ).rejects.toMatchObject({ code: "ASSET_IN_USE", status: 409 });
+    await expect(
+      deleteUnusedKnowledgeAsset(ownerId, customEmojiAsset.id, async () => undefined),
     ).rejects.toMatchObject({ code: "ASSET_IN_USE", status: 409 });
   });
 

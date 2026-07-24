@@ -6,7 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getDb, getPool } from "@/db/client";
 import {
   areas,
+  blobAssets,
   calendarSyncChannels,
+  customEmojis,
   externalCalendars,
   projects,
   pushSubscriptions,
@@ -72,9 +74,29 @@ describe("backup restore", () => {
       p256dh: "key",
       auth: "auth",
     });
+    const [emojiAsset] = await getDb()
+      .insert(blobAssets)
+      .values({
+        userId: ownerId,
+        pathname: `knowledge/${ownerId}/${randomUUID()}/backup-emoji.png`,
+        contentType: "image/png",
+        size: 4,
+        downloadUrl: "https://example.invalid/backup-emoji",
+      })
+      .returning();
+    const [customEmoji] = await getDb()
+      .insert(customEmojis)
+      .values({
+        userId: ownerId,
+        name: `backup_${randomUUID().slice(0, 8)}`,
+        assetId: emojiAsset.id,
+      })
+      .returning();
     const envelope = await buildBackupEnvelope(ownerId);
     const ciphertext = encryptSecret(JSON.stringify(envelope), "BACKUP_ENCRYPTION_KEY");
 
+    await getDb().delete(customEmojis).where(eq(customEmojis.id, customEmoji.id));
+    await getDb().delete(blobAssets).where(eq(blobAssets.id, emojiAsset.id));
     await getDb().update(tasks).set({ title: "미리보기 전 변경" }).where(eq(tasks.id, task.id));
     await getDb().update(users).set({ timeZone: "UTC" }).where(eq(users.id, ownerId));
     await getDb().insert(calendarSyncChannels).values({
@@ -87,6 +109,7 @@ describe("backup restore", () => {
 
     const preview = await previewBackupRestore(ownerId, ciphertext);
     expect(preview.changes.tasks.update).toBe(1);
+    expect(preview.changes.customEmojis.create).toBe(1);
     expect((await getDb().select().from(tasks).where(eq(tasks.id, task.id)))[0].title).toBe("미리보기 전 변경");
     await expect(previewBackupRestore(strangerId, ciphertext)).rejects.toMatchObject({ status: 403 });
     await expect(restoreEncryptedBackup(ownerId, ciphertext, "0".repeat(64))).rejects.toMatchObject({ status: 409 });
@@ -96,6 +119,9 @@ describe("backup restore", () => {
     expect((await getDb().select().from(users).where(eq(users.id, ownerId)))[0].timeZone).toBe("Asia/Seoul");
     expect(await getDb().select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, ownerId))).toHaveLength(1);
     expect(await getDb().select().from(calendarSyncChannels).where(eq(calendarSyncChannels.userId, ownerId))).toHaveLength(0);
+    expect(
+      await getDb().select().from(customEmojis).where(eq(customEmojis.id, customEmoji.id)),
+    ).toHaveLength(1);
     expect((await getDb().select().from(externalCalendars).where(eq(externalCalendars.id, calendar.id)))[0]).toMatchObject({ syncToken: null, syncState: "pending" });
   });
 

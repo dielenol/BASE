@@ -1,9 +1,12 @@
 "use client";
 
-import type { PartialBlock } from "@blocknote/core";
 import { SuggestionMenu } from "@blocknote/core/extensions";
 import { ko } from "@blocknote/core/locales";
-import { useCreateBlockNote } from "@blocknote/react";
+import {
+  getDefaultReactEmojiPickerItems,
+  GridSuggestionMenuController,
+  useCreateBlockNote,
+} from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/shadcn";
 import {
   Check,
@@ -21,6 +24,7 @@ import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 import {
   type PointerEvent as ReactPointerEvent,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -28,6 +32,11 @@ import {
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import {
+  getCustomEmojiPickerItems,
+  type KnowledgeCustomEmoji,
+  knowledgeEditorSchema,
+} from "@/components/knowledge-custom-emoji";
 import { KnowledgeIconPicker } from "@/components/knowledge-icon-picker";
 import {
   Dialog,
@@ -77,10 +86,15 @@ export type KnowledgeEditorProps = {
     body: KnowledgePageBodyV1;
     updatedAt: string;
   };
+  customEmojis: KnowledgeCustomEmoji[];
   onDeletedHref: string;
 };
 
-export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProps) {
+export function KnowledgeEditor({
+  document,
+  customEmojis,
+  onDeletedHref,
+}: KnowledgeEditorProps) {
   const router = useRouter();
   const { resolvedTheme } = useTheme();
   const [title, setTitle] = useState(document.title);
@@ -124,12 +138,20 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
   const persistedAssetIdsRef = useRef(documentAssetIds(document.body, document.coverAssetId));
 
   const editor = useCreateBlockNote({
+    schema: knowledgeEditorSchema,
     dictionary: ko,
-    initialContent: document.body.blocks as PartialBlock[],
+    initialContent: document.body.blocks as (typeof knowledgeEditorSchema.PartialBlock)[],
     defaultStyles: false,
     uploadFile,
     links: { HTMLAttributes: { rel: "noopener noreferrer" } },
   });
+  const getEmojiPickerItems = useCallback(async (query: string) => {
+    const defaultItems = await getDefaultReactEmojiPickerItems(editor, query);
+    return [
+      ...getCustomEmojiPickerItems(editor, customEmojis, query),
+      ...defaultItems,
+    ];
+  }, [customEmojis, editor]);
 
   useEffect(() => {
     const queue = new LatestSaveQueue<SaveSnapshot>(async (snapshot) => {
@@ -375,7 +397,10 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
 
   function recoverDraft() {
     if (!draft) return;
-    editor.replaceBlocks(editor.document, draft.body.blocks as PartialBlock[]);
+    editor.replaceBlocks(
+      editor.document,
+      draft.body.blocks as (typeof knowledgeEditorSchema.PartialBlock)[],
+    );
     setTitle(draft.title);
     setIcon(draft.icon);
     setCoverAssetId(draft.coverAssetId);
@@ -698,9 +723,17 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
             editor={editor}
             theme={resolvedTheme === "dark" ? "dark" : "light"}
             portalElements={BLOCK_NOTE_PORTALS}
+            emojiPicker={false}
             onChange={() => scheduleSave()}
             data-testid="knowledge-block-editor"
-          />
+          >
+            <GridSuggestionMenuController
+              triggerCharacter=":"
+              columns={10}
+              minQueryLength={2}
+              getItems={getEmojiPickerItems}
+            />
+          </BlockNoteView>
         </div>
       </div>
 
