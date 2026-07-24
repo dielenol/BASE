@@ -287,9 +287,14 @@ test("rolls a nested daily routine one occurrence at a time", async ({ page }, t
 
     await page.getByRole("button", { name: `${rootTitle} 상세 열기` }).click();
     const sheet = page.getByRole("dialog");
-    await sheet.getByLabel("주기").click();
-    await page.getByRole("option", { name: "매일" }).click();
+    await expect(sheet.getByRole("button", { name: "반복 안 함" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect(sheet.getByLabel("주기")).toHaveCount(0);
     await sheet.getByRole("button", { name: "반복 설정" }).click();
+    await expect(sheet.getByRole("button", { name: "반복 설정" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await sheet.getByRole("button", { name: "매일" }).click();
+    await sheet.getByRole("button", { name: "반복 시작" }).click();
     await expect(page.getByText("현재 작업을 첫 반복 회차로 설정했습니다.")).toBeVisible();
     await expect(sheet.getByText("열린 회차는 하나만 유지합니다.", { exact: false })).toBeVisible();
     await expect(sheet.getByText("반복 중", { exact: true })).toBeVisible();
