@@ -4,11 +4,21 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
-import { calendarMutationQueue, externalCalendars, externalEvents, taskSeries, tasks, timeBlocks, users } from "@/db/schema";
+import {
+  calendarMutationQueue,
+  calendarSyncChannels,
+  externalCalendars,
+  externalEvents,
+  taskSeries,
+  tasks,
+  timeBlocks,
+  users,
+} from "@/db/schema";
 import { saveGoogleConnection } from "@/modules/auth/repository";
 import {
   deleteTimeBlock,
   processCalendarMutationQueue,
+  retryFailedCalendarMutations,
   updateTimeBlock,
 } from "@/modules/calendar/mutations";
 import { withCalendarOperationLease } from "@/modules/calendar/operation-lease";
@@ -17,6 +27,10 @@ import {
   releaseTimeBlocksForEvents,
 } from "@/modules/calendar/repository";
 import { syncCalendar } from "@/modules/calendar/sync";
+import {
+  ensureSelectedCalendarWatches,
+  stopCalendarWatches,
+} from "@/modules/calendar/watch";
 import { generateRecurringTasks } from "@/modules/tasks/recurrence";
 
 const email = `calendar-test-${randomUUID()}@life-os.local`;
@@ -453,6 +467,103 @@ describe("calendar mirror persistence", () => {
     expect(
       await getDb().select().from(calendarMutationQueue).where(eq(calendarMutationQueue.id, queued.id)),
     ).toEqual([expect.objectContaining({ externalEventId: null, status: "pending" })]);
+  });
+
+  it("requeues failed mutations and clears failed mirror state", async () => {
+    const [task] = await getDb()
+      .insert(tasks)
+      .values({ userId, title: "다시 시도할 블록", status: "active" })
+      .returning();
+    const [event] = await getDb()
+      .insert(externalEvents)
+      .values({
+        userId,
+        externalCalendarId: calendarId,
+        googleEventId: `retry-${randomUUID()}`,
+        title: task.title,
+        startsAt: new Date("2026-07-21T00:00:00.000Z"),
+        endsAt: new Date("2026-07-21T01:00:00.000Z"),
+        syncState: "failed",
+        syncError: "failed",
+      })
+      .returning();
+    await getDb().insert(timeBlocks).values({
+      userId,
+      taskId: task.id,
+      externalCalendarId: calendarId,
+      externalEventId: event.id,
+      startsAt: event.startsAt,
+      endsAt: event.endsAt,
+      syncState: "failed",
+      syncError: "failed",
+    });
+    const [failed] = await getDb()
+      .insert(calendarMutationQueue)
+      .values({
+        userId,
+        externalCalendarId: calendarId,
+        externalEventId: event.id,
+        operation: "update_event",
+        payload: {},
+        status: "failed",
+        attempts: 8,
+        lastError: "failed",
+        completedAt: new Date(),
+      })
+      .returning();
+
+    expect(await retryFailedCalendarMutations(userId)).toEqual([
+      { id: failed.id, externalEventId: event.id },
+    ]);
+    expect(
+      await getDb().select().from(calendarMutationQueue).where(eq(calendarMutationQueue.id, failed.id)),
+    ).toEqual([
+      expect.objectContaining({
+        status: "pending",
+        attempts: 0,
+        lastError: null,
+        completedAt: null,
+      }),
+    ]);
+    expect(await getDb().select().from(externalEvents).where(eq(externalEvents.id, event.id))).toEqual([
+      expect.objectContaining({ syncState: "pending", syncError: null }),
+    ]);
+    expect(await getDb().select().from(timeBlocks).where(eq(timeBlocks.externalEventId, event.id))).toEqual([
+      expect.objectContaining({ syncState: "pending", syncError: null }),
+    ]);
+  });
+
+  it("keeps and stops a healthy change-notification channel", async () => {
+    const [channel] = await getDb()
+      .insert(calendarSyncChannels)
+      .values({
+        userId,
+        externalCalendarId: calendarId,
+        channelId: randomUUID(),
+        resourceId: randomUUID(),
+        expiresAt: new Date(Date.now() + 2 * 24 * 60 * 60_000),
+      })
+      .returning();
+
+    expect(await ensureSelectedCalendarWatches(userId)).toContainEqual({
+      calendarId,
+      status: "active",
+    });
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await getDb()
+      .update(externalCalendars)
+      .set({ isSelected: false })
+      .where(eq(externalCalendars.id, calendarId));
+    expect(await stopCalendarWatches(userId, calendarId)).toEqual([channel.id]);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(
+      await getDb().select().from(calendarSyncChannels).where(eq(calendarSyncChannels.id, channel.id)),
+    ).toEqual([expect.objectContaining({ stoppedAt: expect.any(Date) })]);
+    await getDb()
+      .update(externalCalendars)
+      .set({ isSelected: true })
+      .where(eq(externalCalendars.id, calendarId));
   });
 });
 

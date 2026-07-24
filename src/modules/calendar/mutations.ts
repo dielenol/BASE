@@ -774,6 +774,50 @@ export async function processCalendarMutationQueue(limit = 25, userId?: string) 
   return results;
 }
 
+export async function retryFailedCalendarMutations(userId: string) {
+  const db = getDb();
+  const now = new Date();
+  return db.transaction(async (tx) => {
+    const retried = await tx
+      .update(calendarMutationQueue)
+      .set({
+        status: "pending",
+        processingStartedAt: null,
+        attempts: 0,
+        availableAt: now,
+        lastError: null,
+        completedAt: null,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(calendarMutationQueue.userId, userId),
+          eq(calendarMutationQueue.status, "failed"),
+        ),
+      )
+      .returning({
+        id: calendarMutationQueue.id,
+        externalEventId: calendarMutationQueue.externalEventId,
+      });
+    const eventIds = retried
+      .map((item) => item.externalEventId)
+      .filter((id): id is string => Boolean(id));
+
+    if (eventIds.length > 0) {
+      await tx
+        .update(externalEvents)
+        .set({ syncState: "pending", syncError: null, updatedAt: now })
+        .where(inArray(externalEvents.id, eventIds));
+      await tx
+        .update(timeBlocks)
+        .set({ syncState: "pending", syncError: null, updatedAt: now })
+        .where(inArray(timeBlocks.externalEventId, eventIds));
+    }
+
+    return retried;
+  });
+}
+
 async function claimCalendarMutations(limit: number, userId?: string) {
   const db = getDb();
   const now = new Date();

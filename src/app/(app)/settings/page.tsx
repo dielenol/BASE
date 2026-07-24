@@ -1,6 +1,7 @@
 import { Bell, CalendarDays, Clock3, DatabaseBackup, Palette, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 
+import { signIn } from "@/auth";
 import { BackupSettings } from "@/components/backup-settings";
 import { CalendarSettings } from "@/components/calendar-settings";
 import { PageHeader } from "@/components/page-header";
@@ -8,6 +9,7 @@ import { PushSettings } from "@/components/push-settings";
 import { ThemeSettings } from "@/components/theme-settings";
 import { TimeZoneSettings } from "@/components/time-zone-settings";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { pageGuides } from "@/content/page-guides";
 import { requirePageUser } from "@/modules/auth/page";
@@ -33,7 +35,8 @@ export default async function SettingsPage() {
   const calendarNeedsAttention =
     calendarErrors > 0 ||
     diagnostics.failedCalendarMutations > 0 ||
-    diagnostics.expiringCalendarChannels > 0;
+    diagnostics.expiringCalendarChannels > 0 ||
+    diagnostics.missingCalendarChannels > 0;
   return (
     <>
       <PageHeader eyebrow="Control center" title="설정" description="캘린더·알림·시간대·화면·백업의 연결 상태와 설정을 관리합니다." guide={pageGuides.settings} />
@@ -43,7 +46,7 @@ export default async function SettingsPage() {
             title="캘린더"
             status={!diagnostics.googleConnected ? "연결 필요" : calendarNeedsAttention ? "조치 필요" : "정상"}
             healthy={diagnostics.googleConnected && !calendarNeedsAttention}
-            note={!diagnostics.googleConnected ? "Google OAuth 연결이 없습니다." : `${calendars.length}개 · 대기 mutation ${diagnostics.pendingCalendarMutations} · webhook ${diagnostics.activeCalendarChannels}${diagnostics.expiringCalendarChannels ? ` · 만료 임박 ${diagnostics.expiringCalendarChannels}` : ""}${latestCalendarSync ? ` · 최근 ${formatDate(latestCalendarSync, user.timeZone)}` : ""}`}
+            note={!diagnostics.googleConnected ? "Google Calendar 권한을 다시 연결해주세요." : `${calendars.length}개 · 동기화 대기 ${diagnostics.pendingCalendarMutations}개 · 변경 알림 ${diagnostics.activeCalendarChannels}/${diagnostics.selectedCalendars}${diagnostics.missingCalendarChannels ? ` · 미등록 ${diagnostics.missingCalendarChannels}` : ""}${diagnostics.expiringCalendarChannels ? ` · 갱신 예정 ${diagnostics.expiringCalendarChannels}` : ""}${latestCalendarSync ? ` · 최근 ${formatDate(latestCalendarSync, user.timeZone)}` : ""}`}
           />
           <StatusCard
             title="알림"
@@ -58,7 +61,16 @@ export default async function SettingsPage() {
             note={latestBackup ? `${formatDate(latestBackup.createdAt, user.timeZone)} · ${formatBytes(latestBackup.byteLength)}` : "수동 백업을 실행해 첫 복구 지점을 만드세요."}
           />
         </div>
-        <SettingsCard icon={CalendarDays} title="Google Calendar" description="캘린더 선택, 증분 동기화와 webhook을 관리합니다."><CalendarSettings calendars={calendars} /></SettingsCard>
+        <SettingsCard icon={CalendarDays} title="Google Calendar" description="표시할 캘린더와 연결 상태를 관리합니다. 동기화와 변경 감지는 자동으로 유지됩니다.">
+          <CalendarSettings
+            calendars={calendars}
+            googleConnected={diagnostics.googleConnected}
+            failedMutationCount={diagnostics.failedCalendarMutations}
+            connectionAction={(
+              <GoogleCalendarConnectionAction connected={diagnostics.googleConnected} />
+            )}
+          />
+        </SettingsCard>
         <div className="grid gap-4 lg:grid-cols-2">
           <SettingsCard icon={Bell} title="알림" description="작업 마감과 시간 블록은 Life OS Web Push로 보냅니다."><PushSettings /></SettingsCard>
           <SettingsCard icon={Clock3} title="시간대" description="Calendar·Today·날짜 계산의 표시 기준입니다."><TimeZoneSettings currentTimeZone={user.timeZone} /></SettingsCard>
@@ -68,6 +80,21 @@ export default async function SettingsPage() {
         </div>
       </div>
     </>
+  );
+}
+
+function GoogleCalendarConnectionAction({ connected }: { connected: boolean }) {
+  return (
+    <form
+      action={async () => {
+        "use server";
+        await signIn("google", { redirectTo: "/settings" });
+      }}
+    >
+      <Button type="submit" variant={connected ? "outline" : "default"}>
+        {connected ? "Google 권한 다시 연결" : "Google Calendar 연결"}
+      </Button>
+    </form>
   );
 }
 
