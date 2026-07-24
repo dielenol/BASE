@@ -43,6 +43,16 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
     await expect(page.locator(".bn-editor")).toHaveCSS("cursor", "text");
     await editor.click();
     expect(await editor.evaluate((element) => getComputedStyle(element).caretColor)).not.toBe("rgba(0, 0, 0, 0)");
+    if (testInfo.project.name === "desktop-chromium") {
+      const initialBlock = page.locator('[data-testid="knowledge-block-editor"] .bn-block-content');
+      const addBlockButton = page.getByRole("button", { name: "블록 추가" });
+      await expect(initialBlock).toHaveCount(1);
+      await initialBlock.hover();
+      await expect(addBlockButton).toBeVisible();
+      await page.keyboard.press("ArrowLeft");
+      await page.waitForTimeout(350);
+      await expect(addBlockButton).toBeVisible();
+    }
     await page.keyboard.type(`${searchTerm} 서버 스냅샷`);
     await page.keyboard.press("Enter");
     await openSlashMenuFromComposition(page, editor);

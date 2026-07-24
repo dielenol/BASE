@@ -253,6 +253,53 @@ export function KnowledgeEditor({ document, onDeletedHref }: KnowledgeEditorProp
     return () => boundary.removeEventListener("beforeinput", handleBeforeInput, true);
   }, [editor]);
 
+  useEffect(() => {
+    const boundary = editorInputBoundaryRef.current;
+    if (!boundary) return;
+
+    let mousePosition: { x: number; y: number } | null = null;
+    let restoreFrame: number | null = null;
+
+    const rememberMousePosition = (event: MouseEvent) => {
+      mousePosition = { x: event.clientX, y: event.clientY };
+    };
+    const clearMousePosition = () => {
+      mousePosition = null;
+      if (restoreFrame !== null) cancelAnimationFrame(restoreFrame);
+      restoreFrame = null;
+    };
+    const restoreBlockSideMenu = () => {
+      if (!mousePosition) return;
+      if (restoreFrame !== null) cancelAnimationFrame(restoreFrame);
+      restoreFrame = requestAnimationFrame(() => {
+        restoreFrame = null;
+        const position = mousePosition;
+        if (!position) return;
+        const target = globalThis.document.elementFromPoint(position.x, position.y);
+        if (!target || !boundary.contains(target)) return;
+
+        // BlockNote hides the side menu on keydown and normally restores it only
+        // after the mouse moves. Reuse the stationary pointer position instead.
+        target.dispatchEvent(new MouseEvent("mousemove", {
+          bubbles: true,
+          clientX: position.x,
+          clientY: position.y,
+          view: window,
+        }));
+      });
+    };
+
+    boundary.addEventListener("mousemove", rememberMousePosition);
+    boundary.addEventListener("mouseleave", clearMousePosition);
+    boundary.addEventListener("keydown", restoreBlockSideMenu);
+    return () => {
+      boundary.removeEventListener("mousemove", rememberMousePosition);
+      boundary.removeEventListener("mouseleave", clearMousePosition);
+      boundary.removeEventListener("keydown", restoreBlockSideMenu);
+      if (restoreFrame !== null) cancelAnimationFrame(restoreFrame);
+    };
+  }, []);
+
   function scheduleSave(nextMetadata = latestMetadataRef.current) {
     latestMetadataRef.current = nextMetadata;
     revisionRef.current += 1;
