@@ -19,7 +19,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { format } from "date-fns";
 import { ko } from "date-fns/locale";
-import { CalendarClock, Clock3, GripVertical, Users } from "lucide-react";
+import { CalendarClock, ChevronDown, Clock3, GripVertical, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
@@ -153,6 +153,7 @@ export function CalendarBoard({
   const [selectedCalendarIds, setSelectedCalendarIds] = useState(
     calendars.filter((calendar) => calendar.isSelected).map((calendar) => calendar.id),
   );
+  const [taskTrayOpen, setTaskTrayOpen] = useState(false);
   const [conflict, setConflict] = useState<Placement | null>(null);
   const [schedulingTask, setSchedulingTask] = useState<TaskListItem | null>(null);
   const [now, setNow] = useState(() => new Date(initialNow));
@@ -261,23 +262,48 @@ export function CalendarBoard({
       }}
     >
       <div className="grid gap-4 xl:grid-cols-[220px_minmax(0,1fr)]">
-        <aside className="grid h-fit gap-4">
+        <aside className="order-2 grid h-fit gap-4 xl:order-1" data-calendar-sidebar>
           <div className="rounded-xl border bg-card p-3">
             <div className="mb-3 flex items-center justify-between"><h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">캘린더</h2><Badge variant="outline">{selectedCalendarIds.length}</Badge></div>
             <div className="space-y-2">{calendars.map((calendar) => <label key={calendar.id} className="flex items-center gap-2 text-xs"><Checkbox checked={selectedCalendarIds.includes(calendar.id)} onCheckedChange={(checked) => setSelectedCalendarIds((current) => checked === true ? [...new Set([...current, calendar.id])] : current.filter((id) => id !== calendar.id))} /><span className="size-2.5 rounded-full" style={{ backgroundColor: calendar.color }} /><span className="truncate">{calendar.name}</span></label>)}</div>
           </div>
-          <div className="rounded-xl border bg-card p-3">
-            <div className="mb-3 flex items-center justify-between"><h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">배치할 작업</h2><Badge variant="outline">{tasks.length}</Badge></div>
-            {!canScheduleTasks && <p className="mb-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">작업을 배치하려면 <Link href="/settings" className="font-medium underline underline-offset-2">설정에서 Google Calendar를 연결</Link>해주세요.</p>}
-            {tasks.length > 0 && canScheduleTasks && <p className="mb-2 text-[11px] leading-4 text-muted-foreground">작업을 누르면 시간을 직접 고를 수 있고, 이동 핸들로 끌어 놓을 수도 있습니다.</p>}
-            <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">{tasks.map((task) => <DraggableTask key={task.id} task={task} disabled={!canScheduleTasks} onSchedule={() => setSchedulingTask(task)} />)}{tasks.length === 0 && <p className="rounded-lg bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">활성 작업이 없습니다. 인박스를 정리한 뒤 여기로 드래그하세요.</p>}</div>
+          <div className="rounded-xl border bg-card p-3" data-calendar-task-tray>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 id="calendar-task-tray-title" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">배치할 작업</h2>
+                <Badge variant="outline">{tasks.length}</Badge>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="xl:hidden"
+                aria-expanded={taskTrayOpen}
+                aria-controls="calendar-task-tray-content"
+                onClick={() => setTaskTrayOpen((open) => !open)}
+              >
+                {taskTrayOpen ? "접기" : "열기"}
+                <ChevronDown className={cn("transition-transform", taskTrayOpen && "rotate-180")} />
+              </Button>
+            </div>
+            <div
+              id="calendar-task-tray-content"
+              aria-labelledby="calendar-task-tray-title"
+              className={cn("mt-3", taskTrayOpen ? "block" : "hidden xl:block")}
+            >
+              {!canScheduleTasks && <p className="mb-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">작업을 배치하려면 <Link href="/settings" className="font-medium underline underline-offset-2">설정에서 Google Calendar를 연결</Link>해주세요.</p>}
+              {tasks.length > 0 && canScheduleTasks && <p className="mb-2 text-[11px] leading-4 text-muted-foreground">작업을 누르면 시간을 직접 고를 수 있고, 이동 핸들로 끌어 놓을 수도 있습니다.</p>}
+              <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">{tasks.map((task) => <DraggableTask key={task.id} task={task} disabled={!canScheduleTasks} onSchedule={() => setSchedulingTask(task)} />)}{tasks.length === 0 && <p className="rounded-lg bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">활성 작업이 없습니다. 인박스를 정리한 뒤 여기로 드래그하세요.</p>}</div>
+            </div>
           </div>
         </aside>
-        {view === "month" ? (
-          <MonthGrid days={days} eventsByDay={eventsByDay} pending={pending} timeZone={timeZone} today={currentDay} />
-        ) : (
-          <TimeGrid days={days} eventsByDay={eventsByDay} pending={pending} timeZone={timeZone} today={currentDay} now={now} />
-        )}
+        <section className="order-1 min-w-0 xl:order-2" aria-label="캘린더 시간표" data-calendar-primary-grid>
+          {view === "month" ? (
+            <MonthGrid days={days} eventsByDay={eventsByDay} pending={pending} timeZone={timeZone} today={currentDay} />
+          ) : (
+            <TimeGrid days={days} eventsByDay={eventsByDay} pending={pending} timeZone={timeZone} today={currentDay} now={now} />
+          )}
+        </section>
       </div>
       {schedulingTask && (
         <TaskPlacementDialog

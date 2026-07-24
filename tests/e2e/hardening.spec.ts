@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { Client } from "pg";
 
 test("shows a Korean recovery page for an unknown route", async ({ page }) => {
   const pageErrors: string[] = [];
@@ -48,3 +49,129 @@ test("recovers a task mutation after the network request fails", async ({ page }
     await page.request.delete(`/api/v1/tasks/${task.id}?permanent=true`).catch(() => undefined);
   }
 });
+
+test("prioritizes the calendar grid and keeps the mobile task tray collapsed", async ({ page }, testInfo) => {
+  await page.goto("/calendar?view=week");
+
+  const grid = page.locator("[data-calendar-primary-grid]");
+  const tray = page.locator("[data-calendar-task-tray]");
+  const trayContent = page.locator("#calendar-task-tray-content");
+  await expect(grid).toBeVisible();
+  await expect(tray).toBeVisible();
+
+  if (testInfo.project.name === "mobile-chromium") {
+    await expect(trayContent).toBeHidden();
+    await expect(page.getByRole("button", { name: "열기" })).toHaveAttribute("aria-expanded", "false");
+    const positions = await page.evaluate(() => {
+      const gridElement = document.querySelector("[data-calendar-primary-grid]");
+      const trayElement = document.querySelector("[data-calendar-task-tray]");
+      return {
+        gridTop: gridElement?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY,
+        trayTop: trayElement?.getBoundingClientRect().top ?? Number.NEGATIVE_INFINITY,
+        viewportHeight: window.innerHeight,
+      };
+    });
+    expect(positions.gridTop).toBeLessThan(positions.trayTop);
+    expect(positions.gridTop).toBeLessThan(positions.viewportHeight);
+    await expect(grid.locator('[aria-current="date"]').first()).toBeVisible();
+
+    await page.getByRole("button", { name: "열기" }).click();
+    await expect(trayContent).toBeVisible();
+    await expect(page.getByRole("button", { name: "접기" })).toHaveAttribute("aria-expanded", "true");
+  } else {
+    await expect(trayContent).toBeVisible();
+    await expect(page.getByRole("button", { name: "열기" })).toBeHidden();
+  }
+
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("places a task by choosing a date and time without dragging", async ({ page }, testInfo) => {
+  const stamp = `${testInfo.project.name}_${Date.now()}`;
+  const title = `E2E_TOUCH_PLACEMENT_${stamp}`;
+  const creation = await page.request.post("/api/v1/tasks", {
+    data: { title, status: "active", durationMinutes: 45 },
+  });
+  expect(creation.status()).toBe(201);
+  const { task } = await creation.json() as {
+    task: { id: string; userId: string };
+  };
+  const calendarId = await insertLifeOsCalendar(task.userId, stamp);
+  let placementPayload: Record<string, unknown> | undefined;
+
+  try {
+    await page.route("**/api/v1/calendar/time-blocks", async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      placementPayload = route.request().postDataJSON() as Record<string, unknown>;
+      await route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({ timeBlock: { id: "e2e-time-block" } }),
+      });
+    });
+    await page.goto("/calendar?view=week");
+    if (testInfo.project.name === "mobile-chromium") {
+      await page.getByRole("button", { name: "열기" }).click();
+    }
+
+    const scheduleButton = page.getByRole("button", {
+      name: `${title}, 시간 선택해 배치`,
+    });
+    await scheduleButton.focus();
+    await scheduleButton.press("Enter");
+    const placementDialog = page.getByRole("dialog", { name: "작업을 캘린더에 배치" });
+    await expect(placementDialog).toBeVisible();
+    await placementDialog.getByLabel("시작 시간").fill("10:30");
+    await placementDialog.getByRole("button", { name: "이 시간에 배치" }).click();
+
+    await expect(page.getByText("시간 블록을 만들었습니다.")).toBeVisible();
+    await expect(placementDialog).toBeHidden();
+    expect(placementPayload).toMatchObject({
+      taskId: task.id,
+      timeZone: "Asia/Seoul",
+      force: false,
+    });
+    expect(String(placementPayload?.startsAt)).toMatch(/T01:30:00\.000Z$/);
+  } finally {
+    await page.request.delete(`/api/v1/tasks/${task.id}?permanent=true`).catch(() => undefined);
+    await deleteCalendarFixture(calendarId);
+  }
+});
+
+async function insertLifeOsCalendar(userId: string, stamp: string) {
+  const client = createTestClient();
+  await client.connect();
+  try {
+    const result = await client.query<{ id: string }>(
+      `insert into external_calendars
+        (user_id, google_calendar_id, name, kind, access_role, color, time_zone, is_selected, is_primary, sync_state)
+       values ($1, $2, $3, 'life_os', 'owner', '#7c3aed', 'Asia/Seoul', true, false, 'synced')
+       returning id`,
+      [userId, `e2e-life-os-${stamp}`, `E2E Life OS ${stamp}`],
+    );
+    return result.rows[0].id;
+  } finally {
+    await client.end();
+  }
+}
+
+async function deleteCalendarFixture(calendarId: string) {
+  const client = createTestClient();
+  await client.connect();
+  try {
+    await client.query("delete from external_calendars where id = $1", [calendarId]);
+  } finally {
+    await client.end();
+  }
+}
+
+function createTestClient() {
+  const connectionString = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+  if (!connectionString || !new URL(connectionString).pathname.match(/_(test|e2e)$/)) {
+    throw new Error("A dedicated E2E database is required.");
+  }
+  return new Client({ connectionString });
+}
