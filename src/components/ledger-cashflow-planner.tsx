@@ -1,10 +1,20 @@
 "use client";
 
 import { CalendarDays, CreditCard, Landmark, Loader2, Pencil, Plus, Trash2, WalletCards } from "lucide-react";
-import { useMemo, useState, useTransition, type ReactNode } from "react";
+import { useMemo, useRef, useState, useTransition, type MouseEventHandler, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -50,6 +60,8 @@ export function LedgerCashflowPlanner({
   const [includeLedger, setIncludeLedger] = useState(true);
   const [includeVariable, setIncludeVariable] = useState(true);
   const [editingItem, setEditingItem] = useState<AvailableItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AvailableItem | null>(null);
+  const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [pending, startTransition] = useTransition();
 
   const normalizedStart = startDate <= endDate ? startDate : endDate;
@@ -78,7 +90,7 @@ export function LedgerCashflowPlanner({
     [normalizedEnd, normalizedStart, openingBalance, rows, today],
   );
 
-  function persist(nextItems: AvailableItem[], successMessage: string) {
+  function persist(nextItems: AvailableItem[], successMessage: string, onSuccess?: () => void) {
     startTransition(async () => {
       try {
         const payload = await requestJson<{ items?: Array<{
@@ -97,6 +109,7 @@ export function LedgerCashflowPlanner({
         if (!payload.items) throw new Error("Missing available cash items");
         setItems(normalizeAvailableItems(payload.items, today));
         setEditingItem(null);
+        onSuccess?.();
         toast.success(successMessage);
       } catch (error) {
         toast.error(getClientRequestMessage(error, "가용현금 항목을 저장하지 못했습니다."));
@@ -111,9 +124,26 @@ export function LedgerCashflowPlanner({
     persist(nextItems, editingItem ? "예정 항목을 수정했습니다." : "예정 항목을 추가했습니다.");
   }
 
-  function removeItem(itemId: string) {
-    if (!window.confirm("예정 항목을 삭제할까요?")) return;
-    persist(items.filter((item) => item.id !== itemId), "예정 항목을 삭제했습니다.");
+  function removeItem(itemId: string, trigger: HTMLButtonElement) {
+    const item = items.find((candidate) => candidate.id === itemId);
+    if (item) {
+      deleteTriggerRef.current = trigger;
+      setDeleteTarget(item);
+    }
+  }
+
+  function closeDeleteConfirmation() {
+    setDeleteTarget(null);
+    requestAnimationFrame(() => deleteTriggerRef.current?.focus());
+  }
+
+  function confirmRemoveItem() {
+    if (!deleteTarget) return;
+    persist(
+      items.filter((item) => item.id !== deleteTarget.id),
+      "예정 항목을 삭제했습니다.",
+      () => setDeleteTarget(null),
+    );
   }
 
   return (
@@ -148,7 +178,7 @@ export function LedgerCashflowPlanner({
           <CardContent>
             <Table>
               <TableHeader><TableRow><TableHead>일자</TableHead><TableHead>항목</TableHead><TableHead>출처</TableHead><TableHead>수단</TableHead><TableHead className="text-right">금액</TableHead><TableHead className="text-right">현금 잔액</TableHead><TableHead /></TableRow></TableHeader>
-              <TableBody>{rows.length === 0 ? <TableRow><TableCell colSpan={7} className="h-32 text-center text-muted-foreground">계산할 예정 항목이 없습니다.</TableCell></TableRow> : rows.map((row) => <CashflowTableRow key={row.id} row={row} onEdit={() => { const item = items.find((candidate) => candidate.id === row.id); if (item) setEditingItem(item); }} onDelete={() => removeItem(row.id)} />)}</TableBody>
+              <TableBody>{rows.length === 0 ? <TableRow><TableCell colSpan={7} className="h-32 text-center text-muted-foreground">계산할 예정 항목이 없습니다.</TableCell></TableRow> : rows.map((row) => <CashflowTableRow key={row.id} row={row} onEdit={() => { const item = items.find((candidate) => candidate.id === row.id); if (item) setEditingItem(item); }} onDelete={(event) => removeItem(row.id, event.currentTarget)} />)}</TableBody>
             </Table>
           </CardContent>
         </Card>
@@ -161,12 +191,35 @@ export function LedgerCashflowPlanner({
         </Card>
       </div>
 
-      {editingItem && <AvailableItemDialog today={today} item={editingItem} open onOpenChange={(next) => !next && setEditingItem(null)} onSave={saveItem} onDelete={() => removeItem(editingItem.id)} pending={pending} />}
+      {editingItem && <AvailableItemDialog today={today} item={editingItem} open onOpenChange={(next) => !next && setEditingItem(null)} onSave={saveItem} onDelete={(event) => removeItem(editingItem.id, event.currentTarget)} pending={pending} />}
+      <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(open) => { if (!open && !pending) closeDeleteConfirmation(); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{deleteTarget?.name} 예정 항목을 삭제할까요?</AlertDialogTitle>
+            <AlertDialogDescription>
+              가용현금 계산과 잔액 달력에서 제거됩니다. 원장의 실제 거래에는 영향을 주지 않습니다.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={pending}>취소</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={pending}
+              onClick={(event) => {
+                event.preventDefault();
+                confirmRemoveItem();
+              }}
+            >
+              {pending ? <><Loader2 className="animate-spin" />삭제 중</> : "삭제"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
 
-function AvailableItemDialog({ today, item, trigger, open, onOpenChange, onSave, onDelete, pending }: { today: string; item?: AvailableItem; trigger?: ReactNode; open?: boolean; onOpenChange?: (open: boolean) => void; onSave: (item: AvailableItem) => void; onDelete?: () => void; pending: boolean }) {
+function AvailableItemDialog({ today, item, trigger, open, onOpenChange, onSave, onDelete, pending }: { today: string; item?: AvailableItem; trigger?: ReactNode; open?: boolean; onOpenChange?: (open: boolean) => void; onSave: (item: AvailableItem) => void; onDelete?: MouseEventHandler<HTMLButtonElement>; pending: boolean }) {
   const [internalOpen, setInternalOpen] = useState(false);
   const controlled = open !== undefined;
   const actualOpen = controlled ? open : internalOpen;
@@ -185,7 +238,7 @@ function AvailableItemDialog({ today, item, trigger, open, onOpenChange, onSave,
   return <Dialog open={actualOpen} onOpenChange={setOpen}>{!controlled && <DialogTrigger asChild>{trigger ?? <Button><Plus />예정 항목</Button>}</DialogTrigger>}<DialogContent><form onSubmit={submit} className="space-y-4"><DialogHeader><DialogTitle>{item ? "예정 항목 수정" : "예정 항목 추가"}</DialogTitle><DialogDescription>신용카드 지출은 현금 잔액에는 즉시 차감하지 않고 약정 잔액에 반영합니다.</DialogDescription></DialogHeader><div className="grid grid-cols-2 gap-3"><Field label="구분" id="available-kind"><Select name="kind" defaultValue={item?.kind ?? "expense"}><SelectTrigger id="available-kind" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="expense">지출</SelectItem><SelectItem value="income">수입</SelectItem></SelectContent></Select></Field><Field label="날짜" id="available-date"><DatePicker id="available-date" name="date" required defaultValue={item?.date ?? today} /></Field></div><Field label="항목명" id="available-name"><Input id="available-name" name="name" required maxLength={100} defaultValue={item?.name} /></Field><div className="grid grid-cols-2 gap-3"><Field label="금액" id="available-amount"><Input id="available-amount" name="amount" type="number" min="0" step="1" required defaultValue={item?.amount} /></Field><Field label="수단" id="available-payment"><Select name="paymentMethod" defaultValue={item?.paymentMethod ?? "cash"}><SelectTrigger id="available-payment" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(PAYMENT_METHOD_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></Field></div><Field label="메모" id="available-memo"><Textarea id="available-memo" name="memo" maxLength={200} defaultValue={item?.memo} /></Field><DialogFooter className="sm:justify-between">{item && onDelete ? <Button type="button" variant="destructive" onClick={onDelete}><Trash2 />삭제</Button> : <span />}<Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : item ? <Pencil /> : <Plus />}{item ? "수정" : "추가"}</Button></DialogFooter></form></DialogContent></Dialog>;
 }
 
-function CashflowTableRow({ row, onEdit, onDelete }: { row: PlannedCashflowRow; onEdit: () => void; onDelete: () => void }) {
+function CashflowTableRow({ row, onEdit, onDelete }: { row: PlannedCashflowRow; onEdit: () => void; onDelete: MouseEventHandler<HTMLButtonElement> }) {
   return <TableRow><TableCell>{row.date}</TableCell><TableCell><p className="max-w-52 truncate font-medium">{row.name}</p><p className="max-w-52 truncate text-xs text-muted-foreground">{row.detail}</p></TableCell><TableCell><Badge variant="outline">{row.sourceLabel}</Badge></TableCell><TableCell>{PAYMENT_METHOD_LABELS[row.paymentMethod]}</TableCell><TableCell className={`text-right tabular-nums ${row.committedImpact < 0 ? "text-destructive" : "text-emerald-600"}`}>{row.committedImpact > 0 ? "+" : ""}{formatCurrency(row.committedImpact)}</TableCell><TableCell className={`text-right font-medium tabular-nums ${row.runningCashBalance < 0 ? "text-destructive" : ""}`}>{formatCurrency(row.runningCashBalance)}</TableCell><TableCell>{row.source === "manual" && <div className="flex"><Button variant="ghost" size="icon-sm" aria-label={`${row.name} 수정`} onClick={onEdit}><Pencil /></Button><Button variant="ghost" size="icon-sm" aria-label={`${row.name} 삭제`} onClick={onDelete}><Trash2 /></Button></div>}</TableCell></TableRow>;
 }
 

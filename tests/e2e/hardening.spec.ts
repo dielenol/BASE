@@ -141,6 +141,71 @@ test("places a task by choosing a date and time without dragging", async ({ page
   }
 });
 
+test("keeps destructive confirmation recoverable and keyboard accessible", async ({ page }, testInfo) => {
+  const originalResponse = await page.request.get("/api/v1/ledger/available");
+  expect(originalResponse.ok()).toBe(true);
+  const original = await originalResponse.json() as { items: Record<string, unknown>[] };
+  const name = `E2E_DELETE_CONFIRM_${testInfo.project.name}_${Date.now()}`;
+  const item = {
+    id: `available-${crypto.randomUUID()}`,
+    date: "2026-07-24",
+    name,
+    amount: 12_345,
+    kind: "expense",
+    paymentMethod: "cash",
+    memo: "Q-010",
+  };
+  const setup = await page.request.put("/api/v1/ledger/available", {
+    data: [...original.items, item],
+  });
+  expect(setup.ok()).toBe(true);
+  let failNextSave = true;
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+
+  try {
+    await page.route("**/api/v1/ledger/available", async (route) => {
+      if (route.request().method() === "PUT" && failNextSave) {
+        failNextSave = false;
+        await route.abort("failed");
+        return;
+      }
+      await route.continue();
+    });
+    await page.goto("/ledger/cashflow");
+
+    const deleteButton = page.getByRole("button", { name: `${name} 삭제` });
+    await deleteButton.focus();
+    await deleteButton.press("Enter");
+    const confirmation = page.getByRole("alertdialog", {
+      name: `${name} 예정 항목을 삭제할까요?`,
+    });
+    await expect(confirmation).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(confirmation).toBeHidden();
+    await expect(deleteButton).toBeFocused();
+
+    await deleteButton.press("Enter");
+    const confirmButton = confirmation.getByRole("button", { name: "삭제" });
+    await confirmButton.focus();
+    await confirmButton.press("Enter");
+    await expect(page.getByText("네트워크 연결을 확인한 뒤 다시 시도해주세요.")).toBeVisible();
+    await expect(confirmation).toBeVisible();
+    await expect(confirmButton).toBeEnabled();
+
+    await confirmButton.focus();
+    await confirmButton.press("Enter");
+    await expect(page.getByText("예정 항목을 삭제했습니다.")).toBeVisible();
+    await expect(confirmation).toBeHidden();
+    await expect(deleteButton).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await page.request.put("/api/v1/ledger/available", { data: original.items });
+  }
+});
+
 async function insertLifeOsCalendar(userId: string, stamp: string) {
   const client = createTestClient();
   await client.connect();

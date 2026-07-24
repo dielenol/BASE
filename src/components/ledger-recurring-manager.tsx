@@ -7,6 +7,17 @@ import { toast } from "sonner";
 
 import { LedgerEntryDialog } from "@/components/ledger-entry-dialog";
 import { PageHeader } from "@/components/page-header";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -96,6 +107,7 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
 
 function LoanDialog({ today, entry, trigger }: { today: string; entry?: LedgerEntry; trigger?: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [loanKind, setLoanKind] = useState<LoanKind>(entry?.loan?.loanKind ?? "amortized");
   const [pending, startTransition] = useTransition();
   const router = useRouter();
@@ -150,7 +162,7 @@ function LoanDialog({ today, entry, trigger }: { today: string; entry?: LedgerEn
   }
 
   function remove() {
-    if (!entry || !window.confirm("대출 항목을 삭제할까요? 과거 발생 내역도 함께 사라집니다.")) return;
+    if (!entry) return;
     startTransition(async () => {
       try {
         await requestJson(
@@ -159,6 +171,7 @@ function LoanDialog({ today, entry, trigger }: { today: string; entry?: LedgerEn
           "대출을 삭제하지 못했습니다.",
         );
         toast.success("대출을 삭제했습니다.");
+        setDeleteOpen(false);
         setOpen(false);
         router.refresh();
       } catch (error) {
@@ -167,7 +180,135 @@ function LoanDialog({ today, entry, trigger }: { today: string; entry?: LedgerEn
     });
   }
 
-  return <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) setLoanKind(entry?.loan?.loanKind ?? "amortized"); }}><DialogTrigger asChild>{trigger ?? <Button variant="outline"><Landmark />대출 등록</Button>}</DialogTrigger><DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl"><form onSubmit={submit} className="space-y-4"><DialogHeader><DialogTitle>{entry ? "대출 수정" : "대출 등록"}</DialogTitle><DialogDescription>분할상환은 회차 기준, 한도대출은 직접 입력한 상환 원금 기준으로 진행률을 계산합니다.</DialogDescription></DialogHeader><div className="grid gap-3 sm:grid-cols-2"><Field label="대출 종류" id="loan-kind"><Select value={loanKind} onValueChange={(value) => setLoanKind(value as LoanKind)}><SelectTrigger id="loan-kind" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="amortized">분할상환</SelectItem><SelectItem value="credit-line">한도대출</SelectItem></SelectContent></Select></Field><Field label="대출명" id="loan-title"><Input id="loan-title" name="title" required defaultValue={entry?.title} /></Field></div><div className="grid gap-3 sm:grid-cols-2"><Field label="원금/사용액" id="loan-principal"><Input id="loan-principal" name="principalAmount" type="number" min="1" required defaultValue={entry?.loan?.principalAmount} /></Field><Field label="연 이율(%)" id="loan-rate"><Input id="loan-rate" name="annualInterestRate" type="number" min="0" step="0.001" required defaultValue={entry?.loan?.annualInterestRate} /></Field></div><div className="grid gap-3 sm:grid-cols-3"><Field label="월 납입/이자" id="loan-monthly"><Input id="loan-monthly" name="monthlyPaymentAmount" type="number" min="0" required defaultValue={entry?.loan?.monthlyPaymentAmount} /></Field><Field label="총 상환개월" id="loan-months"><Input id="loan-months" name="totalPaymentMonths" type="number" min="1" required={loanKind === "amortized"} disabled={loanKind === "credit-line"} defaultValue={entry?.loan?.totalPaymentMonths} /></Field><Field label="매월 납입일" id="loan-day"><Input id="loan-day" name="paymentDay" type="number" min="1" max="31" required defaultValue={entry?.loan?.paymentDay ?? 15} /></Field></div>{loanKind === "credit-line" && <Field label="상환한 원금" id="loan-paid"><Input id="loan-paid" name="paidPrincipalAmount" type="number" min="0" defaultValue={entry?.loan?.paidPrincipalAmount ?? 0} /></Field>}<div className="grid gap-3 sm:grid-cols-2"><Field label="첫 납입일" id="loan-date"><DatePicker id="loan-date" name="date" required defaultValue={entry?.date ?? today} /></Field><Field label="종료일" id="loan-end"><DatePicker id="loan-end" name="endDate" defaultValue={entry?.endDate} /></Field></div><div className="grid gap-3 sm:grid-cols-2"><Field label="납입 계좌" id="loan-account"><Input id="loan-account" name="account" required defaultValue={entry?.account} /></Field><Field label="결제수단" id="loan-payment"><Select name="paymentMethod" defaultValue={entry?.paymentMethod ?? "bank-account"}><SelectTrigger id="loan-payment" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(PAYMENT_METHOD_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></Field></div><Field label="메모" id="loan-memo"><Textarea id="loan-memo" name="memo" defaultValue={entry?.memo ?? undefined} /></Field><DialogFooter className="sm:justify-between">{entry ? <Button type="button" variant="destructive" onClick={remove}><Trash2 />삭제</Button> : <span />}<Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : entry ? <Pencil /> : <Plus />}{entry ? "수정" : "등록"}</Button></DialogFooter></form></DialogContent></Dialog>;
+  return (
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (next) setLoanKind(entry?.loan?.loanKind ?? "amortized");
+          else setDeleteOpen(false);
+        }}
+      >
+        <DialogTrigger asChild>
+          {trigger ?? <Button variant="outline"><Landmark />대출 등록</Button>}
+        </DialogTrigger>
+        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+          <form onSubmit={submit} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle>{entry ? "대출 수정" : "대출 등록"}</DialogTitle>
+              <DialogDescription>분할상환은 회차 기준, 한도대출은 직접 입력한 상환 원금 기준으로 진행률을 계산합니다.</DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="대출 종류" id="loan-kind">
+                <Select value={loanKind} onValueChange={(value) => setLoanKind(value as LoanKind)}>
+                  <SelectTrigger id="loan-kind" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="amortized">분할상환</SelectItem>
+                    <SelectItem value="credit-line">한도대출</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="대출명" id="loan-title">
+                <Input id="loan-title" name="title" required defaultValue={entry?.title} />
+              </Field>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="원금/사용액" id="loan-principal">
+                <Input id="loan-principal" name="principalAmount" type="number" min="1" required defaultValue={entry?.loan?.principalAmount} />
+              </Field>
+              <Field label="연 이율(%)" id="loan-rate">
+                <Input id="loan-rate" name="annualInterestRate" type="number" min="0" step="0.001" required defaultValue={entry?.loan?.annualInterestRate} />
+              </Field>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="월 납입/이자" id="loan-monthly">
+                <Input id="loan-monthly" name="monthlyPaymentAmount" type="number" min="0" required defaultValue={entry?.loan?.monthlyPaymentAmount} />
+              </Field>
+              <Field label="총 상환개월" id="loan-months">
+                <Input id="loan-months" name="totalPaymentMonths" type="number" min="1" required={loanKind === "amortized"} disabled={loanKind === "credit-line"} defaultValue={entry?.loan?.totalPaymentMonths} />
+              </Field>
+              <Field label="매월 납입일" id="loan-day">
+                <Input id="loan-day" name="paymentDay" type="number" min="1" max="31" required defaultValue={entry?.loan?.paymentDay ?? 15} />
+              </Field>
+            </div>
+            {loanKind === "credit-line" && (
+              <Field label="상환한 원금" id="loan-paid">
+                <Input id="loan-paid" name="paidPrincipalAmount" type="number" min="0" defaultValue={entry?.loan?.paidPrincipalAmount ?? 0} />
+              </Field>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="첫 납입일" id="loan-date">
+                <DatePicker id="loan-date" name="date" required defaultValue={entry?.date ?? today} />
+              </Field>
+              <Field label="종료일" id="loan-end">
+                <DatePicker id="loan-end" name="endDate" defaultValue={entry?.endDate} />
+              </Field>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="납입 계좌" id="loan-account">
+                <Input id="loan-account" name="account" required defaultValue={entry?.account} />
+              </Field>
+              <Field label="결제수단" id="loan-payment">
+                <Select name="paymentMethod" defaultValue={entry?.paymentMethod ?? "bank-account"}>
+                  <SelectTrigger id="loan-payment" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(PAYMENT_METHOD_LABELS).map(([value, label]) => (
+                      <SelectItem key={value} value={value}>{label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+            <Field label="메모" id="loan-memo">
+              <Textarea id="loan-memo" name="memo" defaultValue={entry?.memo ?? undefined} />
+            </Field>
+            <DialogFooter className="sm:justify-between">
+              {entry ? (
+                <AlertDialog
+                  open={deleteOpen}
+                  onOpenChange={(next) => {
+                    if (!pending) setDeleteOpen(next);
+                  }}
+                >
+                  <AlertDialogTrigger asChild>
+                    <Button type="button" variant="destructive">
+                      <Trash2 />삭제
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>{entry.title} 대출 항목을 삭제할까요?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        이 대출과 연결된 과거·미래 발생 내역도 함께 삭제되며 되돌릴 수 없습니다.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel disabled={pending}>취소</AlertDialogCancel>
+                      <AlertDialogAction
+                        variant="destructive"
+                        disabled={pending}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          remove();
+                        }}
+                      >
+                        {pending ? <><Loader2 className="animate-spin" />삭제 중</> : "삭제"}
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              ) : <span />}
+              <Button type="submit" disabled={pending}>
+                {pending ? <Loader2 className="animate-spin" /> : entry ? <Pencil /> : <Plus />}
+                {entry ? "수정" : "등록"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
 }
 
 function LoanCalculator() {
