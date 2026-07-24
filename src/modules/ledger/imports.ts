@@ -1,6 +1,6 @@
 import "server-only";
 
-import { PublicHttpError } from "@/lib/http";
+import { PublicHttpError } from "@/lib/errors";
 import type { LedgerEntry } from "@/modules/ledger/domain";
 
 export type LedgerImportSource = "hyundai-card" | "kb-bank";

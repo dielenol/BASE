@@ -14,6 +14,48 @@ test("shows a Korean recovery page for an unknown route", async ({ page }) => {
   expect(pageErrors).toEqual([]);
 });
 
+test("renders every top-level route without browser errors or horizontal overflow", async ({ page }) => {
+  const routes = [
+    "/",
+    "/sign-in",
+    "/offline",
+    "/today",
+    "/inbox",
+    "/tasks?view=all",
+    "/upcoming",
+    "/projects",
+    "/calendar?view=week",
+    "/ledger",
+    "/ledger/recurring",
+    "/ledger/cashflow",
+    "/knowledge",
+    "/games",
+    "/tools",
+    "/review",
+    "/settings",
+  ];
+  const browserErrors: string[] = [];
+  let currentRoute = routes[0];
+  page.on("console", (message) => {
+    if (message.type() === "error") browserErrors.push(`${currentRoute}: ${message.text()}`);
+  });
+  page.on("pageerror", (error) => browserErrors.push(`${currentRoute}: ${error.message}`));
+
+  for (const route of routes) {
+    currentRoute = route;
+    const response = await page.goto(route);
+    expect(response?.status(), `${route} response status`).toBeLessThan(400);
+    await expect(page.locator("main")).toBeVisible();
+    await expect(page.getByRole("heading").first()).toBeVisible();
+    await expect.poll(
+      () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      { message: `${route} should not overflow horizontally` },
+    ).toBe(true);
+  }
+
+  expect(browserErrors).toEqual([]);
+});
+
 test("recovers a task mutation after the network request fails", async ({ page }, testInfo) => {
   const title = `E2E_REQUEST_RECOVERY_${testInfo.project.name}_${Date.now()}`;
   const creation = await page.request.post("/api/v1/tasks", {

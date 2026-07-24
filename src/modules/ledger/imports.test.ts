@@ -2,6 +2,7 @@ import * as XLSX from "xlsx";
 import { describe, expect, it } from "vitest";
 
 import { parseHyundaiCardStatement } from "@/modules/ledger/hyundai-card";
+import { readLedgerImportForm } from "@/modules/ledger/imports";
 import { parseKbBankStatement } from "@/modules/ledger/kb-bank";
 
 describe("ledger statement parsers", () => {
@@ -63,5 +64,54 @@ describe("ledger statement parsers", () => {
       amount: 4_000_000,
     });
     expect(parsed.statementName).toContain("123-456");
+  });
+});
+
+describe("ledger import upload validation", () => {
+  it("rejects a file type that does not belong to the selected source", async () => {
+    const formData = new FormData();
+    formData.set("source", "hyundai-card");
+    formData.set("file", new File(["not a statement"], "statement.pdf"));
+
+    await expect(readLedgerImportForm(new Request("http://life-os.local/api/v1/ledger/imports", {
+      method: "POST",
+      body: formData,
+    }))).rejects.toMatchObject({
+      status: 400,
+      code: "INVALID_LEDGER_FILE_TYPE",
+    });
+  });
+
+  it("reads a valid multipart upload into the same preview batch", async () => {
+    const html = `
+      <table>
+        <tr><td>2026년 7월 이용내역</td></tr>
+        <tr>
+          <th>승인일</th><th>승인시각</th><th>카드종류</th><th>가맹점명</th>
+          <th>승인금액</th><th>이용구분</th><th>할부개월</th><th>승인번호</th>
+          <th>취소일</th><th>승인구분</th>
+        </tr>
+        <tr>
+          <td>2026.07.24</td><td>18:10</td><td>M Edition</td><td>테스트 상점</td>
+          <td>25,000</td><td>일시불</td><td>0</td><td>002024</td><td>-</td><td>승인</td>
+        </tr>
+      </table>`;
+    const formData = new FormData();
+    formData.set("source", "hyundai-card");
+    formData.set("file", new File([html], "statement.xls", { type: "text/html" }));
+
+    const result = await readLedgerImportForm(new Request("http://life-os.local/api/v1/ledger/imports", {
+      method: "POST",
+      body: formData,
+    }));
+
+    expect(result.source).toBe("hyundai-card");
+    expect(result.file.name).toBe("statement.xls");
+    expect(result.batch.entries).toHaveLength(1);
+    expect(result.batch.entries[0]).toMatchObject({
+      title: "테스트 상점",
+      amount: 25_000,
+      source: "hyundai-card",
+    });
   });
 });
