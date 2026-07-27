@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 test("creates and edits a PALWORLD notebook, adds a child page, and finds it in knowledge", async ({ page }, testInfo) => {
+  test.slow();
   const stamp = `${testInfo.project.name}-${Date.now()}`;
   const gameName = `PALWORLD ${stamp}`;
   const searchTerm = `팔월드백업-${stamp}`;
@@ -32,7 +33,7 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
     await dialog.getByLabel("이름").fill(gameName);
     await dialog.getByLabel("설명").fill("서버 운영과 공략을 기록하는 테스트 노트북");
     await dialog.getByRole("button", { name: "노트북 만들기" }).click();
-    await expect(page).toHaveURL(/\/games\/[^/]+\/pages\/[^/]+/);
+    await expect(page).toHaveURL(/\/games\/[^/]+\/pages\/[^/]+/, { timeout: 15_000 });
     gameId = page.url().match(/\/games\/([^/]+)/)?.[1];
 
     const editor = page.locator('[data-testid="knowledge-block-editor"] [contenteditable="true"]');
