@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      DATABASE_URL: postgresql://life_os:life_os@127.0.0.1:5432/life_os
+      DATABASE_URL: postgresql://life_os:life_os@127.0.0.1:5432/life_os_e2e
       AUTH_SECRET: ci-only-not-a-production-secret-please-change
       AUTH_DEV_BYPASS: "true"
       AUTH_DEV_EMAIL: ci@life-os.local
@@ -27,13 +27,13 @@ jobs:
       postgres:
         image: postgres:17-alpine
         env:
-          POSTGRES_DB: life_os
+          POSTGRES_DB: life_os_e2e
           POSTGRES_USER: life_os
           POSTGRES_PASSWORD: life_os
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U life_os -d life_os"
+          --health-cmd "pg_isready -U life_os -d life_os_e2e"
           --health-interval 2s
           --health-timeout 3s
           --health-retries 20
