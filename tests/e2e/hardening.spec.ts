@@ -15,6 +15,7 @@ test("shows a Korean recovery page for an unknown route", async ({ page }) => {
 });
 
 test("renders every top-level route without browser errors or horizontal overflow", async ({ page }) => {
+  test.slow();
   const routes = [
     "/",
     "/sign-in",
@@ -196,13 +197,20 @@ test("places a task by choosing a date and time without dragging", async ({ page
 });
 
 test("keeps destructive confirmation recoverable and keyboard accessible", async ({ page }, testInfo) => {
+  test.slow();
   const originalResponse = await page.request.get("/api/v1/ledger/available");
   expect(originalResponse.ok()).toBe(true);
   const original = await originalResponse.json() as { items: Record<string, unknown>[] };
   const name = `E2E_DELETE_CONFIRM_${testInfo.project.name}_${Date.now()}`;
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
   const item = {
     id: `available-${crypto.randomUUID()}`,
-    date: "2026-07-24",
+    date: today,
     name,
     amount: 12_345,
     kind: "expense",

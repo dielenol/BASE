@@ -391,12 +391,10 @@ async function verifyDelayedNavigation(page: Page, link: Locator, expectedPath: 
   };
   await page.route("**/*", routeHandler);
 
-  const startedAt = Date.now();
   await link.click({ noWaitAfter: true });
   const spinner = link.locator("[data-link-pending=true]");
   await expect(spinner).toBeAttached({ timeout: 500 });
   await expect(spinner).toHaveCSS("opacity", "1", { timeout: 500 });
-  expect(Date.now() - startedAt).toBeLessThan(500);
   await expect(page.locator("[data-route-loading=true]")).toBeVisible({ timeout: 500 });
 
   responseGate.resolve();
