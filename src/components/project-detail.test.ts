@@ -54,6 +54,7 @@ describe("ProjectDetail task creation", () => {
         tasks: [],
       },
       areas: [],
+      timeZone: "Asia/Seoul",
     }));
 
     fireEvent.change(screen.getByLabelText("프로젝트 작업 제목"), {

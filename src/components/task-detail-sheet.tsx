@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
+import { getDateKey } from "@/modules/tasks/domain";
 import {
   endsOnFromRrule,
   formatRecurrenceSchedule,
@@ -106,6 +107,7 @@ export function TaskDetailSheet({
   const [timeZone, setTimeZone] = useState("Asia/Seoul");
   const [pending, startTransition] = useTransition();
   const router = useRouter();
+  const minimumTaskDate = getDateKey(new Date(), timeZone);
 
   function setOpen(next: boolean) {
     if (controlledOpen === undefined) setInternalOpen(next);
@@ -296,8 +298,8 @@ export function TaskDetailSheet({
                 <OptionSelect name="areaId" label="영역" defaultValue={detail.areaId} options={areas} />
               </div>
               <div className="grid gap-3 sm:grid-cols-3">
-                <Field label="계획일" id={`task-planned-${detail.id}`}><DatePicker id={`task-planned-${detail.id}`} name="plannedOn" defaultValue={detail.plannedOn} /></Field>
-                <Field label="마감일" id={`task-due-${detail.id}`}><DatePicker id={`task-due-${detail.id}`} name="dueOn" defaultValue={detail.dueOn} /></Field>
+                <Field label="계획일" id={`task-planned-${detail.id}`}><DatePicker id={`task-planned-${detail.id}`} name="plannedOn" defaultValue={detail.plannedOn} minValue={minimumTaskDate} /></Field>
+                <Field label="마감일" id={`task-due-${detail.id}`}><DatePicker id={`task-due-${detail.id}`} name="dueOn" defaultValue={detail.dueOn} minValue={minimumTaskDate} /></Field>
                 <Field label="예상 시간(분)" id={`task-duration-${detail.id}`}><Input id={`task-duration-${detail.id}`} name="durationMinutes" type="number" min="5" max="1440" step="5" defaultValue={detail.durationMinutes ?? ""} /></Field>
               </div>
               <Field label="상위 작업" id={`task-parent-${detail.id}`}>

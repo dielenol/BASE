@@ -131,6 +131,67 @@ describe("task and project persistence", () => {
     await expect(getTaskDetail(ownerId, task.id)).rejects.toMatchObject({ status: 404 });
   });
 
+  it("blocks newly assigned task dates before the configured minimum", async () => {
+    const minimumDate = "2026-07-27";
+    const overdue = await createTask(ownerId, {
+      title: "기존 연체 작업",
+      status: "inbox",
+      priority: 0,
+      tagIds: [],
+      plannedOn: "2026-07-20",
+      dueOn: "2026-07-21",
+    });
+
+    await expect(createTask(ownerId, {
+      title: "과거 계획일 작업",
+      status: "inbox",
+      priority: 0,
+      tagIds: [],
+      plannedOn: "2026-07-26",
+    }, { minimumDate })).rejects.toMatchObject({
+      code: "TASK_DATE_IN_PAST",
+      message: "계획일은 오늘 이전 날짜로 지정할 수 없습니다.",
+    });
+    await expect(createTask(ownerId, {
+      title: "과거 마감일 작업",
+      status: "inbox",
+      priority: 0,
+      tagIds: [],
+      dueOn: "2026-07-26",
+    }, { minimumDate })).rejects.toMatchObject({
+      code: "TASK_DATE_IN_PAST",
+      message: "마감일은 오늘 이전 날짜로 지정할 수 없습니다.",
+    });
+
+    await expect(updateTask(ownerId, overdue.id, {
+      title: "기존 연체 작업 수정",
+      plannedOn: "2026-07-20",
+      dueOn: "2026-07-21",
+    }, { minimumDate })).resolves.toMatchObject({
+      title: "기존 연체 작업 수정",
+      plannedOn: "2026-07-20",
+      dueOn: "2026-07-21",
+    });
+    await expect(updateTask(ownerId, overdue.id, {
+      plannedOn: "2026-07-22",
+    }, { minimumDate })).rejects.toMatchObject({
+      code: "TASK_DATE_IN_PAST",
+    });
+    await expect(updateTasksBulk(ownerId, [overdue.id], {
+      dueOn: "2026-07-22",
+    }, { minimumDate })).rejects.toMatchObject({
+      code: "TASK_DATE_IN_PAST",
+    });
+
+    await expect(updateTask(ownerId, overdue.id, {
+      plannedOn: minimumDate,
+      dueOn: minimumDate,
+    }, { minimumDate })).resolves.toMatchObject({
+      plannedOn: minimumDate,
+      dueOn: minimumDate,
+    });
+  });
+
   it("persists an owned task order and rejects cross-user reorder requests", async () => {
     const first = await createTask(ownerId, {
       title: "순서 테스트 1",

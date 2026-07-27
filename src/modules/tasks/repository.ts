@@ -37,6 +37,10 @@ type RepositoryTransaction = Parameters<
   Parameters<ReturnType<typeof getDb>["transaction"]>[0]
 >[0];
 
+type TaskWriteOptions = {
+  minimumDate?: string;
+};
+
 const taskSummaryColumns = {
   id: tasks.id,
   title: tasks.title,
@@ -286,7 +290,12 @@ export async function listTaskChildren(
   );
 }
 
-export async function createTask(userId: string, input: CreateTaskInput) {
+export async function createTask(
+  userId: string,
+  input: CreateTaskInput,
+  options: TaskWriteOptions = {},
+) {
+  assertTaskDatesNotInPast(input, options.minimumDate);
   return getDb().transaction(async (tx) => {
     if (input.areaId) {
       const [area] = await tx
@@ -358,7 +367,12 @@ export async function createTask(userId: string, input: CreateTaskInput) {
   });
 }
 
-export async function updateTask(userId: string, taskId: string, input: UpdateTaskInput) {
+export async function updateTask(
+  userId: string,
+  taskId: string,
+  input: UpdateTaskInput,
+  options: TaskWriteOptions = {},
+) {
   const result = await getDb().transaction(async (tx) => {
     const [existing] = await tx
       .select()
@@ -369,6 +383,7 @@ export async function updateTask(userId: string, taskId: string, input: UpdateTa
     if (!existing) throw new TaskNotFoundError();
 
     const { tagIds, restore, ...patch } = input;
+    assertTaskDatesNotInPast(patch, options.minimumDate, existing);
     if (patch.status && existing.status === "skipped") {
       throw new PublicHttpError(
         409,
@@ -653,18 +668,25 @@ export async function updateTasksBulk(
     plannedOn?: string | null;
     dueOn?: string | null;
   },
+  options: TaskWriteOptions = {},
 ) {
   const uniqueIds = [...new Set(taskIds)];
   if (patch.status === "done") {
     const updated = [];
     for (const taskId of uniqueIds) {
-      updated.push(await updateTask(userId, taskId, patch));
+      updated.push(await updateTask(userId, taskId, patch, options));
     }
     return updated.map((task) => task.id);
   }
   return getDb().transaction(async (tx) => {
     const ownedTasks = await tx
-      .select({ id: tasks.id, status: tasks.status, waitingFor: tasks.waitingFor })
+      .select({
+        id: tasks.id,
+        status: tasks.status,
+        waitingFor: tasks.waitingFor,
+        plannedOn: tasks.plannedOn,
+        dueOn: tasks.dueOn,
+      })
       .from(tasks)
       .where(
         and(
@@ -675,6 +697,9 @@ export async function updateTasksBulk(
       );
     if (ownedTasks.length !== uniqueIds.length) {
       throw new PublicHttpError(404, "TASK_NOT_FOUND", "하나 이상의 작업을 찾을 수 없습니다.");
+    }
+    for (const existing of ownedTasks) {
+      assertTaskDatesNotInPast(patch, options.minimumDate, existing);
     }
     if (patch.status) {
       const invalid = ownedTasks.find(
@@ -937,6 +962,42 @@ async function getUserTimeZone(userId: string) {
     .where(eq(users.id, userId))
     .limit(1);
   return user?.timeZone ?? "Asia/Seoul";
+}
+
+function assertTaskDatesNotInPast(
+  input: {
+    plannedOn?: string | null;
+    dueOn?: string | null;
+  },
+  minimumDate?: string,
+  existing?: {
+    plannedOn: string | null;
+    dueOn: string | null;
+  },
+) {
+  if (!minimumDate) return;
+
+  const fields = [
+    ["plannedOn", "계획일"],
+    ["dueOn", "마감일"],
+  ] as const;
+  for (const [field, label] of fields) {
+    const value = input[field];
+    if (
+      value === undefined ||
+      value === null ||
+      value >= minimumDate ||
+      existing?.[field] === value
+    ) {
+      continue;
+    }
+    throw new PublicHttpError(
+      400,
+      "TASK_DATE_IN_PAST",
+      `${label}은 오늘 이전 날짜로 지정할 수 없습니다.`,
+      { field, minimumDate },
+    );
+  }
 }
 
 function buildTaskChildren(

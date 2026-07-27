@@ -90,7 +90,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
           {taskRows.length > 0
             ? view === "completed"
               ? <TaskList tasks={taskRows} sortBy="completed" timeZone={user.timeZone} />
-              : <TaskList tasks={taskRows} projects={projectRows} selectable groupBy={group} sortBy={sort} />
+              : <TaskList tasks={taskRows} projects={projectRows} selectable groupBy={group} sortBy={sort} timeZone={user.timeZone} />
             : <EmptyState
                 icon={view === "completed" ? CheckCircle2 : ListTodo}
                 title={view === "completed" ? "완료 기록이 없습니다" : "표시할 작업이 없습니다"}

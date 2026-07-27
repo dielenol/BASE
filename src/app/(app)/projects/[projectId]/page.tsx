@@ -16,5 +16,5 @@ export default async function ProjectDetailPage({ params }: PageProps<"/projects
   ]).catch(() => null);
   if (!result) notFound();
   const [project, areas] = result;
-  return <ProjectDetail project={project} areas={areas} />;
+  return <ProjectDetail project={project} areas={areas} timeZone={user.timeZone} />;
 }

@@ -42,7 +42,7 @@ const STATUS_LABELS = {
   archived: "보관",
 } as const;
 
-export function ProjectDetail({ project, areas }: { project: ProjectDetailValue; areas: Area[] }) {
+export function ProjectDetail({ project, areas, timeZone }: { project: ProjectDetailValue; areas: Area[]; timeZone: string }) {
   const [status, setStatus] = useState(project.status);
   const [taskTitle, setTaskTitle] = useState("");
   const [pending, startTransition] = useTransition();
@@ -145,7 +145,7 @@ export function ProjectDetail({ project, areas }: { project: ProjectDetailValue;
           <CardContent className="px-5">
             <form aria-label="프로젝트 작업 추가" onSubmit={createTask} className="mb-3 flex gap-2"><Input aria-label="프로젝트 작업 제목" value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="다음 행동 추가" maxLength={240} /><Button type="submit" disabled={pending || !taskTitle.trim()}><Plus />추가</Button></form>
             <Progress value={progress * 100} className="mb-3" />
-            {project.tasks.length > 0 ? <TaskList tasks={project.tasks} projects={[project]} selectable groupBy="status" /> : <p className="py-12 text-center text-sm text-muted-foreground">프로젝트의 첫 다음 행동을 추가하세요.</p>}
+            {project.tasks.length > 0 ? <TaskList tasks={project.tasks} projects={[project]} selectable groupBy="status" timeZone={timeZone} /> : <p className="py-12 text-center text-sm text-muted-foreground">프로젝트의 첫 다음 행동을 추가하세요.</p>}
           </CardContent>
         </Card>
         <Card className="h-fit">

@@ -26,6 +26,7 @@ type DatePickerProps = {
   name?: string;
   value?: string | null;
   defaultValue?: string | null;
+  minValue?: string;
   onValueChange?: (value: string) => void;
   placeholder?: string;
   ariaLabel?: string;
@@ -41,6 +42,7 @@ export function DatePicker({
   name,
   value,
   defaultValue,
+  minValue,
   onValueChange,
   placeholder = "날짜 선택",
   ariaLabel,
@@ -53,6 +55,8 @@ export function DatePicker({
   const [internalValue, setInternalValue] = useState(initialValue);
   const currentValue = controlled ? normalizeDateValue(value) : internalValue;
   const selectedDate = parseDateValue(currentValue);
+  const minimumDate = parseDateValue(minValue);
+  const minimumDateKey = minimumDate ? format(minimumDate, "yyyy-MM-dd") : null;
   const today = useMemo(() => new Date(), []);
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(() => startOfMonth(selectedDate ?? today));
@@ -87,12 +91,14 @@ export function DatePicker({
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen);
     if (!nextOpen) return;
-    const nextFocus = selectedDate ?? today;
+    const candidate = selectedDate ?? today;
+    const nextFocus = isBeforeMinimum(candidate) ? minimumDate ?? today : candidate;
     setMonth(startOfMonth(nextFocus));
     setFocusedDate(nextFocus);
   }
 
   function selectDate(date: Date) {
+    if (isBeforeMinimum(date)) return;
     changeValue(format(date, "yyyy-MM-dd"));
     setFocusedDate(date);
     setOpen(false);
@@ -105,13 +111,18 @@ export function DatePicker({
   }
 
   function moveFocus(date: Date) {
-    setFocusedDate(date);
-    if (!isSameMonth(date, month)) setMonth(startOfMonth(date));
+    const nextDate = isBeforeMinimum(date) ? minimumDate ?? date : date;
+    setFocusedDate(nextDate);
+    if (!isSameMonth(nextDate, month)) setMonth(startOfMonth(nextDate));
     requestAnimationFrame(() => {
       calendarRef.current
-        ?.querySelector<HTMLButtonElement>(`[data-calendar-date="${format(date, "yyyy-MM-dd")}"]`)
+        ?.querySelector<HTMLButtonElement>(`[data-calendar-date="${format(nextDate, "yyyy-MM-dd")}"]`)
         ?.focus();
     });
+  }
+
+  function isBeforeMinimum(date: Date) {
+    return minimumDateKey !== null && format(date, "yyyy-MM-dd") < minimumDateKey;
   }
 
   function handleDayKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, date: Date) {
@@ -194,6 +205,7 @@ export function DatePicker({
               {week.map((date) => {
                 const selected = selectedDate ? isSameDay(date, selectedDate) : false;
                 const outsideMonth = !isSameMonth(date, month);
+                const beforeMinimum = isBeforeMinimum(date);
                 return (
                   <div key={date.toISOString()} role="gridcell" aria-selected={selected}>
                     <Button
@@ -205,12 +217,14 @@ export function DatePicker({
                       aria-label={`${format(date, "yyyy년 M월 d일", { locale: ko })} 선택`}
                       aria-current={isToday(date) ? "date" : undefined}
                       tabIndex={isSameDay(date, focusedDate) ? 0 : -1}
+                      disabled={beforeMinimum}
                       onClick={() => selectDate(date)}
                       onFocus={() => setFocusedDate(date)}
                       onKeyDown={(event) => handleDayKeyDown(event, date)}
                       className={cn(
                         "mx-auto size-9 rounded-xl text-sm font-normal tabular-nums",
                         outsideMonth && "text-muted-foreground/40",
+                        beforeMinimum && "text-muted-foreground/30 line-through",
                         isToday(date) && !selected && "border border-primary/40 text-primary",
                         selected && "bg-primary font-semibold text-primary-foreground shadow-sm hover:bg-primary hover:text-primary-foreground",
                       )}
@@ -230,7 +244,7 @@ export function DatePicker({
               날짜 지우기
             </Button>
           ) : <span />}
-          <Button type="button" variant="secondary" size="sm" onClick={() => selectDate(today)}>
+          <Button type="button" variant="secondary" size="sm" onClick={() => selectDate(today)} disabled={isBeforeMinimum(today)}>
             오늘
           </Button>
         </div>

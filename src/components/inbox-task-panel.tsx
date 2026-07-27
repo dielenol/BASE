@@ -15,9 +15,10 @@ import type { ProjectSummary, TaskSummary } from "@/modules/tasks/types";
 type InboxTaskPanelProps = {
   tasks: TaskSummary[];
   projects: ProjectSummary[];
+  timeZone: string;
 };
 
-export function InboxTaskPanel({ tasks, projects }: InboxTaskPanelProps) {
+export function InboxTaskPanel({ tasks, projects, timeZone }: InboxTaskPanelProps) {
   const { pendingTasks, acknowledgeTasks } = useInboxSync();
   const serverTaskIds = useMemo(() => tasks.map((task) => task.id), [tasks]);
   const serverTaskIdSet = useMemo(() => new Set(serverTaskIds), [serverTaskIds]);
@@ -40,7 +41,7 @@ export function InboxTaskPanel({ tasks, projects }: InboxTaskPanelProps) {
           </div>
         )}
         {tasks.length > 0 ? (
-          <TaskList tasks={tasks} projects={projects} selectable />
+          <TaskList tasks={tasks} projects={projects} selectable timeZone={timeZone} />
         ) : visiblePendingTasks.length === 0 ? (
           <div className="pt-4">
             <EmptyState

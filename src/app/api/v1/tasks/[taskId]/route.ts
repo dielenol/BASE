@@ -1,5 +1,6 @@
 import { jsonError, assertSameOrigin } from "@/lib/http";
 import { requireUser } from "@/modules/auth/session";
+import { getDateKey } from "@/modules/tasks/domain";
 import {
   getTaskDetail,
   hardDeleteTask,
@@ -33,7 +34,11 @@ export async function PATCH(
     const user = await requireUser();
     const { taskId } = await context.params;
     const input = updateTaskSchema.parse(await request.json());
-    return Response.json({ task: await updateTask(user.id, taskId, input) });
+    return Response.json({
+      task: await updateTask(user.id, taskId, input, {
+        minimumDate: getDateKey(new Date(), user.timeZone),
+      }),
+    });
   } catch (error) {
     return jsonError(error);
   }

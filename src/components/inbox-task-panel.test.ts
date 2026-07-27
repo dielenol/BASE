@@ -34,7 +34,11 @@ describe("InboxTaskPanel inline capture", () => {
     captureTask.mockImplementation(() => new Promise((resolve) => {
       resolveCapture = resolve;
     }));
-    render(createElement(InboxTaskPanel, { projects: [], tasks: [] }));
+    render(createElement(InboxTaskPanel, {
+      projects: [],
+      tasks: [],
+      timeZone: "Asia/Seoul",
+    }));
 
     const form = screen.getByRole("form", { name: "인박스 바로 추가" });
     const input = screen.getByLabelText("인박스에 바로 추가할 작업 제목");
@@ -54,7 +58,11 @@ describe("InboxTaskPanel inline capture", () => {
 
   it("restores the submitted title when capture fails", async () => {
     captureTask.mockRejectedValue(new Error("저장 실패"));
-    render(createElement(InboxTaskPanel, { projects: [], tasks: [] }));
+    render(createElement(InboxTaskPanel, {
+      projects: [],
+      tasks: [],
+      timeZone: "Asia/Seoul",
+    }));
 
     const input = screen.getByLabelText("인박스에 바로 추가할 작업 제목");
     fireEvent.change(input, { target: { value: "복구할 작업" } });

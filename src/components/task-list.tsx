@@ -35,6 +35,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import { cn } from "@/lib/utils";
+import { getDateKey } from "@/modules/tasks/domain";
 import type { ProjectSummary, TaskStatus, TaskSummary } from "@/modules/tasks/types";
 
 export type TaskListItem = TaskSummary;
@@ -66,6 +67,7 @@ export function TaskList({
   const [bulkPlannedOn, setBulkPlannedOn] = useState("");
   const [pending, startTransition] = useTransition();
   const router = useRouter();
+  const minimumTaskDate = getDateKey(new Date(), timeZone);
   const groupedTasks = useMemo(
     () => groupTaskBranches(buildTaskBranches(tasks, sortBy), groupBy),
     [groupBy, sortBy, tasks],
@@ -137,7 +139,7 @@ export function TaskList({
                 <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="keep">프로젝트 유지</SelectItem><SelectItem value="none">프로젝트 없음</SelectItem>{projects.map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}</SelectContent>
               </Select>
-              <DatePicker ariaLabel="일괄 계획일" value={bulkPlannedOn} onValueChange={setBulkPlannedOn} />
+              <DatePicker ariaLabel="일괄 계획일" value={bulkPlannedOn} minValue={minimumTaskDate} onValueChange={setBulkPlannedOn} />
               <Button size="sm" onClick={applyBulk} disabled={pending}>{pending && <Loader2 className="animate-spin" />}일괄 적용</Button>
             </div>
           )}
