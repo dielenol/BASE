@@ -13,7 +13,7 @@ type ColumnDefinition = {
 };
 type ColumnCatalog = Map<string, ColumnDefinition[]>;
 
-const SOURCE_ENV_PATH = path.resolve(".env.production.local");
+const SOURCE_ENV_PATH = path.resolve(".env.production-source.local");
 const TARGET_ENV_PATH = path.resolve(".env.local");
 
 const allTables = [
@@ -95,7 +95,7 @@ const sourceEnv = readEnvFile(SOURCE_ENV_PATH);
 const targetEnv = readEnvFile(TARGET_ENV_PATH);
 const sourceUrl = requiredValue(
   sourceEnv.DATABASE_URL_UNPOOLED ?? sourceEnv.DATABASE_URL,
-  "DATABASE_URL_UNPOOLED or DATABASE_URL in .env.production.local",
+  "DATABASE_URL_UNPOOLED or DATABASE_URL in .env.production-source.local",
 );
 const targetUrl = requiredValue(targetEnv.DATABASE_URL, "DATABASE_URL in .env.local");
 const email = requiredValue(
@@ -129,7 +129,7 @@ try {
       JSON.stringify(
         {
           mode: "dry-run",
-          source: ".env.production.local",
+          source: ".env.production-source.local",
           target: ".env.local",
           email,
           productionRows: summarize(snapshot.rows),
@@ -159,7 +159,7 @@ try {
       JSON.stringify(
         {
           mode: "applied",
-          source: ".env.production.local",
+          source: ".env.production-source.local",
           target: ".env.local",
           email,
           rows: summarize(verification),
@@ -481,7 +481,7 @@ function assertEnvironmentSafety(
 ) {
   const productionLabels = [sourceEnv.VERCEL_ENV, sourceEnv.VERCEL_TARGET_ENV];
   if (!productionLabels.includes("production")) {
-    throw new Error(".env.production.local is not marked as a Vercel production environment.");
+    throw new Error(".env.production-source.local is not marked as a Vercel production environment.");
   }
   if ([targetEnv.VERCEL_ENV, targetEnv.VERCEL_TARGET_ENV].includes("production")) {
     throw new Error(".env.local is marked as production and cannot be used as a clone target.");

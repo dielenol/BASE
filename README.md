@@ -27,7 +27,7 @@ Google 자격증명 없이 UI를 확인할 때만 `.env.local`에서 `AUTH_DEV_B
 
 ## 운영 데이터로 로컬 DB 갱신
 
-`.env.production.local`의 운영 DB를 읽기 전용 원본으로 사용해 `.env.local`의 개발 DB를 갱신할 수 있습니다. 먼저 변경 예정 건수를 확인한 뒤 명시적으로 적용합니다.
+`.env.production-source.local`의 운영 DB를 읽기 전용 원본으로 사용해 `.env.local`의 개발 DB를 갱신할 수 있습니다. 먼저 변경 예정 건수를 확인한 뒤 명시적으로 적용합니다.
 
 ```bash
 pnpm db:clone:production
