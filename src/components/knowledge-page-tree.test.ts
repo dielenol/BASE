@@ -21,6 +21,7 @@ function page(
     parentId,
     title: id,
     icon: null,
+    iconAssetId: null,
     isHome,
     position,
     updatedAt: "2026-07-23T00:00:00.000Z",

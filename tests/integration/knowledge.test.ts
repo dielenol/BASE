@@ -113,8 +113,23 @@ describe("knowledge notebook persistence", () => {
   it("reorders, nests, soft-deletes, restores and rejects stale or foreign updates", async () => {
     const game = await createGame(ownerId, { name: `Tree ${randomUUID()}` });
     const home = await getGameHomeDocument(ownerId, game.id);
+    const [pageIcon] = await getDb()
+      .insert(blobAssets)
+      .values({
+        userId: ownerId,
+        pathname: `knowledge/${ownerId}/${randomUUID()}/page-icon.png`,
+        contentType: "image/png",
+        size: 4,
+        downloadUrl: "https://example.invalid/page-icon",
+      })
+      .returning();
     const first = await createDocument(ownerId, { gameId: game.id, parentId: home!.id, title: "첫 페이지" });
-    const second = await createDocument(ownerId, { gameId: game.id, parentId: home!.id, title: "둘째 페이지" });
+    const second = await createDocument(ownerId, {
+      gameId: game.id,
+      parentId: home!.id,
+      title: "둘째 페이지",
+      iconAssetId: pageIcon.id,
+    });
     const child = await createDocument(ownerId, { gameId: game.id, parentId: first.id, title: "하위 페이지" });
 
     const duplicate = await duplicateDocument(ownerId, second.id);
@@ -122,6 +137,7 @@ describe("knowledge notebook persistence", () => {
       gameId: game.id,
       parentId: home!.id,
       title: "둘째 페이지 복사본",
+      iconAssetId: pageIcon.id,
     });
 
     await reorderDocument(ownerId, { documentId: second.id, parentId: first.id, position: 0 });
@@ -161,13 +177,18 @@ describe("knowledge notebook persistence", () => {
     const homeDocument = await getKnowledgeDocument(ownerId, home!.id);
     await updateDocument(ownerId, home!.id, {
       title: `${gameBeforeRename.name} 수정`,
+      iconAssetId: pageIcon.id,
       coverPosition: 18,
       baseUpdatedAt: homeDocument!.updatedAt.toISOString(),
     });
     const [renamedGame] = await getDb().select().from(games).where(eq(games.id, game.id));
     expect(renamedGame.name).toBe(`${gameBeforeRename.name} 수정`);
+    expect(renamedGame.iconAssetId).toBe(pageIcon.id);
     expect(renamedGame.coverPosition).toBe(18);
-    expect((await getKnowledgeDocument(ownerId, home!.id))?.coverPosition).toBe(18);
+    expect(await getKnowledgeDocument(ownerId, home!.id)).toMatchObject({
+      iconAssetId: pageIcon.id,
+      coverPosition: 18,
+    });
   });
 
   it("rejects a parent from another game", async () => {
@@ -193,10 +214,29 @@ describe("knowledge notebook persistence", () => {
     await expect(
       createDocument(ownerId, { title: "권한 없는 커버", coverAssetId: asset.id }),
     ).rejects.toMatchObject({ code: "ASSET_NOT_FOUND" });
+    await expect(
+      createDocument(ownerId, { title: "권한 없는 아이콘", iconAssetId: asset.id }),
+    ).rejects.toMatchObject({ code: "ASSET_NOT_FOUND" });
+  });
+
+  it("rejects a non-image asset as a page icon", async () => {
+    const [asset] = await getDb()
+      .insert(blobAssets)
+      .values({
+        userId: ownerId,
+        pathname: `knowledge/${ownerId}/${randomUUID()}/notes.txt`,
+        contentType: "text/plain",
+        size: 4,
+        downloadUrl: "https://example.invalid/notes",
+      })
+      .returning();
+    await expect(
+      createDocument(ownerId, { title: "잘못된 아이콘 형식", iconAssetId: asset.id }),
+    ).rejects.toMatchObject({ code: "ICON_IMAGE_REQUIRED", status: 400 });
   });
 
   it("deletes only unreferenced assets owned by the current user", async () => {
-    const [unused, referenced, customEmojiAsset] = await getDb()
+    const [unused, referenced, iconReferenced, customEmojiAsset] = await getDb()
       .insert(blobAssets)
       .values([
         {
@@ -215,6 +255,13 @@ describe("knowledge notebook persistence", () => {
         },
         {
           userId: ownerId,
+          pathname: `knowledge/${ownerId}/${randomUUID()}/icon-referenced.png`,
+          contentType: "image/png",
+          size: 4,
+          downloadUrl: "https://example.invalid/icon-referenced",
+        },
+        {
+          userId: ownerId,
           pathname: `knowledge/${ownerId}/${randomUUID()}/custom-emoji.png`,
           contentType: "image/png",
           size: 4,
@@ -223,6 +270,7 @@ describe("knowledge notebook persistence", () => {
       ])
       .returning();
     await createDocument(ownerId, { title: "자산 참조", coverAssetId: referenced.id });
+    await createDocument(ownerId, { title: "아이콘 자산 참조", iconAssetId: iconReferenced.id });
     await getDb().insert(customEmojis).values({
       userId: ownerId,
       name: `emoji_${randomUUID().slice(0, 8)}`,
@@ -235,6 +283,7 @@ describe("knowledge notebook persistence", () => {
     });
     expect(candidates.map((candidate) => candidate.id)).toContain(unused.id);
     expect(candidates.map((candidate) => candidate.id)).not.toContain(referenced.id);
+    expect(candidates.map((candidate) => candidate.id)).not.toContain(iconReferenced.id);
     expect(candidates.map((candidate) => candidate.id)).not.toContain(customEmojiAsset.id);
 
     const deletedPaths: string[] = [];
@@ -244,6 +293,9 @@ describe("knowledge notebook persistence", () => {
     expect(deletedPaths).toEqual([unused.pathname]);
     await expect(
       deleteUnusedKnowledgeAsset(ownerId, referenced.id, async () => undefined),
+    ).rejects.toMatchObject({ code: "ASSET_IN_USE", status: 409 });
+    await expect(
+      deleteUnusedKnowledgeAsset(ownerId, iconReferenced.id, async () => undefined),
     ).rejects.toMatchObject({ code: "ASSET_IN_USE", status: 409 });
     await expect(
       deleteUnusedKnowledgeAsset(ownerId, customEmojiAsset.id, async () => undefined),

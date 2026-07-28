@@ -38,6 +38,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
+import { KnowledgeIcon } from "@/components/knowledge-icon";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -86,6 +87,7 @@ export type KnowledgeTreeDocument = {
   parentId: string | null;
   title: string;
   icon: string | null;
+  iconAssetId: string | null;
   isHome: boolean;
   position: number;
   updatedAt: string;
@@ -526,7 +528,12 @@ function SortablePage({
       </button>
       <span aria-hidden className="pointer-events-none flex min-w-0 flex-1 items-center gap-2 pe-1 text-sm">
         <span className="grid size-4 shrink-0 place-items-center text-sm">
-          {document.icon || <FileText className="size-3.5 text-muted-foreground" />}
+          <KnowledgeIcon
+            assetId={document.iconAssetId}
+            text={document.icon}
+            fallback={<FileText className="size-3.5 text-muted-foreground" />}
+            className="size-4 rounded-sm"
+          />
         </span>
         <span className="truncate">{document.title}</span>
       </span>

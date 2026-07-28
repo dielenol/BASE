@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { EmptyState } from "@/components/empty-state";
 import { KnowledgeHubToolbar } from "@/components/knowledge-hub-toolbar";
+import { KnowledgeIcon } from "@/components/knowledge-icon";
 import { KnowledgeRestoreButton } from "@/components/knowledge-restore-button";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -74,8 +75,25 @@ export default async function KnowledgePage({ searchParams }: PageProps<"/knowle
                 <div className="flex items-start justify-between gap-3">
                   <Link href={trash ? "/knowledge?trash=1" : knowledgeDocumentHref(document)} className="min-w-0 flex-1">
                     <div className="mb-2 flex items-center gap-2">
-                      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-lg">{document.icon || "📄"}</span>
-                      {document.game ? <Badge variant="outline">{document.game.icon || "🎮"} {document.game.name}</Badge> : <Badge variant="secondary">일반</Badge>}
+                      <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-lg">
+                        <KnowledgeIcon
+                          assetId={document.iconAssetId}
+                          text={document.icon}
+                          fallback="📄"
+                          className="size-full"
+                        />
+                      </span>
+                      {document.game ? (
+                        <Badge variant="outline">
+                          <KnowledgeIcon
+                            assetId={document.game.iconAssetId}
+                            text={document.game.icon}
+                            fallback="🎮"
+                            className="size-3.5 rounded-sm"
+                          />
+                          {document.game.name}
+                        </Badge>
+                      ) : <Badge variant="secondary">일반</Badge>}
                     </div>
                     <h3 className="truncate font-medium hover:underline">{document.title}</h3>
                     <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">{document.plainText || "아직 작성된 내용이 없습니다."}</p>

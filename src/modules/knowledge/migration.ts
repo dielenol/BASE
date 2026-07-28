@@ -80,6 +80,7 @@ export async function migrateKnowledgePages({
           title: game.name,
           slug: uniqueDocumentSlug(game.name),
           icon: game.icon,
+          iconAssetId: game.iconAssetId,
           coverAssetId: game.coverAssetId,
           isHome: true,
           status: "published",

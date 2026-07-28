@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
+import { KnowledgeIcon } from "@/components/knowledge-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -24,7 +25,12 @@ export function KnowledgeHubToolbar({
   initialScope,
   trash,
 }: {
-  games: Array<{ id: string; name: string; icon: string | null }>;
+  games: Array<{
+    id: string;
+    name: string;
+    icon: string | null;
+    iconAssetId: string | null;
+  }>;
   initialQuery?: string;
   initialGameId?: string;
   initialScope: "all" | "general" | "games";
@@ -83,7 +89,17 @@ export function KnowledgeHubToolbar({
           <SelectTrigger aria-label="게임 필터"><SelectValue placeholder="모든 게임" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">모든 게임</SelectItem>
-            {games.map((game) => <SelectItem key={game.id} value={game.id}>{game.icon || "🎮"} {game.name}</SelectItem>)}
+            {games.map((game) => (
+              <SelectItem key={game.id} value={game.id}>
+                <KnowledgeIcon
+                  assetId={game.iconAssetId}
+                  text={game.icon}
+                  fallback="🎮"
+                  className="size-4 rounded-sm"
+                />
+                {game.name}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
         <Select value={scope} onValueChange={(value) => setScope((value ?? "all") as typeof scope)} disabled={gameId !== "all"}>

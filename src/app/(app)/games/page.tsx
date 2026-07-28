@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { EmptyState } from "@/components/empty-state";
 import { KnowledgeGameManager } from "@/components/knowledge-game-manager";
+import { KnowledgeIcon } from "@/components/knowledge-icon";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -54,12 +55,26 @@ export default async function GamesPage() {
                       style={{ objectPosition: `center ${game.coverPosition}%` }}
                     />
                   ) : (
-                    <div className="grid size-full place-items-center text-5xl">{game.icon || "🎮"}</div>
+                    <div className="grid size-full place-items-center text-5xl">
+                      <KnowledgeIcon
+                        assetId={game.iconAssetId}
+                        text={game.icon}
+                        fallback="🎮"
+                        className="size-24 rounded-2xl"
+                      />
+                    </div>
                   )}
                 </div>
                 <CardHeader>
                   <div className="flex items-start justify-between gap-3">
-                    <div className="grid size-11 shrink-0 place-items-center rounded-xl border bg-background text-2xl shadow-sm">{game.icon || "🎮"}</div>
+                    <div className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-xl border bg-background text-2xl shadow-sm">
+                      <KnowledgeIcon
+                        assetId={game.iconAssetId}
+                        text={game.icon}
+                        fallback="🎮"
+                        className="size-full"
+                      />
+                    </div>
                     <Badge variant="outline"><BookOpenText /> {game.pageCount}페이지</Badge>
                   </div>
                   <CardTitle className="pt-2">{game.name}</CardTitle>

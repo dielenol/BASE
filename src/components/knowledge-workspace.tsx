@@ -2,6 +2,7 @@ import { ChevronRight, Gamepad2, Library } from "lucide-react";
 import Link from "next/link";
 
 import { KnowledgeEditorLoader } from "@/components/knowledge-editor-loader";
+import { KnowledgeIcon } from "@/components/knowledge-icon";
 import { KnowledgePageTree } from "@/components/knowledge-page-tree";
 import { KnowledgeQuickSwitcher } from "@/components/knowledge-quick-switcher";
 import type { KnowledgePageBodyV1 } from "@/modules/knowledge/domain";
@@ -13,6 +14,7 @@ type WorkspaceDocument = {
   parentId: string | null;
   title: string;
   icon: string | null;
+  iconAssetId: string | null;
   coverAssetId: string | null;
   coverPosition: number;
   isHome: boolean;
@@ -23,7 +25,15 @@ type WorkspaceDocument = {
 
 type TreeDocument = Pick<
   WorkspaceDocument,
-  "id" | "gameId" | "parentId" | "title" | "icon" | "isHome" | "position" | "updatedAt"
+  | "id"
+  | "gameId"
+  | "parentId"
+  | "title"
+  | "icon"
+  | "iconAssetId"
+  | "isHome"
+  | "position"
+  | "updatedAt"
 >;
 
 export function KnowledgeWorkspace({
@@ -34,9 +44,14 @@ export function KnowledgeWorkspace({
   customEmojis,
 }: {
   document: WorkspaceDocument;
-  game: { id: string; name: string; icon: string | null } | null;
+  game: { id: string; name: string; icon: string | null; iconAssetId: string | null } | null;
   tree: TreeDocument[];
-  breadcrumbs: Array<{ id: string; title: string; icon: string | null }>;
+  breadcrumbs: Array<{
+    id: string;
+    title: string;
+    icon: string | null;
+    iconAssetId: string | null;
+  }>;
   customEmojis: Array<{ id: string; name: string; assetId: string }>;
 }) {
   const label = game?.name ?? "일반 문서";
@@ -64,8 +79,13 @@ export function KnowledgeWorkspace({
             {game && (
               <>
                 <ChevronRight className="size-3 shrink-0" />
-                <Link href={`/games/${game.id}`} className="shrink-0 rounded-md px-1.5 py-1 hover:bg-muted hover:text-foreground">
-                  {game.icon ? `${game.icon} ` : ""}{game.name}
+                <Link href={`/games/${game.id}`} className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 hover:bg-muted hover:text-foreground">
+                  <KnowledgeIcon
+                    assetId={game.iconAssetId}
+                    text={game.icon}
+                    className="size-3.5 rounded-sm"
+                  />
+                  {game.name}
                 </Link>
               </>
             )}
@@ -74,9 +94,14 @@ export function KnowledgeWorkspace({
                 <ChevronRight className="size-3 shrink-0" />
                 <Link
                   href={knowledgeDocumentHref({ id: item.id, gameId: document.gameId })}
-                  className="max-w-48 shrink-0 truncate rounded-md px-1.5 py-1 last:text-foreground hover:bg-muted hover:text-foreground"
+                  className="flex max-w-48 shrink-0 items-center gap-1 truncate rounded-md px-1.5 py-1 last:text-foreground hover:bg-muted hover:text-foreground"
                 >
-                  {item.icon ? `${item.icon} ` : ""}{item.title}
+                  <KnowledgeIcon
+                    assetId={item.iconAssetId}
+                    text={item.icon}
+                    className="size-3.5 rounded-sm"
+                  />
+                  <span className="truncate">{item.title}</span>
                 </Link>
               </span>
             ))}
@@ -92,6 +117,7 @@ export function KnowledgeWorkspace({
               parentId: document.parentId,
               title: document.title,
               icon: document.icon,
+              iconAssetId: document.iconAssetId,
               coverAssetId: document.coverAssetId,
               coverPosition: document.coverPosition,
               isHome: document.isHome,

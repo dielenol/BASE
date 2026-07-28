@@ -14,6 +14,7 @@ export const customEmojiNameSchema = z
 export const gameSchema = z.object({
   name: z.string().trim().min(1).max(120),
   icon: z.string().trim().max(16).optional().nullable(),
+  iconAssetId: z.string().uuid().optional().nullable(),
   description: z.string().trim().max(2_000).optional().nullable(),
   coverAssetId: z.string().uuid().optional().nullable(),
   coverPosition: z.number().int().min(0).max(100).optional(),
@@ -38,6 +39,7 @@ export const createDocumentSchema = z.object({
   parentId: z.string().uuid().optional().nullable(),
   title: z.string().trim().min(1).max(200).default("제목 없음"),
   icon: z.string().trim().max(16).optional().nullable(),
+  iconAssetId: z.string().uuid().optional().nullable(),
   coverAssetId: z.string().uuid().optional().nullable(),
   coverPosition: z.number().int().min(0).max(100).optional(),
   body: z.unknown().optional(),
@@ -47,6 +49,7 @@ export const updateDocumentSchema = z
   .object({
     title: z.string().trim().min(1).max(200).optional(),
     icon: z.string().trim().max(16).optional().nullable(),
+    iconAssetId: z.string().uuid().optional().nullable(),
     coverAssetId: z.string().uuid().optional().nullable(),
     coverPosition: z.number().int().min(0).max(100).optional(),
     body: z.unknown().optional(),
@@ -57,6 +60,7 @@ export const updateDocumentSchema = z
     (value) =>
       value.title !== undefined ||
       value.icon !== undefined ||
+      value.iconAssetId !== undefined ||
       value.coverAssetId !== undefined ||
       value.coverPosition !== undefined ||
       value.body !== undefined ||

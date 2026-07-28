@@ -68,6 +68,7 @@ type SaveSnapshot = {
   revision: number;
   title: string;
   icon: string | null;
+  iconAssetId: string | null;
   coverAssetId: string | null;
   coverPosition: number;
   body: KnowledgePageBodyV1;
@@ -80,6 +81,7 @@ export type KnowledgeEditorProps = {
     parentId: string | null;
     title: string;
     icon: string | null;
+    iconAssetId: string | null;
     coverAssetId: string | null;
     coverPosition: number;
     isHome: boolean;
@@ -99,6 +101,7 @@ export function KnowledgeEditor({
   const { resolvedTheme } = useTheme();
   const [title, setTitle] = useState(document.title);
   const [icon, setIcon] = useState(document.icon);
+  const [iconAssetId, setIconAssetId] = useState(document.iconAssetId);
   const [coverAssetId, setCoverAssetId] = useState(document.coverAssetId);
   const [coverPosition, setCoverPosition] = useState(document.coverPosition);
   const [repositioningCover, setRepositioningCover] = useState(false);
@@ -107,6 +110,7 @@ export function KnowledgeEditor({
   const [draft, setDraft] = useState<KnowledgeDraft>();
   const [deleting, setDeleting] = useState(false);
   const [copyingConflict, setCopyingConflict] = useState(false);
+  const [uploadingIcon, setUploadingIcon] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
@@ -116,12 +120,14 @@ export function KnowledgeEditor({
   const latestMetadataRef = useRef({
     title: document.title,
     icon: document.icon,
+    iconAssetId: document.iconAssetId,
     coverAssetId: document.coverAssetId,
     coverPosition: document.coverPosition,
   });
   const persistedMetadataRef = useRef({
     title: document.title,
     icon: document.icon,
+    iconAssetId: document.iconAssetId,
     coverAssetId: document.coverAssetId,
     coverPosition: document.coverPosition,
   });
@@ -135,7 +141,9 @@ export function KnowledgeEditor({
   const coverPositionBeforeEditRef = useRef(document.coverPosition);
   const queueRef = useRef<LatestSaveQueue<SaveSnapshot> | null>(null);
   const pendingSnapshotRef = useRef<SaveSnapshot | null>(null);
-  const persistedAssetIdsRef = useRef(documentAssetIds(document.body, document.coverAssetId));
+  const persistedAssetIdsRef = useRef(
+    documentAssetIds(document.body, document.iconAssetId, document.coverAssetId),
+  );
 
   const editor = useCreateBlockNote({
     schema: knowledgeEditorSchema,
@@ -166,6 +174,7 @@ export function KnowledgeEditor({
             body: JSON.stringify({
               title: snapshot.title,
               icon: snapshot.icon,
+              iconAssetId: snapshot.iconAssetId,
               coverAssetId: snapshot.coverAssetId,
               coverPosition: snapshot.coverPosition,
               body: snapshot.body,
@@ -189,11 +198,13 @@ export function KnowledgeEditor({
         const metadataChanged =
           snapshot.title !== persistedMetadataRef.current.title ||
           snapshot.icon !== persistedMetadataRef.current.icon ||
+          snapshot.iconAssetId !== persistedMetadataRef.current.iconAssetId ||
           snapshot.coverAssetId !== persistedMetadataRef.current.coverAssetId ||
           snapshot.coverPosition !== persistedMetadataRef.current.coverPosition;
         persistedMetadataRef.current = {
           title: snapshot.title,
           icon: snapshot.icon,
+          iconAssetId: snapshot.iconAssetId,
           coverAssetId: snapshot.coverAssetId,
           coverPosition: snapshot.coverPosition,
         };
@@ -395,6 +406,29 @@ export function KnowledgeEditor({
     }
   }
 
+  async function uploadIcon(file: File) {
+    const contentType = file.type.split(";")[0].trim().toLowerCase();
+    if (!["image/avif", "image/gif", "image/jpeg", "image/png", "image/webp"].includes(contentType)) {
+      toast.error("페이지 아이콘은 PNG, JPG, GIF, WebP, AVIF 이미지만 사용할 수 있습니다.");
+      return;
+    }
+    if (file.size === 0) {
+      toast.error("내용이 있는 페이지 아이콘 이미지를 선택해 주세요.");
+      return;
+    }
+    setUploadingIcon(true);
+    try {
+      const url = await uploadFile(file);
+      const assetId = url.split("/").at(-1) ?? null;
+      setIconAssetId(assetId);
+      scheduleSave({ ...latestMetadataRef.current, iconAssetId: assetId });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "페이지 아이콘을 업로드하지 못했습니다.");
+    } finally {
+      setUploadingIcon(false);
+    }
+  }
+
   function recoverDraft() {
     if (!draft) return;
     editor.replaceBlocks(
@@ -403,12 +437,14 @@ export function KnowledgeEditor({
     );
     setTitle(draft.title);
     setIcon(draft.icon);
+    setIconAssetId(draft.iconAssetId ?? null);
     setCoverAssetId(draft.coverAssetId);
     const recoveredCoverPosition = draft.coverPosition ?? document.coverPosition;
     updateCoverPosition(recoveredCoverPosition);
     latestMetadataRef.current = {
       title: draft.title,
       icon: draft.icon,
+      iconAssetId: draft.iconAssetId ?? null,
       coverAssetId: draft.coverAssetId,
       coverPosition: recoveredCoverPosition,
     };
@@ -512,6 +548,7 @@ export function KnowledgeEditor({
             parentId: document.isHome ? document.id : document.parentId,
             title: `${snapshot.title.slice(0, 200 - suffix.length)}${suffix}`,
             icon: snapshot.icon,
+            iconAssetId: snapshot.iconAssetId,
             coverAssetId: snapshot.coverAssetId,
             coverPosition: snapshot.coverPosition,
             body: snapshot.body,
@@ -648,9 +685,21 @@ export function KnowledgeEditor({
           <div className="flex items-center gap-2">
             <KnowledgeIconPicker
               value={icon ?? ""}
+              imageAssetId={iconAssetId}
+              uploadingImage={uploadingIcon}
+              onImageUpload={(file) => void uploadIcon(file)}
+              onImageRemove={() => {
+                setIconAssetId(null);
+                scheduleSave({ ...latestMetadataRef.current, iconAssetId: null });
+              }}
               onValueChange={(value) => {
                 setIcon(value);
-                scheduleSave({ ...latestMetadataRef.current, icon: value });
+                setIconAssetId(null);
+                scheduleSave({
+                  ...latestMetadataRef.current,
+                  icon: value,
+                  iconAssetId: null,
+                });
               }}
               label="페이지 아이콘 선택"
               placeholder="📄"
@@ -773,11 +822,16 @@ function saveStateLabel(state: "saved" | "dirty" | "saving" | "error" | "conflic
 }
 
 function snapshotAssetIds(snapshot: SaveSnapshot) {
-  return documentAssetIds(snapshot.body, snapshot.coverAssetId);
+  return documentAssetIds(snapshot.body, snapshot.iconAssetId, snapshot.coverAssetId);
 }
 
-function documentAssetIds(body: KnowledgePageBodyV1, coverAssetId: string | null) {
+function documentAssetIds(
+  body: KnowledgePageBodyV1,
+  iconAssetId: string | null,
+  coverAssetId: string | null,
+) {
   const ids = extractKnowledgeAssetIds(body);
+  if (iconAssetId) ids.add(iconAssetId);
   if (coverAssetId) ids.add(coverAssetId);
   return ids;
 }

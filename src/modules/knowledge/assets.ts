@@ -109,14 +109,18 @@ export function listKnowledgeAssetCleanupCandidates({
           select 1 from ${documents}
           where ${documents.userId} = ${blobAssets.userId}
             and (
-              ${documents.coverAssetId} = ${blobAssets.id}
+              ${documents.iconAssetId} = ${blobAssets.id}
+              or ${documents.coverAssetId} = ${blobAssets.id}
               or ${documents.body}::text like ('%' || ${blobAssets.id}::text || '%')
             )
         )`,
         sql<boolean>`not exists (
           select 1 from ${games}
           where ${games.userId} = ${blobAssets.userId}
-            and ${games.coverAssetId} = ${blobAssets.id}
+            and (
+              ${games.iconAssetId} = ${blobAssets.id}
+              or ${games.coverAssetId} = ${blobAssets.id}
+            )
         )`,
         sql<boolean>`not exists (
           select 1 from ${customEmojis}
@@ -130,11 +134,21 @@ export function listKnowledgeAssetCleanupCandidates({
 }
 
 export async function isKnowledgeAssetReferenced(userId: string, assetId: string) {
-  const [documentCover, gameCover, documentBody, customEmoji] = await Promise.all([
+  const [documentIcon, documentCover, gameIcon, gameCover, documentBody, customEmoji] = await Promise.all([
+    getDb()
+      .select({ id: documents.id })
+      .from(documents)
+      .where(and(eq(documents.userId, userId), eq(documents.iconAssetId, assetId)))
+      .limit(1),
     getDb()
       .select({ id: documents.id })
       .from(documents)
       .where(and(eq(documents.userId, userId), eq(documents.coverAssetId, assetId)))
+      .limit(1),
+    getDb()
+      .select({ id: games.id })
+      .from(games)
+      .where(and(eq(games.userId, userId), eq(games.iconAssetId, assetId)))
       .limit(1),
     getDb()
       .select({ id: games.id })
@@ -157,7 +171,14 @@ export async function isKnowledgeAssetReferenced(userId: string, assetId: string
       .where(and(eq(customEmojis.userId, userId), eq(customEmojis.assetId, assetId)))
       .limit(1),
   ]);
-  return Boolean(documentCover[0] || gameCover[0] || documentBody[0] || customEmoji[0]);
+  return Boolean(
+    documentIcon[0]
+      || documentCover[0]
+      || gameIcon[0]
+      || gameCover[0]
+      || documentBody[0]
+      || customEmoji[0],
+  );
 }
 
 function sanitizeFilename(value: string) {

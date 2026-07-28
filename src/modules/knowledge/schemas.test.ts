@@ -13,6 +13,14 @@ describe("knowledge document schemas", () => {
     expect(updateDocumentSchema.safeParse({ coverPosition: 101 }).success).toBe(false);
   });
 
+  it("accepts only UUID page icon assets", () => {
+    expect(updateDocumentSchema.safeParse({
+      iconAssetId: "11111111-1111-4111-8111-111111111111",
+    }).success).toBe(true);
+    expect(updateDocumentSchema.safeParse({ iconAssetId: null }).success).toBe(true);
+    expect(updateDocumentSchema.safeParse({ iconAssetId: "not-an-asset" }).success).toBe(false);
+  });
+
   it("normalizes safe custom emoji names and rejects shortcode punctuation", () => {
     expect(customEmojiNameSchema.parse(" Party_Parrot ")).toBe("party_parrot");
     expect(customEmojiNameSchema.parse("신남-2")).toBe("신남-2");

@@ -20,6 +20,7 @@ type CreateDocumentInput = {
   parentId?: string | null;
   title: string;
   icon?: string | null;
+  iconAssetId?: string | null;
   coverAssetId?: string | null;
   coverPosition?: number;
   body?: unknown;
@@ -28,6 +29,7 @@ type CreateDocumentInput = {
 type UpdateDocumentInput = {
   title?: string;
   icon?: string | null;
+  iconAssetId?: string | null;
   coverAssetId?: string | null;
   coverPosition?: number;
   body?: unknown;
@@ -67,6 +69,7 @@ export async function listKnowledge(
         parentId: documents.parentId,
         title: documents.title,
         icon: documents.icon,
+        iconAssetId: documents.iconAssetId,
         coverAssetId: documents.coverAssetId,
         coverPosition: documents.coverPosition,
         isHome: documents.isHome,
@@ -127,7 +130,7 @@ export async function listGamesWithStats(userId: string) {
       let gameDocuments = documentRows.filter((document) => document.gameId === game.id);
       let home = gameDocuments.find((document) => document.isHome);
       if (!home) {
-        home = await ensureGameHomeDocument(userId, game.id, game.name);
+        home = await ensureGameHomeDocument(userId, game);
         gameDocuments = [...gameDocuments, home];
       }
       const latest = gameDocuments.reduce<Date>(
@@ -150,6 +153,7 @@ export function listArchivedGames(userId: string) {
       id: games.id,
       name: games.name,
       icon: games.icon,
+      iconAssetId: games.iconAssetId,
       description: games.description,
       archivedAt: games.archivedAt,
     })
@@ -170,7 +174,7 @@ export async function getKnowledgeGame(userId: string, gameId: string) {
 export async function getGameHomeDocument(userId: string, gameId: string) {
   const game = await getKnowledgeGame(userId, gameId);
   if (!game) return undefined;
-  return ensureGameHomeDocument(userId, game.id, game.name);
+  return ensureGameHomeDocument(userId, game);
 }
 
 export async function getKnowledgeDocument(
@@ -213,6 +217,7 @@ export function listDocumentTree(userId: string, gameId: string | null, includeD
       parentId: documents.parentId,
       title: documents.title,
       icon: documents.icon,
+      iconAssetId: documents.iconAssetId,
       isHome: documents.isHome,
       position: documents.position,
       deletedAt: documents.deletedAt,
@@ -234,12 +239,16 @@ export async function createGame(
   input: {
     name: string;
     icon?: string | null;
+    iconAssetId?: string | null;
     description?: string | null;
     coverAssetId?: string | null;
     coverPosition?: number;
   },
 ) {
-  await assertOwnedAsset(userId, input.coverAssetId);
+  await Promise.all([
+    assertOwnedIconAsset(userId, input.iconAssetId),
+    assertOwnedAsset(userId, input.coverAssetId),
+  ]);
   const slug = await uniqueGameSlug(userId, input.name);
   return getDb().transaction(async (tx) => {
     const [game] = await tx
@@ -249,6 +258,7 @@ export async function createGame(
         name: input.name,
         slug,
         icon: input.icon ?? null,
+        iconAssetId: input.iconAssetId ?? null,
         description: input.description ?? null,
         coverAssetId: input.coverAssetId ?? null,
         coverPosition: input.coverPosition ?? 50,
@@ -262,6 +272,7 @@ export async function createGame(
         title: game.name,
         slug: documentSlug(game.name),
         icon: game.icon,
+        iconAssetId: game.iconAssetId,
         coverAssetId: game.coverAssetId,
         coverPosition: game.coverPosition,
         isHome: true,
@@ -281,19 +292,30 @@ export async function updateGame(
   input: {
     name?: string;
     icon?: string | null;
+    iconAssetId?: string | null;
     description?: string | null;
     coverAssetId?: string | null;
     coverPosition?: number;
     archived?: boolean;
   },
 ) {
-  await assertOwnedAsset(userId, input.coverAssetId);
+  const iconAssetId =
+    input.iconAssetId !== undefined
+      ? input.iconAssetId
+      : input.icon !== undefined
+        ? null
+        : undefined;
+  await Promise.all([
+    assertOwnedIconAsset(userId, iconAssetId),
+    assertOwnedAsset(userId, input.coverAssetId),
+  ]);
   return getDb().transaction(async (tx) => {
     const [game] = await tx
       .update(games)
       .set({
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.icon !== undefined ? { icon: input.icon } : {}),
+        ...(iconAssetId !== undefined ? { iconAssetId } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.coverAssetId !== undefined ? { coverAssetId: input.coverAssetId } : {}),
         ...(input.coverPosition !== undefined ? { coverPosition: input.coverPosition } : {}),
@@ -307,6 +329,7 @@ export async function updateGame(
     if (
       input.name !== undefined ||
       input.icon !== undefined ||
+      iconAssetId !== undefined ||
       input.coverAssetId !== undefined ||
       input.coverPosition !== undefined
     ) {
@@ -315,6 +338,7 @@ export async function updateGame(
         .set({
           ...(input.name !== undefined ? { title: input.name } : {}),
           ...(input.icon !== undefined ? { icon: input.icon } : {}),
+          ...(iconAssetId !== undefined ? { iconAssetId } : {}),
           ...(input.coverAssetId !== undefined ? { coverAssetId: input.coverAssetId } : {}),
           ...(input.coverPosition !== undefined ? { coverPosition: input.coverPosition } : {}),
           updatedAt: new Date(),
@@ -340,7 +364,10 @@ export function restoreGame(userId: string, gameId: string) {
 }
 
 export async function createDocument(userId: string, input: CreateDocumentInput) {
-  await assertOwnedAsset(userId, input.coverAssetId);
+  await Promise.all([
+    assertOwnedIconAsset(userId, input.iconAssetId),
+    assertOwnedAsset(userId, input.coverAssetId),
+  ]);
   const body = normalizeBodyOrThrow(input.body ?? EMPTY_KNOWLEDGE_BODY);
   const gameId = input.gameId ?? null;
   const parentId = input.parentId ?? null;
@@ -371,6 +398,7 @@ export async function createDocument(userId: string, input: CreateDocumentInput)
       slug: documentSlug(input.title),
       position: Number(nextPosition),
       icon: input.icon ?? null,
+      iconAssetId: input.iconAssetId ?? null,
       coverAssetId: input.coverAssetId ?? null,
       coverPosition: input.coverPosition ?? 50,
       body,
@@ -394,6 +422,7 @@ export async function duplicateDocument(userId: string, documentId: string) {
     parentId: current.parentId,
     title,
     icon: current.icon,
+    iconAssetId: current.iconAssetId,
     coverAssetId: current.coverAssetId,
     coverPosition: current.coverPosition,
     body: current.body,
@@ -409,7 +438,16 @@ export async function updateDocument(
   if (!current) throw new PublicHttpError(404, "DOCUMENT_NOT_FOUND", "문서를 찾을 수 없습니다.");
 
   if (input.restore) return restoreDocument(userId, documentId);
-  await assertOwnedAsset(userId, input.coverAssetId);
+  const iconAssetId =
+    input.iconAssetId !== undefined
+      ? input.iconAssetId
+      : input.icon !== undefined
+        ? null
+        : undefined;
+  await Promise.all([
+    assertOwnedIconAsset(userId, iconAssetId),
+    assertOwnedAsset(userId, input.coverAssetId),
+  ]);
   if (!input.baseUpdatedAt) {
     throw new PublicHttpError(400, "BASE_UPDATED_AT_REQUIRED", "저장 기준 시각이 필요합니다.");
   }
@@ -430,6 +468,7 @@ export async function updateDocument(
       .set({
         ...(input.title !== undefined ? { title: input.title } : {}),
         ...(input.icon !== undefined ? { icon: input.icon } : {}),
+        ...(iconAssetId !== undefined ? { iconAssetId } : {}),
         ...(input.coverAssetId !== undefined ? { coverAssetId: input.coverAssetId } : {}),
         ...(input.coverPosition !== undefined ? { coverPosition: input.coverPosition } : {}),
         ...(body !== undefined
@@ -455,6 +494,7 @@ export async function updateDocument(
         .set({
           ...(input.title !== undefined ? { name: input.title } : {}),
           ...(input.icon !== undefined ? { icon: input.icon } : {}),
+          ...(iconAssetId !== undefined ? { iconAssetId } : {}),
           ...(input.coverAssetId !== undefined ? { coverAssetId: input.coverAssetId } : {}),
           ...(input.coverPosition !== undefined ? { coverPosition: input.coverPosition } : {}),
           updatedAt: now,
@@ -577,7 +617,13 @@ export async function getKnowledgeCollection(
   return { collection, records };
 }
 
-async function ensureGameHomeDocument(userId: string, gameId: string, title: string) {
+async function ensureGameHomeDocument(
+  userId: string,
+  game: Pick<
+    typeof games.$inferSelect,
+    "id" | "name" | "icon" | "iconAssetId" | "coverAssetId" | "coverPosition"
+  >,
+) {
   const [existing] = await getDb()
     .select({
       id: documents.id,
@@ -589,7 +635,7 @@ async function ensureGameHomeDocument(userId: string, gameId: string, title: str
     .where(
       and(
         eq(documents.userId, userId),
-        eq(documents.gameId, gameId),
+        eq(documents.gameId, game.id),
         eq(documents.isHome, true),
       ),
     )
@@ -600,9 +646,13 @@ async function ensureGameHomeDocument(userId: string, gameId: string, title: str
     .insert(documents)
     .values({
       userId,
-      gameId,
-      title,
-      slug: documentSlug(title),
+      gameId: game.id,
+      title: game.name,
+      slug: documentSlug(game.name),
+      icon: game.icon,
+      iconAssetId: game.iconAssetId,
+      coverAssetId: game.coverAssetId,
+      coverPosition: game.coverPosition,
       isHome: true,
       status: "published",
       body: EMPTY_KNOWLEDGE_BODY,
@@ -621,7 +671,7 @@ async function ensureGameHomeDocument(userId: string, gameId: string, title: str
     .where(
       and(
         eq(documents.userId, userId),
-        eq(documents.gameId, gameId),
+        eq(documents.gameId, game.id),
         eq(documents.isHome, true),
       ),
     )
@@ -734,17 +784,39 @@ function getSubtreeDepth(scoped: Array<Pick<DocumentTreeRow, "id" | "parentId">>
 }
 
 function buildBreadcrumbs(
-  current: { id: string; parentId: string | null; title: string; icon: string | null },
-  scoped: Array<{ id: string; parentId: string | null; title: string; icon: string | null }>,
+  current: {
+    id: string;
+    parentId: string | null;
+    title: string;
+    icon: string | null;
+    iconAssetId: string | null;
+  },
+  scoped: Array<{
+    id: string;
+    parentId: string | null;
+    title: string;
+    icon: string | null;
+    iconAssetId: string | null;
+  }>,
 ) {
-  const items = [{ id: current.id, title: current.title, icon: current.icon }];
+  const items = [{
+    id: current.id,
+    title: current.title,
+    icon: current.icon,
+    iconAssetId: current.iconAssetId,
+  }];
   let parentId = current.parentId;
   const visited = new Set<string>();
   while (parentId && !visited.has(parentId)) {
     visited.add(parentId);
     const parent = scoped.find((document) => document.id === parentId);
     if (!parent) break;
-    items.unshift({ id: parent.id, title: parent.title, icon: parent.icon });
+    items.unshift({
+      id: parent.id,
+      title: parent.title,
+      icon: parent.icon,
+      iconAssetId: parent.iconAssetId,
+    });
     parentId = parent.parentId;
   }
   return items;
@@ -792,12 +864,41 @@ function normalizeBodyOrThrow(body: unknown): KnowledgePageBodyV1 {
 
 async function assertOwnedAsset(userId: string, assetId: string | null | undefined) {
   if (!assetId) return;
+  await getOwnedAsset(userId, assetId);
+}
+
+async function assertOwnedIconAsset(userId: string, assetId: string | null | undefined) {
+  if (!assetId) return;
+  const asset = await getOwnedAsset(userId, assetId);
+  const contentType = asset.contentType.split(";")[0].trim().toLowerCase();
+  if (!["image/avif", "image/gif", "image/jpeg", "image/png", "image/webp"].includes(contentType)) {
+    throw new PublicHttpError(
+      400,
+      "ICON_IMAGE_REQUIRED",
+      "페이지 아이콘은 PNG, JPG, GIF, WebP, AVIF 이미지만 사용할 수 있습니다.",
+    );
+  }
+  if (asset.size === 0) {
+    throw new PublicHttpError(
+      400,
+      "ICON_IMAGE_EMPTY",
+      "내용이 있는 페이지 아이콘 이미지를 선택해 주세요.",
+    );
+  }
+}
+
+async function getOwnedAsset(userId: string, assetId: string) {
   const [asset] = await getDb()
-    .select({ id: blobAssets.id })
+    .select({
+      id: blobAssets.id,
+      contentType: blobAssets.contentType,
+      size: blobAssets.size,
+    })
     .from(blobAssets)
     .where(and(eq(blobAssets.userId, userId), eq(blobAssets.id, assetId)))
     .limit(1);
   if (!asset) {
     throw new PublicHttpError(404, "ASSET_NOT_FOUND", "첨부파일을 찾을 수 없습니다.");
   }
+  return asset;
 }

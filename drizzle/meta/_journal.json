@@ -71,6 +71,13 @@
       "when": 1784876287657,
       "tag": "0009_sleepy_black_widow",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1784904824670,
+      "tag": "0010_parched_naoko",
+      "breakpoints": true
     }
   ]
 }

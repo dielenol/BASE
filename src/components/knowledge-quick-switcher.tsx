@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { KnowledgeIcon } from "@/components/knowledge-icon";
 import {
   Command,
   CommandDialog,
@@ -153,7 +154,14 @@ function PageCommandItem({
 }) {
   return (
     <CommandItem value={`${document.title} ${document.id}`} onSelect={onSelect}>
-      <span className="grid size-5 shrink-0 place-items-center">{document.icon || <FileText className="size-4" />}</span>
+      <span className="grid size-5 shrink-0 place-items-center">
+        <KnowledgeIcon
+          assetId={document.iconAssetId}
+          text={document.icon}
+          fallback={<FileText className="size-4" />}
+          className="size-5 rounded-sm"
+        />
+      </span>
       <span className="truncate" style={{ paddingLeft: `${document.depth * 8}px` }}>{document.title}</span>
       {document.id === activeDocumentId && <CommandShortcut>현재</CommandShortcut>}
     </CommandItem>
