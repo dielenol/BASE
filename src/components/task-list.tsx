@@ -34,6 +34,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
+import { showTaskCompletionToast } from "@/lib/task-completion-toast";
 import { cn } from "@/lib/utils";
 import { getDateKey } from "@/modules/tasks/domain";
 import type { ProjectSummary, TaskStatus, TaskSummary } from "@/modules/tasks/types";
@@ -47,7 +48,7 @@ type TaskListProps = {
   compact?: boolean;
   selectable?: boolean;
   projects?: ProjectSummary[];
-  groupBy?: "none" | "project" | "status" | "planned";
+  groupBy?: "none" | "project" | "status" | "planned" | "completed";
   sortBy?: "priority" | "planned" | "due" | "created" | "title" | "completed";
   timeZone?: string;
 };
@@ -68,9 +69,14 @@ export function TaskList({
   const [pending, startTransition] = useTransition();
   const router = useRouter();
   const minimumTaskDate = getDateKey(new Date(), timeZone);
+  const completedLast = groupBy === "none" && sortBy === "priority";
   const groupedTasks = useMemo(
-    () => groupTaskBranches(buildTaskBranches(tasks, sortBy), groupBy),
-    [groupBy, sortBy, tasks],
+    () => groupTaskBranches(
+      buildTaskBranches(tasks, sortBy, completedLast),
+      groupBy,
+      timeZone,
+    ),
+    [completedLast, groupBy, sortBy, tasks, timeZone],
   );
   const navigableTasks = groupedTasks
     .flatMap(([, rows]) => rows.map((row) => row.task))
@@ -146,7 +152,7 @@ export function TaskList({
         </div>
       )}
       {groupedTasks.map(([group, groupRows]) => (
-        <section key={group}>
+        <section key={group} data-task-group={group}>
           {groupBy !== "none" && <div className="sticky top-0 z-10 border-b bg-card/95 py-2 text-xs font-semibold backdrop-blur">{group} <span className="font-normal text-muted-foreground">{groupRows.length}</span></div>}
           <div className="divide-y">
             {groupRows.map(({ task, depth }) => (
@@ -228,6 +234,47 @@ function TaskRow({
     });
   }
 
+  function updateCompletion(
+    status: "active" | "done",
+    rollbackStatus: TaskStatus,
+  ) {
+    setOptimisticStatus(status);
+    startTransition(async () => {
+      try {
+        await requestJson(`/api/v1/tasks/${task.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ status }),
+        }, "작업을 변경하지 못했습니다.");
+        if (status === "done") {
+          showTaskCompletionToast(undoCompletion);
+        } else {
+          toast.success("작업을 진행 상태로 되돌렸습니다.");
+        }
+        router.refresh();
+      } catch (error) {
+        setOptimisticStatus(rollbackStatus);
+        toast.error(getClientRequestMessage(error, "작업을 변경하지 못했습니다."));
+      }
+    });
+  }
+
+  async function undoCompletion() {
+    setOptimisticStatus("active");
+    try {
+      await requestJson(`/api/v1/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ status: "active" }),
+      }, "완료를 취소하지 못했습니다.");
+      toast.success("작업을 진행 상태로 되돌렸습니다.");
+      router.refresh();
+    } catch (error) {
+      setOptimisticStatus("done");
+      toast.error(getClientRequestMessage(error, "완료를 취소하지 못했습니다."));
+    }
+  }
+
   function remove(permanent = false) {
     startTransition(async () => {
       try {
@@ -245,12 +292,11 @@ function TaskRow({
   }
 
   function toggleCompletion() {
-    const status = done ? "active" : "done";
-    setOptimisticStatus(status);
-    patch(
-      { status },
-      done ? "작업을 진행 상태로 되돌렸습니다." : "작업을 완료했습니다.",
-    );
+    if (done) {
+      updateCompletion("active", "done");
+    } else {
+      updateCompletion("done", optimisticStatus);
+    }
   }
 
   return (
@@ -330,8 +376,17 @@ function TaskRow({
   );
 }
 
-function sortTasks(tasks: TaskSummary[], sortBy: NonNullable<TaskListProps["sortBy"]>) {
+function sortTasks(
+  tasks: TaskSummary[],
+  sortBy: NonNullable<TaskListProps["sortBy"]>,
+  completedLast = false,
+) {
   return [...tasks].sort((left, right) => {
+    if (completedLast) {
+      const completionOrder =
+        Number(left.status === "done") - Number(right.status === "done");
+      if (completionOrder !== 0) return completionOrder;
+    }
     if (sortBy === "title") return left.title.localeCompare(right.title, "ko-KR");
     if (sortBy === "planned") return compareNullable(left.plannedOn, right.plannedOn);
     if (sortBy === "due") return compareNullable(left.dueOn, right.dueOn);
@@ -344,6 +399,7 @@ function sortTasks(tasks: TaskSummary[], sortBy: NonNullable<TaskListProps["sort
 function buildTaskBranches(
   tasks: TaskSummary[],
   sortBy: NonNullable<TaskListProps["sortBy"]>,
+  completedLast: boolean,
 ) {
   const visibleIds = new Set(tasks.map((task) => task.id));
   const children = new Map<string, TaskSummary[]>();
@@ -359,6 +415,7 @@ function buildTaskBranches(
       (task) => !task.parentTaskId || !visibleIds.has(task.parentTaskId),
     ),
     sortBy,
+    completedLast,
   );
   const flatten = (
     task: TaskSummary,
@@ -369,7 +426,11 @@ function buildTaskBranches(
     const nextVisited = new Set(visited).add(task.id);
     return [
       { task, depth },
-      ...sortTasks(children.get(task.id) ?? [], sortBy).flatMap((child) =>
+      ...sortTasks(
+        children.get(task.id) ?? [],
+        sortBy,
+        completedLast,
+      ).flatMap((child) =>
         flatten(child, depth + 1, nextVisited),
       ),
     ];
@@ -385,12 +446,24 @@ function buildTaskBranches(
 function groupTaskBranches(
   branches: TaskBranch[],
   groupBy: NonNullable<TaskListProps["groupBy"]>,
+  timeZone?: string,
 ) {
   if (groupBy === "none") {
     return [["all", branches.flatMap((branch) => branch.rows)]] as Array<
       [string, TaskTreeRow[]]
     >;
   }
+  const resolvedTimeZone = timeZone ?? "Asia/Seoul";
+  const now = new Date();
+  const today = getDateKey(now, resolvedTimeZone);
+  const yesterday = previousDateKey(today);
+  const completedDateFormatter = new Intl.DateTimeFormat("ko-KR", {
+    timeZone: resolvedTimeZone,
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    weekday: "short",
+  });
   const groups = new Map<string, TaskTreeRow[]>();
   for (const branch of branches) {
     const task = branch.root;
@@ -399,10 +472,39 @@ function groupTaskBranches(
         ? task.projectName ?? "프로젝트 없음"
         : groupBy === "status"
           ? statusLabel(task.status)
-          : task.plannedOn ?? "계획일 없음";
+          : groupBy === "planned"
+            ? task.plannedOn ?? "계획일 없음"
+            : completedGroupLabel(
+                task.completedAt,
+                resolvedTimeZone,
+                today,
+                yesterday,
+                completedDateFormatter,
+              );
     groups.set(key, [...(groups.get(key) ?? []), ...branch.rows]);
   }
   return [...groups.entries()];
+}
+
+function completedGroupLabel(
+  completedAt: Date | string | null,
+  timeZone: string,
+  today: string,
+  yesterday: string,
+  formatter: Intl.DateTimeFormat,
+) {
+  if (!completedAt) return "완료 시각 없음";
+  const completedDate = new Date(completedAt);
+  const completedDateKey = getDateKey(completedDate, timeZone);
+  if (completedDateKey === today) return "오늘";
+  if (completedDateKey === yesterday) return "어제";
+  return formatter.format(completedDate);
+}
+
+function previousDateKey(dateKey: string) {
+  const date = new Date(`${dateKey}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
 }
 
 function statusLabel(status: TaskStatus) {

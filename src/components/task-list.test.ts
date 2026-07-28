@@ -59,6 +59,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("TaskList row actions", () => {
@@ -83,7 +84,9 @@ describe("TaskList row actions", () => {
   });
 
   it("keeps bulk selection separate and completes a task from the right action", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    const fetchMock = vi.fn().mockImplementation(
+      async () => new Response("{}", { status: 200 }),
+    );
     vi.stubGlobal("fetch", fetchMock);
     render(createElement(TaskList, { tasks: [task], selectable: true }));
 
@@ -108,8 +111,36 @@ describe("TaskList row actions", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: `${task.title} 완료 취소` }))
         .toBeInTheDocument();
-      expect(toast.success).toHaveBeenCalledWith("작업을 완료했습니다.");
+      expect(toast.success).toHaveBeenCalledWith(
+        "작업을 완료했습니다.",
+        expect.objectContaining({
+          duration: 8_000,
+          action: expect.objectContaining({
+            label: "되돌리기",
+            onClick: expect.any(Function),
+          }),
+        }),
+      );
       expect(refresh).toHaveBeenCalledOnce();
+    });
+
+    const completionOptions = toast.success.mock.calls.at(-1)?.[1] as {
+      action: { onClick: () => void };
+    };
+    completionOptions.action.onClick();
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        `/api/v1/tasks/${task.id}`,
+        expect.objectContaining({
+          method: "PATCH",
+          body: JSON.stringify({ status: "active" }),
+        }),
+      );
+      expect(toast.success)
+        .toHaveBeenLastCalledWith("작업을 진행 상태로 되돌렸습니다.");
+      expect(refresh).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -135,10 +166,98 @@ describe("TaskList row actions", () => {
     }));
 
     await waitFor(() => {
-      expect(toast.success).toHaveBeenCalledWith("작업을 완료했습니다.");
+      expect(toast.success).toHaveBeenCalledWith(
+        "작업을 완료했습니다.",
+        expect.objectContaining({
+          action: expect.objectContaining({ label: "되돌리기" }),
+        }),
+      );
       expect(refresh).toHaveBeenCalledOnce();
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps completed tasks last by default while honoring an explicit sort", () => {
+    const completed = {
+      ...task,
+      id: "completed-task",
+      title: "가나다 완료 작업",
+      status: "done" as const,
+      priority: 3,
+      plannedOn: "2026-07-20",
+      completedAt: "2026-07-28T01:00:00.000Z",
+    };
+    const open = {
+      ...task,
+      id: "open-task",
+      title: "하하하 진행 작업",
+      priority: 0,
+      plannedOn: "2026-07-28",
+    };
+    const { rerender } = render(createElement(TaskList, {
+      tasks: [completed, open],
+    }));
+
+    expect(
+      screen.getAllByRole("button", { name: /상세 화면 열기/ })
+        .map((element) => element.getAttribute("aria-label")),
+    ).toEqual([
+      `${open.title} 상세 화면 열기`,
+      `${completed.title} 상세 화면 열기`,
+    ]);
+
+    rerender(createElement(TaskList, {
+      tasks: [completed, open],
+      sortBy: "title",
+    }));
+
+    expect(
+      screen.getAllByRole("button", { name: /상세 화면 열기/ })
+        .map((element) => element.getAttribute("aria-label")),
+    ).toEqual([
+      `${completed.title} 상세 화면 열기`,
+      `${open.title} 상세 화면 열기`,
+    ]);
+  });
+
+  it("groups completed history into today, yesterday, and dated sections", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-28T03:00:00.000Z"));
+    const completedTasks = [
+      {
+        ...task,
+        id: "completed-today",
+        title: "오늘 완료",
+        status: "done" as const,
+        completedAt: "2026-07-28T01:00:00.000Z",
+      },
+      {
+        ...task,
+        id: "completed-yesterday",
+        title: "어제 완료",
+        status: "done" as const,
+        completedAt: "2026-07-27T01:00:00.000Z",
+      },
+      {
+        ...task,
+        id: "completed-older",
+        title: "이전 완료",
+        status: "done" as const,
+        completedAt: "2026-07-25T01:00:00.000Z",
+      },
+    ];
+
+    render(createElement(TaskList, {
+      tasks: completedTasks,
+      groupBy: "completed",
+      sortBy: "completed",
+      timeZone: "Asia/Seoul",
+    }));
+
+    const groupLabels = [...document.querySelectorAll("[data-task-group]")]
+      .map((element) => element.getAttribute("data-task-group"));
+    expect(groupLabels.slice(0, 2)).toEqual(["오늘", "어제"]);
+    expect(groupLabels[2]).toContain("2026년 7월 25일");
   });
 
   it("sorts completed history by completion time and reopens an item", async () => {

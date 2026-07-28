@@ -80,6 +80,67 @@ afterEach(() => {
 });
 
 describe("TodayPlanner routines", () => {
+  it("offers an eight-second undo action after completing a task", async () => {
+    const fetchMock = vi.fn().mockImplementation(
+      async () => Response.json({ task: {} }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const manualTask: TodayTaskSummary = {
+      ...routine,
+      id: "manual-task",
+      title: "일반 작업",
+      seriesId: null,
+      seriesOccurrenceAt: null,
+      carryoverDays: 0,
+      children: [],
+    };
+
+    render(createElement(TodayPlanner, {
+      tasks: [manualTask],
+      completedTasks: [],
+      freeSlots: [],
+      busyMinutes: 0,
+      workMinutes: 720,
+      today: "2026-07-22",
+      tomorrow: "2026-07-23",
+      timeZone: "Asia/Seoul",
+    }));
+
+    fireEvent.click(screen.getByRole("checkbox", {
+      name: "일반 작업 완료 상태",
+    }));
+
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledWith(
+        "작업을 완료했습니다.",
+        expect.objectContaining({
+          duration: 8_000,
+          action: expect.objectContaining({
+            label: "되돌리기",
+            onClick: expect.any(Function),
+          }),
+        }),
+      );
+    });
+
+    const completionOptions = toast.success.mock.calls.at(-1)?.[1] as {
+      action: { onClick: () => void };
+    };
+    completionOptions.action.onClick();
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        "/api/v1/tasks/manual-task",
+        expect.objectContaining({
+          method: "PATCH",
+          body: JSON.stringify({ status: "active" }),
+        }),
+      );
+      expect(toast.success)
+        .toHaveBeenLastCalledWith("작업을 진행 상태로 되돌렸습니다.");
+    });
+  });
+
   it("shows carried state and completes an inline routine item", async () => {
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ task: {} }));
     vi.stubGlobal("fetch", fetchMock);

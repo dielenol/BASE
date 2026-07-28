@@ -14,6 +14,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
+import { showTaskCompletionToast } from "@/lib/task-completion-toast";
 import type { FreeTimeSlot } from "@/modules/calendar/layout";
 import type { TaskDetailChild, TaskSummary, TodayTaskSummary } from "@/modules/tasks/types";
 
@@ -92,7 +93,11 @@ export function TodayPlanner({
           headers: { "content-type": "application/json" },
           body: JSON.stringify(payload),
         }, "작업을 변경하지 못했습니다.");
-        toast.success(message);
+        if (payload.status === "done") {
+          showTaskCompletionToast(() => reopenTaskImmediately(task));
+        } else {
+          toast.success(message);
+        }
         if (payload.status === "done") rememberCompletion(task);
         if (
           (Object.hasOwn(payload, "plannedOn") && payload.plannedOn !== today) ||
@@ -112,22 +117,24 @@ export function TodayPlanner({
   }
 
   function reopenTask(task: TaskSummary) {
-    startTransition(async () => {
-      try {
-        await requestJson(`/api/v1/tasks/${task.id}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ status: "active" }),
-        }, "완료를 취소하지 못했습니다.");
-        setCompletedTasks((current) =>
-          current.filter((item) => item.id !== task.id),
-        );
-        toast.success("작업을 진행 상태로 되돌렸습니다.");
-        router.refresh();
-      } catch (error) {
-        toast.error(getClientRequestMessage(error, "완료를 취소하지 못했습니다."));
-      }
-    });
+    startTransition(() => reopenTaskImmediately(task));
+  }
+
+  async function reopenTaskImmediately(task: TaskSummary) {
+    try {
+      await requestJson(`/api/v1/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ status: "active" }),
+      }, "완료를 취소하지 못했습니다.");
+      setCompletedTasks((current) =>
+        current.filter((item) => item.id !== task.id),
+      );
+      toast.success("작업을 진행 상태로 되돌렸습니다.");
+      router.refresh();
+    } catch (error) {
+      toast.error(getClientRequestMessage(error, "완료를 취소하지 못했습니다."));
+    }
   }
 
   function patchRoutineItem(

@@ -87,9 +87,69 @@ test("recovers a task mutation after the network request fails", async ({ page }
     await completionButton.click();
     await expect(page.getByText("작업을 완료했습니다.")).toBeVisible();
     await expect(page.getByRole("button", { name: `${title} 완료 취소` })).toBeEnabled();
+
+    await page.getByRole("button", { name: "되돌리기" }).click();
+    await expect(page.getByText("작업을 진행 상태로 되돌렸습니다.")).toBeVisible();
+    await expect(page.getByRole("button", { name: `${title} 완료 처리` })).toBeEnabled();
     expect(pageErrors).toEqual([]);
   } finally {
     await page.request.delete(`/api/v1/tasks/${task.id}?permanent=true`).catch(() => undefined);
+  }
+});
+
+test("keeps completed tasks last in the default all view and groups their history", async ({ page }, testInfo) => {
+  const prefix = `E2E_COMPLETED_ORDER_${testInfo.project.name}_${Date.now()}`;
+  const completedTitle = `${prefix}_A_DONE`;
+  const openTitle = `${prefix}_Z_OPEN`;
+  const completedCreation = await page.request.post("/api/v1/tasks", {
+    data: { title: completedTitle, status: "active" },
+  });
+  const openCreation = await page.request.post("/api/v1/tasks", {
+    data: { title: openTitle, status: "active" },
+  });
+  expect(completedCreation.status()).toBe(201);
+  expect(openCreation.status()).toBe(201);
+  const { task: completedTask } = await completedCreation.json() as {
+    task: { id: string };
+  };
+  const { task: openTask } = await openCreation.json() as {
+    task: { id: string };
+  };
+
+  try {
+    const completion = await page.request.patch(`/api/v1/tasks/${completedTask.id}`, {
+      data: { status: "done" },
+    });
+    expect(completion.ok()).toBe(true);
+
+    await page.goto(`/tasks?view=all&q=${encodeURIComponent(prefix)}`);
+    await expect(page.getByRole("button", { name: /상세 화면 열기/ })).toHaveCount(2);
+    expect(
+      await page.getByRole("button", { name: /상세 화면 열기/ })
+        .evaluateAll((elements) => elements.map((element) => element.getAttribute("aria-label"))),
+    ).toEqual([
+      `${openTitle} 상세 화면 열기`,
+      `${completedTitle} 상세 화면 열기`,
+    ]);
+
+    await page.goto(`/tasks?view=all&sort=title&q=${encodeURIComponent(prefix)}`);
+    await expect(page.getByRole("button", { name: /상세 화면 열기/ })).toHaveCount(2);
+    expect(
+      await page.getByRole("button", { name: /상세 화면 열기/ })
+        .evaluateAll((elements) => elements.map((element) => element.getAttribute("aria-label"))),
+    ).toEqual([
+      `${completedTitle} 상세 화면 열기`,
+      `${openTitle} 상세 화면 열기`,
+    ]);
+
+    await page.goto(`/tasks?view=completed&q=${encodeURIComponent(completedTitle)}`);
+    await expect(page.locator('section[data-task-group="오늘"]'))
+      .toContainText(completedTitle);
+  } finally {
+    for (const taskId of [completedTask.id, openTask.id]) {
+      await page.request.delete(`/api/v1/tasks/${taskId}`).catch(() => undefined);
+      await page.request.delete(`/api/v1/tasks/${taskId}?permanent=true`).catch(() => undefined);
+    }
   }
 });
 

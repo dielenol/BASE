@@ -89,7 +89,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
         <CardContent className="px-5">
           {taskRows.length > 0
             ? view === "completed"
-              ? <TaskList tasks={taskRows} sortBy="completed" timeZone={user.timeZone} />
+              ? <TaskList tasks={taskRows} groupBy="completed" sortBy="completed" timeZone={user.timeZone} />
               : <TaskList tasks={taskRows} projects={projectRows} selectable groupBy={group} sortBy={sort} timeZone={user.timeZone} />
             : <EmptyState
                 icon={view === "completed" ? CheckCircle2 : ListTodo}
