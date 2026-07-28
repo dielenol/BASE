@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  taskBulkDeleteSchema,
   taskListQuerySchema,
   taskSeriesSchema,
   updateTaskSeriesSchema,
@@ -49,5 +50,13 @@ describe("task list query schema", () => {
       view: "completed",
       completedOn: "2026-07-23",
     });
+  });
+});
+
+describe("task bulk delete schema", () => {
+  it("accepts one or more task ids and rejects an empty selection", () => {
+    expect(taskBulkDeleteSchema.parse({ ids: [sourceTaskId] }))
+      .toEqual({ ids: [sourceTaskId] });
+    expect(taskBulkDeleteSchema.safeParse({ ids: [] }).success).toBe(false);
   });
 });

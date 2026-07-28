@@ -66,6 +66,7 @@ export function TaskList({
   const [bulkStatus, setBulkStatus] = useState<TaskStatus | "keep">("keep");
   const [bulkProjectId, setBulkProjectId] = useState("keep");
   const [bulkPlannedOn, setBulkPlannedOn] = useState("");
+  const [bulkAction, setBulkAction] = useState<"apply" | "trash" | null>(null);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
   const minimumTaskDate = getDateKey(new Date(), timeZone);
@@ -85,6 +86,14 @@ export function TaskList({
   const activeTaskIndex = navigableTasks.findIndex((task) => task.id === activeTaskId);
   const activeTask = activeTaskIndex >= 0 ? navigableTasks[activeTaskIndex] : undefined;
   const selectableIds = tasks.filter((task) => !task.deletedAt).map((task) => task.id);
+  const bulkBusy = pending || bulkAction !== null;
+
+  function resetBulkControls() {
+    setSelectedIds([]);
+    setBulkStatus("keep");
+    setBulkProjectId("keep");
+    setBulkPlannedOn("");
+  }
 
   function applyBulk() {
     const patch = {
@@ -98,6 +107,7 @@ export function TaskList({
       toast.error("선택한 작업과 변경할 항목을 확인해주세요.");
       return;
     }
+    setBulkAction("apply");
     startTransition(async () => {
       try {
         await requestJson("/api/v1/tasks/bulk", {
@@ -106,13 +116,37 @@ export function TaskList({
           body: JSON.stringify({ ids: selectedIds, patch }),
         }, "작업을 일괄 변경하지 못했습니다.");
         toast.success(`${selectedIds.length}개 작업을 정리했습니다.`);
-        setSelectedIds([]);
-        setBulkStatus("keep");
-        setBulkProjectId("keep");
-        setBulkPlannedOn("");
+        resetBulkControls();
         router.refresh();
       } catch (error) {
         toast.error(getClientRequestMessage(error, "작업을 일괄 변경하지 못했습니다."));
+      } finally {
+        setBulkAction(null);
+      }
+    });
+  }
+
+  function moveSelectedToTrash() {
+    if (selectedIds.length === 0) return;
+    const selectedCount = selectedIds.length;
+    setBulkAction("trash");
+    startTransition(async () => {
+      try {
+        await requestJson("/api/v1/tasks/bulk", {
+          method: "DELETE",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ids: selectedIds }),
+        }, "작업을 휴지통으로 이동하지 못했습니다.");
+        toast.success(`${selectedCount}개 작업을 휴지통으로 이동했습니다.`);
+        resetBulkControls();
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(
+          error,
+          "작업을 휴지통으로 이동하지 못했습니다.",
+        ));
+      } finally {
+        setBulkAction(null);
       }
     });
   }
@@ -146,7 +180,18 @@ export function TaskList({
                 <SelectContent><SelectItem value="keep">프로젝트 유지</SelectItem><SelectItem value="none">프로젝트 없음</SelectItem>{projects.map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}</SelectContent>
               </Select>
               <DatePicker ariaLabel="일괄 계획일" value={bulkPlannedOn} minValue={minimumTaskDate} onValueChange={setBulkPlannedOn} />
-              <Button size="sm" onClick={applyBulk} disabled={pending}>{pending && <Loader2 className="animate-spin" />}일괄 적용</Button>
+              <div className="flex gap-2">
+                <Button size="sm" onClick={applyBulk} disabled={bulkBusy} className="flex-1">{bulkAction === "apply" && <Loader2 className="animate-spin" />}일괄 적용</Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  aria-label={`선택한 ${selectedIds.length}개 작업을 휴지통으로 이동`}
+                  onClick={moveSelectedToTrash}
+                  disabled={bulkBusy}
+                >
+                  {bulkAction === "trash" ? <Loader2 className="animate-spin" /> : <Trash2 />}휴지통
+                </Button>
+              </div>
             </div>
           )}
         </div>

@@ -144,6 +144,37 @@ describe("TaskList row actions", () => {
     });
   });
 
+  it("moves selected tasks to the trash from the bulk toolbar", async () => {
+    const fetchMock = vi.fn().mockImplementation(
+      async () => Response.json({ deletedIds: [task.id], deletedCount: 1 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(TaskList, { tasks: [task], selectable: true }));
+
+    fireEvent.click(screen.getByRole("checkbox", {
+      name: `${task.title} 일괄 작업 선택`,
+    }));
+    fireEvent.click(screen.getByRole("button", {
+      name: "선택한 1개 작업을 휴지통으로 이동",
+    }));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/tasks/bulk",
+      expect.objectContaining({
+        method: "DELETE",
+        body: JSON.stringify({ ids: [task.id] }),
+      }),
+    );
+    await waitFor(() => {
+      expect(toast.success)
+        .toHaveBeenCalledWith("1개 작업을 휴지통으로 이동했습니다.");
+      expect(screen.queryByRole("button", {
+        name: "선택한 1개 작업을 휴지통으로 이동",
+      })).not.toBeInTheDocument();
+      expect(refresh).toHaveBeenCalledOnce();
+    });
+  });
+
   it("releases the pending state after a network failure and allows retry", async () => {
     const fetchMock = vi.fn()
       .mockRejectedValueOnce(new TypeError("Failed to fetch internal-host"))

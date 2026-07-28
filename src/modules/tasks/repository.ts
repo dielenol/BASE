@@ -648,6 +648,50 @@ export async function softDeleteTask(userId: string, taskId: string) {
   return deleted;
 }
 
+export async function softDeleteTasksBulk(userId: string, taskIds: string[]) {
+  const uniqueIds = [...new Set(taskIds)];
+  return getDb().transaction(async (tx) => {
+    const ownedTasks = await tx
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.userId, userId),
+          inArray(tasks.id, uniqueIds),
+          isNull(tasks.deletedAt),
+        ),
+      );
+    if (ownedTasks.length !== uniqueIds.length) {
+      throw new PublicHttpError(
+        404,
+        "TASK_NOT_FOUND",
+        "하나 이상의 작업을 찾을 수 없습니다.",
+      );
+    }
+
+    const now = new Date();
+    const deleted = await tx
+      .update(tasks)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(tasks.userId, userId),
+          inArray(tasks.id, uniqueIds),
+          isNull(tasks.deletedAt),
+        ),
+      )
+      .returning({ id: tasks.id });
+    if (deleted.length !== uniqueIds.length) {
+      throw new PublicHttpError(
+        404,
+        "TASK_NOT_FOUND",
+        "하나 이상의 작업을 찾을 수 없습니다.",
+      );
+    }
+    return deleted.map((task) => task.id);
+  });
+}
+
 export async function hardDeleteTask(userId: string, taskId: string) {
   const [deleted] = await getDb()
     .delete(tasks)

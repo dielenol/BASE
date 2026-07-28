@@ -153,6 +153,49 @@ test("keeps completed tasks last in the default all view and groups their histor
   }
 });
 
+test("moves selected tasks to the trash from the bulk toolbar", async ({ page }, testInfo) => {
+  const prefix = `E2E_BULK_TRASH_${testInfo.project.name}_${Date.now()}`;
+  const titles = [`${prefix}_A`, `${prefix}_B`];
+  const taskIds: string[] = [];
+
+  for (const title of titles) {
+    const response = await page.request.post("/api/v1/tasks", {
+      data: { title, status: "active" },
+    });
+    expect(response.status()).toBe(201);
+    const { task } = await response.json() as { task: { id: string } };
+    taskIds.push(task.id);
+  }
+
+  try {
+    await page.goto(`/tasks?view=all&sort=title&q=${encodeURIComponent(prefix)}`);
+    for (const title of titles) {
+      await page.getByRole("checkbox", {
+        name: `${title} 일괄 작업 선택`,
+      }).click();
+    }
+
+    await page.getByRole("button", {
+      name: "선택한 2개 작업을 휴지통으로 이동",
+    }).click();
+    await expect(page.getByText("2개 작업을 휴지통으로 이동했습니다."))
+      .toBeVisible();
+    for (const title of titles) {
+      await expect(page.getByText(title, { exact: true })).toHaveCount(0);
+    }
+
+    await page.goto(`/tasks?view=trash&q=${encodeURIComponent(prefix)}`);
+    for (const title of titles) {
+      await expect(page.getByText(title, { exact: true })).toBeVisible();
+    }
+  } finally {
+    for (const taskId of taskIds) {
+      await page.request.delete(`/api/v1/tasks/${taskId}`).catch(() => undefined);
+      await page.request.delete(`/api/v1/tasks/${taskId}?permanent=true`).catch(() => undefined);
+    }
+  }
+});
+
 test("prioritizes the calendar grid and keeps the mobile task tray collapsed", async ({ page }, testInfo) => {
   await page.goto("/calendar?view=week");
 

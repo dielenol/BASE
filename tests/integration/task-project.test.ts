@@ -15,6 +15,7 @@ import {
   reorderTasks,
   softDeleteProject,
   softDeleteTask,
+  softDeleteTasksBulk,
   updateProject,
   updateTask,
   updateTasksBulk,
@@ -129,6 +130,40 @@ describe("task and project persistence", () => {
     await softDeleteTask(ownerId, task.id);
     expect(await hardDeleteTask(ownerId, task.id)).toEqual({ id: task.id });
     await expect(getTaskDetail(ownerId, task.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("moves bulk selections to trash atomically", async () => {
+    const first = await createTask(ownerId, {
+      title: "일괄 삭제 1",
+      status: "active",
+      priority: 0,
+      tagIds: [],
+    });
+    const second = await createTask(ownerId, {
+      title: "일괄 삭제 2",
+      status: "active",
+      priority: 0,
+      tagIds: [],
+    });
+    const foreign = await createTask(strangerId, {
+      title: "다른 사용자 작업",
+      status: "active",
+      priority: 0,
+      tagIds: [],
+    });
+
+    await expect(
+      softDeleteTasksBulk(ownerId, [first.id, foreign.id]),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(getTaskDetail(ownerId, first.id))
+      .resolves.toMatchObject({ id: first.id, deletedAt: null });
+
+    expect(new Set(await softDeleteTasksBulk(ownerId, [first.id, second.id])))
+      .toEqual(new Set([first.id, second.id]));
+    await expect(getTaskDetail(ownerId, first.id))
+      .resolves.toMatchObject({ id: first.id, deletedAt: expect.any(Date) });
+    await expect(getTaskDetail(ownerId, second.id))
+      .resolves.toMatchObject({ id: second.id, deletedAt: expect.any(Date) });
   });
 
   it("blocks newly assigned task dates before the configured minimum", async () => {

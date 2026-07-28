@@ -78,6 +78,8 @@ export const taskBulkUpdateSchema = z.object({
     .refine((value) => Object.keys(value).length > 0, "변경할 값을 선택해주세요."),
 });
 
+export const taskBulkDeleteSchema = taskBulkUpdateSchema.pick({ ids: true });
+
 export const taskReorderSchema = z.object({
   ids: z.array(z.string().uuid()).min(1).max(200).refine(
     (ids) => new Set(ids).size === ids.length,
