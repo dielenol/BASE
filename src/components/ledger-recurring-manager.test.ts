@@ -103,7 +103,9 @@ describe("LedgerRecurringManager loan deletion", () => {
     fireEvent.click(confirmButton);
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith("네트워크 연결을 확인한 뒤 다시 시도해주세요.");
-      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      const retryDialog = screen.getByRole("alertdialog");
+      expect(retryDialog).toBeInTheDocument();
+      expect(within(retryDialog).getByRole("button", { name: "삭제" })).toBeEnabled();
     });
 
     confirmButton = within(screen.getByRole("alertdialog"))
