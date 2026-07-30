@@ -68,7 +68,37 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("LedgerRecurringManager loan deletion", () => {
+describe("LedgerRecurringManager loans", () => {
+  it("shows the monthly totals, repayment rates, interest rate, and expandable payment detail", async () => {
+    render(createElement(LedgerRecurringManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [loan] },
+      today: "2026-07-24",
+    }));
+
+    const loansTab = screen.getByRole("tab", { name: "대출" });
+    fireEvent.mouseDown(loansTab, { button: 0, ctrlKey: false });
+    await waitFor(() => expect(loansTab).toHaveAttribute("aria-selected", "true"));
+
+    expect(screen.getByText("7월 납입 계획")).toBeInTheDocument();
+    expect(screen.getByText("오늘 기준 1건 납입 완료 · 0건 납입 예정")).toBeInTheDocument();
+    expect(screen.getByText("7월 원금")).toBeInTheDocument();
+    expect(screen.getByText("₩277,778")).toBeInTheDocument();
+    expect(screen.getByText("7월 이자")).toBeInTheDocument();
+    expect(screen.getByText("₩622,222")).toBeInTheDocument();
+    expect(screen.getByText("전체 상환율")).toBeInTheDocument();
+    expect(screen.getByText("1.9%")).toBeInTheDocument();
+    expect(screen.getByText("상환율 1.9%")).toBeInTheDocument();
+    expect(screen.getByText(/연 4.5%/)).toBeInTheDocument();
+    expect(screen.getByText("7월 날짜 기준 납입 완료")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(loan.title) }));
+
+    expect(await screen.findByText("7월 납입 상세")).toBeInTheDocument();
+    expect(screen.getByText("7월 15일 · 7회차")).toBeInTheDocument();
+    expect(screen.getByText("오늘 날짜와 매월 납입일을 비교해 자동 판정한 납입 내역입니다."))
+      .toBeInTheDocument();
+  });
+
   it("does not mutate before confirmation and remains retryable after a network failure", async () => {
     const fetchMock = vi.fn()
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))

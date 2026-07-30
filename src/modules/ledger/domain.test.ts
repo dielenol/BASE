@@ -14,6 +14,7 @@ import {
   getEntryAggregationStatus,
   getEntryPaymentMethod,
   getInstallmentProgress,
+  getLoanMonthlyPayment,
   getOccurrences,
   monthLabel,
   monthPeriodLabel,
@@ -300,21 +301,86 @@ describe("ledger domain", () => {
     expect(summary).toMatchObject({ paidMonths: 2, paidPrincipal: 200_000, remainingPrincipal: 1_000_000 });
   });
 
-  it("uses explicitly paid principal for a credit line", () => {
-    const summary = buildLoanSummary(
-      {
-        ...expense,
-        loan: {
-          loanKind: "credit-line",
-          principalAmount: 1_000_000,
-          paidPrincipalAmount: 250_000,
-          annualInterestRate: 5,
-          monthlyPaymentAmount: 0,
-        },
+  it("separates the monthly principal and interest and marks it paid on the due date", () => {
+    const loanEntry: LedgerEntry = {
+      ...expense,
+      date: "2026-01-15",
+      category: "대출",
+      amount: 110_000,
+      loan: {
+        principalAmount: 1_200_000,
+        annualInterestRate: 5,
+        totalPaymentMonths: 12,
+        monthlyPaymentAmount: 110_000,
+        paymentDay: 15,
       },
-      "2026-03-14",
-    );
+    };
+
+    expect(getLoanMonthlyPayment(loanEntry, "2026-03", "2026-03-14")).toMatchObject({
+      dueDate: "2026-03-15",
+      installmentNumber: 3,
+      principalAmount: 100_000,
+      interestAmount: 10_000,
+      totalAmount: 110_000,
+      isPaid: false,
+    });
+    expect(getLoanMonthlyPayment(loanEntry, "2026-03", "2026-03-15"))
+      .toMatchObject({ isPaid: true });
+  });
+
+  it("adjusts a month-end payment date and stops progress when a loan ends", () => {
+    const loanEntry: LedgerEntry = {
+      ...expense,
+      date: "2026-01-31",
+      endDate: "2026-02-14",
+      category: "대출",
+      amount: 110_000,
+      loan: {
+        principalAmount: 1_200_000,
+        annualInterestRate: 5,
+        totalPaymentMonths: 12,
+        monthlyPaymentAmount: 110_000,
+        paymentDay: 31,
+      },
+    };
+
+    expect(getLoanMonthlyPayment(
+      { ...loanEntry, endDate: null },
+      "2026-02",
+      "2026-02-27",
+    )).toMatchObject({
+      dueDate: "2026-02-28",
+      isPaid: false,
+    });
+    expect(getLoanMonthlyPayment(loanEntry, "2026-02", "2026-02-28")).toBeNull();
+    expect(buildLoanSummary(loanEntry, "2026-03-31")).toMatchObject({
+      paidMonths: 1,
+      paidPrincipal: 100_000,
+    });
+  });
+
+  it("uses explicitly paid principal for a credit line", () => {
+    const creditLine: LedgerEntry = {
+      ...expense,
+      loan: {
+        loanKind: "credit-line",
+        principalAmount: 1_000_000,
+        paidPrincipalAmount: 250_000,
+        annualInterestRate: 5,
+        monthlyPaymentAmount: 5_000,
+      },
+    };
+    const summary = buildLoanSummary(creditLine, "2026-03-14");
+
     expect(summary).toMatchObject({ paidMonths: null, remainingPrincipal: 750_000, repaymentRate: 0.25 });
+    expect(getLoanMonthlyPayment(creditLine, "2026-03", "2026-03-14")).toMatchObject({
+      dueDate: "2026-03-31",
+      installmentNumber: null,
+      principalAmount: 0,
+      interestAmount: 5_000,
+      totalAmount: 5_000,
+      isPaid: false,
+    });
   });
 
   it("handles missing loans and amortized payments before their first due date", () => {

@@ -179,6 +179,16 @@ export type InstallmentProgress = {
   currentAmount: number;
 };
 
+export type LoanMonthlyPayment = {
+  monthKey: string;
+  dueDate: string;
+  installmentNumber: number | null;
+  principalAmount: number;
+  interestAmount: number;
+  totalAmount: number;
+  isPaid: boolean;
+};
+
 export const DEFAULT_BUDGETS = Object.fromEntries(
   CATEGORIES.map((category) => [category, 0]),
 ) as Record<Category, number>;
@@ -433,10 +443,17 @@ export function buildLoanSummary(entry: LedgerEntry, today: string) {
     };
   }
   const paymentDay = Math.min(31, Math.max(1, entry.loan.paymentDay ?? Number(entry.date.slice(8, 10))));
-  const paidMonths = getPaidLoanMonths(entry.date, today, entry.loan.totalPaymentMonths, paymentDay);
-  const amortizedPaidPrincipal = Math.min(
+  const progressDate = entry.endDate && entry.endDate < today ? entry.endDate : today;
+  const paidMonths = getPaidLoanMonths(
+    entry.date,
+    progressDate,
+    entry.loan.totalPaymentMonths,
+    paymentDay,
+  );
+  const amortizedPaidPrincipal = getLoanPaidPrincipal(
     principal,
-    Math.floor((principal / entry.loan.totalPaymentMonths) * paidMonths),
+    entry.loan.totalPaymentMonths,
+    paidMonths,
   );
   const remainingPrincipal = Math.max(0, principal - amortizedPaidPrincipal);
   const interestIncludedRemainingBalance = Math.max(
@@ -453,23 +470,102 @@ export function buildLoanSummary(entry: LedgerEntry, today: string) {
   };
 }
 
-function getPaidLoanMonths(startDate: string, today: string, totalMonths: number, paymentDay: number) {
-  if (today < startDate) return 0;
-  const [startYear, startMonth] = startDate.split("-").map(Number);
-  const [todayYear, todayMonth] = today.split("-").map(Number);
-  const lastDay = new Date(todayYear, todayMonth, 0).getDate();
-  const thisPayment = `${todayYear}-${String(todayMonth).padStart(2, "0")}-${String(Math.min(paymentDay, lastDay)).padStart(2, "0")}`;
-  const latestPaidDate = thisPayment <= today ? thisPayment : addMonthsToDate(thisPayment, -1);
-  const [paidYear, paidMonth] = latestPaidDate.split("-").map(Number);
-  const monthDelta = (paidYear - startYear) * 12 + (paidMonth - startMonth);
-  return Math.min(totalMonths, Math.max(0, latestPaidDate >= startDate ? monthDelta + 1 : 0));
+export function getLoanMonthlyPayment(
+  entry: LedgerEntry,
+  monthKey: string,
+  today: string,
+): LoanMonthlyPayment | null {
+  if (!entry.loan) return null;
+  const loan = entry.loan;
+
+  const firstMonth = entry.date.slice(0, 7);
+  const monthDistance = getMonthDistance(firstMonth, monthKey);
+  if (monthDistance < 0) return null;
+
+  const totalPaymentMonths = loan.totalPaymentMonths;
+  const installmentNumber =
+    loan.loanKind === "credit-line" || !totalPaymentMonths
+      ? null
+      : monthDistance + 1;
+  if (
+    installmentNumber !== null &&
+    (!totalPaymentMonths || installmentNumber > totalPaymentMonths)
+  ) {
+    return null;
+  }
+
+  const paymentDay = Math.min(
+    31,
+    Math.max(1, loan.paymentDay ?? Number(entry.date.slice(8, 10))),
+  );
+  const dueDate =
+    monthDistance === 0 ? entry.date : getLoanPaymentDate(monthKey, paymentDay);
+  if (entry.endDate && dueDate > entry.endDate) return null;
+
+  if (installmentNumber === null) {
+    const interestAmount = Math.max(0, loan.monthlyPaymentAmount);
+    return {
+      monthKey,
+      dueDate,
+      installmentNumber,
+      principalAmount: 0,
+      interestAmount,
+      totalAmount: interestAmount,
+      isPaid: dueDate <= today,
+    };
+  }
+  if (!totalPaymentMonths) return null;
+
+  const principal = Math.max(0, loan.principalAmount);
+  const paidBefore = getLoanPaidPrincipal(
+    principal,
+    totalPaymentMonths,
+    installmentNumber - 1,
+  );
+  const paidAfter = getLoanPaidPrincipal(
+    principal,
+    totalPaymentMonths,
+    installmentNumber,
+  );
+  const principalAmount = paidAfter - paidBefore;
+  const interestAmount = Math.max(
+    0,
+    loan.monthlyPaymentAmount - principalAmount,
+  );
+
+  return {
+    monthKey,
+    dueDate,
+    installmentNumber,
+    principalAmount,
+    interestAmount,
+    totalAmount: principalAmount + interestAmount,
+    isPaid: dueDate <= today,
+  };
 }
 
-function addMonthsToDate(date: string, amount: number) {
-  const [year, month, day] = date.split("-").map(Number);
-  const target = new Date(year, month - 1 + amount, 1);
-  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
-  return `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, "0")}-${String(Math.min(day, lastDay)).padStart(2, "0")}`;
+function getPaidLoanMonths(startDate: string, today: string, totalMonths: number, paymentDay: number) {
+  if (today < startDate) return 0;
+  const startMonth = startDate.slice(0, 7);
+  const todayMonth = today.slice(0, 7);
+  const monthDelta = getMonthDistance(startMonth, todayMonth);
+  const currentDueDate =
+    monthDelta === 0 ? startDate : getLoanPaymentDate(todayMonth, paymentDay);
+  const paidMonths = monthDelta + (currentDueDate <= today ? 1 : 0);
+  return clamp(paidMonths, 0, totalMonths);
+}
+
+function getLoanPaidPrincipal(principal: number, totalMonths: number, paidMonths: number) {
+  return Math.min(
+    principal,
+    Math.floor((principal / totalMonths) * clamp(paidMonths, 0, totalMonths)),
+  );
+}
+
+function getLoanPaymentDate(monthKey: string, paymentDay: number) {
+  const [year, month] = parseMonthKey(monthKey);
+  const lastDay = new Date(year, month, 0).getDate();
+  return `${monthKey}-${String(Math.min(paymentDay, lastDay)).padStart(2, "0")}`;
 }
 
 function expandEntry(entry: LedgerEntry, startDate: string, endDate: string): LedgerOccurrence[] {

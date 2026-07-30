@@ -1,6 +1,6 @@
 "use client";
 
-import { Landmark, Loader2, Pencil, Plus, Power, PowerOff, Trash2 } from "lucide-react";
+import { ChevronDown, Landmark, Loader2, Pencil, Plus, Power, PowerOff, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -35,15 +35,49 @@ import {
   PAYMENT_METHOD_LABELS,
   buildLoanSummary,
   formatCurrency,
+  getLoanMonthlyPayment,
   type LedgerEntry,
   type LedgerState,
   type LoanKind,
+  type LoanMonthlyPayment,
 } from "@/modules/ledger/domain";
 
 export function LedgerRecurringManager({ state, today }: { state: LedgerState; today: string }) {
   const recurring = state.entries.filter((entry) => entry.repeat !== "none" && !entry.loan);
-  const loans = state.entries.filter((entry) => entry.loan);
+  const monthKey = today.slice(0, 7);
+  const monthName = `${Number(monthKey.slice(5, 7))}월`;
+  const loanItems = useMemo(
+    () => state.entries.flatMap((entry) => {
+      const summary = buildLoanSummary(entry, today);
+      return summary
+        ? [{ entry, summary, monthlyPayment: getLoanMonthlyPayment(entry, monthKey, today) }]
+        : [];
+    }),
+    [monthKey, state.entries, today],
+  );
+  const monthlyPayments = loanItems.flatMap(({ monthlyPayment }) =>
+    monthlyPayment ? [monthlyPayment] : []
+  );
+  const monthlyPrincipal = monthlyPayments.reduce(
+    (sum, payment) => sum + payment.principalAmount,
+    0,
+  );
+  const monthlyInterest = monthlyPayments.reduce(
+    (sum, payment) => sum + payment.interestAmount,
+    0,
+  );
+  const totalPrincipal = loanItems.reduce(
+    (sum, { entry }) => sum + (entry.loan?.principalAmount ?? 0),
+    0,
+  );
+  const totalPaidPrincipal = loanItems.reduce(
+    (sum, { summary }) => sum + summary.paidPrincipal,
+    0,
+  );
+  const overallRepaymentRate = totalPrincipal > 0 ? totalPaidPrincipal / totalPrincipal : 0;
+  const paidThisMonth = monthlyPayments.filter((payment) => payment.isPaid).length;
   const [filter, setFilter] = useState("all");
+  const [expandedLoanId, setExpandedLoanId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
   const filtered = recurring.filter((entry) => filter === "all" || entry.kind === filter);
@@ -91,13 +125,138 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
             </CardContent>
           </Card>
         </TabsContent>
-        <TabsContent value="loans" className="grid gap-4 pt-3 lg:grid-cols-2">
-          {loans.length === 0 ? <Card className="lg:col-span-2"><CardContent className="py-12 text-center text-sm text-muted-foreground">등록된 대출이 없습니다.</CardContent></Card> : loans.map((entry) => {
-            const summary = buildLoanSummary(entry, today);
-            if (!summary) return null;
-            const active = !entry.endDate || entry.endDate >= today;
-            return <Card key={entry.id}><CardHeader><div className="flex items-start justify-between gap-3"><div><CardTitle>{entry.title}</CardTitle><CardDescription>{entry.loan?.loanKind === "credit-line" ? "한도대출" : "분할상환"} · {entry.account}</CardDescription></div><Badge variant={active ? "default" : "outline"}>{active ? "상환 중" : "종료"}</Badge></div></CardHeader><CardContent className="space-y-3"><div className="grid grid-cols-2 gap-2"><LoanMetric label="남은 원금" value={summary.remainingPrincipal} /><LoanMetric label="상환 원금" value={summary.paidPrincipal} /></div><Progress value={(summary.repaymentRate ?? 0) * 100} /><div className="flex justify-between text-xs text-muted-foreground"><span>{summary.paidMonths === null ? "직접 상환액 기준" : `${summary.paidMonths}/${entry.loan?.totalPaymentMonths}회 납입`}</span><span>월 {formatCurrency(entry.loan?.monthlyPaymentAmount ?? entry.amount)}</span></div><div className="flex justify-end gap-1"><Button variant="ghost" size="sm" onClick={() => toggleActive(entry)} disabled={pending}>{active ? <PowerOff /> : <Power />}{active ? "종료" : "재개"}</Button><LoanDialog today={today} entry={entry} trigger={<Button variant="outline" size="sm"><Pencil />수정</Button>} /></div></CardContent></Card>;
-          })}
+        <TabsContent value="loans" className="space-y-4 pt-3">
+          {loanItems.length === 0 ? (
+            <Card>
+              <CardContent className="py-12 text-center text-sm text-muted-foreground">
+                등록된 대출이 없습니다.
+              </CardContent>
+            </Card>
+          ) : (
+            <>
+              <Card>
+                <CardHeader>
+                  <CardTitle>{monthName} 납입 계획</CardTitle>
+                  <CardDescription>
+                    오늘 기준 {paidThisMonth}건 납입 완료 · {monthlyPayments.length - paidThisMonth}건 납입 예정
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <LoanMetric
+                    label={`${monthName} 총 납입`}
+                    value={monthlyPrincipal + monthlyInterest}
+                  />
+                  <LoanMetric label={`${monthName} 원금`} value={monthlyPrincipal} />
+                  <LoanMetric label={`${monthName} 이자`} value={monthlyInterest} />
+                  <div className="rounded-lg bg-muted p-3">
+                    <p className="text-xs text-muted-foreground">전체 상환율</p>
+                    <p className="mt-1 font-semibold tabular-nums">
+                      {formatRepaymentRate(overallRepaymentRate)}
+                    </p>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {formatCurrency(totalPaidPrincipal)} / {formatCurrency(totalPrincipal)}
+                    </p>
+                    <Progress
+                      aria-label="전체 대출 상환율"
+                      className="mt-2"
+                      value={overallRepaymentRate * 100}
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+              <div className="grid gap-4 lg:grid-cols-2">
+                {loanItems.map(({ entry, summary, monthlyPayment }) => {
+                  const active = !entry.endDate || entry.endDate >= today;
+                  const expanded = expandedLoanId === entry.id;
+                  const detailId = `loan-payment-${entry.id}`;
+                  return (
+                    <Card key={entry.id}>
+                      <CardHeader>
+                        <button
+                          type="button"
+                          className="flex w-full cursor-pointer items-start justify-between gap-3 rounded-md text-left focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                          aria-expanded={expanded}
+                          aria-controls={detailId}
+                          onClick={() => setExpandedLoanId(expanded ? null : entry.id)}
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate font-heading text-base font-medium">
+                              {entry.title}
+                            </span>
+                            <span className="mt-1 block text-sm text-muted-foreground">
+                              {entry.loan?.loanKind === "credit-line" ? "한도대출" : "분할상환"} · {entry.account} · 연 {formatRate(entry.loan?.annualInterestRate ?? 0)}
+                            </span>
+                          </span>
+                          <span className="flex shrink-0 items-center gap-2">
+                            <Badge variant={active ? "default" : "outline"}>
+                              {active ? "상환 중" : "종료"}
+                            </Badge>
+                            <ChevronDown
+                              aria-hidden="true"
+                              className={`size-4 text-muted-foreground transition-transform ${expanded ? "rotate-180" : ""}`}
+                            />
+                          </span>
+                        </button>
+                      </CardHeader>
+                      <CardContent className="space-y-3">
+                        <div className="grid grid-cols-2 gap-2">
+                          <LoanMetric label="남은 원금" value={summary.remainingPrincipal} />
+                          <LoanMetric label="상환 원금" value={summary.paidPrincipal} />
+                        </div>
+                        <div className="flex justify-between gap-3 text-xs">
+                          <span className="font-medium text-foreground">
+                            상환율 {formatRepaymentRate(summary.repaymentRate)}
+                          </span>
+                          <span className="text-muted-foreground">
+                            {summary.paidMonths === null
+                              ? "직접 상환액 기준"
+                              : `${summary.paidMonths}/${entry.loan?.totalPaymentMonths}회 납입`}
+                          </span>
+                        </div>
+                        <Progress
+                          aria-label={`${entry.title} 상환율`}
+                          value={(summary.repaymentRate ?? 0) * 100}
+                        />
+                        <div className="flex justify-between gap-3 text-xs text-muted-foreground">
+                          <span>
+                            {monthlyPayment
+                              ? `${monthName} ${monthlyPayment.isPaid ? "날짜 기준 납입 완료" : "납입 예정"}`
+                              : `${monthName} 납입 없음`}
+                          </span>
+                          <span>
+                            월 {formatCurrency(entry.loan?.monthlyPaymentAmount ?? entry.amount)}
+                          </span>
+                        </div>
+                        {expanded ? (
+                          <LoanMonthlyPaymentDetail
+                            id={detailId}
+                            monthName={monthName}
+                            payment={monthlyPayment}
+                          />
+                        ) : null}
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => toggleActive(entry)}
+                            disabled={pending}
+                          >
+                            {active ? <PowerOff /> : <Power />}
+                            {active ? "종료" : "재개"}
+                          </Button>
+                          <LoanDialog
+                            today={today}
+                            entry={entry}
+                            trigger={<Button variant="outline" size="sm"><Pencil />수정</Button>}
+                          />
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </TabsContent>
         <TabsContent value="calculator" className="pt-3"><LoanCalculator /></TabsContent>
       </Tabs>
@@ -336,6 +495,69 @@ function calculateLoan(principal: number, annualRate: number, months: number, me
   const payment = rate === 0 ? normalizedPrincipal / normalizedMonths : normalizedPrincipal * rate * (1 + rate) ** normalizedMonths / ((1 + rate) ** normalizedMonths - 1);
   const totalPayment = payment * normalizedMonths;
   return { firstPayment: payment, lastPayment: payment, totalInterest: totalPayment - normalizedPrincipal, totalPayment };
+}
+
+function LoanMonthlyPaymentDetail({
+  id,
+  monthName,
+  payment,
+}: {
+  id: string;
+  monthName: string;
+  payment: LoanMonthlyPayment | null;
+}) {
+  return (
+    <div id={id} className="rounded-lg border bg-muted/30 p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="font-medium">{monthName} 납입 상세</p>
+          {payment ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              {formatPaymentDate(payment.dueDate)}
+              {payment.installmentNumber === null
+                ? " · 월 이자/납입"
+                : ` · ${payment.installmentNumber}회차`}
+            </p>
+          ) : null}
+        </div>
+        {payment ? (
+          <Badge variant={payment.isPaid ? "default" : "secondary"}>
+            {payment.isPaid ? "납입 완료" : "납입 예정"}
+          </Badge>
+        ) : null}
+      </div>
+      {payment ? (
+        <>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            <LoanMetric label="원금" value={payment.principalAmount} />
+            <LoanMetric label="이자" value={payment.interestAmount} />
+            <LoanMetric label="합계" value={payment.totalAmount} />
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            오늘 날짜와 매월 납입일을 비교해 자동 판정한 납입 내역입니다.
+          </p>
+        </>
+      ) : (
+        <p className="mt-3 text-sm text-muted-foreground">
+          대출 기간 또는 종료일 기준으로 이번 달 납입 내역이 없습니다.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function formatRate(rate: number) {
+  return `${new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 3 }).format(rate)}%`;
+}
+
+function formatRepaymentRate(rate: number | null) {
+  if (rate === null) return "계산 불가";
+  return `${new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 }).format(rate * 100)}%`;
+}
+
+function formatPaymentDate(date: string) {
+  const [, month, day] = date.split("-").map(Number);
+  return `${month}월 ${day}일`;
 }
 
 function LoanMetric({ label, value }: { label: string; value: number }) {
