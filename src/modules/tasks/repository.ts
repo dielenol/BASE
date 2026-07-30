@@ -453,7 +453,11 @@ export async function updateTask(
       | undefined;
     if (patch.parentTaskId) {
       if (patch.parentTaskId === taskId) {
-        throw new PublicHttpError(400, "INVALID_PARENT_TASK", "작업 자신을 상위 작업으로 지정할 수 없습니다.");
+        throw new PublicHttpError(
+          400,
+          "INVALID_PARENT_TASK",
+          "현재 작업 자신은 상위 작업으로 지정할 수 없습니다. 다른 작업을 선택해주세요.",
+        );
       }
       const [parent] = await tx
         .select({
@@ -466,13 +470,19 @@ export async function updateTask(
         .from(tasks)
         .where(and(eq(tasks.id, patch.parentTaskId), eq(tasks.userId, userId), isNull(tasks.deletedAt)))
         .limit(1);
-      if (!parent) throw new PublicHttpError(400, "INVALID_PARENT_TASK", "상위 작업을 사용할 수 없습니다.");
+      if (!parent) {
+        throw new PublicHttpError(
+          400,
+          "INVALID_PARENT_TASK",
+          "선택한 상위 작업을 찾을 수 없습니다. 목록을 새로고침한 뒤 다시 선택해주세요.",
+        );
+      }
       const descendants = await collectDescendantIds(tx, userId, taskId);
       if (descendants.includes(parent.id)) {
         throw new PublicHttpError(
           400,
           "INVALID_PARENT_TASK",
-          "하위 작업을 상위 작업으로 지정할 수 없습니다.",
+          "현재 작업의 하위 작업은 상위 작업으로 지정할 수 없습니다. 다른 작업을 선택해주세요.",
         );
       }
       hierarchyPatch = {

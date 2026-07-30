@@ -8,7 +8,11 @@ import { createElement } from "react";
 import { TaskDetailSheet } from "@/components/task-detail-sheet";
 import type { TaskDetail, TaskSummary } from "@/modules/tasks/types";
 
-const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+const { refresh, toastError, toastSuccess } = vi.hoisted(() => ({
+  refresh: vi.fn(),
+  toastError: vi.fn(),
+  toastSuccess: vi.fn(),
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh }),
@@ -17,6 +21,13 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/actions/task-series", () => ({
   createTaskSeriesAction: vi.fn(),
   updateTaskSeriesAction: vi.fn(),
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    error: toastError,
+    success: toastSuccess,
+  },
 }));
 
 const task: TaskSummary = {
@@ -115,6 +126,46 @@ describe("TaskDetailSheet", () => {
       .toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
   });
 
+  it.each([
+    [
+      "shows the parent-task validation reason and next action",
+      () => Response.json({
+        error: "INVALID_PARENT_TASK",
+        message: "현재 작업의 하위 작업은 상위 작업으로 지정할 수 없습니다. 다른 작업을 선택해주세요.",
+      }, { status: 400 }),
+      "현재 작업의 하위 작업은 상위 작업으로 지정할 수 없습니다. 다른 작업을 선택해주세요.",
+    ],
+    [
+      "explains which invalid field needs to be selected again",
+      () => Response.json({
+        error: "INVALID_INPUT",
+        issues: [{
+          code: "invalid_format",
+          path: ["parentTaskId"],
+          message: "Invalid UUID",
+        }],
+      }, { status: 400 }),
+      "상위 작업을 목록에서 다시 선택해주세요.",
+    ],
+    [
+      "identifies an internal server failure without exposing private details",
+      () => Response.json({ error: "INTERNAL_ERROR" }, { status: 500 }),
+      "서버에서 저장을 처리하는 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.",
+    ],
+  ])("%s in the save toast", async (_name, patchResponse, description) => {
+    stubTaskDetailRequests(patchResponse);
+    render(createElement(TaskDetailSheet, { task, open: true }));
+
+    const saveButton = await screen.findByTitle("⌘ Enter 또는 Ctrl Enter로 저장");
+    fireEvent.click(saveButton);
+
+    await waitFor(() => {
+      expect(toastError).toHaveBeenCalledWith("작업을 저장하지 못했습니다.", {
+        description,
+      });
+    });
+  });
+
   it("shows recurrence status, readable schedule, interval, and selected weekdays", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -195,3 +246,23 @@ describe("TaskDetailSheet", () => {
     expect(screen.queryByLabelText("반복 간격")).not.toBeInTheDocument();
   });
 });
+
+function stubTaskDetailRequests(patchResponse: () => Response) {
+  vi.stubGlobal("fetch", vi.fn(async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ) => {
+    const url = String(input);
+    if (url === `/api/v1/tasks/${task.id}` && init?.method === "PATCH") {
+      return patchResponse();
+    }
+    if (url === `/api/v1/tasks/${task.id}`) {
+      return Response.json({ task: detail, timeZone: "Asia/Seoul" });
+    }
+    if (url === "/api/v1/projects") return Response.json({ projects: [] });
+    if (url === "/api/v1/areas") return Response.json({ areas: [] });
+    if (url === "/api/v1/tags") return Response.json({ tags: [] });
+    if (url.startsWith("/api/v1/tasks?")) return Response.json({ tasks: [task] });
+    return new Response(null, { status: 404 });
+  }));
+}

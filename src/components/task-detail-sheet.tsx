@@ -34,7 +34,11 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
-import { getClientRequestMessage, requestJson } from "@/lib/client-request";
+import {
+  ClientRequestError,
+  getClientRequestMessage,
+  requestJson,
+} from "@/lib/client-request";
 import { getDateKey } from "@/modules/tasks/domain";
 import {
   endsOnFromRrule,
@@ -57,6 +61,7 @@ import type {
 
 type AreaOption = { id: string; name: string; color: string };
 type TagOption = { id: string; name: string; color: string };
+const TASK_SAVE_ERROR_TITLE = "작업을 저장하지 못했습니다.";
 
 const STATUS_LABELS: Record<TaskStatus, string> = {
   inbox: "인박스",
@@ -193,12 +198,14 @@ export function TaskDetailSheet({
           method: "PATCH",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(payload),
-        }, "작업을 저장하지 못했습니다.");
+        }, TASK_SAVE_ERROR_TITLE);
         toast.success("작업 상세를 저장했습니다.");
         setOpen(false);
         router.refresh();
       } catch (error) {
-        toast.error(getClientRequestMessage(error, "작업을 저장하지 못했습니다."));
+        toast.error(TASK_SAVE_ERROR_TITLE, {
+          description: getTaskSaveErrorDescription(error),
+        });
       }
     });
   }
@@ -746,4 +753,67 @@ function nullableValue(value: FormDataEntryValue | null) {
 function selectNullable(value: FormDataEntryValue | null) {
   const text = String(value ?? "");
   return text && text !== "none" ? text : null;
+}
+
+function getTaskSaveErrorDescription(error: unknown) {
+  if (!(error instanceof ClientRequestError)) {
+    return "예상하지 못한 오류가 발생했습니다. 화면을 새로고침한 뒤 다시 시도해주세요.";
+  }
+  if (error.kind === "network" || error.kind === "invalid-response") {
+    return error.message;
+  }
+  if (error.status === 401) {
+    return "로그인 정보가 만료되었습니다. 화면을 새로고침한 뒤 다시 저장해주세요.";
+  }
+  if (error.status !== null && error.status >= 500) {
+    return "서버에서 저장을 처리하는 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.";
+  }
+  if (error.code === "INVALID_JSON") {
+    return "입력 내용을 읽지 못했습니다. 화면을 새로고침한 뒤 다시 저장해주세요.";
+  }
+  if (error.code === "INVALID_INPUT") {
+    return getTaskValidationMessage(error.payload);
+  }
+  return error.message === TASK_SAVE_ERROR_TITLE
+    ? "입력 내용을 확인한 뒤 다시 저장해주세요."
+    : error.message;
+}
+
+function getTaskValidationMessage(payload: unknown) {
+  if (!isRecord(payload) || !Array.isArray(payload.issues)) {
+    return "입력 내용을 확인한 뒤 다시 저장해주세요.";
+  }
+  const issue = payload.issues.find(isRecord);
+  if (!issue) return "입력 내용을 확인한 뒤 다시 저장해주세요.";
+  if (
+    typeof issue.message === "string" &&
+    /[가-힣]/.test(issue.message) &&
+    issue.message.trim()
+  ) {
+    return issue.message.trim();
+  }
+  const field = Array.isArray(issue.path)
+    ? issue.path.findLast((part) => typeof part === "string")
+    : undefined;
+  const messages: Record<string, string> = {
+    title: "제목을 입력해주세요.",
+    notes: "메모 내용을 확인해주세요.",
+    status: "상태를 목록에서 다시 선택해주세요.",
+    priority: "우선순위를 목록에서 다시 선택해주세요.",
+    projectId: "프로젝트를 목록에서 다시 선택해주세요.",
+    areaId: "영역을 목록에서 다시 선택해주세요.",
+    plannedOn: "계획일을 올바른 날짜로 다시 선택해주세요.",
+    dueOn: "마감일을 올바른 날짜로 다시 선택해주세요.",
+    durationMinutes: "예상 시간은 5분 이상 1,440분 이하로 입력해주세요.",
+    waitingFor: "기다리는 대상이나 조건을 입력해주세요.",
+    parentTaskId: "상위 작업을 목록에서 다시 선택해주세요.",
+    tagIds: "태그를 다시 선택해주세요.",
+  };
+  return typeof field === "string" && messages[field]
+    ? messages[field]
+    : "입력 내용을 확인한 뒤 다시 저장해주세요.";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

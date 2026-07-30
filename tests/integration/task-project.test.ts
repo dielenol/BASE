@@ -115,6 +115,7 @@ describe("task and project persistence", () => {
       areaId: previousArea.id,
       projectId: previousProject.id,
     })).resolves.toMatchObject({
+      id: child.id,
       parentTaskId: parent.id,
       areaId: parentArea.id,
       projectId: parentProject.id,
