@@ -10,7 +10,7 @@ import {
   Save,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import {
@@ -106,6 +106,7 @@ export function TaskDetailSheet({
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [timeZone, setTimeZone] = useState("Asia/Seoul");
   const [pending, startTransition] = useTransition();
+  const formRef = useRef<HTMLFormElement>(null);
   const router = useRouter();
   const minimumTaskDate = getDateKey(new Date(), timeZone);
 
@@ -154,6 +155,19 @@ export function TaskDetailSheet({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [nextTask, onNavigate, open, previousTask]);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleSaveShortcut(event: KeyboardEvent) {
+      if (event.key !== "Enter" || (!event.metaKey && !event.ctrlKey)) return;
+      if (event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      if (event.repeat || pending) return;
+      formRef.current?.requestSubmit();
+    }
+    window.addEventListener("keydown", handleSaveShortcut);
+    return () => window.removeEventListener("keydown", handleSaveShortcut);
+  }, [open, pending]);
 
   function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -270,7 +284,7 @@ export function TaskDetailSheet({
             <Loader2 className="size-5 animate-spin text-muted-foreground" />
           </div>
         ) : (
-          <form key={`${detail.id}-${String(detail.completedAt)}`} onSubmit={save} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <form ref={formRef} key={`${detail.id}-${String(detail.completedAt)}`} onSubmit={save} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="flex-1 space-y-5 overflow-y-auto p-4">
               <Field label="제목" id={`task-title-${detail.id}`}>
                 <Input id={`task-title-${detail.id}`} name="title" required maxLength={240} defaultValue={detail.title} />
@@ -329,7 +343,16 @@ export function TaskDetailSheet({
               />
             </div>
             <SheetFooter className="shrink-0 border-t sm:flex-row sm:justify-end">
-              <Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : <Save />}저장</Button>
+              <Button
+                type="submit"
+                disabled={pending}
+                aria-keyshortcuts="Meta+Enter Control+Enter"
+                title="⌘ Enter 또는 Ctrl Enter로 저장"
+              >
+                {pending ? <Loader2 className="animate-spin" /> : <Save />}
+                저장
+                <kbd className="ml-1 text-[10px] font-normal opacity-70">⌘/Ctrl ↵</kbd>
+              </Button>
             </SheetFooter>
           </form>
         )}

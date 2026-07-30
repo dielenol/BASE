@@ -67,7 +67,54 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("TaskDetailSheet recurrence editor", () => {
+describe("TaskDetailSheet", () => {
+  it.each([
+    ["macOS", { metaKey: true }],
+    ["Windows and Linux", { ctrlKey: true }],
+  ])("saves with the %s keyboard shortcut", async (_platform, modifier) => {
+    const fetchMock = vi.fn(async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      const url = String(input);
+      if (url === `/api/v1/tasks/${task.id}` && init?.method === "PATCH") {
+        return Response.json({ task: detail });
+      }
+      if (url === `/api/v1/tasks/${task.id}`) {
+        return Response.json({ task: detail, timeZone: "Asia/Seoul" });
+      }
+      if (url === "/api/v1/projects") return Response.json({ projects: [] });
+      if (url === "/api/v1/areas") return Response.json({ areas: [] });
+      if (url === "/api/v1/tags") return Response.json({ tags: [] });
+      if (url.startsWith("/api/v1/tasks?")) return Response.json({ tasks: [task] });
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(createElement(TaskDetailSheet, { task, open: true }));
+
+    const title = await screen.findByLabelText("제목");
+    fireEvent.change(title, { target: { value: "단축키로 저장한 작업" } });
+    fireEvent.keyDown(title, {
+      key: "Enter",
+      isComposing: true,
+      ...modifier,
+    });
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH"))
+      .toBe(false);
+    fireEvent.keyDown(title, { key: "Enter", ...modifier });
+
+    await waitFor(() => {
+      const saveCall = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH");
+      expect(saveCall).toBeDefined();
+      expect(JSON.parse(String(saveCall?.[1]?.body))).toMatchObject({
+        title: "단축키로 저장한 작업",
+      });
+    });
+    expect(screen.getByTitle("⌘ Enter 또는 Ctrl Enter로 저장"))
+      .toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+  });
+
   it("shows recurrence status, readable schedule, interval, and selected weekdays", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
