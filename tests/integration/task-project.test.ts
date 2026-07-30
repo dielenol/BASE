@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getDb, getPool } from "@/db/client";
 import { tags, taskTags, tasks, users } from "@/db/schema";
 import {
+  createArea,
   createProject,
   createTask,
   getTaskDetail,
@@ -48,6 +49,82 @@ afterAll(async () => {
 });
 
 describe("task and project persistence", () => {
+  it("inherits project and area when assigning a parent task", async () => {
+    const parentArea = await createArea(ownerId, {
+      name: `상위 영역-${randomUUID()}`,
+      color: "#7c3aed",
+    });
+    const previousArea = await createArea(ownerId, {
+      name: `기존 영역-${randomUUID()}`,
+      color: "#64748b",
+    });
+    const parentProject = await createProject(ownerId, {
+      name: `상위 프로젝트-${randomUUID()}`,
+      areaId: parentArea.id,
+      color: "#2563eb",
+      reviewIntervalDays: 7,
+    });
+    const previousProject = await createProject(ownerId, {
+      name: `기존 프로젝트-${randomUUID()}`,
+      areaId: previousArea.id,
+      color: "#64748b",
+      reviewIntervalDays: 7,
+    });
+    const parent = await createTask(ownerId, {
+      title: "분류를 물려줄 상위 작업",
+      status: "active",
+      priority: 0,
+      areaId: parentArea.id,
+      projectId: parentProject.id,
+      tagIds: [],
+    });
+
+    const createdChild = await createTask(ownerId, {
+      title: "생성하면서 연결한 하위 작업",
+      status: "active",
+      priority: 0,
+      areaId: previousArea.id,
+      projectId: previousProject.id,
+      parentTaskId: parent.id,
+      tagIds: [],
+    });
+    expect(createdChild).toMatchObject({
+      parentTaskId: parent.id,
+      areaId: parentArea.id,
+      projectId: parentProject.id,
+    });
+
+    const child = await createTask(ownerId, {
+      title: "나중에 연결할 작업",
+      status: "active",
+      priority: 0,
+      areaId: previousArea.id,
+      projectId: previousProject.id,
+      tagIds: [],
+    });
+    const grandchild = await createTask(ownerId, {
+      title: "분류가 함께 이동할 하위 작업",
+      status: "active",
+      priority: 0,
+      parentTaskId: child.id,
+      tagIds: [],
+    });
+
+    await expect(updateTask(ownerId, child.id, {
+      parentTaskId: parent.id,
+      areaId: previousArea.id,
+      projectId: previousProject.id,
+    })).resolves.toMatchObject({
+      parentTaskId: parent.id,
+      areaId: parentArea.id,
+      projectId: parentProject.id,
+    });
+    await expect(getTaskDetail(ownerId, grandchild.id)).resolves.toMatchObject({
+      areaId: parentArea.id,
+      projectId: parentProject.id,
+    });
+  });
+
   it("includes only unscheduled active work in the Today list", async () => {
     const marker = `오늘 미지정-${randomUUID()}`;
     const active = await createTask(ownerId, {

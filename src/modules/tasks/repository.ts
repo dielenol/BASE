@@ -321,13 +321,20 @@ export async function createTask(
         .limit(1);
       if (!project) throw new PublicHttpError(400, "INVALID_PROJECT", "선택한 프로젝트를 사용할 수 없습니다.");
     }
-    let parentSeries:
-      | { seriesId: string | null; seriesOccurrenceAt: Date | null }
+    let parentContext:
+      | {
+          areaId: string | null;
+          projectId: string | null;
+          seriesId: string | null;
+          seriesOccurrenceAt: Date | null;
+        }
       | undefined;
     if (input.parentTaskId) {
       const [parent] = await tx
         .select({
           id: tasks.id,
+          areaId: tasks.areaId,
+          projectId: tasks.projectId,
           seriesId: tasks.seriesId,
           seriesOccurrenceAt: tasks.seriesOccurrenceAt,
         })
@@ -335,7 +342,7 @@ export async function createTask(
         .where(and(eq(tasks.id, input.parentTaskId), eq(tasks.userId, userId), isNull(tasks.deletedAt)))
         .limit(1);
       if (!parent) throw new PublicHttpError(400, "INVALID_PARENT_TASK", "상위 작업을 사용할 수 없습니다.");
-      parentSeries = parent;
+      parentContext = parent;
     }
 
     const [task] = await tx
@@ -345,11 +352,11 @@ export async function createTask(
         title: input.title,
         notes: input.notes ?? null,
         status: input.status,
-        areaId: input.areaId ?? null,
-        projectId: input.projectId ?? null,
+        areaId: parentContext ? parentContext.areaId : input.areaId ?? null,
+        projectId: parentContext ? parentContext.projectId : input.projectId ?? null,
         parentTaskId: input.parentTaskId ?? null,
-        seriesId: parentSeries?.seriesId ?? null,
-        seriesOccurrenceAt: parentSeries?.seriesOccurrenceAt ?? null,
+        seriesId: parentContext?.seriesId ?? null,
+        seriesOccurrenceAt: parentContext?.seriesOccurrenceAt ?? null,
         plannedOn: input.plannedOn ?? null,
         dueOn: input.dueOn ?? null,
         durationMinutes: input.durationMinutes ?? null,
@@ -436,8 +443,13 @@ export async function updateTask(
         .limit(1);
       if (!project) throw new PublicHttpError(400, "INVALID_PROJECT", "선택한 프로젝트를 사용할 수 없습니다.");
     }
-    let nextSeries:
-      | { seriesId: string | null; seriesOccurrenceAt: Date | null }
+    let hierarchyPatch:
+      | {
+          areaId?: string | null;
+          projectId?: string | null;
+          seriesId: string | null;
+          seriesOccurrenceAt: Date | null;
+        }
       | undefined;
     if (patch.parentTaskId) {
       if (patch.parentTaskId === taskId) {
@@ -446,6 +458,8 @@ export async function updateTask(
       const [parent] = await tx
         .select({
           id: tasks.id,
+          areaId: tasks.areaId,
+          projectId: tasks.projectId,
           seriesId: tasks.seriesId,
           seriesOccurrenceAt: tasks.seriesOccurrenceAt,
         })
@@ -461,14 +475,19 @@ export async function updateTask(
           "하위 작업을 상위 작업으로 지정할 수 없습니다.",
         );
       }
-      nextSeries = parent;
+      hierarchyPatch = {
+        areaId: parent.areaId,
+        projectId: parent.projectId,
+        seriesId: parent.seriesId,
+        seriesOccurrenceAt: parent.seriesOccurrenceAt,
+      };
     } else if (
       Object.hasOwn(patch, "parentTaskId") &&
       patch.parentTaskId === null &&
       existing.parentTaskId &&
       existing.seriesId
     ) {
-      nextSeries = { seriesId: null, seriesOccurrenceAt: null };
+      hierarchyPatch = { seriesId: null, seriesOccurrenceAt: null };
     }
 
     const now = new Date();
@@ -503,19 +522,19 @@ export async function updateTask(
       .set({
         ...patch,
         ...statusPatch,
-        ...(nextSeries ?? {}),
+        ...(hierarchyPatch ?? {}),
         ...(restore ? { deletedAt: null } : {}),
         updatedAt: now,
       })
       .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId)))
       .returning();
 
-    if (nextSeries) {
+    if (hierarchyPatch) {
       const descendantIds = await collectDescendantIds(tx, userId, taskId);
       if (descendantIds.length > 0) {
         await tx
           .update(tasks)
-          .set({ ...nextSeries, updatedAt: new Date() })
+          .set({ ...hierarchyPatch, updatedAt: new Date() })
           .where(and(eq(tasks.userId, userId), inArray(tasks.id, descendantIds)));
       }
     }
