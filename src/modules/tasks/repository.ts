@@ -123,7 +123,15 @@ export async function listTasks(
   if (input.view === "today") {
     conditions.push(
       and(
-        or(eq(tasks.plannedOn, today), lte(tasks.dueOn, today)),
+        or(
+          eq(tasks.plannedOn, today),
+          lte(tasks.dueOn, today),
+          and(
+            eq(tasks.status, "active"),
+            isNull(tasks.plannedOn),
+            isNull(tasks.dueOn),
+          ),
+        ),
         notInArray(tasks.status, ["done", "canceled", "skipped"]),
         or(isNull(tasks.seriesId), isNull(tasks.parentTaskId)),
       )!,
@@ -202,7 +210,7 @@ export async function getReviewTaskCounts(userId: string) {
   const [counts] = await getDb()
     .select({
       inbox: sql<number>`count(*) filter (where ${tasks.status} = 'inbox')::int`,
-      today: sql<number>`count(*) filter (where (${tasks.plannedOn} = ${today} or ${tasks.dueOn} <= ${today}) and ${tasks.status} not in ('done', 'canceled', 'skipped') and (${tasks.seriesId} is null or ${tasks.parentTaskId} is null))::int`,
+      today: sql<number>`count(*) filter (where (${tasks.plannedOn} = ${today} or ${tasks.dueOn} <= ${today} or (${tasks.status} = 'active' and ${tasks.plannedOn} is null and ${tasks.dueOn} is null)) and ${tasks.status} not in ('done', 'canceled', 'skipped') and (${tasks.seriesId} is null or ${tasks.parentTaskId} is null))::int`,
       waiting: sql<number>`count(*) filter (where ${tasks.status} = 'waiting')::int`,
       someday: sql<number>`count(*) filter (where ${tasks.status} = 'someday')::int`,
     })

@@ -18,7 +18,13 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/components/task-detail-sheet", () => ({
-  TaskDetailSheet: () => null,
+  TaskDetailSheet: ({
+    task,
+    open,
+  }: {
+    task: { title: string };
+    open?: boolean;
+  }) => open ? `상세 패널: ${task.title}` : null,
 }));
 
 vi.mock("sonner", () => ({ toast }));
@@ -80,6 +86,48 @@ afterEach(() => {
 });
 
 describe("TodayPlanner routines", () => {
+  it("opens task detail from the row while keeping task controls independent", () => {
+    const manualTask: TodayTaskSummary = {
+      ...routine,
+      id: "manual-task",
+      title: "일반 작업",
+      seriesId: null,
+      seriesOccurrenceAt: null,
+      carryoverDays: 0,
+      children: [],
+    };
+
+    render(createElement(TodayPlanner, {
+      tasks: [manualTask],
+      completedTasks: [],
+      freeSlots: [],
+      busyMinutes: 0,
+      workMinutes: 720,
+      today: "2026-07-22",
+      tomorrow: "2026-07-23",
+      timeZone: "Asia/Seoul",
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: "빈 시간 배치" }));
+
+    expect(toast.error).toHaveBeenCalledWith(
+      "남은 빈 시간이 부족합니다. Calendar에서 직접 조정해주세요.",
+    );
+    expect(screen.queryByText("상세 패널: 일반 작업")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", {
+      name: "일반 작업 상세 열기",
+    }));
+
+    expect(screen.getByText("상세 패널: 일반 작업")).toBeInTheDocument();
+    expect(screen.getByRole("button", {
+      name: "일반 작업 순서 변경",
+    })).toHaveAttribute("title", "끌어서 순서 변경");
+    expect(screen.queryByRole("button", { name: "상세" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "일반 작업 위로" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "일반 작업 아래로" })).not.toBeInTheDocument();
+  });
+
   it("offers an eight-second undo action after completing a task", async () => {
     const fetchMock = vi.fn().mockImplementation(
       async () => Response.json({ task: {} }),

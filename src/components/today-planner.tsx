@@ -1,6 +1,23 @@
 "use client";
 
-import { ArrowDown, ArrowUp, CalendarClock, Check, CheckCircle2, History, Inbox, Loader2, MoonStar, Repeat2, RotateCcw } from "lucide-react";
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { CalendarClock, Check, CheckCircle2, GripVertical, History, Inbox, Loader2, MoonStar, Repeat2, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -15,6 +32,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Progress } from "@/components/ui/progress";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import { showTaskCompletionToast } from "@/lib/task-completion-toast";
+import { cn } from "@/lib/utils";
 import type { FreeTimeSlot } from "@/modules/calendar/layout";
 import type { TaskDetailChild, TaskSummary, TodayTaskSummary } from "@/modules/tasks/types";
 
@@ -41,8 +59,14 @@ export function TodayPlanner({
     [...initialTasks].sort((left, right) => left.position - right.position),
   );
   const [completedTasks, setCompletedTasks] = useState(initialCompletedTasks);
+  const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const detailTask = tasks.find((task) => task.id === detailTaskId);
   const plannedMinutes = tasks
     .filter((task) => task.status !== "done")
     .reduce((sum, task) => sum + (task.durationMinutes ?? 0), 0);
@@ -63,12 +87,13 @@ export function TodayPlanner({
     ]);
   }
 
-  function move(index: number, direction: -1 | 1) {
-    const target = index + direction;
-    if (target < 0 || target >= tasks.length) return;
+  function handleDragEnd(event: DragEndEvent) {
+    if (!event.over || event.active.id === event.over.id) return;
+    const currentIndex = tasks.findIndex((task) => task.id === event.active.id);
+    const targetIndex = tasks.findIndex((task) => task.id === event.over?.id);
+    if (currentIndex < 0 || targetIndex < 0) return;
     const previous = tasks;
-    const next = [...tasks];
-    [next[index], next[target]] = [next[target], next[index]];
+    const next = arrayMove(tasks, currentIndex, targetIndex);
     setTasks(next);
     startTransition(async () => {
       try {
@@ -214,40 +239,43 @@ export function TodayPlanner({
           {tasks.length === 0 ? (
             <div className="py-12 text-center"><Check className="mx-auto mb-2 size-8 text-emerald-600" /><p className="font-medium">{completedTasks.length ? "오늘의 열린 작업을 모두 마쳤습니다." : "오늘 계획한 작업이 없습니다."}</p><p className="mt-1 text-sm text-muted-foreground">{completedTasks.length ? "아래에서 오늘 완료한 기록을 다시 확인할 수 있습니다." : "Calendar에서 작업을 배치하거나 여유를 지키세요."}</p></div>
           ) : (
-            <div className="divide-y">
-              {tasks.map((task, index) => (
-                <div key={task.id} data-today-task-kind={task.seriesId ? "routine" : "task"} className="flex items-start gap-2 py-3">
-                  <Checkbox className="mt-1 size-5 rounded-full" checked={task.status === "done"} aria-label={`${task.title} 완료 상태`} onCheckedChange={(checked) => patchTask(task, { status: checked ? "done" : "active" }, checked ? "작업을 완료했습니다." : "작업을 다시 열었습니다.")} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <p className={task.status === "done" ? "text-sm text-muted-foreground line-through" : "text-sm font-medium"}>{task.title}</p>
-                      {task.seriesId && <Badge variant="outline" className="h-5 gap-1 px-1.5 text-[10px]"><Repeat2 className="size-3" />루틴</Badge>}
-                      {task.carryoverDays > 0 && <Badge className="h-5 gap-1 bg-amber-100 px-1.5 text-[10px] text-amber-800 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200"><History className="size-3" />{task.carryoverDays}일 이월</Badge>}
-                    </div>
-                    <p className="mt-1 text-xs text-muted-foreground">{task.durationMinutes ? `${task.durationMinutes}분` : "예상 시간 미입력"}{task.dueOn ? ` · 마감 ${task.dueOn}` : ""}</p>
-                    {task.seriesId && task.children.length > 0 && (
-                      <div className="mt-3 rounded-lg border bg-muted/20 p-3">
-                        <RoutineChecklist items={task.children} pending={pending} onToggle={(child, checked) => patchRoutineItem(task, child, checked)} />
-                      </div>
-                    )}
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      <Button size="xs" variant="outline" onClick={() => schedule(task)} disabled={pending || task.status === "done"}><CalendarClock />빈 시간 배치</Button>
-                      {task.seriesId ? (
-                        <span className="inline-flex items-center px-2 text-[11px] text-muted-foreground">미완료 시 다음 날 자동 이월</span>
-                      ) : (
-                        <>
-                          <Button size="xs" variant="ghost" onClick={() => patchTask(task, { plannedOn: tomorrow, status: "active" }, "내일로 연기했습니다.")} disabled={pending}><RotateCcw />내일</Button>
-                          <DatePicker ariaLabel={`${task.title} 특정일로 연기`} className="h-7 w-32 text-xs" minValue={today} onValueChange={(date) => date && patchTask(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} />
-                          <Button size="xs" variant="ghost" onClick={() => patchTask(task, { plannedOn: null, status: "inbox" }, "인박스로 이동했습니다.")} disabled={pending}><Inbox />Inbox</Button>
-                        </>
-                      )}
-                      <TaskDetailSheet task={task} trigger={<Button size="xs" variant="ghost">상세</Button>} />
-                    </div>
-                  </div>
-                  <div className="flex flex-col"><Button size="icon-xs" variant="ghost" aria-label={`${task.title} 위로`} onClick={() => move(index, -1)} disabled={pending || index === 0}><ArrowUp /></Button><Button size="icon-xs" variant="ghost" aria-label={`${task.title} 아래로`} onClick={() => move(index, 1)} disabled={pending || index === tasks.length - 1}><ArrowDown /></Button></div>
+            <DndContext
+              id="today-task-order"
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handleDragEnd}
+            >
+              <SortableContext
+                items={tasks.map((task) => task.id)}
+                strategy={verticalListSortingStrategy}
+              >
+                <div className="divide-y">
+                  {tasks.map((task) => (
+                    <SortableTodayTask
+                      key={task.id}
+                      task={task}
+                      pending={pending}
+                      today={today}
+                      tomorrow={tomorrow}
+                      onOpenDetail={() => setDetailTaskId(task.id)}
+                      onPatch={patchTask}
+                      onSchedule={schedule}
+                      onRoutineToggle={patchRoutineItem}
+                    />
+                  ))}
                 </div>
-              ))}
-            </div>
+              </SortableContext>
+            </DndContext>
+          )}
+          {detailTask && (
+            <TaskDetailSheet
+              key={detailTask.id}
+              task={detailTask}
+              open
+              onOpenChange={(open) => {
+                if (!open) setDetailTaskId(null);
+              }}
+            />
           )}
           {completedTasks.length > 0 && (
             <details data-today-completed className="border-t py-3">
@@ -288,6 +316,102 @@ export function TodayPlanner({
           )}
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+function SortableTodayTask({
+  task,
+  pending,
+  today,
+  tomorrow,
+  onOpenDetail,
+  onPatch,
+  onSchedule,
+  onRoutineToggle,
+}: {
+  task: TodayTaskSummary;
+  pending: boolean;
+  today: string;
+  tomorrow: string;
+  onOpenDetail: () => void;
+  onPatch: (task: TodayTaskSummary, payload: Record<string, unknown>, message: string) => void;
+  onSchedule: (task: TodayTaskSummary) => void;
+  onRoutineToggle: (task: TodayTaskSummary, child: TaskDetailChild, checked: boolean) => void;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: task.id, disabled: pending });
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      data-today-task-kind={task.seriesId ? "routine" : "task"}
+      className={cn(
+        "group relative flex items-start gap-2 py-3",
+        isDragging && "z-10 bg-card opacity-70 shadow-sm",
+      )}
+    >
+      <button
+        type="button"
+        className="absolute inset-0 z-0 rounded-md outline-none transition-colors hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-ring/60"
+        aria-label={`${task.title} 상세 열기`}
+        onClick={onOpenDetail}
+      />
+      <Checkbox
+        className="relative z-10 mt-1 size-5 rounded-full"
+        checked={task.status === "done"}
+        aria-label={`${task.title} 완료 상태`}
+        onCheckedChange={(checked) => onPatch(
+          task,
+          { status: checked === true ? "done" : "active" },
+          checked === true ? "작업을 완료했습니다." : "작업을 다시 열었습니다.",
+        )}
+      />
+      <div className="pointer-events-none relative z-10 min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <p className={task.status === "done" ? "text-sm text-muted-foreground line-through" : "text-sm font-medium"}>{task.title}</p>
+          {task.seriesId && <Badge variant="outline" className="h-5 gap-1 px-1.5 text-[10px]"><Repeat2 className="size-3" />루틴</Badge>}
+          {task.carryoverDays > 0 && <Badge className="h-5 gap-1 bg-amber-100 px-1.5 text-[10px] text-amber-800 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200"><History className="size-3" />{task.carryoverDays}일 이월</Badge>}
+        </div>
+        <p className="mt-1 text-xs text-muted-foreground">{task.durationMinutes ? `${task.durationMinutes}분` : "예상 시간 미입력"}{task.dueOn ? ` · 마감 ${task.dueOn}` : ""}</p>
+        {task.seriesId && task.children.length > 0 && (
+          <div className="pointer-events-auto mt-3 rounded-lg border bg-muted/20 p-3">
+            <RoutineChecklist items={task.children} pending={pending} onToggle={(child, checked) => onRoutineToggle(task, child, checked)} />
+          </div>
+        )}
+        <div className="pointer-events-auto mt-2 flex flex-wrap gap-1">
+          <Button size="xs" variant="outline" onClick={() => onSchedule(task)} disabled={pending || task.status === "done"}><CalendarClock />빈 시간 배치</Button>
+          {task.seriesId ? (
+            <span className="pointer-events-none inline-flex items-center px-2 text-[11px] text-muted-foreground">미완료 시 다음 날 자동 이월</span>
+          ) : (
+            <>
+              <Button size="xs" variant="ghost" onClick={() => onPatch(task, { plannedOn: tomorrow, status: "active" }, "내일로 연기했습니다.")} disabled={pending}><RotateCcw />내일</Button>
+              <DatePicker ariaLabel={`${task.title} 특정일로 연기`} className="h-7 w-32 text-xs" minValue={today} onValueChange={(date) => date && onPatch(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} />
+              <Button size="xs" variant="ghost" onClick={() => onPatch(task, { plannedOn: null, status: "inbox" }, "인박스로 이동했습니다.")} disabled={pending}><Inbox />Inbox</Button>
+            </>
+          )}
+        </div>
+      </div>
+      <Button
+        {...attributes}
+        {...listeners}
+        type="button"
+        size="icon-lg"
+        variant="ghost"
+        className="relative z-10 mt-0.5 touch-none cursor-grab text-muted-foreground active:cursor-grabbing"
+        aria-label={`${task.title} 순서 변경`}
+        title="끌어서 순서 변경"
+        disabled={pending}
+      >
+        <GripVertical className="size-5" />
+      </Button>
     </div>
   );
 }

@@ -84,6 +84,7 @@ describe("authentication and review query performance paths", () => {
     await getDb().insert(tasks).values([
       { userId: owner.id, title: "인박스", status: "inbox" },
       { userId: owner.id, title: "오늘", status: "active", plannedOn: today },
+      { userId: owner.id, title: "날짜 없는 진행 작업", status: "active" },
       { userId: owner.id, title: "대기이자 오늘", status: "waiting", dueOn: today },
       { userId: owner.id, title: "언젠가이자 오늘", status: "someday", plannedOn: today },
       { userId: owner.id, title: "완료", status: "done", dueOn: today, completedAt: new Date() },
@@ -92,7 +93,7 @@ describe("authentication and review query performance paths", () => {
 
     await expect(getReviewTaskCounts(owner.id)).resolves.toEqual({
       inbox: 1,
-      today: 3,
+      today: 4,
       waiting: 1,
       someday: 1,
     });

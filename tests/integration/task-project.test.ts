@@ -12,6 +12,7 @@ import {
   hardDeleteTask,
   listProjects,
   listSchedulableTasks,
+  listTasks,
   reorderTasks,
   softDeleteProject,
   softDeleteTask,
@@ -47,6 +48,49 @@ afterAll(async () => {
 });
 
 describe("task and project persistence", () => {
+  it("includes only unscheduled active work in the Today list", async () => {
+    const marker = `오늘 미지정-${randomUUID()}`;
+    const active = await createTask(ownerId, {
+      title: `${marker}-진행`,
+      status: "active",
+      priority: 0,
+      tagIds: [],
+    });
+    await createTask(ownerId, {
+      title: `${marker}-인박스`,
+      status: "inbox",
+      priority: 0,
+      tagIds: [],
+    });
+    await createTask(ownerId, {
+      title: `${marker}-대기`,
+      status: "waiting",
+      priority: 0,
+      tagIds: [],
+    });
+    await createTask(ownerId, {
+      title: `${marker}-언젠가`,
+      status: "someday",
+      priority: 0,
+      tagIds: [],
+    });
+    await createTask(ownerId, {
+      title: `${marker}-미래`,
+      status: "active",
+      priority: 0,
+      plannedOn: "2026-08-01",
+      tagIds: [],
+    });
+
+    const todayTasks = await listTasks(ownerId, {
+      view: "today",
+      query: marker,
+      limit: 20,
+    }, new Date("2026-07-30T03:00:00.000Z"));
+
+    expect(todayTasks.map((task) => task.id)).toEqual([active.id]);
+  });
+
   it("returns only open root tasks as calendar scheduling candidates", async () => {
     const open = await createTask(ownerId, {
       title: "배치 가능한 작업",
