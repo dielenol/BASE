@@ -196,9 +196,9 @@ test("organizes inbox work, traverses task details, and completes project review
   await page.goto(`/tasks?view=all&sort=title&q=${encodeURIComponent(taskPrefix)}`);
   await page.getByText(firstTitle, { exact: true }).click();
   const sheet = page.getByRole("dialog");
-  await expect(sheet.getByLabel("제목")).toHaveValue(firstTitle);
+  await expect(sheet.getByLabel("제목", { exact: true })).toHaveValue(firstTitle);
   await page.keyboard.press("Alt+ArrowDown");
-  await expect(sheet.getByLabel("제목")).toHaveValue(secondTitle);
+  await expect(sheet.getByLabel("제목", { exact: true })).toHaveValue(secondTitle);
 
   await sheet.getByLabel("상태").click();
   await page.getByRole("option", { name: "진행" }).click();
