@@ -127,13 +127,23 @@ describe("TaskDetailSheet", () => {
   });
 
   it("adds a subtask with Enter without submitting the task form", async () => {
+    const createdChild = {
+      ...task,
+      id: "subtask-1",
+      title: "Enter로 만든 하위 작업",
+      parentTaskId: task.id,
+      seriesId: detail.seriesId,
+      seriesOccurrenceAt: detail.seriesOccurrenceAt,
+      children: [],
+    };
+    const onSubtasksChange = vi.fn();
     const fetchMock = vi.fn(async (
       input: RequestInfo | URL,
       init?: RequestInit,
     ) => {
       const url = String(input);
       if (url === "/api/v1/tasks" && init?.method === "POST") {
-        return Response.json({ task: { ...detail, id: "subtask-1" } });
+        return Response.json({ task: createdChild });
       }
       if (url === `/api/v1/tasks/${task.id}`) {
         return Response.json({ task: detail, timeZone: "Asia/Seoul" });
@@ -146,7 +156,11 @@ describe("TaskDetailSheet", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    render(createElement(TaskDetailSheet, { task, open: true }));
+    render(createElement(TaskDetailSheet, {
+      task,
+      open: true,
+      onSubtasksChange,
+    }));
 
     const input = await screen.findByLabelText("추가할 하위 작업 제목");
     input.focus();
@@ -165,6 +179,7 @@ describe("TaskDetailSheet", () => {
         parentTaskId: task.id,
       });
       expect(input).toHaveValue("");
+      expect(onSubtasksChange).toHaveBeenCalledWith(detail.children);
     });
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH"))
       .toBe(false);

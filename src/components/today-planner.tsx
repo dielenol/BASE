@@ -275,6 +275,11 @@ export function TodayPlanner({
               onOpenChange={(open) => {
                 if (!open) setDetailTaskId(null);
               }}
+              onSubtasksChange={(children) => {
+                setTasks((current) => current.map((item) =>
+                  item.id === detailTask.id ? { ...item, children } : item,
+                ));
+              }}
             />
           )}
           {completedTasks.length > 0 && (

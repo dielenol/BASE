@@ -21,10 +21,27 @@ vi.mock("@/components/task-detail-sheet", () => ({
   TaskDetailSheet: ({
     task,
     open,
+    onSubtasksChange,
   }: {
-    task: { title: string };
+    task: TodayTaskSummary;
     open?: boolean;
-  }) => open ? `상세 패널: ${task.title}` : null,
+    onSubtasksChange?: (children: TodayTaskSummary["children"]) => void;
+  }) => open ? createElement(
+    "div",
+    null,
+    createElement("span", null, `상세 패널: ${task.title}`),
+    createElement("button", {
+      type: "button",
+      onClick: () => onSubtasksChange?.([
+        ...task.children,
+        {
+          ...task.children[0],
+          id: "new-routine-child",
+          title: "새로 추가한 루틴 항목",
+        },
+      ]),
+    }, "하위 작업 갱신 시뮬레이션"),
+  ) : null,
 }));
 
 vi.mock("sonner", () => ({ toast }));
@@ -86,6 +103,32 @@ afterEach(() => {
 });
 
 describe("TodayPlanner routines", () => {
+  it("updates the routine list when task detail reports a newly added item", () => {
+    render(createElement(TodayPlanner, {
+      tasks: [routine],
+      completedTasks: [],
+      freeSlots: [],
+      busyMinutes: 0,
+      workMinutes: 720,
+      today: "2026-07-22",
+      tomorrow: "2026-07-23",
+      timeZone: "Asia/Seoul",
+    }));
+
+    fireEvent.click(screen.getByRole("button", {
+      name: "운동 루틴 상세 열기",
+    }));
+    expect(screen.getByText("상세 패널: 운동 루틴")).toBeInTheDocument();
+    expect(screen.queryByText("새로 추가한 루틴 항목")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", {
+      name: "하위 작업 갱신 시뮬레이션",
+    }));
+
+    expect(screen.getByText("새로 추가한 루틴 항목")).toBeInTheDocument();
+    expect(screen.getByText("상세 패널: 운동 루틴")).toBeInTheDocument();
+  });
+
   it("opens task detail from the row while keeping task controls independent", () => {
     const manualTask: TodayTaskSummary = {
       ...routine,

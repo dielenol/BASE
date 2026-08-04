@@ -90,6 +90,7 @@ export function TaskDetailSheet({
   previousTask,
   nextTask,
   onNavigate,
+  onSubtasksChange,
 }: {
   task: TaskSummary;
   trigger?: ReactNode;
@@ -98,6 +99,7 @@ export function TaskDetailSheet({
   previousTask?: TaskSummary;
   nextTask?: TaskSummary;
   onNavigate?: (task: TaskSummary) => void;
+  onSubtasksChange?: (children: TaskDetailChild[]) => void;
 }) {
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
@@ -269,6 +271,7 @@ export function TaskDetailSheet({
     setStatus(nextDetail.status);
     setSelectedTagIds(nextDetail.tags.map((tag) => tag.id));
     setTimeZone(String(payload.timeZone ?? timeZone));
+    onSubtasksChange?.(nextDetail.children);
   }
 
   return (
