@@ -175,6 +175,57 @@ describe("TaskList row actions", () => {
     });
   });
 
+  it("selects and clears descendants with their parent without selecting ancestors", () => {
+    const child = {
+      ...task,
+      id: "task-child",
+      title: "하위 작업",
+      parentTaskId: task.id,
+      position: 1,
+    };
+    const grandchild = {
+      ...task,
+      id: "task-grandchild",
+      title: "손자 작업",
+      parentTaskId: child.id,
+      position: 2,
+    };
+    render(createElement(TaskList, {
+      tasks: [task, child, grandchild],
+      selectable: true,
+    }));
+
+    const parentCheckbox = screen.getByRole("checkbox", {
+      name: `${task.title} 일괄 작업 선택`,
+    });
+    const childCheckbox = screen.getByRole("checkbox", {
+      name: `${child.title} 일괄 작업 선택`,
+    });
+    const grandchildCheckbox = screen.getByRole("checkbox", {
+      name: `${grandchild.title} 일괄 작업 선택`,
+    });
+
+    fireEvent.click(parentCheckbox);
+
+    expect(parentCheckbox).toBeChecked();
+    expect(childCheckbox).toBeChecked();
+    expect(grandchildCheckbox).toBeChecked();
+    expect(screen.getByText("일괄 작업 전체 선택 · 3개 선택")).toBeInTheDocument();
+
+    fireEvent.click(parentCheckbox);
+
+    expect(parentCheckbox).not.toBeChecked();
+    expect(childCheckbox).not.toBeChecked();
+    expect(grandchildCheckbox).not.toBeChecked();
+
+    fireEvent.click(childCheckbox);
+
+    expect(parentCheckbox).not.toBeChecked();
+    expect(childCheckbox).toBeChecked();
+    expect(grandchildCheckbox).toBeChecked();
+    expect(screen.getByText("일괄 작업 전체 선택 · 2개 선택")).toBeInTheDocument();
+  });
+
   it("releases the pending state after a network failure and allows retry", async () => {
     const fetchMock = vi.fn()
       .mockRejectedValueOnce(new TypeError("Failed to fetch internal-host"))

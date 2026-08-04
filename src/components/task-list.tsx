@@ -95,6 +95,14 @@ export function TaskList({
     setBulkPlannedOn("");
   }
 
+  function updateTaskSelection(taskId: string, checked: boolean) {
+    const branchIds = getSelectableTaskBranchIds(tasks, taskId);
+    const branchIdSet = new Set(branchIds);
+    setSelectedIds((current) => checked
+      ? [...new Set([...current, ...branchIds])]
+      : current.filter((id) => !branchIdSet.has(id)));
+  }
+
   function applyBulk() {
     const patch = {
       ...(bulkStatus === "keep" ? {} : { status: bulkStatus }),
@@ -209,13 +217,7 @@ export function TaskList({
                 selectable={selectable}
                 selected={selectedIds.includes(task.id)}
                 timeZone={timeZone}
-                onSelectedChange={(checked) =>
-                  setSelectedIds((current) =>
-                    checked
-                      ? [...new Set([...current, task.id])]
-                      : current.filter((id) => id !== task.id),
-                  )
-                }
+                onSelectedChange={(checked) => updateTaskSelection(task.id, checked)}
                 onOpenDetail={() => setActiveTaskId(task.id)}
               />
             ))}
@@ -486,6 +488,35 @@ function buildTaskBranches(
       rows: flatten(root, 0, new Set()),
     }),
   );
+}
+
+function getSelectableTaskBranchIds(tasks: TaskSummary[], rootTaskId: string) {
+  const selectableTaskIds = new Set(
+    tasks.filter((task) => !task.deletedAt).map((task) => task.id),
+  );
+  const childrenByParentId = new Map<string, string[]>();
+  for (const task of tasks) {
+    if (
+      task.deletedAt ||
+      !task.parentTaskId ||
+      !selectableTaskIds.has(task.parentTaskId)
+    ) continue;
+    childrenByParentId.set(task.parentTaskId, [
+      ...(childrenByParentId.get(task.parentTaskId) ?? []),
+      task.id,
+    ]);
+  }
+
+  const branchIds: string[] = [];
+  const visited = new Set<string>();
+  function collect(taskId: string) {
+    if (visited.has(taskId) || !selectableTaskIds.has(taskId)) return;
+    visited.add(taskId);
+    branchIds.push(taskId);
+    for (const childId of childrenByParentId.get(taskId) ?? []) collect(childId);
+  }
+  collect(rootTaskId);
+  return branchIds;
 }
 
 function groupTaskBranches(
