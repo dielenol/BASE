@@ -54,6 +54,38 @@ const loan: LedgerEntry = {
   },
 };
 
+const recurringIncome: LedgerEntry = {
+  id: "income-1",
+  title: "테스트 월급",
+  amount: 3_200_000,
+  kind: "income",
+  cadence: "fixed",
+  category: "기타",
+  date: "2026-01-25",
+  repeat: "monthly",
+  occurrenceDay: 25,
+  account: "테스트 은행",
+  settled: true,
+  paymentMethod: "bank-account",
+  aggregationStatus: "included",
+};
+
+const recurringExpense: LedgerEntry = {
+  id: "expense-1",
+  title: "테스트 구독",
+  amount: 14_900,
+  kind: "expense",
+  cadence: "fixed",
+  category: "개인 고정지출",
+  date: "2026-01-22",
+  repeat: "monthly",
+  occurrenceDay: 22,
+  account: "테스트 카드",
+  settled: true,
+  paymentMethod: "credit-card",
+  aggregationStatus: "included",
+};
+
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class ResizeObserver {
     observe() {}
@@ -66,6 +98,23 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe("LedgerRecurringManager recurring entries", () => {
+  it("distinguishes income and expenses with signed, color-coded amounts", () => {
+    render(createElement(LedgerRecurringManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [recurringIncome, recurringExpense] },
+      today: "2026-07-24",
+    }));
+
+    const incomeAmount = screen.getByLabelText("수입 ₩3,200,000");
+    const expenseAmount = screen.getByLabelText("지출 ₩14,900");
+
+    expect(incomeAmount).toHaveTextContent("+₩3,200,000");
+    expect(incomeAmount).toHaveClass("text-emerald-700");
+    expect(expenseAmount).toHaveTextContent("−₩14,900");
+    expect(expenseAmount).toHaveClass("text-orange-700");
+  });
 });
 
 describe("LedgerRecurringManager loans", () => {
@@ -89,12 +138,15 @@ describe("LedgerRecurringManager loans", () => {
     expect(screen.getByText("1.9%")).toBeInTheDocument();
     expect(screen.getByText("상환율 1.9%")).toBeInTheDocument();
     expect(screen.getByText(/연 4.5%/)).toBeInTheDocument();
-    expect(screen.getByText("7월 날짜 기준 납입 완료")).toBeInTheDocument();
+    expect(screen.getByText("상환 중")).toHaveClass("bg-violet-100", "text-violet-700");
+    expect(screen.getByText("7월 날짜 기준 납입 완료"))
+      .toHaveClass("text-emerald-700");
 
     fireEvent.click(screen.getByRole("button", { name: new RegExp(loan.title) }));
 
     expect(await screen.findByText("7월 납입 상세")).toBeInTheDocument();
     expect(screen.getByText("7월 15일 · 7회차")).toBeInTheDocument();
+    expect(screen.getByText("납입 완료")).toHaveClass("bg-emerald-100", "text-emerald-700");
     expect(screen.getByText("오늘 날짜와 매월 납입일을 비교해 자동 판정한 납입 내역입니다."))
       .toBeInTheDocument();
   });

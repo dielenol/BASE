@@ -118,8 +118,46 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
               <div className="divide-y">
                 {filtered.length === 0 ? <p className="py-12 text-center text-sm text-muted-foreground">반복 항목이 없습니다.</p> : filtered.map((entry) => {
                   const active = !entry.endDate || entry.endDate >= today;
+                  const isIncome = entry.kind === "income";
+                  const kindLabel = isIncome ? "수입" : "지출";
                   const occurrenceDay = Math.max(1, entry.occurrenceDay ?? Number(entry.date.slice(8, 10)));
-                  return <div key={entry.id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center"><div className="min-w-0 flex-1"><div className="flex items-center gap-2"><p className="truncate font-medium">{entry.title}</p><Badge variant={active ? "default" : "outline"}>{active ? "활성" : "종료"}</Badge></div><p className="mt-1 text-xs text-muted-foreground">{entry.kind === "income" ? "수입" : "지출"} · {entry.repeat === "monthly" ? `매월 ${occurrenceDay}일` : "매일"} · {entry.account}{entry.endDate ? ` · ${entry.endDate}까지` : ""}</p></div><p className="font-semibold tabular-nums">{formatCurrency(entry.amount)}</p><div className="flex gap-1"><Button variant="ghost" size="icon-sm" aria-label={active ? "반복 종료" : "반복 재개"} onClick={() => toggleActive(entry)} disabled={pending}>{active ? <PowerOff /> : <Power />}</Button><LedgerEntryDialog entry={entry} trigger={<Button variant="ghost" size="icon-sm" aria-label={`${entry.title} 수정`}><Pencil /></Button>} /></div></div>;
+                  return (
+                    <div key={entry.id} className="flex items-start gap-3 py-3 sm:items-center">
+                      <div
+                        aria-hidden="true"
+                        className={`grid size-8 shrink-0 place-items-center rounded-lg text-sm font-semibold ${isIncome ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300"}`}
+                      >
+                        {isIncome ? "+" : "−"}
+                      </div>
+                      <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <p className="truncate font-medium">{entry.title}</p>
+                            <Badge variant={active ? "default" : "outline"}>{active ? "활성" : "종료"}</Badge>
+                          </div>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            <span className={`font-medium ${isIncome ? "text-emerald-700 dark:text-emerald-300" : "text-orange-700 dark:text-orange-300"}`}>
+                              {kindLabel}
+                            </span>
+                            {` · ${entry.repeat === "monthly" ? `매월 ${occurrenceDay}일` : "매일"} · ${entry.account}${entry.endDate ? ` · ${entry.endDate}까지` : ""}`}
+                          </p>
+                        </div>
+                        <div className="mt-3 flex items-center justify-between gap-3 sm:mt-0 sm:justify-normal">
+                          <p
+                            aria-label={`${kindLabel} ${formatCurrency(entry.amount)}`}
+                            className={`font-semibold tabular-nums ${isIncome ? "text-emerald-700 dark:text-emerald-300" : "text-orange-700 dark:text-orange-300"}`}
+                          >
+                            <span aria-hidden="true">{isIncome ? "+" : "−"}</span>
+                            {formatCurrency(entry.amount)}
+                          </p>
+                          <div className="flex gap-1">
+                            <Button variant="ghost" size="icon-sm" aria-label={active ? "반복 종료" : "반복 재개"} onClick={() => toggleActive(entry)} disabled={pending}>{active ? <PowerOff /> : <Power />}</Button>
+                            <LedgerEntryDialog entry={entry} trigger={<Button variant="ghost" size="icon-sm" aria-label={`${entry.title} 수정`}><Pencil /></Button>} />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
                 })}
               </div>
             </CardContent>
@@ -179,16 +217,24 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
                           aria-controls={detailId}
                           onClick={() => setExpandedLoanId(expanded ? null : entry.id)}
                         >
-                          <span className="min-w-0">
-                            <span className="block truncate font-heading text-base font-medium">
-                              {entry.title}
+                          <span className="flex min-w-0 items-start gap-3">
+                            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                              <Landmark aria-hidden="true" className="size-4" />
                             </span>
-                            <span className="mt-1 block text-sm text-muted-foreground">
-                              {entry.loan?.loanKind === "credit-line" ? "한도대출" : "분할상환"} · {entry.account} · 연 {formatRate(entry.loan?.annualInterestRate ?? 0)}
+                            <span className="min-w-0">
+                              <span className="block truncate font-heading text-base font-medium">
+                                {entry.title}
+                              </span>
+                              <span className="mt-1 block text-sm text-muted-foreground">
+                                {entry.loan?.loanKind === "credit-line" ? "한도대출" : "분할상환"} · {entry.account} · 연 {formatRate(entry.loan?.annualInterestRate ?? 0)}
+                              </span>
                             </span>
                           </span>
                           <span className="flex shrink-0 items-center gap-2">
-                            <Badge variant={active ? "default" : "outline"}>
+                            <Badge
+                              variant="outline"
+                              className={active ? "border-violet-200 bg-violet-100 text-violet-700 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-300" : undefined}
+                            >
                               {active ? "상환 중" : "종료"}
                             </Badge>
                             <ChevronDown
@@ -217,13 +263,13 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
                           aria-label={`${entry.title} 상환율`}
                           value={(summary.repaymentRate ?? 0) * 100}
                         />
-                        <div className="flex justify-between gap-3 text-xs text-muted-foreground">
-                          <span>
+                        <div className="flex justify-between gap-3 text-xs">
+                          <span className={monthlyPayment ? monthlyPayment.isPaid ? "font-medium text-emerald-700 dark:text-emerald-300" : "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground"}>
                             {monthlyPayment
                               ? `${monthName} ${monthlyPayment.isPaid ? "날짜 기준 납입 완료" : "납입 예정"}`
                               : `${monthName} 납입 없음`}
                           </span>
-                          <span>
+                          <span className="text-muted-foreground">
                             월 {formatCurrency(entry.loan?.monthlyPaymentAmount ?? entry.amount)}
                           </span>
                         </div>
@@ -521,7 +567,12 @@ function LoanMonthlyPaymentDetail({
           ) : null}
         </div>
         {payment ? (
-          <Badge variant={payment.isPaid ? "default" : "secondary"}>
+          <Badge
+            variant="outline"
+            className={payment.isPaid
+              ? "border-emerald-200 bg-emerald-100 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+              : "border-amber-200 bg-amber-100 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300"}
+          >
             {payment.isPaid ? "납입 완료" : "납입 예정"}
           </Badge>
         ) : null}
