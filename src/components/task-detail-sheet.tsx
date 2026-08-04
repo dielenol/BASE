@@ -236,6 +236,14 @@ export function TaskDetailSheet({
     });
   }
 
+  function handleSubtaskKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== "Enter" && event.key !== "NumpadEnter") return;
+    if (event.nativeEvent.isComposing || event.metaKey || event.ctrlKey) return;
+    event.preventDefault();
+    if (event.repeat || pending || !subtaskTitle.trim()) return;
+    createSubtask();
+  }
+
   function toggleSubtask(child: TaskDetailChild, checked: boolean) {
     if (!detail) return;
     startTransition(async () => {
@@ -338,7 +346,30 @@ export function TaskDetailSheet({
               <div className="space-y-3 rounded-xl border p-3">
                 <div className="flex items-center justify-between"><div><p className="text-sm font-medium">하위 작업</p><p className="text-xs text-muted-foreground">{flattenChildren(detail.children).length}개</p></div><Badge variant="outline">{flattenChildren(detail.children).filter((child) => child.status === "done").length}/{flattenChildren(detail.children).length}</Badge></div>
                 <SubtaskChecklist items={detail.children} pending={pending} onToggle={toggleSubtask} />
-                <div className="flex gap-2"><Input value={subtaskTitle} onChange={(event) => setSubtaskTitle(event.target.value)} placeholder="하위 작업 추가" maxLength={240} /><Button type="button" variant="outline" onClick={createSubtask} disabled={pending || !subtaskTitle.trim()}><Plus />추가</Button></div>
+                <div className="flex gap-2">
+                  <Input
+                    aria-label="추가할 하위 작업 제목"
+                    aria-keyshortcuts="Enter"
+                    value={subtaskTitle}
+                    onChange={(event) => setSubtaskTitle(event.target.value)}
+                    onKeyDown={handleSubtaskKeyDown}
+                    placeholder="하위 작업을 입력하고 Enter"
+                    enterKeyHint="send"
+                    maxLength={240}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={createSubtask}
+                    disabled={pending || !subtaskTitle.trim()}
+                    aria-label="하위 작업 추가"
+                    title="Enter로 하위 작업 추가"
+                  >
+                    <Plus />
+                    추가
+                    <kbd className="ml-1 text-[10px] font-normal opacity-70">↵</kbd>
+                  </Button>
+                </div>
               </div>
               <SeriesEditor
                 key={`${detail.series?.id ?? "none"}-${detail.series?.rrule ?? "none"}-${String(detail.series?.startsAt ?? "")}-${String(detail.series?.isActive ?? false)}`}

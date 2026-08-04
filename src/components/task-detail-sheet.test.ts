@@ -126,6 +126,54 @@ describe("TaskDetailSheet", () => {
       .toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
   });
 
+  it("adds a subtask with Enter without submitting the task form", async () => {
+    const fetchMock = vi.fn(async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      const url = String(input);
+      if (url === "/api/v1/tasks" && init?.method === "POST") {
+        return Response.json({ task: { ...detail, id: "subtask-1" } });
+      }
+      if (url === `/api/v1/tasks/${task.id}`) {
+        return Response.json({ task: detail, timeZone: "Asia/Seoul" });
+      }
+      if (url === "/api/v1/projects") return Response.json({ projects: [] });
+      if (url === "/api/v1/areas") return Response.json({ areas: [] });
+      if (url === "/api/v1/tags") return Response.json({ tags: [] });
+      if (url.startsWith("/api/v1/tasks?")) return Response.json({ tasks: [task] });
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(createElement(TaskDetailSheet, { task, open: true }));
+
+    const input = await screen.findByLabelText("추가할 하위 작업 제목");
+    input.focus();
+    fireEvent.change(input, { target: { value: "  Enter로 만든 하위 작업  " } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST"))
+      .toBe(false);
+
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => {
+      const createCall = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+      expect(createCall).toBeDefined();
+      expect(JSON.parse(String(createCall?.[1]?.body))).toMatchObject({
+        title: "Enter로 만든 하위 작업",
+        parentTaskId: task.id,
+      });
+      expect(input).toHaveValue("");
+    });
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH"))
+      .toBe(false);
+    expect(input).toHaveFocus();
+    expect(input).toHaveAttribute("aria-keyshortcuts", "Enter");
+    expect(screen.getByTitle("Enter로 하위 작업 추가"))
+      .toHaveAccessibleName("하위 작업 추가");
+  });
+
   it.each([
     [
       "shows the parent-task validation reason and next action",
