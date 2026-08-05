@@ -27,6 +27,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MarkdownNoteEditor } from "@/components/markdown-note-editor";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Sheet,
@@ -37,7 +38,6 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { Textarea } from "@/components/ui/textarea";
 import {
   ClientRequestError,
   getClientRequestMessage,
@@ -349,7 +349,7 @@ export function TaskDetailSheet({
                 <Input id={`task-title-${detail.id}`} name="title" required maxLength={240} defaultValue={detail.title} />
               </Field>
               <Field label="메모" id={`task-notes-${detail.id}`}>
-                <Textarea id={`task-notes-${detail.id}`} name="notes" maxLength={20_000} defaultValue={detail.notes ?? ""} className="min-h-28" />
+                <MarkdownNoteEditor id={`task-notes-${detail.id}`} name="notes" maxLength={20_000} defaultValue={detail.notes ?? ""} />
               </Field>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="상태" id={`task-status-${detail.id}`}>
