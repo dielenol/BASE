@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 
@@ -81,6 +81,22 @@ describe("TaskList row actions", () => {
     expect(detailProps).toEqual(expect.objectContaining({ open: true, task }));
     expect(screen.getByRole("button", { name: `${task.title} 상세 열기` }))
       .toHaveClass("cursor-pointer");
+  });
+
+  it("renders markdown notes as formatted task-list previews", () => {
+    render(createElement(TaskList, {
+      tasks: [{
+        ...task,
+        notes: "## 목표\n**중요한** 내용\n\n- 첫째\n- 둘째",
+      }],
+    }));
+
+    const note = screen.getByRole("note", { name: `${task.title} 메모` });
+    expect(note).toHaveTextContent("목표");
+    expect(within(note).getByText("중요한", { selector: "strong" })).toBeInTheDocument();
+    expect(within(note).getByRole("list")).toHaveTextContent("첫째둘째");
+    expect(note).not.toHaveTextContent("##");
+    expect(note).not.toHaveTextContent("**");
   });
 
   it("keeps bulk selection separate and completes a task from the right action", async () => {

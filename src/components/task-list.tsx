@@ -17,6 +17,7 @@ import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { TaskDetailSheet } from "@/components/task-detail-sheet";
+import { MarkdownContent } from "@/components/markdown-content";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -372,7 +373,7 @@ function TaskRow({
           <p className={cn("min-w-0 flex-1 text-sm font-medium leading-5", done && "text-muted-foreground line-through")}>{task.title}</p>
           {task.priority > 0 && <span className="mt-1 flex gap-0.5" aria-label={`우선순위 ${task.priority}`}>{Array.from({ length: task.priority }, (_, index) => <span key={index} className="size-1 rounded-full bg-orange-500" />)}</span>}
         </div>
-        {!compact && task.notes && <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">{task.notes}</p>}
+        {!compact && task.notes && <div className="mt-1"><MarkdownContent source={task.notes} compact label={`${task.title} 메모`} /></div>}
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
           {task.projectName && <span className="inline-flex items-center gap-1"><Folder className="size-3" style={{ color: task.projectColor ?? undefined }} />{task.projectName}</span>}
           {task.areaName && (
