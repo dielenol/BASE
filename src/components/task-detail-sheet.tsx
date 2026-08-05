@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import {
@@ -59,6 +59,8 @@ import type {
   ProjectSummary,
   TaskDetail,
   TaskDetailChild,
+  TaskEditorOptions,
+  TaskEditorPayload,
   TaskStatus,
   TaskSummary,
 } from "@/modules/tasks/types";
@@ -66,6 +68,7 @@ import type {
 type AreaOption = { id: string; name: string; color: string };
 type TagOption = { id: string; name: string; color: string };
 const TASK_SAVE_ERROR_TITLE = "작업을 저장하지 못했습니다.";
+type TaskDetailPayload = { task: TaskDetail; timeZone: string };
 
 const STATUS_LABELS: Record<TaskStatus, string> = {
   inbox: "인박스",
@@ -118,6 +121,7 @@ export function TaskDetailSheet({
   const [timeZone, setTimeZone] = useState("Asia/Seoul");
   const [pending, startTransition] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
+  const editorOptionsRef = useRef<TaskEditorOptions | null>(null);
   const router = useRouter();
   const minimumTaskDate = getDateKey(new Date(), timeZone);
 
@@ -129,24 +133,25 @@ export function TaskDetailSheet({
   useEffect(() => {
     if (!open) return;
     let active = true;
-    Promise.all([
-      requestJson<Record<string, unknown>>(`/api/v1/tasks/${task.id}`),
-      requestJson<Record<string, unknown>>("/api/v1/projects"),
-      requestJson<Record<string, unknown>>("/api/v1/areas"),
-      requestJson<Record<string, unknown>>("/api/v1/tags"),
-      requestJson<Record<string, unknown>>("/api/v1/tasks?view=all&limit=200"),
-    ])
-      .then(([taskPayload, projectPayload, areaPayload, tagPayload, taskListPayload]) => {
+    const cachedOptions = editorOptionsRef.current;
+    const detailRequest: Promise<TaskDetailPayload | TaskEditorPayload> = cachedOptions
+      ? requestJson<TaskDetailPayload>(`/api/v1/tasks/${task.id}`)
+      : requestJson<TaskEditorPayload>(`/api/v1/tasks/${task.id}/editor`);
+    detailRequest
+      .then((payload) => {
         if (!active) return;
-        const nextDetail = taskPayload.task as TaskDetail;
+        const nextDetail = payload.task;
         setDetail(nextDetail);
-        setProjects((projectPayload.projects as ProjectSummary[]) ?? []);
-        setAreas((areaPayload.areas as AreaOption[]) ?? []);
-        setTags((tagPayload.tags as TagOption[]) ?? []);
-        setCandidateTasks((taskListPayload.tasks as TaskSummary[]) ?? []);
+        if (isTaskEditorPayload(payload)) {
+          editorOptionsRef.current = payload.options;
+          setProjects(payload.options.projects);
+          setAreas(payload.options.areas);
+          setTags(payload.options.tags);
+          setCandidateTasks(payload.options.parentCandidates);
+        }
         setSelectedTagIds(nextDetail.tags.map((tag) => tag.id));
         setStatus(nextDetail.status);
-        setTimeZone(String(taskPayload.timeZone ?? "Asia/Seoul"));
+        setTimeZone(payload.timeZone || "Asia/Seoul");
       })
       .catch(() => active && toast.error("작업 상세를 불러오지 못했습니다."));
     return () => {
@@ -338,57 +343,67 @@ export function TaskDetailSheet({
             </div>
           )}
         </SheetHeader>
-        {!detail ? (
+        {!detail || detail.id !== task.id ? (
           <div className="grid flex-1 place-items-center">
             <Loader2 className="size-5 animate-spin text-muted-foreground" />
           </div>
         ) : (
           <form ref={formRef} key={`${detail.id}-${String(detail.completedAt)}`} onSubmit={save} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div className="flex-1 space-y-5 overflow-y-auto p-4">
-              <Field label="제목" id={`task-title-${detail.id}`}>
-                <Input id={`task-title-${detail.id}`} name="title" required maxLength={240} defaultValue={detail.title} />
-              </Field>
-              <Field label="메모" id={`task-notes-${detail.id}`}>
-                <MarkdownNoteEditor id={`task-notes-${detail.id}`} name="notes" maxLength={20_000} defaultValue={detail.notes ?? ""} />
-              </Field>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="상태" id={`task-status-${detail.id}`}>
-                  <Select value={status} onValueChange={(value) => setStatus(value as TaskStatus)}>
-                    <SelectTrigger id={`task-status-${detail.id}`} className="w-full"><SelectValue /></SelectTrigger>
-                    <SelectContent>{Object.entries(STATUS_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
-                  </Select>
+            <div className="flex-1 space-y-4 overflow-y-auto p-4">
+              <div className="space-y-4 rounded-xl border p-4" data-task-editor-section="basics">
+                <div><p className="text-sm font-semibold">기본 정보</p><p className="mt-0.5 text-xs text-muted-foreground">지금 실행하는 데 필요한 핵심 정보입니다.</p></div>
+                <Field label="제목" id={`task-title-${detail.id}`}>
+                  <Input id={`task-title-${detail.id}`} name="title" required maxLength={240} defaultValue={detail.title} />
                 </Field>
-                <Field label="우선순위" id={`task-priority-${detail.id}`}>
-                  <Select name="priority" defaultValue={String(detail.priority)}>
-                    <SelectTrigger id={`task-priority-${detail.id}`} className="w-full"><SelectValue /></SelectTrigger>
-                    <SelectContent>{[0, 1, 2, 3, 4].map((value) => <SelectItem key={value} value={String(value)}>{value === 0 ? "없음" : `${value}단계`}</SelectItem>)}</SelectContent>
-                  </Select>
-                </Field>
-              </div>
-              {status === "waiting" && <Field label="기다리는 대상·조건" id={`task-waiting-${detail.id}`}><Input id={`task-waiting-${detail.id}`} name="waitingFor" required defaultValue={detail.waitingFor ?? ""} /></Field>}
-              <div className="grid gap-3 sm:grid-cols-2">
-                <OptionSelect name="projectId" label="프로젝트" defaultValue={detail.projectId} options={projects} />
-                <OptionSelect name="areaId" label="영역" defaultValue={detail.areaId} options={areas} />
-              </div>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <Field label="계획일" id={`task-planned-${detail.id}`}><DatePicker id={`task-planned-${detail.id}`} name="plannedOn" defaultValue={detail.plannedOn} minValue={minimumTaskDate} /></Field>
-                <Field label="마감일" id={`task-due-${detail.id}`}><DatePicker id={`task-due-${detail.id}`} name="dueOn" defaultValue={detail.dueOn} minValue={minimumTaskDate} /></Field>
-                <Field label="예상 시간(분)" id={`task-duration-${detail.id}`}><Input id={`task-duration-${detail.id}`} name="durationMinutes" type="number" min="5" max="1440" step="5" defaultValue={detail.durationMinutes ?? ""} /></Field>
-              </div>
-              <Field label="상위 작업" id={`task-parent-${detail.id}`}>
-                <Select name="parentTaskId" defaultValue={detail.parentTaskId ?? "none"}>
-                  <SelectTrigger id={`task-parent-${detail.id}`} className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="none">상위 작업 없음</SelectItem>{candidateTasks.filter((candidate) => candidate.id !== detail.id && candidate.parentTaskId !== detail.id).map((candidate) => <SelectItem key={candidate.id} value={candidate.id}>{candidate.title}</SelectItem>)}</SelectContent>
-                </Select>
-              </Field>
-              <div className="space-y-2">
-                <Label>태그</Label>
-                <div className="flex flex-wrap gap-2">
-                  {tags.length === 0 ? <p className="text-xs text-muted-foreground">등록된 태그가 없습니다.</p> : tags.map((tag) => <label key={tag.id} className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs"><Checkbox checked={selectedTagIds.includes(tag.id)} onCheckedChange={(checked) => setSelectedTagIds((current) => checked === true ? [...new Set([...current, tag.id])] : current.filter((id) => id !== tag.id))} /><span className="size-2 rounded-full" style={{ backgroundColor: tag.color }} />{tag.name}</label>)}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="상태" id={`task-status-${detail.id}`}>
+                    <Select value={status} onValueChange={(value) => setStatus(value as TaskStatus)}>
+                      <SelectTrigger id={`task-status-${detail.id}`} className="w-full"><SelectValue /></SelectTrigger>
+                      <SelectContent>{Object.entries(STATUS_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </Field>
+                  <OptionSelect name="projectId" label="프로젝트" defaultValue={detail.projectId} options={projects} />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Field label="계획일" id={`task-planned-${detail.id}`}><DatePicker id={`task-planned-${detail.id}`} name="plannedOn" defaultValue={detail.plannedOn} minValue={minimumTaskDate} /></Field>
+                  <Field label="마감일" id={`task-due-${detail.id}`}><DatePicker id={`task-due-${detail.id}`} name="dueOn" defaultValue={detail.dueOn} minValue={minimumTaskDate} /></Field>
+                  <Field label="예상 시간(분)" id={`task-duration-${detail.id}`}><Input id={`task-duration-${detail.id}`} name="durationMinutes" type="number" min="5" max="1440" step="5" defaultValue={detail.durationMinutes ?? ""} /></Field>
                 </div>
               </div>
-              <div className="space-y-3 rounded-xl border p-3">
-                <div className="flex items-center justify-between"><div><p className="text-sm font-medium">하위 작업</p><p className="text-xs text-muted-foreground">{flattenChildren(detail.children).length}개</p></div><Badge variant="outline">{flattenChildren(detail.children).filter((child) => child.status === "done").length}/{flattenChildren(detail.children).length}</Badge></div>
+
+              <EditorSection sectionKey="notes" title="메모" description={detail.notes ? "작성된 메모가 있습니다." : "필요할 때만 펼쳐 기록합니다."}>
+                <Field label="메모" id={`task-notes-${detail.id}`}>
+                  <MarkdownNoteEditor id={`task-notes-${detail.id}`} name="notes" maxLength={20_000} defaultValue={detail.notes ?? ""} />
+                </Field>
+              </EditorSection>
+
+              <EditorSection sectionKey="classification" title="분류와 관계" description="영역·우선순위·상위 작업·태그">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="우선순위" id={`task-priority-${detail.id}`}>
+                    <Select name="priority" defaultValue={String(detail.priority)}>
+                      <SelectTrigger id={`task-priority-${detail.id}`} className="w-full"><SelectValue /></SelectTrigger>
+                      <SelectContent>{[0, 1, 2, 3, 4].map((value) => <SelectItem key={value} value={String(value)}>{value === 0 ? "없음" : `${value}단계`}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </Field>
+                  <OptionSelect name="areaId" label="영역" defaultValue={detail.areaId} options={areas} />
+                </div>
+                {status === "waiting" && <Field label="기다리는 대상·조건" id={`task-waiting-${detail.id}`}><Input id={`task-waiting-${detail.id}`} name="waitingFor" required defaultValue={detail.waitingFor ?? ""} /></Field>}
+                <Field label="상위 작업" id={`task-parent-${detail.id}`}>
+                  <Select name="parentTaskId" defaultValue={detail.parentTaskId ?? "none"}>
+                    <SelectTrigger id={`task-parent-${detail.id}`} className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="none">상위 작업 없음</SelectItem>{candidateTasks.filter((candidate) => candidate.id !== detail.id && candidate.parentTaskId !== detail.id).map((candidate) => <SelectItem key={candidate.id} value={candidate.id}>{candidate.title}</SelectItem>)}</SelectContent>
+                  </Select>
+                </Field>
+                <div className="space-y-2">
+                  <Label>태그</Label>
+                  <div className="flex flex-wrap gap-2">
+                    {tags.length === 0 ? <p className="text-xs text-muted-foreground">등록된 태그가 없습니다.</p> : tags.map((tag) => <label key={tag.id} className="flex min-h-10 items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs"><Checkbox checked={selectedTagIds.includes(tag.id)} aria-label={`${tag.name} 태그`} onCheckedChange={(checked) => setSelectedTagIds((current) => checked === true ? [...new Set([...current, tag.id])] : current.filter((id) => id !== tag.id))} /><span className="size-2 rounded-full" style={{ backgroundColor: tag.color }} />{tag.name}</label>)}
+                  </div>
+                </div>
+              </EditorSection>
+
+              <EditorSection sectionKey="subtasks" title="하위 작업" description={`${flattenChildren(detail.children).length}개 · ${flattenChildren(detail.children).filter((child) => child.status === "done").length}개 완료`}>
+                <div className="flex items-center justify-end"><Badge variant="outline">{flattenChildren(detail.children).filter((child) => child.status === "done").length}/{flattenChildren(detail.children).length}</Badge></div>
                 <SubtaskChecklist items={detail.children} pending={pending} onToggle={toggleSubtask} onRename={renameSubtask} onRemove={removeSubtask} />
                 <div className="flex gap-2">
                   <Input
@@ -414,15 +429,18 @@ export function TaskDetailSheet({
                     <kbd className="ml-1 text-[10px] font-normal opacity-70">↵</kbd>
                   </Button>
                 </div>
-              </div>
-              <SeriesEditor
-                key={`${detail.series?.id ?? "none"}-${detail.series?.rrule ?? "none"}-${String(detail.series?.startsAt ?? "")}-${String(detail.series?.isActive ?? false)}`}
-                detail={detail}
-                timeZone={timeZone}
-                pending={pending}
-                startTransition={startTransition}
-                onUpdated={refreshDetail}
-              />
+              </EditorSection>
+
+              <EditorSection sectionKey="recurrence" title="반복" description={detail.series ? "반복 규칙이 적용되어 있습니다." : "기본값은 반복 안 함입니다."}>
+                <SeriesEditor
+                  key={`${detail.series?.id ?? "none"}-${detail.series?.rrule ?? "none"}-${String(detail.series?.startsAt ?? "")}-${String(detail.series?.isActive ?? false)}`}
+                  detail={detail}
+                  timeZone={timeZone}
+                  pending={pending}
+                  startTransition={startTransition}
+                  onUpdated={refreshDetail}
+                />
+              </EditorSection>
             </div>
             <SheetFooter className="shrink-0 border-t sm:flex-row sm:justify-end">
               <Button
@@ -441,6 +459,55 @@ export function TaskDetailSheet({
       </SheetContent>
     </Sheet>
   );
+}
+
+function EditorSection({
+  sectionKey,
+  title,
+  description,
+  children,
+}: {
+  sectionKey: string;
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const desktop = useSyncExternalStore(
+    subscribeToEditorDesktop,
+    getEditorDesktopSnapshot,
+    () => false,
+  );
+  const expanded = desktop || open;
+
+  return (
+    <details
+      data-task-editor-section={sectionKey}
+      open={expanded}
+      onToggle={(event) => {
+        if (!desktop) setOpen(event.currentTarget.open);
+      }}
+      className="group rounded-xl border bg-card"
+    >
+      <summary className="flex cursor-pointer list-none items-center gap-3 p-4 marker:hidden sm:pointer-events-none sm:cursor-default">
+        <div className="min-w-0 flex-1"><p className="text-sm font-semibold">{title}</p><p className="mt-0.5 truncate text-xs text-muted-foreground">{description}</p></div>
+        <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 sm:hidden" />
+      </summary>
+      <div className="space-y-4 border-t p-4">{children}</div>
+    </details>
+  );
+}
+
+function subscribeToEditorDesktop(onChange: () => void) {
+  if (typeof window.matchMedia !== "function") return () => undefined;
+  const media = window.matchMedia("(min-width: 640px)");
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
+function getEditorDesktopSnapshot() {
+  return typeof window.matchMedia === "function"
+    && window.matchMedia("(min-width: 640px)").matches;
 }
 
 function SeriesEditor({
@@ -800,7 +867,7 @@ function SubtaskChecklist({
             {editingId === child.id ? (
               <>
                 <Input
-                  className="h-7 min-w-0 flex-1"
+                  className="h-10 min-w-0 flex-1 sm:h-7"
                   aria-label={`${child.title} 수정할 제목`}
                   value={editingTitle}
                   onChange={(event) => setEditingTitle(event.target.value)}
@@ -939,4 +1006,10 @@ function getTaskValidationMessage(payload: unknown) {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isTaskEditorPayload(
+  payload: TaskDetailPayload | TaskEditorPayload,
+): payload is TaskEditorPayload {
+  return "options" in payload;
 }

@@ -1,4 +1,4 @@
-import { CheckCircle2, Info, ListTodo, Search } from "lucide-react";
+import { CheckCircle2, Info, ListTodo } from "lucide-react";
 import type { Metadata } from "next";
 
 import { EmptyState } from "@/components/empty-state";
@@ -6,9 +6,9 @@ import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { PageHeader } from "@/components/page-header";
 import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { TaskList } from "@/components/task-list";
+import { TaskFilterBar } from "@/components/task-filter-bar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { pageGuides } from "@/content/page-guides";
 import { requirePageUser } from "@/modules/auth/page";
 import { listProjects, listTasks } from "@/modules/tasks/repository";
@@ -52,8 +52,10 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
               : "계획일, 마감일, 상태를 분리해 지금 할 수 있는 다음 행동을 선명하게 봅니다."}
         guide={pageGuides.tasks}
       />
-      <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
-        {views.map(([key, label]) => <Button key={key} variant={view === key ? "default" : "outline"} size="sm" asChild><IntentPrefetchLink href={`/tasks?view=${key}`}>{label}<PendingLinkIndicator className="size-3.5" /></IntentPrefetchLink></Button>)}
+      <div className="relative mb-4 after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:w-8 after:bg-gradient-to-l after:from-background after:to-transparent md:after:hidden">
+        <div className="flex gap-2 overflow-x-auto pb-1 pr-6 md:pr-0" data-task-view-tabs>
+          {views.map(([key, label]) => <Button key={key} variant={view === key ? "default" : "outline"} size="sm" asChild><IntentPrefetchLink href={`/tasks?view=${key}`}>{label}<PendingLinkIndicator className="size-3.5" /></IntentPrefetchLink></Button>)}
+        </div>
       </div>
       {view === "today" && (
         <p className="mb-4 flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs leading-5 text-muted-foreground">
@@ -73,18 +75,15 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
           <span><strong className="font-medium text-foreground">완료 기록</strong> · 완료 취소로 작업을 진행 상태로 되돌릴 수 있습니다. 반복 작업은 다음 회차와 중복되지 않도록 함께 정리됩니다.</span>
         </p>
       )}
-      <form className={`mb-4 grid gap-2 ${view === "completed" ? "md:grid-cols-[minmax(180px,1fr)_180px_auto]" : "md:grid-cols-[minmax(180px,1fr)_180px_140px_140px_auto]"}`}>
-        <input type="hidden" name="view" value={view} />
-        <Input name="q" defaultValue={query} placeholder="제목과 메모 검색" aria-label="작업 검색" />
-        <select name="projectId" defaultValue={projectId ?? ""} aria-label="프로젝트 필터" className="h-9 rounded-lg border border-input bg-transparent px-3 text-sm"><option value="">전체 프로젝트</option>{projectRows.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select>
-        {view !== "completed" && (
-          <>
-            <select name="group" defaultValue={group} aria-label="그룹" className="h-9 rounded-lg border border-input bg-transparent px-3 text-sm"><option value="none">그룹 없음</option><option value="project">프로젝트별</option><option value="status">상태별</option><option value="planned">계획일별</option></select>
-            <select name="sort" defaultValue={sort} aria-label="정렬" className="h-9 rounded-lg border border-input bg-transparent px-3 text-sm"><option value="priority">우선순위</option><option value="planned">계획일</option><option value="due">마감일</option><option value="created">등록순</option><option value="title">제목</option></select>
-          </>
-        )}
-        <Button type="submit" variant="outline" aria-label="검색"><Search /></Button>
-      </form>
+      <TaskFilterBar
+        view={view}
+        query={query}
+        projectId={projectId}
+        group={group}
+        sort={sort}
+        completed={view === "completed"}
+        projects={projectRows}
+      />
       <Card>
         <CardContent className="px-5">
           {taskRows.length > 0

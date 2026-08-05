@@ -49,6 +49,19 @@ export type TodayTaskSummary = TaskSummary & {
   children: TaskDetailChild[];
 };
 
+export type TaskEditorOptions = {
+  projects: ProjectSummary[];
+  areas: Array<{ id: string; name: string; color: string }>;
+  tags: Array<{ id: string; name: string; color: string }>;
+  parentCandidates: TaskSummary[];
+};
+
+export type TaskEditorPayload = {
+  task: TaskDetail;
+  timeZone: string;
+  options: TaskEditorOptions;
+};
+
 export type ProjectSummary = {
   id: string;
   name: string;

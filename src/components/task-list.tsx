@@ -229,7 +229,6 @@ export function TaskList({
       ))}
       {activeTask && (
         <TaskDetailSheet
-          key={activeTask.id}
           task={activeTask}
           open
           onOpenChange={(next) => { if (!next) setActiveTaskId(null); }}

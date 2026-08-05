@@ -99,6 +99,9 @@ describe("TaskDetailSheet", () => {
       if (url === `/api/v1/tasks/${task.id}` && init?.method === "PATCH") {
         return Response.json({ task: detail });
       }
+      if (url === `/api/v1/tasks/${task.id}/editor`) {
+        return Response.json(taskEditorPayload());
+      }
       if (url === `/api/v1/tasks/${task.id}`) {
         return Response.json({ task: detail, timeZone: "Asia/Seoul" });
       }
@@ -153,6 +156,9 @@ describe("TaskDetailSheet", () => {
       if (url === "/api/v1/tasks" && init?.method === "POST") {
         return Response.json({ task: createdChild });
       }
+      if (url === `/api/v1/tasks/${task.id}/editor`) {
+        return Response.json(taskEditorPayload());
+      }
       if (url === `/api/v1/tasks/${task.id}`) {
         return Response.json({ task: detail, timeZone: "Asia/Seoul" });
       }
@@ -197,6 +203,46 @@ describe("TaskDetailSheet", () => {
       .toHaveAccessibleName("하위 작업 추가");
   });
 
+  it("reuses editor options while navigating between tasks in one sheet session", async () => {
+    const nextTask: TaskSummary = {
+      ...task,
+      id: "task-2",
+      title: "다음 작업",
+      seriesId: null,
+      seriesOccurrenceAt: null,
+    };
+    const nextDetail: TaskDetail = {
+      ...detail,
+      ...nextTask,
+      tags: [],
+      children: [],
+      parent: null,
+      series: null,
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === `/api/v1/tasks/${task.id}/editor`) {
+        return Response.json(taskEditorPayload(detail, [task, nextTask]));
+      }
+      if (url === `/api/v1/tasks/${nextTask.id}`) {
+        return Response.json({ task: nextDetail, timeZone: "Asia/Seoul" });
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const rendered = render(createElement(TaskDetailSheet, { task, open: true }));
+
+    expect(await screen.findByDisplayValue(task.title)).toBeInTheDocument();
+    rendered.rerender(createElement(TaskDetailSheet, { task: nextTask, open: true }));
+
+    expect(await screen.findByDisplayValue(nextTask.title)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
+      `/api/v1/tasks/${task.id}/editor`,
+      `/api/v1/tasks/${nextTask.id}`,
+    ]);
+  });
+
   it("edits a subtask title inline", async () => {
     const child = {
       ...task,
@@ -213,6 +259,9 @@ describe("TaskDetailSheet", () => {
         child.title = String(JSON.parse(String(init.body)).title);
         currentDetail = { ...currentDetail, children: [{ ...child }] };
         return Response.json({ task: child });
+      }
+      if (url === `/api/v1/tasks/${task.id}/editor`) {
+        return Response.json(taskEditorPayload(currentDetail, [task, child]));
       }
       if (url === `/api/v1/tasks/${task.id}`) return Response.json({ task: currentDetail, timeZone: "Asia/Seoul" });
       if (url === "/api/v1/projects") return Response.json({ projects: [] });
@@ -253,6 +302,9 @@ describe("TaskDetailSheet", () => {
       if (url === `/api/v1/tasks/${child.id}` && init?.method === "DELETE") {
         currentDetail = { ...currentDetail, children: [] };
         return Response.json({ task: child });
+      }
+      if (url === `/api/v1/tasks/${task.id}/editor`) {
+        return Response.json(taskEditorPayload(currentDetail, [task, child]));
       }
       if (url === `/api/v1/tasks/${task.id}`) return Response.json({ task: currentDetail, timeZone: "Asia/Seoul" });
       if (url === "/api/v1/projects") return Response.json({ projects: [] });
@@ -315,6 +367,9 @@ describe("TaskDetailSheet", () => {
   it("shows recurrence status, readable schedule, interval, and selected weekdays", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url === `/api/v1/tasks/${task.id}/editor`) {
+        return Response.json(taskEditorPayload());
+      }
       if (url === `/api/v1/tasks/${task.id}`) {
         return Response.json({ task: detail, timeZone: "Asia/Seoul" });
       }
@@ -353,6 +408,9 @@ describe("TaskDetailSheet", () => {
     };
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url === `/api/v1/tasks/${singleTask.id}/editor`) {
+        return Response.json(taskEditorPayload(singleDetail, [singleTask]));
+      }
       if (url === `/api/v1/tasks/${singleTask.id}`) {
         return Response.json({ task: singleDetail, timeZone: "Asia/Seoul" });
       }
@@ -402,6 +460,9 @@ function stubTaskDetailRequests(patchResponse: () => Response) {
     if (url === `/api/v1/tasks/${task.id}` && init?.method === "PATCH") {
       return patchResponse();
     }
+    if (url === `/api/v1/tasks/${task.id}/editor`) {
+      return Response.json(taskEditorPayload());
+    }
     if (url === `/api/v1/tasks/${task.id}`) {
       return Response.json({ task: detail, timeZone: "Asia/Seoul" });
     }
@@ -411,4 +472,20 @@ function stubTaskDetailRequests(patchResponse: () => Response) {
     if (url.startsWith("/api/v1/tasks?")) return Response.json({ tasks: [task] });
     return new Response(null, { status: 404 });
   }));
+}
+
+function taskEditorPayload(
+  taskDetail: TaskDetail = detail,
+  parentCandidates: TaskSummary[] = [task],
+) {
+  return {
+    task: taskDetail,
+    timeZone: "Asia/Seoul",
+    options: {
+      projects: [],
+      areas: [],
+      tags: [],
+      parentCandidates,
+    },
+  };
 }
