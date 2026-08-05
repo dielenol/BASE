@@ -5,16 +5,17 @@ import { cn } from "@/lib/utils";
 type MarkdownContentProps = {
   source: string;
   compact?: boolean;
+  expanded?: boolean;
   label?: string;
 };
 
-export function MarkdownContent({ source, compact = false, label = "메모 미리보기" }: MarkdownContentProps) {
+export function MarkdownContent({ source, compact = false, expanded = false, label = "메모 미리보기" }: MarkdownContentProps) {
   const blocks = parseMarkdownBlocks(source);
   return (
     <div
       className={cn(
         compact
-          ? "max-h-[3.75rem] overflow-hidden space-y-1 text-xs leading-5 text-muted-foreground"
+          ? cn("space-y-1 text-xs leading-5 text-muted-foreground", !expanded && "max-h-[3.75rem] overflow-hidden")
           : "min-h-36 space-y-3 px-3 py-2.5 text-sm leading-6",
       )}
       role={compact ? "note" : "region"}

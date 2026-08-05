@@ -97,6 +97,15 @@ describe("TaskList row actions", () => {
     expect(within(note).getByRole("list")).toHaveTextContent("첫째둘째");
     expect(note).not.toHaveTextContent("##");
     expect(note).not.toHaveTextContent("**");
+
+    const detailRenderCount = taskDetailSheet.mock.calls.length;
+    const expandButton = screen.getByRole("button", { name: `${task.title} 메모 자세히 보기` });
+    expect(note).toHaveClass("max-h-[3.75rem]");
+    fireEvent.click(expandButton);
+
+    expect(note).not.toHaveClass("max-h-[3.75rem]");
+    expect(screen.getByRole("button", { name: `${task.title} 메모 접기` })).toHaveAttribute("aria-expanded", "true");
+    expect(taskDetailSheet).toHaveBeenCalledTimes(detailRenderCount);
   });
 
   it("keeps bulk selection separate and completes a task from the right action", async () => {

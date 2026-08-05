@@ -3,6 +3,8 @@
 import {
   CalendarClock,
   Check,
+  ChevronDown,
+  ChevronUp,
   CircleDashed,
   Folder,
   History,
@@ -357,23 +359,25 @@ function TaskRow({
       <div
         className={cn(
           "min-w-0 flex-1",
-          !task.deletedAt && "cursor-pointer rounded-md outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50",
+          !task.deletedAt && "cursor-pointer rounded-md transition-colors hover:bg-muted/40",
         )}
-        role={task.deletedAt ? undefined : "button"}
-        tabIndex={task.deletedAt ? undefined : 0}
-        aria-label={task.deletedAt ? undefined : `${task.title} 상세 화면 열기`}
         onClick={task.deletedAt ? undefined : onOpenDetail}
-        onKeyDown={task.deletedAt ? undefined : (event) => {
-          if (event.key !== "Enter" && event.key !== " ") return;
-          event.preventDefault();
-          onOpenDetail();
-        }}
       >
-        <div className="flex min-w-0 items-start gap-2">
+        <div
+          className={cn("flex min-w-0 items-start gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50", !task.deletedAt && "cursor-pointer")}
+          role={task.deletedAt ? undefined : "button"}
+          tabIndex={task.deletedAt ? undefined : 0}
+          aria-label={task.deletedAt ? undefined : `${task.title} 상세 화면 열기`}
+          onKeyDown={task.deletedAt ? undefined : (event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            onOpenDetail();
+          }}
+        >
           <p className={cn("min-w-0 flex-1 text-sm font-medium leading-5", done && "text-muted-foreground line-through")}>{task.title}</p>
           {task.priority > 0 && <span className="mt-1 flex gap-0.5" aria-label={`우선순위 ${task.priority}`}>{Array.from({ length: task.priority }, (_, index) => <span key={index} className="size-1 rounded-full bg-orange-500" />)}</span>}
         </div>
-        {!compact && task.notes && <div className="mt-1"><MarkdownContent source={task.notes} compact label={`${task.title} 메모`} /></div>}
+        {!compact && task.notes && <ExpandableTaskNote source={task.notes} label={`${task.title} 메모`} />}
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
           {task.projectName && <span className="inline-flex items-center gap-1"><Folder className="size-3" style={{ color: task.projectColor ?? undefined }} />{task.projectName}</span>}
           {task.areaName && (
@@ -420,6 +424,35 @@ function TaskRow({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+function ExpandableTaskNote({ source, label }: { source: string; label: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const nonEmptyLineCount = source.split(/\r?\n/).filter((line) => line.trim()).length;
+  const canExpand = nonEmptyLineCount > 3 || source.length > 140;
+
+  return (
+    <div className="mt-1">
+      <MarkdownContent source={source} compact expanded={expanded} label={label} />
+      {canExpand && (
+        <Button
+          type="button"
+          variant="link"
+          size="xs"
+          className="h-auto px-0 py-0.5 text-[11px]"
+          aria-label={`${label} ${expanded ? "접기" : "자세히 보기"}`}
+          aria-expanded={expanded}
+          onClick={(event) => {
+            event.stopPropagation();
+            setExpanded((current) => !current);
+          }}
+        >
+          {expanded ? <ChevronUp /> : <ChevronDown />}
+          {expanded ? "접기" : "자세히 보기"}
+        </Button>
+      )}
     </div>
   );
 }
