@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 
 import { TaskDetailSheet } from "@/components/task-detail-sheet";
@@ -71,6 +71,14 @@ const detail: TaskDetail = {
     isActive: true,
   },
 };
+
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+});
 
 afterEach(() => {
   cleanup();
@@ -187,6 +195,81 @@ describe("TaskDetailSheet", () => {
     expect(input).toHaveAttribute("aria-keyshortcuts", "Enter");
     expect(screen.getByTitle("Enter로 하위 작업 추가"))
       .toHaveAccessibleName("하위 작업 추가");
+  });
+
+  it("edits a subtask title inline", async () => {
+    const child = {
+      ...task,
+      id: "subtask-1",
+      title: "수정 전 하위 작업",
+      parentTaskId: task.id,
+      children: [],
+    };
+    let currentDetail = { ...detail, children: [child] };
+    const onSubtasksChange = vi.fn();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === `/api/v1/tasks/${child.id}` && init?.method === "PATCH") {
+        child.title = String(JSON.parse(String(init.body)).title);
+        currentDetail = { ...currentDetail, children: [{ ...child }] };
+        return Response.json({ task: child });
+      }
+      if (url === `/api/v1/tasks/${task.id}`) return Response.json({ task: currentDetail, timeZone: "Asia/Seoul" });
+      if (url === "/api/v1/projects") return Response.json({ projects: [] });
+      if (url === "/api/v1/areas") return Response.json({ areas: [] });
+      if (url === "/api/v1/tags") return Response.json({ tags: [] });
+      if (url.startsWith("/api/v1/tasks?")) return Response.json({ tasks: [task, child] });
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(TaskDetailSheet, { task, open: true, onSubtasksChange }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "수정 전 하위 작업 수정" }));
+    const titleInput = screen.getByLabelText("수정 전 하위 작업 수정할 제목");
+    fireEvent.change(titleInput, { target: { value: "수정된 하위 작업" } });
+    fireEvent.keyDown(titleInput, { key: "Enter" });
+
+    await waitFor(() => expect(screen.getByText("수정된 하위 작업")).toBeInTheDocument());
+    expect(fetchMock).toHaveBeenCalledWith(`/api/v1/tasks/${child.id}`, expect.objectContaining({
+      method: "PATCH",
+      body: JSON.stringify({ title: "수정된 하위 작업" }),
+    }));
+    expect(onSubtasksChange).toHaveBeenCalledWith(currentDetail.children);
+    expect(toastSuccess).toHaveBeenCalledWith("하위 작업을 수정했습니다.");
+  });
+
+  it("moves a subtask to the trash", async () => {
+    const child = {
+      ...task,
+      id: "subtask-1",
+      title: "제거할 하위 작업",
+      parentTaskId: task.id,
+      children: [],
+    };
+    let currentDetail = { ...detail, children: [child] };
+    const onSubtasksChange = vi.fn();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === `/api/v1/tasks/${child.id}` && init?.method === "DELETE") {
+        currentDetail = { ...currentDetail, children: [] };
+        return Response.json({ task: child });
+      }
+      if (url === `/api/v1/tasks/${task.id}`) return Response.json({ task: currentDetail, timeZone: "Asia/Seoul" });
+      if (url === "/api/v1/projects") return Response.json({ projects: [] });
+      if (url === "/api/v1/areas") return Response.json({ areas: [] });
+      if (url === "/api/v1/tags") return Response.json({ tags: [] });
+      if (url.startsWith("/api/v1/tasks?")) return Response.json({ tasks: [task, child] });
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(TaskDetailSheet, { task, open: true, onSubtasksChange }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "제거할 하위 작업 제거" }));
+
+    await waitFor(() => expect(screen.queryByText("제거할 하위 작업")).not.toBeInTheDocument());
+    expect(fetchMock).toHaveBeenCalledWith(`/api/v1/tasks/${child.id}`, { method: "DELETE" });
+    expect(onSubtasksChange).toHaveBeenCalledWith([]);
+    expect(toastSuccess).toHaveBeenCalledWith("하위 작업을 휴지통으로 이동했습니다.");
   });
 
   it.each([

@@ -1,13 +1,17 @@
 "use client";
 
 import {
+  Check,
   ChevronDown,
   ChevronUp,
   Loader2,
   PanelRightOpen,
+  Pencil,
   Plus,
   Repeat2,
   Save,
+  Trash2,
+  X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
@@ -264,6 +268,43 @@ export function TaskDetailSheet({
     });
   }
 
+  function renameSubtask(child: TaskDetailChild, title: string) {
+    const nextTitle = title.trim();
+    if (!detail || !nextTitle || nextTitle === child.title) return;
+    startTransition(async () => {
+      try {
+        await requestJson(`/api/v1/tasks/${child.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title: nextTitle }),
+        }, "하위 작업을 수정하지 못했습니다.");
+        await refreshDetail();
+        toast.success("하위 작업을 수정했습니다.");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "하위 작업을 수정하지 못했습니다."));
+      }
+    });
+  }
+
+  function removeSubtask(child: TaskDetailChild) {
+    if (!detail) return;
+    startTransition(async () => {
+      try {
+        await requestJson(
+          `/api/v1/tasks/${child.id}`,
+          { method: "DELETE" },
+          "하위 작업을 제거하지 못했습니다.",
+        );
+        await refreshDetail();
+        toast.success("하위 작업을 휴지통으로 이동했습니다.");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "하위 작업을 제거하지 못했습니다."));
+      }
+    });
+  }
+
   async function refreshDetail() {
     const payload = await requestJson<Record<string, unknown>>(`/api/v1/tasks/${task.id}`);
     const nextDetail = payload.task as TaskDetail;
@@ -348,7 +389,7 @@ export function TaskDetailSheet({
               </div>
               <div className="space-y-3 rounded-xl border p-3">
                 <div className="flex items-center justify-between"><div><p className="text-sm font-medium">하위 작업</p><p className="text-xs text-muted-foreground">{flattenChildren(detail.children).length}개</p></div><Badge variant="outline">{flattenChildren(detail.children).filter((child) => child.status === "done").length}/{flattenChildren(detail.children).length}</Badge></div>
-                <SubtaskChecklist items={detail.children} pending={pending} onToggle={toggleSubtask} />
+                <SubtaskChecklist items={detail.children} pending={pending} onToggle={toggleSubtask} onRename={renameSubtask} onRemove={removeSubtask} />
                 <div className="flex gap-2">
                   <Input
                     aria-label="추가할 하위 작업 제목"
@@ -717,16 +758,31 @@ function SubtaskChecklist({
   items,
   pending,
   onToggle,
+  onRename,
+  onRemove,
   depth = 0,
 }: {
   items: TaskDetailChild[];
   pending: boolean;
   onToggle: (child: TaskDetailChild, checked: boolean) => void;
+  onRename: (child: TaskDetailChild, title: string) => void;
+  onRemove: (child: TaskDetailChild) => void;
   depth?: number;
 }) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
+
   if (items.length === 0) {
     return <p className="text-xs text-muted-foreground">아직 하위 작업이 없습니다.</p>;
   }
+
+  function finishEditing(child: TaskDetailChild) {
+    const title = editingTitle.trim();
+    if (!title) return;
+    setEditingId(null);
+    if (title !== child.title) onRename(child, title);
+  }
+
   return (
     <div className="space-y-2">
       {items.map((child) => (
@@ -741,13 +797,46 @@ function SubtaskChecklist({
               aria-label={`${child.title} 완료 상태`}
               onCheckedChange={(checked) => onToggle(child, checked === true)}
             />
-            <span className={child.status === "done" ? "text-muted-foreground line-through" : ""}>{child.title}</span>
+            {editingId === child.id ? (
+              <>
+                <Input
+                  className="h-7 min-w-0 flex-1"
+                  aria-label={`${child.title} 수정할 제목`}
+                  value={editingTitle}
+                  onChange={(event) => setEditingTitle(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      setEditingId(null);
+                      return;
+                    }
+                    if (event.key !== "Enter" && event.key !== "NumpadEnter") return;
+                    event.preventDefault();
+                    if (!event.nativeEvent.isComposing) finishEditing(child);
+                  }}
+                  maxLength={240}
+                  autoFocus
+                />
+                <Button type="button" size="icon-xs" variant="ghost" aria-label={`${child.title} 수정 저장`} title="수정 저장" onClick={() => finishEditing(child)} disabled={pending || !editingTitle.trim()}><Check /></Button>
+                <Button type="button" size="icon-xs" variant="ghost" aria-label={`${child.title} 수정 취소`} title="수정 취소" onClick={() => setEditingId(null)} disabled={pending}><X /></Button>
+              </>
+            ) : (
+              <>
+                <span className={`min-w-0 flex-1 truncate ${child.status === "done" ? "text-muted-foreground line-through" : ""}`}>{child.title}</span>
+                <div className="ml-auto flex shrink-0 items-center">
+                  <Button type="button" size="icon-xs" variant="ghost" aria-label={`${child.title} 수정`} title="하위 작업 수정" onClick={() => { setEditingId(child.id); setEditingTitle(child.title); }} disabled={pending}><Pencil /></Button>
+                  <Button type="button" size="icon-xs" variant="ghost" aria-label={`${child.title} 제거`} title="하위 작업 제거" onClick={() => onRemove(child)} disabled={pending}><Trash2 /></Button>
+                </div>
+              </>
+            )}
           </div>
           {child.children.length > 0 && (
             <SubtaskChecklist
               items={child.children}
               pending={pending}
               onToggle={onToggle}
+              onRename={onRename}
+              onRemove={onRemove}
               depth={depth + 1}
             />
           )}
