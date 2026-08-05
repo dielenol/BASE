@@ -59,4 +59,41 @@ describe("MarkdownNoteEditor", () => {
     const form = screen.getByRole("form", { name: "작업" }) as HTMLFormElement;
     expect(new FormData(form).get("notes")).toBe("**저장할 메모**");
   });
+
+  it("converts pasted rich text into markdown", () => {
+    render(createElement(MarkdownNoteEditor, {
+      id: "notes",
+      name: "notes",
+      defaultValue: "",
+      maxLength: 20_000,
+    }));
+    const textarea = screen.getByRole("textbox");
+
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        getData: (type: string) => type === "text/html"
+          ? "<h2>2주차 — 기본 루틴 완성</h2><h3>실행</h3><ul><li><strong>A·B운동</strong> 기본 운동량</li><li>카프 레이즈 8회 × 3세트</li></ul><h3>통과 기준</h3><p>다음 날 통증이 없으면 진행</p>"
+          : "2주차 — 기본 루틴 완성\n실행\nA·B운동 기본 운동량",
+      },
+    });
+
+    expect(textarea).toHaveValue([
+      "## 2주차 — 기본 루틴 완성",
+      "",
+      "### 실행",
+      "",
+      "- **A·B운동** 기본 운동량",
+      "- 카프 레이즈 8회 × 3세트",
+      "",
+      "### 통과 기준",
+      "",
+      "다음 날 통증이 없으면 진행",
+    ].join("\n"));
+
+    fireEvent.click(screen.getByRole("button", { name: "미리보기" }));
+    const preview = screen.getByRole("region", { name: "메모 미리보기" });
+    expect(within(preview).getByRole("heading", { name: "2주차 — 기본 루틴 완성" })).toBeInTheDocument();
+    expect(within(preview).getByText("A·B운동", { selector: "strong" })).toBeInTheDocument();
+    expect(within(preview).getByRole("list")).toHaveTextContent("카프 레이즈 8회 × 3세트");
+  });
 });
