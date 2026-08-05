@@ -5,6 +5,7 @@ import { Suspense } from "react";
 
 import { CalendarBoard } from "@/components/calendar-board";
 import { CalendarEventDialog } from "@/components/calendar-event-dialog";
+import { CalendarHealthBanner } from "@/components/calendar-health-banner";
 import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { PageHeader } from "@/components/page-header";
 import { PendingLinkIndicator } from "@/components/pending-link-indicator";
@@ -14,7 +15,7 @@ import { pageGuides } from "@/content/page-guides";
 import { startOfZonedDay } from "@/lib/time-zone";
 import { measureServerOperation } from "@/lib/server-performance";
 import { requirePageUser } from "@/modules/auth/page";
-import { listCalendarEvents, listCalendars } from "@/modules/calendar/repository";
+import { getCalendarHealth, listCalendarEvents, listCalendars } from "@/modules/calendar/repository";
 import { getDateKey } from "@/modules/tasks/domain";
 import { listSchedulableTasks } from "@/modules/tasks/repository";
 
@@ -41,6 +42,9 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   const queryEnd = startOfZonedDay(format(rangeEnd, "yyyy-MM-dd"), user.timeZone);
   const calendarsPromise = measureServerOperation("calendar.calendars", () =>
     listCalendars(user.id),
+  );
+  const healthPromise = measureServerOperation("calendar.health", () =>
+    getCalendarHealth(user.id, calendarsPromise),
   );
   const boardDataPromise = measureServerOperation("calendar.board_data", () =>
     loadCalendarBoardData(user.id, queryStart, queryEnd),
@@ -79,6 +83,9 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
           </>
         )}
       />
+      <Suspense fallback={null}>
+        <CalendarHealthNotice healthPromise={healthPromise} timeZone={user.timeZone} />
+      </Suspense>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1">
           <Button variant="outline" size="icon-sm" asChild>
@@ -119,6 +126,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
         <CalendarContent
           boardDataPromise={boardDataPromise}
           calendarsPromise={calendarsPromise}
+          healthPromise={healthPromise}
           days={days}
           timeZone={user.timeZone}
           view={view}
@@ -127,6 +135,18 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       </Suspense>
     </>
   );
+}
+
+async function CalendarHealthNotice({
+  healthPromise,
+  timeZone,
+}: {
+  healthPromise: ReturnType<typeof getCalendarHealth>;
+  timeZone: string;
+}) {
+  const health = await healthPromise;
+  if (health.status === "healthy") return null;
+  return <div className="mb-4"><CalendarHealthBanner health={health} timeZone={timeZone} /></div>;
 }
 
 async function loadCalendarBoardData(userId: string, queryStart: Date, queryEnd: Date) {
@@ -162,6 +182,7 @@ async function CalendarCreateAction({
 async function CalendarContent({
   boardDataPromise,
   calendarsPromise,
+  healthPromise,
   days,
   timeZone,
   view,
@@ -169,14 +190,16 @@ async function CalendarContent({
 }: {
   boardDataPromise: ReturnType<typeof loadCalendarBoardData>;
   calendarsPromise: Promise<CalendarRows>;
+  healthPromise: ReturnType<typeof getCalendarHealth>;
   days: string[];
   timeZone: string;
   view: "day" | "week" | "month";
   initialNow: string;
 }) {
-  const [{ events, taskRows }, calendarRows] = await Promise.all([
+  const [{ events, taskRows }, calendarRows, health] = await Promise.all([
     boardDataPromise,
     calendarsPromise,
+    healthPromise,
   ]);
 
   return (
@@ -196,6 +219,7 @@ async function CalendarContent({
         kind: calendar.kind,
         isSelected: calendar.isSelected,
       }))}
+      health={health}
       timeZone={timeZone}
       initialNow={initialNow}
     />

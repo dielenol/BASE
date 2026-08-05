@@ -18,11 +18,13 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { CalendarClock, Check, CheckCircle2, GripVertical, History, Inbox, Loader2, MoonStar, Repeat2, RotateCcw } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { TaskDetailSheet } from "@/components/task-detail-sheet";
+import { TaskDurationPicker } from "@/components/task-duration-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,12 +37,16 @@ import { showTaskCompletionToast } from "@/lib/task-completion-toast";
 import { cn } from "@/lib/utils";
 import type { FreeTimeSlot } from "@/modules/calendar/layout";
 import type { TaskDetailChild, TaskSummary, TodayTaskSummary } from "@/modules/tasks/types";
+import { summarizeTodayCapacity } from "@/modules/tasks/today";
 
 export function TodayPlanner({
   tasks: initialTasks,
   completedTasks: initialCompletedTasks,
   freeSlots,
   busyMinutes,
+  scheduledBlocks = [],
+  calendarAvailable = true,
+  canScheduleTasks = true,
   workMinutes,
   today,
   tomorrow,
@@ -50,6 +56,9 @@ export function TodayPlanner({
   completedTasks: TaskSummary[];
   freeSlots: FreeTimeSlot[];
   busyMinutes: number;
+  scheduledBlocks?: Array<{ taskId: string; startsAt: string; endsAt: string }>;
+  calendarAvailable?: boolean;
+  canScheduleTasks?: boolean;
   workMinutes: number;
   today: string;
   tomorrow: string;
@@ -60,6 +69,7 @@ export function TodayPlanner({
   );
   const [completedTasks, setCompletedTasks] = useState(initialCompletedTasks);
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
+  const [schedulingTask, setSchedulingTask] = useState<TodayTaskSummary | null>(null);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
   const sensors = useSensors(
@@ -67,13 +77,19 @@ export function TodayPlanner({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const detailTask = tasks.find((task) => task.id === detailTaskId);
-  const plannedMinutes = tasks
-    .filter((task) => task.status !== "done")
-    .reduce((sum, task) => sum + (task.durationMinutes ?? 0), 0);
-  const remainingMinutes = workMinutes - busyMinutes - plannedMinutes;
-  const unestimated = tasks.filter(
-    (task) => task.status !== "done" && !task.durationMinutes,
-  ).length;
+  const scheduledBlockByTaskId = new Map(
+    scheduledBlocks.map((block) => [block.taskId, block]),
+  );
+  const {
+    plannedMinutes,
+    remainingMinutes,
+    unestimatedCount: unestimated,
+  } = summarizeTodayCapacity(
+    tasks,
+    scheduledBlockByTaskId.keys(),
+    busyMinutes,
+    workMinutes,
+  );
 
   function rememberCompletion(task: TaskSummary) {
     const completedTask: TaskSummary = {
@@ -196,8 +212,15 @@ export function TodayPlanner({
     });
   }
 
-  function schedule(task: TodayTaskSummary) {
-    const duration = task.durationMinutes ?? 60;
+  function requestSchedule(task: TodayTaskSummary) {
+    if (!task.durationMinutes) {
+      setSchedulingTask(task);
+      return;
+    }
+    schedule(task, task.durationMinutes);
+  }
+
+  function schedule(task: TodayTaskSummary, duration: number) {
     const slot = freeSlots.find((candidate) => candidate.durationMinutes >= duration);
     if (!slot) {
       toast.error("남은 빈 시간이 부족합니다. Calendar에서 직접 조정해주세요.");
@@ -212,6 +235,7 @@ export function TodayPlanner({
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ taskId: task.id, startsAt, endsAt, timeZone, force: false }),
         }, "시간 블록을 만들지 못했습니다.");
+        setSchedulingTask(null);
         toast.success(`${formatTime(slot.startsAt, timeZone)}에 ${duration}분을 배치했습니다.`);
         router.refresh();
       } catch (error) {
@@ -222,15 +246,15 @@ export function TodayPlanner({
 
   return (
     <div className="grid gap-4">
-      <Card>
-        <CardHeader className="flex-row items-start justify-between space-y-0"><div><CardTitle>오늘의 용량</CardTitle><CardDescription>08:00–20:00 기준 일정과 예상 작업 시간을 합산합니다.</CardDescription></div><Badge variant={remainingMinutes < 0 ? "destructive" : "outline"}>{remainingMinutes < 0 ? `${Math.abs(remainingMinutes)}분 과부하` : `${remainingMinutes}분 여유`}</Badge></CardHeader>
+      <Card data-today-capacity className="order-2 xl:order-1">
+        <CardHeader className="flex-row items-start justify-between space-y-0"><div><CardTitle>오늘의 용량</CardTitle><CardDescription>{calendarAvailable ? "08:00–20:00 기준 일정과 예상 작업 시간을 합산합니다." : "Calendar 연결을 확인한 뒤 정확한 남은 시간을 계산합니다."}</CardDescription></div><Badge variant={calendarAvailable && remainingMinutes < 0 ? "destructive" : "outline"}>{calendarAvailable ? remainingMinutes < 0 ? `${Math.abs(remainingMinutes)}분 과부하` : `${remainingMinutes}분 여유` : "계산 보류"}</Badge></CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-3 gap-2 text-center"><CapacityMetric label="일정" value={busyMinutes} /><CapacityMetric label="작업" value={plannedMinutes} /><CapacityMetric label="미산정" value={unestimated} suffix="개" /></div>
-          <Progress value={Math.min(100, ((busyMinutes + plannedMinutes) / workMinutes) * 100)} />
-          <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">{freeSlots.slice(0, 4).map((slot) => <Badge key={slot.startsAt} variant="outline">{formatTime(slot.startsAt, timeZone)}–{formatTime(slot.endsAt, timeZone)} · {slot.durationMinutes}분</Badge>)}{freeSlots.length === 0 && <span>추천할 빈 시간이 없습니다.</span>}</div>
+          <div className="grid grid-cols-3 gap-2 text-center"><CapacityMetric label="일정" value={calendarAvailable ? busyMinutes : null} /><CapacityMetric label="작업" value={plannedMinutes} /><CapacityMetric label="미산정" value={unestimated} suffix="개" /></div>
+          {calendarAvailable ? <Progress value={Math.min(100, ((busyMinutes + plannedMinutes) / workMinutes) * 100)} /> : <p role="status" className="rounded-lg bg-muted p-3 text-xs leading-5 text-muted-foreground">일정이 확인되지 않아 여유 시간과 추천 빈 시간을 표시하지 않습니다.</p>}
+          {calendarAvailable && <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">{freeSlots.slice(0, 4).map((slot) => <Badge key={slot.startsAt} variant="outline">{formatTime(slot.startsAt, timeZone)}–{formatTime(slot.endsAt, timeZone)} · {slot.durationMinutes}분</Badge>)}{freeSlots.length === 0 && <span>추천할 빈 시간이 없습니다.</span>}</div>}
         </CardContent>
       </Card>
-      <Card>
+      <Card data-today-actions className="order-1 xl:order-2">
         <CardHeader className="flex-row items-start justify-between space-y-0">
           <div><CardTitle>오늘의 다음 행동</CardTitle><CardDescription>순서를 정하고 빈 시간에 배치한 뒤 하루를 마감합니다.</CardDescription></div>
           <DayCloseDialog tasks={tasks.filter((task) => task.status !== "done")} completedCount={completedTasks.length} today={today} tomorrow={tomorrow} onPatch={patchTask} pending={pending} />
@@ -257,10 +281,13 @@ export function TodayPlanner({
                       pending={pending}
                       today={today}
                       tomorrow={tomorrow}
+                      timeZone={timeZone}
                       onOpenDetail={() => setDetailTaskId(task.id)}
                       onPatch={patchTask}
-                      onSchedule={schedule}
+                      onSchedule={requestSchedule}
+                      canScheduleTasks={canScheduleTasks}
                       onRoutineToggle={patchRoutineItem}
+                      scheduledBlock={scheduledBlockByTaskId.get(task.id)}
                     />
                   ))}
                 </div>
@@ -321,6 +348,15 @@ export function TodayPlanner({
           )}
         </CardContent>
       </Card>
+      {schedulingTask && (
+        <TodayDurationDialog
+          key={schedulingTask.id}
+          task={schedulingTask}
+          pending={pending}
+          onClose={() => setSchedulingTask(null)}
+          onPlace={(duration) => schedule(schedulingTask, duration)}
+        />
+      )}
     </div>
   );
 }
@@ -330,19 +366,25 @@ function SortableTodayTask({
   pending,
   today,
   tomorrow,
+  timeZone,
   onOpenDetail,
   onPatch,
   onSchedule,
+  canScheduleTasks,
   onRoutineToggle,
+  scheduledBlock,
 }: {
   task: TodayTaskSummary;
   pending: boolean;
   today: string;
   tomorrow: string;
+  timeZone: string;
   onOpenDetail: () => void;
   onPatch: (task: TodayTaskSummary, payload: Record<string, unknown>, message: string) => void;
   onSchedule: (task: TodayTaskSummary) => void;
+  canScheduleTasks: boolean;
   onRoutineToggle: (task: TodayTaskSummary, child: TaskDetailChild, checked: boolean) => void;
+  scheduledBlock?: { startsAt: string; endsAt: string };
 }) {
   const {
     attributes,
@@ -385,20 +427,31 @@ function SortableTodayTask({
           {task.seriesId && <Badge variant="outline" className="h-5 gap-1 px-1.5 text-[10px]"><Repeat2 className="size-3" />루틴</Badge>}
           {task.carryoverDays > 0 && <Badge className="h-5 gap-1 bg-amber-100 px-1.5 text-[10px] text-amber-800 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200"><History className="size-3" />{task.carryoverDays}일 이월</Badge>}
         </div>
-        <p className="mt-1 text-xs text-muted-foreground">{task.durationMinutes ? `${task.durationMinutes}분` : "예상 시간 미입력"}{task.dueOn ? ` · 마감 ${task.dueOn}` : ""}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {scheduledBlock
+            ? `일정 ${formatTime(scheduledBlock.startsAt, timeZone)}–${formatTime(scheduledBlock.endsAt, timeZone)}`
+            : task.durationMinutes ? `${task.durationMinutes}분` : "예상 시간 미입력"}
+          {task.dueOn ? ` · 마감 ${task.dueOn}` : ""}
+        </p>
         {task.seriesId && task.children.length > 0 && (
           <div className="pointer-events-auto mt-3 rounded-lg border bg-muted/20 p-3">
             <RoutineChecklist items={task.children} pending={pending} onToggle={(child, checked) => onRoutineToggle(task, child, checked)} />
           </div>
         )}
         <div className="pointer-events-auto mt-2 flex flex-wrap gap-1">
-          <Button size="xs" variant="outline" onClick={() => onSchedule(task)} disabled={pending || task.status === "done"}><CalendarClock />빈 시간 배치</Button>
+          {scheduledBlock ? (
+            <Badge variant="secondary" className="gap-1"><CalendarClock />일정 배치됨</Badge>
+          ) : canScheduleTasks ? (
+            <Button size="xs" variant="outline" onClick={() => onSchedule(task)} disabled={pending || task.status === "done"}><CalendarClock />{task.durationMinutes ? "빈 시간 배치" : "시간 선택 후 배치"}</Button>
+          ) : (
+            <Button size="xs" variant="outline" asChild><Link href="/settings"><CalendarClock />Calendar 설정</Link></Button>
+          )}
           {task.seriesId ? (
             <span className="pointer-events-none inline-flex items-center px-2 text-[11px] text-muted-foreground">미완료 시 다음 날 자동 이월</span>
           ) : (
             <>
               <Button size="xs" variant="ghost" onClick={() => onPatch(task, { plannedOn: tomorrow, status: "active" }, "내일로 연기했습니다.")} disabled={pending}><RotateCcw />내일</Button>
-              <DatePicker ariaLabel={`${task.title} 특정일로 연기`} className="h-7 w-32 text-xs" minValue={today} onValueChange={(date) => date && onPatch(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} />
+              <DatePicker ariaLabel={`${task.title} 특정일로 연기`} className="h-10 w-32 text-xs sm:h-7" minValue={today} onValueChange={(date) => date && onPatch(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} />
               <Button size="xs" variant="ghost" onClick={() => onPatch(task, { plannedOn: null, status: "inbox" }, "인박스로 이동했습니다.")} disabled={pending}><Inbox />Inbox</Button>
             </>
           )}
@@ -418,6 +471,55 @@ function SortableTodayTask({
         <GripVertical className="size-5" />
       </Button>
     </div>
+  );
+}
+
+function TodayDurationDialog({
+  task,
+  pending,
+  onClose,
+  onPlace,
+}: {
+  task: TodayTaskSummary;
+  pending: boolean;
+  onClose: () => void;
+  onPlace: (durationMinutes: number) => void;
+}) {
+  const [durationMinutes, setDurationMinutes] = useState<number | null>(
+    task.durationMinutes,
+  );
+
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!durationMinutes || durationMinutes < 5 || durationMinutes > 1_440) {
+      toast.error("5분 이상 1,440분 이하의 배치 시간을 선택해주세요.");
+      return;
+    }
+    onPlace(durationMinutes);
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <form onSubmit={submit} className="space-y-5">
+          <DialogHeader>
+            <DialogTitle>빈 시간에 작업 배치</DialogTitle>
+            <DialogDescription>{task.title} · 배치할 시간을 먼저 선택해주세요.</DialogDescription>
+          </DialogHeader>
+          <TaskDurationPicker
+            id={`today-task-duration-${task.id}`}
+            value={durationMinutes}
+            onValueChange={setDurationMinutes}
+          />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>취소</Button>
+            <Button type="submit" disabled={pending || durationMinutes === null}>
+              <CalendarClock />가장 빠른 빈 시간에 배치
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -449,8 +551,8 @@ function isRoutineComplete(items: TaskDetailChild[]): boolean {
     : item.status === "done");
 }
 
-function CapacityMetric({ label, value, suffix = "분" }: { label: string; value: number; suffix?: string }) {
-  return <div className="rounded-lg bg-muted p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-semibold">{value.toLocaleString()}<span className="ml-0.5 text-xs font-normal text-muted-foreground">{suffix}</span></p></div>;
+function CapacityMetric({ label, value, suffix = "분" }: { label: string; value: number | null; suffix?: string }) {
+  return <div className="rounded-lg bg-muted p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-semibold">{value === null ? "—" : value.toLocaleString()}{value !== null && <span className="ml-0.5 text-xs font-normal text-muted-foreground">{suffix}</span>}</p></div>;
 }
 
 function formatTime(value: string, timeZone: string) {

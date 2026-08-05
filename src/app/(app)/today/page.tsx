@@ -14,6 +14,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { EmptyState } from "@/components/empty-state";
+import { CalendarHealthBanner } from "@/components/calendar-health-banner";
 import { PageHeader } from "@/components/page-header";
 import { TaskList } from "@/components/task-list";
 import { TodayPlanner } from "@/components/today-planner";
@@ -27,13 +28,17 @@ import { measureServerOperation } from "@/lib/server-performance";
 import { startOfZonedDay } from "@/lib/time-zone";
 import { requirePageUser } from "@/modules/auth/page";
 import { buildFreeTimeSlots, getBusyMinutes } from "@/modules/calendar/layout";
-import { listCalendarEvents } from "@/modules/calendar/repository";
+import { getCalendarHealth, listCalendarEvents } from "@/modules/calendar/repository";
 import {
   buildLedgerAnalytics,
   formatCurrency,
   getAccountingMonthKey,
-  getOccurrences,
+  getMonthEnd,
 } from "@/modules/ledger/domain";
+import {
+  buildCashflowProjection,
+  normalizeAvailableItems,
+} from "@/modules/ledger/cashflow";
 import { readAvailableItems, readLedgerState } from "@/modules/ledger/repository";
 import { getDateKey } from "@/modules/tasks/domain";
 import { listTaskChildren, listTasks } from "@/modules/tasks/repository";
@@ -45,17 +50,16 @@ export default async function TodayPage() {
   const now = new Date();
   const todayKey = getDateKey(now, user.timeZone);
   const tomorrowKey = getDateKey(addDays(now, 1), user.timeZone);
-  const futureKey = getDateKey(addDays(now, 30), user.timeZone);
   const dayStart = startOfZonedDay(todayKey, user.timeZone);
   const dayEnd = startOfZonedDay(tomorrowKey, user.timeZone);
   const tasksPromise = measureServerOperation("today.tasks", () =>
     loadTodayTasks(user.id, todayKey),
   );
-  const eventsPromise = measureServerOperation("today.calendar", () =>
-    listCalendarEvents(user.id, dayStart, dayEnd),
+  const calendarPromise = measureServerOperation("today.calendar", () =>
+    loadTodayCalendar(user.id, dayStart, dayEnd),
   );
   const ledgerPromise = measureServerOperation("today.ledger", () =>
-    loadTodayLedger(user.id, todayKey, futureKey),
+    loadTodayLedger(user.id, todayKey),
   );
   const hour = Number(new Intl.DateTimeFormat("ko-KR", {
     hour: "2-digit",
@@ -86,28 +90,32 @@ export default async function TodayPage() {
         )}
       />
 
-      <Suspense fallback={<TodayStatsSkeleton />}>
-        <TodayStats
-          tasksPromise={tasksPromise}
-          eventsPromise={eventsPromise}
-          ledgerPromise={ledgerPromise}
-        />
-      </Suspense>
-
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)]">
-        <Suspense fallback={<TodayPlannerSkeleton />}>
-          <TodayPlan
-            tasksPromise={tasksPromise}
-            eventsPromise={eventsPromise}
-            today={todayKey}
-            tomorrow={tomorrowKey}
-            timeZone={user.timeZone}
-          />
-        </Suspense>
+        <div className="order-2 xl:order-1 xl:col-span-2">
+          <Suspense fallback={<TodayStatsSkeleton />}>
+            <TodayStats
+              tasksPromise={tasksPromise}
+              calendarPromise={calendarPromise}
+              ledgerPromise={ledgerPromise}
+            />
+          </Suspense>
+        </div>
 
-        <div className="grid gap-4">
+        <div className="order-1 xl:order-2">
+          <Suspense fallback={<TodayPlannerSkeleton />}>
+            <TodayPlan
+              tasksPromise={tasksPromise}
+              calendarPromise={calendarPromise}
+              today={todayKey}
+              tomorrow={tomorrowKey}
+              timeZone={user.timeZone}
+            />
+          </Suspense>
+        </div>
+
+        <div className="order-3 grid gap-4">
           <Suspense fallback={<TodaySideCardSkeleton rows={3} />}>
-            <TodayEvents eventsPromise={eventsPromise} timeZone={user.timeZone} />
+            <TodayEvents calendarPromise={calendarPromise} timeZone={user.timeZone} />
           </Suspense>
           <Suspense fallback={<TodaySideCardSkeleton rows={2} />}>
             <TodayLedger ledgerPromise={ledgerPromise} today={todayKey} />
@@ -119,6 +127,14 @@ export default async function TodayPage() {
       </div>
     </>
   );
+}
+
+async function loadTodayCalendar(userId: string, dayStart: Date, dayEnd: Date) {
+  const [events, health] = await Promise.all([
+    listCalendarEvents(userId, dayStart, dayEnd),
+    getCalendarHealth(userId),
+  ]);
+  return { events, health };
 }
 
 async function loadTodayTasks(userId: string, today: string) {
@@ -142,44 +158,41 @@ async function loadTodayTasks(userId: string, today: string) {
   };
 }
 
-async function loadTodayLedger(userId: string, todayKey: string, futureKey: string) {
+async function loadTodayLedger(userId: string, todayKey: string) {
   const [ledgerState, available] = await Promise.all([
     readLedgerState(userId),
     readAvailableItems(userId),
   ]);
   const analytics = buildLedgerAnalytics(ledgerState, getAccountingMonthKey(todayKey));
-  const availableCash = ledgerState.cashReserve + available.reduce(
-    (sum, item) => sum + (item.kind === "expense" ? -item.amount : item.amount),
-    0,
-  );
-  const futureFixed = getOccurrences(ledgerState.entries, todayKey, futureKey)
-    .filter(
-      (entry) => entry.kind === "expense"
-        && entry.cadence === "fixed"
-        && entry.occurrenceDate >= todayKey,
-    )
-    .reduce((sum, entry) => sum + entry.amount, 0);
+  const endDate = getMonthEnd(getAccountingMonthKey(todayKey));
+  const { summary } = buildCashflowProjection({
+    state: ledgerState,
+    items: normalizeAvailableItems(available, todayKey),
+    startDate: todayKey,
+    endDate,
+    includeVariableEntries: true,
+  });
 
-  return { analytics, availableCash, futureFixed };
+  return { analytics, endDate, summary };
 }
 
 async function TodayStats({
   tasksPromise,
-  eventsPromise,
+  calendarPromise,
   ledgerPromise,
 }: {
   tasksPromise: ReturnType<typeof loadTodayTasks>;
-  eventsPromise: ReturnType<typeof listCalendarEvents>;
+  calendarPromise: ReturnType<typeof loadTodayCalendar>;
   ledgerPromise: ReturnType<typeof loadTodayLedger>;
 }) {
-  const [{ todayTasks, completedTasks }, events, { analytics, availableCash, futureFixed }] = await Promise.all([
+  const [{ todayTasks, completedTasks }, { events, health }, { analytics, endDate, summary }] = await Promise.all([
     tasksPromise,
-    eventsPromise,
+    calendarPromise,
     ledgerPromise,
   ]);
 
   return (
-    <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div data-today-stats className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <StatCard
         icon={CheckCircle2}
         label="오늘 할 일"
@@ -189,8 +202,8 @@ async function TodayStats({
       <StatCard
         icon={CalendarDays}
         label="오늘 일정"
-        value={`${events.length}개`}
-        note={`${events.filter((event) => event.calendarKind === "family").length}개 가족 일정`}
+        value={health.canReadEvents ? `${events.length}개` : "확인 불가"}
+        note={health.status === "healthy" ? `${events.filter((event) => event.calendarKind === "family").length}개 가족 일정` : health.title}
       />
       <StatCard
         icon={CircleDollarSign}
@@ -202,9 +215,9 @@ async function TodayStats({
       />
       <StatCard
         icon={Landmark}
-        label="가용 현금"
-        value={formatCurrency(availableCash)}
-        note={`30일 고정지출 ${formatCurrency(futureFixed)}`}
+        label="회계월 말 예상 현금"
+        value={formatCurrency(summary.finalCashBalance)}
+        note={`카드 포함 약정 ${formatCurrency(summary.committedBalance)} · ${endDate} 기준`}
       />
     </div>
   );
@@ -212,19 +225,19 @@ async function TodayStats({
 
 async function TodayPlan({
   tasksPromise,
-  eventsPromise,
+  calendarPromise,
   today,
   tomorrow,
   timeZone,
 }: {
   tasksPromise: ReturnType<typeof loadTodayTasks>;
-  eventsPromise: ReturnType<typeof listCalendarEvents>;
+  calendarPromise: ReturnType<typeof loadTodayCalendar>;
   today: string;
   tomorrow: string;
   timeZone: string;
 }) {
-  const [{ todayTasks, completedTasks }, events] = await Promise.all([tasksPromise, eventsPromise]);
-  const busyEvents = events.filter((event) => event.busy);
+  const [{ todayTasks, completedTasks }, { events, health }] = await Promise.all([tasksPromise, calendarPromise]);
+  const busyEvents = health.canReadEvents ? events.filter((event) => event.busy) : [];
   const busyMinutes = getBusyMinutes(busyEvents, today, timeZone);
   const freeSlots = buildFreeTimeSlots(busyEvents, today, timeZone);
 
@@ -235,6 +248,13 @@ async function TodayPlan({
       completedTasks={completedTasks}
       freeSlots={freeSlots}
       busyMinutes={busyMinutes}
+      scheduledBlocks={health.canReadEvents
+        ? events.flatMap((event) => event.taskId && event.timeBlockId
+          ? [{ taskId: event.taskId, startsAt: event.startsAt.toISOString(), endsAt: event.endsAt.toISOString() }]
+          : [])
+        : []}
+      calendarAvailable={health.canReadEvents}
+      canScheduleTasks={health.canScheduleTasks}
       workMinutes={12 * 60}
       today={today}
       tomorrow={tomorrow}
@@ -244,13 +264,13 @@ async function TodayPlan({
 }
 
 async function TodayEvents({
-  eventsPromise,
+  calendarPromise,
   timeZone,
 }: {
-  eventsPromise: ReturnType<typeof listCalendarEvents>;
+  calendarPromise: ReturnType<typeof loadTodayCalendar>;
   timeZone: string;
 }) {
-  const events = await eventsPromise;
+  const { events, health } = await calendarPromise;
   const timeFormatter = new Intl.DateTimeFormat("ko-KR", {
     hour: "2-digit",
     minute: "2-digit",
@@ -265,9 +285,12 @@ async function TodayEvents({
         <Button variant="ghost" size="sm" asChild><Link href="/calendar">열기 <ArrowRight /></Link></Button>
       </CardHeader>
       <CardContent className="space-y-2">
-        {events.length === 0
-          ? <EmptyState icon={CalendarDays} title="오늘 일정이 없습니다" description="가족 일정 또는 시간 블록을 추가하세요." />
-          : events.map((event) => (
+        <CalendarHealthBanner health={health} timeZone={timeZone} compact />
+        {!health.canReadEvents
+          ? <p className="rounded-xl border border-dashed p-6 text-center text-xs leading-5 text-muted-foreground">연결 상태를 해결하면 오늘 일정을 확인할 수 있습니다.</p>
+          : events.length === 0
+            ? <EmptyState icon={CalendarDays} title="오늘 일정이 없습니다" description="가족 일정 또는 시간 블록을 추가하세요." />
+            : events.map((event) => (
               <div key={event.id} className="flex items-start gap-3 rounded-lg border bg-background p-3">
                 <div className="mt-0.5 h-9 w-1 rounded-full" style={{ backgroundColor: event.calendarColor }} />
                 <div className="min-w-0 flex-1">
@@ -346,7 +369,7 @@ function TodayStatsSkeleton() {
     <div
       data-today-stats-loading="true"
       aria-label="Today 요약 불러오는 중"
-      className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+      className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
     >
       {Array.from({ length: 4 }, (_, index) => (
         <Card key={index}>

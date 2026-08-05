@@ -171,6 +171,82 @@ describe("TodayPlanner routines", () => {
     expect(screen.queryByRole("button", { name: "일반 작업 아래로" })).not.toBeInTheDocument();
   });
 
+  it("requires an explicit duration before placing an unestimated task", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      Response.json({ timeBlock: { id: "block-1" } }, { status: 201 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const unestimatedTask: TodayTaskSummary = {
+      ...routine,
+      id: "unestimated-task",
+      title: "시간 없는 작업",
+      durationMinutes: null,
+      seriesId: null,
+      seriesOccurrenceAt: null,
+      carryoverDays: 0,
+      children: [],
+    };
+
+    render(createElement(TodayPlanner, {
+      tasks: [unestimatedTask],
+      completedTasks: [],
+      freeSlots: [{
+        startsAt: "2026-07-22T00:00:00.000Z",
+        endsAt: "2026-07-22T02:00:00.000Z",
+        startMinute: 540,
+        endMinute: 660,
+        durationMinutes: 120,
+      }],
+      busyMinutes: 0,
+      workMinutes: 720,
+      today: "2026-07-22",
+      tomorrow: "2026-07-23",
+      timeZone: "Asia/Seoul",
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: "시간 선택 후 배치" }));
+    expect(screen.getByRole("dialog", { name: "빈 시간에 작업 배치" })).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "30분" }));
+    fireEvent.click(screen.getByRole("button", { name: "가장 빠른 빈 시간에 배치" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    const request = fetchMock.mock.calls[0][1] as RequestInit;
+    const payload = JSON.parse(String(request.body)) as {
+      taskId: string;
+      startsAt: string;
+      endsAt: string;
+    };
+    expect(payload.taskId).toBe("unestimated-task");
+    expect(new Date(payload.endsAt).getTime() - new Date(payload.startsAt).getTime())
+      .toBe(30 * 60_000);
+    expect(request.method).toBe("POST");
+  });
+
+  it("does not claim free capacity or offer placement while Calendar is unavailable", () => {
+    render(createElement(TodayPlanner, {
+      tasks: [{ ...routine, seriesId: null, children: [] }],
+      completedTasks: [],
+      freeSlots: [],
+      busyMinutes: 0,
+      calendarAvailable: false,
+      canScheduleTasks: false,
+      workMinutes: 720,
+      today: "2026-07-22",
+      tomorrow: "2026-07-23",
+      timeZone: "Asia/Seoul",
+    }));
+
+    expect(screen.getByText("계산 보류")).toBeInTheDocument();
+    expect(screen.getByText("일정이 확인되지 않아 여유 시간과 추천 빈 시간을 표시하지 않습니다."))
+      .toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Calendar 설정" }))
+      .toHaveAttribute("href", "/settings");
+    expect(screen.queryByRole("button", { name: "빈 시간 배치" }))
+      .not.toBeInTheDocument();
+  });
+
   it("offers an eight-second undo action after completing a task", async () => {
     const fetchMock = vi.fn().mockImplementation(
       async () => Response.json({ task: {} }),

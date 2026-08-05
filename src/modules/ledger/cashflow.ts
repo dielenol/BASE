@@ -36,6 +36,13 @@ export type CashflowCalendarDay = {
   balance: number;
 };
 
+export type CashflowProjection = {
+  startDate: string;
+  endDate: string;
+  rows: PlannedCashflowRow[];
+  summary: ReturnType<typeof summarizeCashflow>;
+};
+
 export function normalizeAvailableItems(
   items: Array<{
     id: string;
@@ -123,6 +130,49 @@ export function buildPlannedCashflowRows(
       runningCashBalance += row.cashImpact;
       return { ...row, runningCashBalance };
     });
+}
+
+export function buildCashflowProjection({
+  state,
+  items,
+  startDate,
+  endDate,
+  openingBalance = state.cashReserve,
+  includeLedger = true,
+  includeVariableEntries = true,
+}: {
+  state: LedgerState;
+  items: AvailableItem[];
+  startDate: string;
+  endDate: string;
+  openingBalance?: number;
+  includeLedger?: boolean;
+  includeVariableEntries?: boolean;
+}): CashflowProjection {
+  const normalizedStart = startDate <= endDate ? startDate : endDate;
+  const normalizedEnd = startDate <= endDate ? endDate : startDate;
+  const manualRows = buildAvailableCashflowRows(
+    items.filter((item) => item.date >= normalizedStart && item.date <= normalizedEnd),
+  );
+  const ledgerRows = includeLedger
+    ? buildLedgerCashflowRows(
+        state,
+        normalizedStart,
+        normalizedEnd,
+        includeVariableEntries,
+      )
+    : [];
+  const rows = buildPlannedCashflowRows(
+    [...ledgerRows, ...manualRows],
+    openingBalance,
+  );
+
+  return {
+    startDate: normalizedStart,
+    endDate: normalizedEnd,
+    rows,
+    summary: summarizeCashflow(rows, openingBalance),
+  };
 }
 
 export function summarizeCashflow(rows: PlannedCashflowRow[], openingBalance: number) {

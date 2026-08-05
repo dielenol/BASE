@@ -29,11 +29,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { pageGuides } from "@/content/page-guides";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import {
-  buildAvailableCashflowRows,
   buildCashflowCalendarDays,
-  buildLedgerCashflowRows,
-  buildPlannedCashflowRows,
-  summarizeCashflow,
+  buildCashflowProjection,
   type AvailableItem,
   type PlannedCashflowRow,
   normalizeAvailableItems,
@@ -64,27 +61,19 @@ export function LedgerCashflowPlanner({
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const normalizedStart = startDate <= endDate ? startDate : endDate;
-  const normalizedEnd = startDate <= endDate ? endDate : startDate;
-  const manualRows = useMemo(
-    () =>
-      buildAvailableCashflowRows(
-        items.filter((item) => item.date >= normalizedStart && item.date <= normalizedEnd),
-      ),
-    [items, normalizedEnd, normalizedStart],
+  const projection = useMemo(
+    () => buildCashflowProjection({
+      state,
+      items,
+      startDate,
+      endDate,
+      openingBalance,
+      includeLedger,
+      includeVariableEntries: includeVariable,
+    }),
+    [endDate, includeLedger, includeVariable, items, openingBalance, startDate, state],
   );
-  const ledgerRows = useMemo(
-    () =>
-      includeLedger
-        ? buildLedgerCashflowRows(state, normalizedStart, normalizedEnd, includeVariable)
-        : [],
-    [includeLedger, includeVariable, normalizedEnd, normalizedStart, state],
-  );
-  const rows = useMemo(
-    () => buildPlannedCashflowRows([...ledgerRows, ...manualRows], openingBalance),
-    [ledgerRows, manualRows, openingBalance],
-  );
-  const summary = useMemo(() => summarizeCashflow(rows, openingBalance), [openingBalance, rows]);
+  const { rows, summary, startDate: normalizedStart, endDate: normalizedEnd } = projection;
   const calendarDays = useMemo(
     () => buildCashflowCalendarDays(rows, normalizedStart, normalizedEnd, openingBalance, today),
     [normalizedEnd, normalizedStart, openingBalance, rows, today],

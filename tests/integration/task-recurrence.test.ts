@@ -626,7 +626,7 @@ describe("rolling recurring routines", () => {
     ]);
   });
 
-  it("shows a daily inbox task in Today immediately after recurrence is configured", async () => {
+  it("keeps a daily inbox task out of Today until it is classified", async () => {
     const [owner] = await getDb()
       .insert(users)
       .values({
@@ -656,13 +656,17 @@ describe("rolling recurring routines", () => {
         limit: 10,
       }, new Date("2026-07-22T03:00:00.000Z"));
 
-      expect(todayTasks).toEqual([
-        expect.objectContaining({
-          id: root.id,
-          plannedOn: "2026-07-22",
-          seriesId: expect.any(String),
-        }),
-      ]);
+      expect(todayTasks).toEqual([]);
+      const [storedRoot] = await getDb()
+        .select()
+        .from(tasks)
+        .where(eq(tasks.id, root.id));
+      expect(storedRoot).toMatchObject({
+        id: root.id,
+        status: "inbox",
+        plannedOn: "2026-07-22",
+        seriesId: expect.any(String),
+      });
     } finally {
       await getDb().delete(users).where(eq(users.id, owner.id));
     }

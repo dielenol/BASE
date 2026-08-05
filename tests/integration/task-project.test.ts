@@ -141,6 +141,20 @@ describe("task and project persistence", () => {
       tagIds: [],
     });
     await createTask(ownerId, {
+      title: `${marker}-오늘 계획 인박스`,
+      status: "inbox",
+      priority: 0,
+      plannedOn: "2026-07-30",
+      tagIds: [],
+    });
+    await createTask(ownerId, {
+      title: `${marker}-오늘 마감 인박스`,
+      status: "inbox",
+      priority: 0,
+      dueOn: "2026-07-30",
+      tagIds: [],
+    });
+    await createTask(ownerId, {
       title: `${marker}-대기`,
       status: "waiting",
       priority: 0,

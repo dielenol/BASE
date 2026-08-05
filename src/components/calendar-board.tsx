@@ -26,6 +26,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { CalendarEventDialog } from "@/components/calendar-event-dialog";
+import { TaskDurationPicker } from "@/components/task-duration-picker";
 import type { TaskListItem } from "@/components/task-list";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +44,7 @@ import {
 import { cn } from "@/lib/utils";
 import { zonedDateTimeToUtc } from "@/lib/time-zone";
 import { eventOccursOnDay, layoutDayEvents } from "@/modules/calendar/layout";
+import type { CalendarHealth } from "@/modules/calendar/health";
 import type { CalendarDisplayEvent } from "@/modules/calendar/types";
 
 type CalendarFilter = {
@@ -135,6 +137,7 @@ export function CalendarBoard({
   calendars,
   timeZone,
   initialNow,
+  health,
 }: {
   view: "day" | "week" | "month";
   days: string[];
@@ -143,6 +146,7 @@ export function CalendarBoard({
   calendars: CalendarFilter[];
   timeZone: string;
   initialNow: string;
+  health: CalendarHealth;
 }) {
   const router = useRouter();
   const sensors = useSensors(
@@ -163,7 +167,9 @@ export function CalendarBoard({
     return () => window.clearInterval(timer);
   }, []);
   const currentDay = dateKeyInTimeZone(now, timeZone);
-  const canScheduleTasks = calendars.some((calendar) => calendar.kind === "life_os");
+  const canScheduleTasks = health.canScheduleTasks && calendars.some(
+    (calendar) => calendar.kind === "life_os",
+  );
   const filteredEvents = useMemo(
     () => {
       const selected = new Set(selectedCalendarIds);
@@ -188,7 +194,12 @@ export function CalendarBoard({
     const active = event.active.data.current as
       | { type?: "task" | "block"; taskId?: string; timeBlockId?: string; durationMinutes?: number }
       | undefined;
-    if (!target?.day || target.minute === undefined || !active?.type) return;
+    if (
+      !target?.day
+      || target.minute === undefined
+      || !active?.type
+      || active.durationMinutes === undefined
+    ) return;
     mutatePlacement(
       {
         type: active.type,
@@ -196,7 +207,7 @@ export function CalendarBoard({
         minute: target.minute,
         taskId: active.taskId,
         timeBlockId: active.timeBlockId,
-        durationMinutes: active.durationMinutes ?? 60,
+        durationMinutes: active.durationMinutes,
       },
       false,
     );
@@ -265,7 +276,7 @@ export function CalendarBoard({
         <aside className="order-2 grid h-fit gap-4 xl:order-1" data-calendar-sidebar>
           <div className="rounded-xl border bg-card p-3">
             <div className="mb-3 flex items-center justify-between"><h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">캘린더</h2><Badge variant="outline">{selectedCalendarIds.length}</Badge></div>
-            <div className="space-y-2">{calendars.map((calendar) => <label key={calendar.id} className="flex items-center gap-2 text-xs"><Checkbox checked={selectedCalendarIds.includes(calendar.id)} onCheckedChange={(checked) => setSelectedCalendarIds((current) => checked === true ? [...new Set([...current, calendar.id])] : current.filter((id) => id !== calendar.id))} /><span className="size-2.5 rounded-full" style={{ backgroundColor: calendar.color }} /><span className="truncate">{calendar.name}</span></label>)}</div>
+            <div className="space-y-2">{calendars.map((calendar) => <label key={calendar.id} className="flex min-h-10 items-center gap-2 text-xs sm:min-h-0"><Checkbox checked={selectedCalendarIds.includes(calendar.id)} onCheckedChange={(checked) => setSelectedCalendarIds((current) => checked === true ? [...new Set([...current, calendar.id])] : current.filter((id) => id !== calendar.id))} /><span className="size-2.5 rounded-full" style={{ backgroundColor: calendar.color }} /><span className="truncate">{calendar.name}</span></label>)}</div>
           </div>
           <div className="rounded-xl border bg-card p-3" data-calendar-task-tray>
             <div className="flex items-center justify-between gap-2">
@@ -291,7 +302,7 @@ export function CalendarBoard({
               aria-labelledby="calendar-task-tray-title"
               className={cn("mt-3", taskTrayOpen ? "block" : "hidden xl:block")}
             >
-              {!canScheduleTasks && <p className="mb-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">작업을 배치하려면 <Link href="/settings" className="font-medium underline underline-offset-2">설정에서 Google Calendar를 연결</Link>해주세요.</p>}
+              {!canScheduleTasks && <p className="mb-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">{health.title} <Link href="/settings" className="font-medium underline underline-offset-2">설정 열기</Link></p>}
               {tasks.length > 0 && canScheduleTasks && <p className="mb-2 text-[11px] leading-4 text-muted-foreground">작업을 누르면 시간을 직접 고를 수 있고, 이동 핸들로 끌어 놓을 수도 있습니다.</p>}
               <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">{tasks.map((task) => <DraggableTask key={task.id} task={task} disabled={!canScheduleTasks} onSchedule={() => setSchedulingTask(task)} />)}{tasks.length === 0 && <p className="rounded-lg bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">활성 작업이 없습니다. 인박스를 정리한 뒤 여기로 드래그하세요.</p>}</div>
             </div>
@@ -335,7 +346,8 @@ function DraggableTask({
   disabled: boolean;
   onSchedule: () => void;
 }) {
-  const durationMinutes = task.durationMinutes ?? 60;
+  const durationMinutes = task.durationMinutes;
+  const canDrag = !disabled && durationMinutes !== null;
   const {
     attributes,
     listeners,
@@ -345,8 +357,8 @@ function DraggableTask({
     isDragging,
   } = useDraggable({
     id: `task:${task.id}`,
-    data: { type: "task", taskId: task.id, durationMinutes, title: task.title },
-    disabled,
+    data: { type: "task", taskId: task.id, durationMinutes: durationMinutes ?? undefined, title: task.title },
+    disabled: !canDrag,
   });
   return (
     <div
@@ -362,18 +374,18 @@ function DraggableTask({
         type="button"
         onClick={onSchedule}
         disabled={disabled}
-        className="min-w-0 flex-1 p-2.5 text-left"
+        className="min-h-11 min-w-0 flex-1 p-2.5 text-left"
         aria-label={`${task.title}, 시간 선택해 배치`}
       >
         <span className="line-clamp-2 text-xs font-medium leading-4">{task.title}</span>
-        <span className="mt-1 block text-[10px] text-muted-foreground">{durationMinutes}분</span>
+        <span className="mt-1 block text-[10px] text-muted-foreground">{durationMinutes ? `${durationMinutes}분` : "시간 선택 필요"}</span>
       </button>
       <button
         ref={setActivatorNodeRef}
         type="button"
-        disabled={disabled}
-        className="grid w-9 shrink-0 cursor-grab place-items-center border-l text-muted-foreground hover:bg-muted active:cursor-grabbing disabled:cursor-not-allowed disabled:hover:bg-transparent"
-        aria-label={`${task.title}, 캘린더로 이동`}
+        disabled={!canDrag}
+        className="grid w-11 shrink-0 cursor-grab place-items-center border-l text-muted-foreground hover:bg-muted active:cursor-grabbing disabled:cursor-not-allowed disabled:hover:bg-transparent sm:w-9"
+        aria-label={canDrag ? `${task.title}, 캘린더로 이동` : `${task.title}, 배치 시간을 먼저 선택해야 이동 가능`}
         {...listeners}
         {...attributes}
       >
@@ -483,7 +495,7 @@ function PositionedEvent({ event, position, timeZone }: { event: CalendarDisplay
 
 function DraggableEvent({ event, top, height, left, width, duration, timeZone }: { event: CalendarDisplayEvent; top: number; height: number; left: number; width: number; duration: number; timeZone: string }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: `block:${event.timeBlockId}`, data: { type: "block", timeBlockId: event.timeBlockId, durationMinutes: duration, title: event.title } });
-  return <div ref={setNodeRef} className={cn("absolute z-10", isDragging && "z-50 opacity-75")} style={{ top, height: Math.max(24, height), left: `calc(${left}% + 2px)`, width: `calc(${width}% - 4px)`, transform: CSS.Translate.toString(transform) }}><CalendarEventDialog event={event} timeZone={timeZone} trigger={<button type="button" className="h-full w-full overflow-hidden rounded px-1.5 py-1 text-left text-[10px] leading-3 text-white shadow-sm" style={{ backgroundColor: event.calendarColor }}><span className="block truncate font-medium">{event.title}</span><span className="mt-0.5 block truncate opacity-80">{formatTime(event.startsAt, timeZone)}–{formatTime(event.endsAt, timeZone)}</span></button>} /><button type="button" aria-label={`${event.title} 이동`} className="absolute right-0 top-0 grid size-5 cursor-grab place-items-center rounded-bl bg-black/20 text-white" {...listeners} {...attributes}><GripVertical className="size-3" /></button></div>;
+  return <div ref={setNodeRef} className={cn("absolute z-10", isDragging && "z-50 opacity-75")} style={{ top, height: Math.max(24, height), left: `calc(${left}% + 2px)`, width: `calc(${width}% - 4px)`, transform: CSS.Translate.toString(transform) }}><CalendarEventDialog event={event} timeZone={timeZone} trigger={<button type="button" className="h-full w-full overflow-hidden rounded px-1.5 py-1 text-left text-[10px] leading-3 text-white shadow-sm" style={{ backgroundColor: event.calendarColor }}><span className="block truncate font-medium">{event.title}</span><span className="mt-0.5 block truncate opacity-80">{formatTime(event.startsAt, timeZone)}–{formatTime(event.endsAt, timeZone)}</span></button>} /><button type="button" aria-label={`${event.title} 이동`} className="absolute right-0 top-0 grid size-5 cursor-grab place-items-center rounded-bl bg-black/20 text-white after:absolute after:-inset-2.5 after:content-['']" {...listeners} {...attributes}><GripVertical className="size-3" /></button></div>;
 }
 
 function EventBox({ event, top, height, left, width, timeZone }: { event: CalendarDisplayEvent; top: number; height: number; left: number; width: number; timeZone: string }) {
@@ -503,7 +515,7 @@ function MonthOverflowDialog({ day, events, timeZone }: { day: string; events: C
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <button type="button" className="w-full rounded px-1 py-0.5 text-left text-[10px] text-muted-foreground hover:bg-muted" aria-label={`${day} 일정 ${events.length}개 모두 보기`}>
+        <button type="button" className="min-h-10 w-full rounded px-1 py-0.5 text-left text-[10px] text-muted-foreground hover:bg-muted sm:min-h-0" aria-label={`${day} 일정 ${events.length}개 모두 보기`}>
           +{events.length - 3}개 더 보기
         </button>
       </DialogTrigger>
@@ -521,7 +533,7 @@ function MonthOverflowDialog({ day, events, timeZone }: { day: string; events: C
 }
 
 function EventChip({ event, timeZone }: { event: CalendarDisplayEvent; timeZone: string }) {
-  return <CalendarEventDialog event={event} timeZone={timeZone} trigger={<button type="button" className="flex w-full min-w-0 items-center gap-1 rounded px-1.5 py-1 text-left text-[10px] leading-3 text-white" style={{ backgroundColor: event.calendarColor }} title={`${event.title} · ${event.calendarName}`}>{event.calendarKind === "family" ? <Users className="size-2.5" /> : <CalendarClock className="size-2.5" />}<span className="truncate">{event.title}</span>{event.syncState !== "synced" && <span aria-label={event.syncState}>•</span>}</button>} />;
+  return <CalendarEventDialog event={event} timeZone={timeZone} trigger={<button type="button" className="flex min-h-10 w-full min-w-0 items-center gap-1 rounded px-1.5 py-1 text-left text-[10px] leading-3 text-white sm:min-h-0" style={{ backgroundColor: event.calendarColor }} title={`${event.title} · ${event.calendarName}`}>{event.calendarKind === "family" ? <Users className="size-2.5" /> : <CalendarClock className="size-2.5" />}<span className="truncate">{event.title}</span>{event.syncState !== "synced" && <span aria-label={event.syncState}>•</span>}</button>} />;
 }
 
 function TaskPlacementDialog({
@@ -541,6 +553,7 @@ function TaskPlacementDialog({
 }) {
   const [day, setDay] = useState(defaultDay);
   const [time, setTime] = useState("09:00");
+  const [durationMinutes, setDurationMinutes] = useState<number | null>(task.durationMinutes);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -550,12 +563,16 @@ function TaskPlacementDialog({
       toast.error("06:00부터 23:30 사이의 시간을 선택해주세요.");
       return;
     }
+    if (!durationMinutes || durationMinutes < 5 || durationMinutes > 1_440) {
+      toast.error("5분 이상 1,440분 이하의 배치 시간을 선택해주세요.");
+      return;
+    }
     onPlace({
       type: "task",
       taskId: task.id,
       day,
       minute: startMinute,
-      durationMinutes: task.durationMinutes ?? 60,
+      durationMinutes,
     });
   }
 
@@ -565,7 +582,7 @@ function TaskPlacementDialog({
         <form onSubmit={submit} className="space-y-5">
           <DialogHeader>
             <DialogTitle>작업을 캘린더에 배치</DialogTitle>
-            <DialogDescription>{task.title} · {task.durationMinutes ?? 60}분</DialogDescription>
+            <DialogDescription>{task.title} · {task.durationMinutes ? `${task.durationMinutes}분` : "배치 시간 선택 필요"}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
@@ -588,9 +605,14 @@ function TaskPlacementDialog({
               <Input id="task-placement-time" type="time" min="06:00" max="23:30" step={1800} value={time} onChange={(event) => setTime(event.target.value)} required />
             </div>
           </div>
+          <TaskDurationPicker
+            id={`calendar-task-duration-${task.id}`}
+            value={durationMinutes}
+            onValueChange={setDurationMinutes}
+          />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>취소</Button>
-            <Button type="submit" disabled={pending}><Clock3 />이 시간에 배치</Button>
+            <Button type="submit" disabled={pending || durationMinutes === null}><Clock3 />이 시간에 배치</Button>
           </DialogFooter>
         </form>
       </DialogContent>

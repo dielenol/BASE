@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildAvailableCashflowRows,
+  buildCashflowProjection,
   buildCashflowCalendarDays,
   buildPlannedCashflowRows,
   summarizeCashflow,
 } from "@/modules/ledger/cashflow";
+import { EMPTY_LEDGER_STATE } from "@/modules/ledger/domain";
 
 describe("ledger cashflow", () => {
   it("keeps credit-card expenses in committed balance without reducing cash immediately", () => {
@@ -38,5 +40,40 @@ describe("ledger cashflow", () => {
       { date: "2026-07-14", balance: 90_000, rowCount: 1, isToday: true },
       { date: "2026-07-15", balance: 90_000, rowCount: 0 },
     ]);
+  });
+
+  it("uses one projection for ledger and manual items inside the requested horizon", () => {
+    const projection = buildCashflowProjection({
+      state: {
+        ...EMPTY_LEDGER_STATE,
+        cashReserve: 100_000,
+        entries: [{
+          id: "ledger-expense",
+          title: "원장 지출",
+          amount: 20_000,
+          kind: "expense",
+          cadence: "variable",
+          category: "공용 생활비",
+          date: "2026-08-10",
+          repeat: "none",
+          account: "현금",
+          settled: false,
+          paymentMethod: "cash",
+          aggregationStatus: "included",
+        }],
+      },
+      items: [
+        { id: "inside", date: "2026-08-12", name: "기간 내 수입", amount: 50_000, kind: "income", paymentMethod: "bank-account" },
+        { id: "outside", date: "2026-09-01", name: "기간 밖 지출", amount: 90_000, kind: "expense", paymentMethod: "cash" },
+      ],
+      startDate: "2026-08-05",
+      endDate: "2026-08-31",
+    });
+
+    expect(projection.rows.map((row) => row.id)).toEqual([
+      "ledger-ledger-expense-2026-08-10",
+      "inside",
+    ]);
+    expect(projection.summary.finalCashBalance).toBe(130_000);
   });
 });

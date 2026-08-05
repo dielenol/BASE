@@ -4,11 +4,14 @@ import { and, asc, eq, gt, inArray, isNull, lt, ne, or } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import {
+  calendarMutationQueue,
   externalCalendars,
   externalEvents,
+  googleConnections,
   tasks,
   timeBlocks,
 } from "@/db/schema";
+import { buildCalendarHealth } from "@/modules/calendar/health";
 
 export function listCalendars(userId: string) {
   return getDb()
@@ -31,6 +34,38 @@ export function listCalendars(userId: string) {
     .from(externalCalendars)
     .where(eq(externalCalendars.userId, userId))
     .orderBy(asc(externalCalendars.name));
+}
+
+type CalendarRows = Awaited<ReturnType<typeof listCalendars>>;
+
+export async function getCalendarHealth(
+  userId: string,
+  calendarsInput: PromiseLike<CalendarRows> = listCalendars(userId),
+) {
+  const [connections, calendars, failedMutations] = await Promise.all([
+    getDb()
+      .select({ userId: googleConnections.userId })
+      .from(googleConnections)
+      .where(eq(googleConnections.userId, userId))
+      .limit(1),
+    calendarsInput,
+    getDb()
+      .select({ id: calendarMutationQueue.id })
+      .from(calendarMutationQueue)
+      .where(
+        and(
+          eq(calendarMutationQueue.userId, userId),
+          eq(calendarMutationQueue.status, "failed"),
+        ),
+      )
+      .limit(1),
+  ]);
+
+  return buildCalendarHealth({
+    googleConnected: connections.length > 0,
+    failedMutationCount: failedMutations.length,
+    calendars,
+  });
 }
 
 export async function listCalendarEvents(
