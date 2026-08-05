@@ -5,8 +5,8 @@
 
 ## 현재 상태
 
-- 단계: 전 화면 감사·P0/P1/P2 안정화와 최종 회귀 검증 완료
-- 마지막 갱신: 2026-07-24
+- 단계: 전 화면 감사 이후 핵심 반복 불편 재감사·안정화와 최종 회귀 검증 완료
+- 마지막 갱신: 2026-08-05
 - 완료 판정: 충족 — 열린 P0/P1/P2 0건
 - 완료 조건: 열린 P0/P1 0건, 확인된 P2 해결, 핵심 여정의 데스크톱·모바일 회귀 검증 통과
 - 감사 범위: Today, Inbox, Tasks, Projects, Calendar, Ledger, Knowledge, Games, Tools, Review, Settings, sign-in, offline, 404
@@ -58,7 +58,7 @@
 
 확정된 E2E 실패는 같은 반복 작업 시나리오의 데스크톱·모바일 2건이다. 모바일 Knowledge 장기 여정은 이번 전체 실행에서는 통과했지만, 삭제 직후 이동과 새로고침이 경쟁하는 코드 경로가 남아 있어 결함으로 유지한다. 조건부 제외 6건은 동일 흐름을 중복 실행하지 않기 위한 프로젝트별 분기이며, 핵심 사용자 여정 자체를 제외한 skip은 아니다.
 
-### 최종 결과
+### 2026-07-24 최종 결과
 
 | 게이트 | 최종 결과 | 판정 |
 | --- | --- | --- |
@@ -72,6 +72,21 @@
 | 상위 route 회귀 | 17개 route × 데스크톱·모바일, console/page error 0건, 문서 가로 overflow 0건 | 통과 |
 
 E2E의 조건부 제외 6건은 desktop 전용 5건과 mobile 전용 1건의 반대 프로젝트 실행만 제외한다. 각 테스트는 지정 viewport에서 실행되었고, 핵심 여정의 무조건 skip은 0건이다. 연결된 개인 Chrome에서는 확장 프로그램이 hydration 전에 `style` 속성을 주입해 확장 프로그램 출처의 React 경고가 관찰됐지만, 동일 코드를 깨끗한 Playwright Chrome에서 실행한 상위 route 게이트는 console/page error 0건이었다.
+
+### 2026-08-05 재감사 최종 결과
+
+| 게이트 | 최종 결과 | 판정 |
+| --- | --- | --- |
+| `pnpm lint` | 경고 0건 | 통과 |
+| `pnpm typecheck` | route type 생성과 TypeScript 검사 통과 | 통과 |
+| `pnpm test:coverage` | 41개 파일, 단위 테스트 159개 통과 | 통과 |
+| 선택한 위험 중심 coverage 범위 | statements 92.74%, branches 78.26%, functions 95%, lines 93.83% | 임계치 통과 |
+| 전용 DB `pnpm test:integration` | 7개 파일, 통합 테스트 49개 통과 | 통과 |
+| `pnpm build` | Next.js 16.2.10 production build와 55개 static page 생성 단계 통과 | 통과 |
+| 전용 DB `pnpm test:e2e` | 44개 통과, 8개 반대 viewport 조건부 제외, 실패 0개 | 통과 |
+| 실화면 재검증 | `1440×900`, `390×844`에서 핵심 변경 화면 overflow 없음, 서버 오류 없음 | 통과 |
+
+조건부 제외 8건은 desktop 또는 mobile 전용 시나리오를 반대 프로젝트에서 중복 실행하지 않기 위한 분기다. 핵심 사용자 여정의 무조건 skip은 0건이다. 실화면 재검증은 Today, Tasks와 필터, Task 상세, Projects와 Project 상세, Calendar, Review를 포함했다.
 
 ## 감사 범위표
 
@@ -108,6 +123,11 @@ E2E의 조건부 제외 6건은 desktop 전용 5건과 mobile 전용 1건의 반
 | Q-008 | P2 | Tasks 목록 → 맥락 파악 | `Verified` | 프로젝트는 폴더 표기, 영역은 명시적 badge로 구분 | `9f6d641` |
 | Q-009 | P2 | Task 상세 → 반복 안 함 | `Verified` | 일반·반복 모드 단위 테스트와 양 viewport E2E 통과 | `afcbc59`, `15247ee` |
 | Q-010 | P2 | Ledger → 예정·대출 삭제 | `Verified` | 앱 확인창, focus 복원, pending·실패 재시도를 통일 | `dafefcd` |
+| Q-011 | P1 | Today → 오늘 할 일·가용 시간 | `Verified` | Inbox와 이미 배치된 작업을 중복 집계하지 않고 계산 불가 상태를 명시 | 이번 안정화 배치 |
+| Q-012 | P1 | Calendar → 연결·작업 배치 | `Verified` | 연결·권한·동기화 상태를 구분하고 예상 시간 직접 선택을 의무화 | 이번 안정화 배치 |
+| Q-013 | P2 | Today → 현금 전망 | `Verified` | Ledger와 동일한 회계월 말 projection을 공유하고 기준일을 명시 | 이번 안정화 배치 |
+| Q-014 | P2 | Tasks → 상세 탐색·편집 | `Verified` | 옵션을 세션 내 재사용하고 모바일 보조 섹션을 단계적으로 노출 | 이번 안정화 배치 |
+| Q-015 | P2 | 모바일 핵심 흐름 | `Verified` | 실행 영역 우선, 필터 sheet, 리뷰·프로젝트 위계와 40px 이상 주요 터치 목표 적용 | 이번 안정화 배치 |
 
 ## 상세 항목
 
@@ -231,25 +251,75 @@ E2E의 조건부 제외 6건은 desktop 전용 5건과 mobile 전용 1건의 반
 - 검증 명령: 관련 component test, `pnpm typecheck`, desktop/mobile Playwright
 - 커밋: `dafefcd`
 
+### Q-011 — Today 집계 의미와 Calendar 중복
+
+- 심각도: P1
+- 사용자 여정: Today → 오늘 실행할 작업 확인 → 가용 시간 판단
+- 실제 결과: 계획일·마감일이 오늘인 Inbox가 실행 목록에 섞이고, 이미 Calendar에 배치된 작업도 미배치 수요 시간에 다시 포함될 수 있었다. Calendar를 읽을 수 없을 때도 0시간처럼 보일 여지가 있었다.
+- 기대 결과: Today에는 실행 가능한 상태만 나오고, 이미 배치된 작업은 남은 수요에서 빠지며, Calendar 상태를 모르면 계산 불가로 표시한다.
+- 수용 기준: Inbox 제외, 배치 작업 중복 제외, 연결·권한 실패 시 계산 보류와 복구 경로가 단위·통합·E2E에서 확인된다.
+- 상태: `Verified`
+- 검증 명령: `pnpm test:coverage`, `pnpm test:integration`, `pnpm test:e2e`
+
+### Q-012 — Calendar 연결 상태와 무음 기본 시간
+
+- 심각도: P1
+- 사용자 여정: Calendar → 연결 확인 → 작업을 빈 시간에 배치
+- 실제 결과: 미연결·권한 상실·동기화 실패가 충분히 구분되지 않았고, 예상 시간이 없는 작업을 60분으로 조용히 간주할 수 있었다.
+- 기대 결과: 사용자가 현재 Calendar 상태와 복구 방법을 알 수 있고, 예상 시간이 없는 작업은 15·30·45·60·90분 또는 직접 입력을 거쳐야 배치된다.
+- 수용 기준: 상태별 안내와 쓰기 가능 여부가 일치하고, 시간 선택 전 드래그가 비활성화되며 선택한 시간이 작업 원본을 임의 수정하지 않는다.
+- 상태: `Verified`
+- 검증 명령: Calendar health·Today component test, 양 viewport Calendar E2E, 실화면 점검
+
+### Q-013 — Today 현금 카드의 예측 기준 불일치
+
+- 심각도: P2
+- 사용자 여정: Today → 현금 전망 확인 → Ledger 상세 비교
+- 실제 결과: Today와 Ledger가 서로 다른 계산 경로와 모호한 라벨을 사용해 같은 숫자의 기준 시점을 판단하기 어려웠다.
+- 기대 결과: 두 화면이 동일한 회계월 말 projection을 사용하고 Today 카드가 기준 시점을 직접 설명한다.
+- 수용 기준: 공유 순수 함수의 예정 수입·지출·반복 항목 계산 테스트가 통과하고 Today에 `회계월 말 예상 현금`으로 표시된다.
+- 상태: `Verified`
+- 검증 명령: `pnpm vitest run src/modules/ledger/cashflow.test.ts`, `pnpm test:coverage`
+
+### Q-014 — Task 상세의 반복 로딩과 모바일 정보 과밀
+
+- 심각도: P2
+- 사용자 여정: Tasks → 상세 열기 → 이전·다음 작업 연속 검토
+- 실제 결과: 작업 이동마다 동일한 프로젝트·영역·태그·후보 옵션을 다시 요청했고, 모바일에서 기본 정보와 고급 편집 항목이 한꺼번에 노출됐다.
+- 기대 결과: 상세 세션에서 공통 옵션은 한 번만 불러오고 다음 작업은 상세 데이터만 갱신하며, 모바일은 기본 정보 이후 메모·분류·하위 작업·반복을 접어 둔다.
+- 수용 기준: 두 작업을 연속 탐색할 때 네트워크 요청이 editor 1회와 detail 1회이며, 모바일 보조 섹션은 초기 접힘·데스크톱은 펼침 상태다.
+- 상태: `Verified`
+- 검증 명령: `pnpm vitest run src/components/task-detail-sheet.test.ts`, 양 viewport E2E와 실화면 점검
+
+### Q-015 — 모바일 핵심 행동의 위계와 터치 접근성
+
+- 심각도: P2
+- 사용자 여정: Today·Tasks·Projects·Review 모바일 → 현재 행동 수행
+- 실제 결과: 요약 카드가 실행 영역보다 먼저 나오거나 필터가 목록 공간을 차지했고, 일부 작은 버튼·입력의 터치 목표가 40px 미만이었다.
+- 기대 결과: 현재 실행 영역을 먼저 보여주고 보조 정보는 접거나 뒤로 보내며, 주요 제어는 40px 이상 터치 목표와 하단 safe area를 지킨다.
+- 수용 기준: Today 행동·Project 작업·Review 현재 단계가 요약보다 먼저 나오고, Tasks 필터는 bottom sheet로 열리며, Quick Add와 주요 제어가 하단 내비게이션과 충돌하지 않는다.
+- 상태: `Verified`
+- 검증 명령: `pnpm test:e2e`, `390×844` 실화면 점검
+
 ## 최종 검증 게이트
 
-2026-07-24 최종 HEAD에서 다음 게이트를 모두 통과했다.
+2026-08-05 안정화 배치에서 다음 게이트를 모두 통과했다.
 
 ```text
 pnpm lint
 pnpm typecheck
 pnpm test:coverage
-TEST_DATABASE_URL=postgresql://life_os:life_os@127.0.0.1:55432/life_os_test pnpm test:integration
-AUTH_SECRET=ci-only-not-a-production-secret-please-change ALLOWED_GOOGLE_EMAIL=ci@life-os.local pnpm build
-TEST_DATABASE_URL=postgresql://life_os:life_os@127.0.0.1:55432/life_os_test pnpm test:e2e
+pnpm test:integration
+pnpm build
+pnpm test:e2e
 ```
 
 추가 수동 게이트:
 
-- 통과 — 모든 상위 route의 데스크톱·모바일 렌더링
+- 통과 — 핵심 변경 route의 `1440×900`·`390×844` 실화면 렌더링
 - 통과 — 깨끗한 브라우저에서 console error와 page error 0건
 - 통과 — 문서 가로 overflow 없음
-- 통과 — Calendar 직접 배치와 Ledger 삭제 확인의 키보드 접근·focus 이동
+- 통과 — Calendar 명시적 시간 선택, Task 필터 sheet와 편집기 반응형 정보 위계
 - 통과 — 저장 전 변경, pending, 빈 상태, 실패 후 재시도, 화면 이동 중 상태 보존
 - 통과 — 사용자 실데이터는 읽기 전용으로 유지하고 mutation 검증은 전용 DB에서만 실행
 - 통과 — 기능·테스트·문서 작업을 분리 커밋하고 최종 작업 트리 상태 확인
@@ -257,6 +327,6 @@ TEST_DATABASE_URL=postgresql://life_os:life_os@127.0.0.1:55432/life_os_test pnpm
 ## 종료 판정과 남은 제한
 
 - 열린 P0/P1/P2는 0건이며 감사에서 별도 P3 결함은 확정되지 않았다.
-- coverage 92.36%는 전체 `src`가 아니라 실패 영향이 큰 공용 요청, 오프라인 큐, 스키마, Calendar·Knowledge·Ledger·Tasks 순수 로직 범위다. UI와 route 동작은 양 viewport E2E, 서버 저장소와 transaction은 통합 테스트로 보완한다.
+- coverage 93.83% lines는 전체 `src`가 아니라 실패 영향이 큰 공용 요청, 오프라인 큐, 스키마, Calendar·Knowledge·Ledger·Tasks 순수 로직 범위다. UI와 route 동작은 양 viewport E2E, 서버 저장소와 transaction은 통합 테스트로 보완한다.
 - 실제 Google·Push 계정에 파괴적인 쓰기를 수행하지 않았다. Calendar queue/lease·동기화 실패·재시도와 Push 설정 경계는 전용 DB·mock·수동 읽기 전용 점검으로 검증했다.
 - 연결된 개인 Chrome의 확장 프로그램 주입 경고는 제품 코드의 열린 결함으로 분류하지 않았다. 같은 화면을 확장 프로그램 없는 E2E Chrome에서 재검증해 오류 0건을 확인했다.
