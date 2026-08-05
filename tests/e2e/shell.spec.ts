@@ -216,7 +216,19 @@ test("organizes inbox work, traverses task details, and completes project review
 
   await page.goto(`/projects/${project.id}`);
   await expect(page.getByText(secondTitle, { exact: true })).toBeVisible();
+  const projectLayout = await page.evaluate(() => ({
+    tasksTop: document.querySelector("[data-project-tasks]")?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY,
+    metricsTop: document.querySelector("[data-project-metrics]")?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY,
+  }));
+  if (testInfo.project.name === "mobile-chromium") {
+    expect(projectLayout.tasksTop).toBeLessThan(projectLayout.metricsTop);
+  } else {
+    expect(projectLayout.metricsTop).toBeLessThan(projectLayout.tasksTop);
+  }
   await page.goto("/review");
+  if (testInfo.project.name === "mobile-chromium") {
+    await page.locator("[data-review-steps] summary").click();
+  }
   await page.getByRole("button", { name: /프로젝트 점검/ }).click();
   await expect(page.getByText(projectName, { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "검토 완료" }).click();
@@ -287,6 +299,9 @@ test("rolls a nested daily routine one occurrence at a time", async ({ page }, t
 
     await page.getByRole("button", { name: `${rootTitle} 상세 열기` }).click();
     const sheet = page.getByRole("dialog");
+    if (testInfo.project.name === "mobile-chromium") {
+      await sheet.locator('[data-task-editor-section="recurrence"] summary').click();
+    }
     await expect(sheet.getByRole("button", { name: "반복 안 함" }))
       .toHaveAttribute("aria-pressed", "true");
     await expect(sheet.getByLabel("주기")).toHaveCount(0);

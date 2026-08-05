@@ -221,10 +221,10 @@ export function LedgerDashboard({
                 <Button size="sm" variant="ghost" onClick={() => setSelectedIds([])}>선택 해제</Button>
               </div>
             )}
-            <div className="flex items-center gap-2 border-b pb-2 text-xs text-muted-foreground">
-              <Checkbox checked={uniqueFilteredIds.length > 0 && uniqueFilteredIds.every((id) => selectedIds.includes(id))} onCheckedChange={(checked) => setSelectedIds(checked === true ? uniqueFilteredIds : [])} />
+            <label className="flex min-h-10 cursor-pointer items-center gap-2 border-b pb-2 text-xs text-muted-foreground">
+              <Checkbox aria-label="현재 원장 결과 전체 선택" checked={uniqueFilteredIds.length > 0 && uniqueFilteredIds.every((id) => selectedIds.includes(id))} onCheckedChange={(checked) => setSelectedIds(checked === true ? uniqueFilteredIds : [])} />
               현재 결과 전체 선택
-            </div>
+            </label>
             <div className="divide-y">
               {filtered.length === 0 ? <p className="py-12 text-center text-sm text-muted-foreground">조건에 맞는 항목이 없습니다.</p> : filtered.map((entry) => (
                 <LedgerRow key={`${entry.sourceId}-${entry.occurrenceDate}`} entry={entry} selected={selectedIds.includes(entry.sourceId)} onSelectedChange={(checked) => toggleSelected(entry.sourceId, checked)} />

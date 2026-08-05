@@ -51,6 +51,12 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+body:has([data-slot="dialog-content"][data-state="open"]) [data-quick-add],
+body:has([data-slot="sheet-content"][data-state="open"]) [data-quick-add] {
+  pointer-events: none;
+  opacity: 0;
+}
+
 :root {
   --background: oklch(0.975 0.006 90);
   --foreground: oklch(0.18 0.01 70);

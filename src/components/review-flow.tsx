@@ -44,14 +44,22 @@ export function ReviewFlow({ steps, projects: initialProjects }: { steps: Review
 
   return (
     <div className="grid gap-4 xl:grid-cols-[280px_minmax(0,1fr)]">
-      <Card className="h-fit">
-        <CardHeader><CardTitle>검토 단계</CardTitle><CardDescription>{stepIndex + 1}/{steps.length} 단계</CardDescription></CardHeader>
-        <CardContent className="space-y-2">
-          <Progress value={((stepIndex + 1) / steps.length) * 100} className="mb-4" />
-          {steps.map((step, index) => <button key={step.title} type="button" onClick={() => setStepIndex(index)} className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left transition ${index === stepIndex ? "border-primary bg-primary/5" : "hover:bg-muted"}`}><Badge variant={index === stepIndex ? "default" : "outline"}>{index + 1}</Badge><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{step.title}</span><span className="text-xs text-muted-foreground">{step.count}개</span></span>{step.count === 0 && <Check className="size-4 text-emerald-600" />}</button>)}
+      <Card data-review-steps className="order-2 h-fit xl:order-1">
+        <CardHeader className="hidden xl:block"><CardTitle>검토 단계</CardTitle><CardDescription>{stepIndex + 1}/{steps.length} 단계</CardDescription></CardHeader>
+        <CardContent className="space-y-3">
+          <Progress value={((stepIndex + 1) / steps.length) * 100} />
+          <details className="xl:hidden">
+            <summary className="cursor-pointer py-1 text-sm font-medium">전체 {steps.length}단계 보기 · 현재 {stepIndex + 1}단계</summary>
+            <div className="mt-3 space-y-2">
+              <ReviewStepButtons steps={steps} stepIndex={stepIndex} onSelect={setStepIndex} />
+            </div>
+          </details>
+          <div className="hidden space-y-2 xl:block">
+            <ReviewStepButtons steps={steps} stepIndex={stepIndex} onSelect={setStepIndex} />
+          </div>
         </CardContent>
       </Card>
-      <Card>
+      <Card data-review-current className="order-1 xl:order-2">
         <CardHeader><Badge variant="outline" className="mb-2 w-fit">단계 {stepIndex + 1}</Badge><CardTitle>{currentStep.title}</CardTitle><CardDescription>{currentStep.description}</CardDescription></CardHeader>
         <CardContent className="space-y-5">
           {currentStep.title === "프로젝트 점검" ? (
@@ -64,6 +72,10 @@ export function ReviewFlow({ steps, projects: initialProjects }: { steps: Review
       </Card>
     </div>
   );
+}
+
+function ReviewStepButtons({ steps, stepIndex, onSelect }: { steps: ReviewStep[]; stepIndex: number; onSelect: (index: number) => void }) {
+  return steps.map((step, index) => <button key={step.title} type="button" onClick={() => onSelect(index)} className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left transition ${index === stepIndex ? "border-primary bg-primary/5" : "hover:bg-muted"}`}><Badge variant={index === stepIndex ? "default" : "outline"}>{index + 1}</Badge><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{step.title}</span><span className="text-xs text-muted-foreground">{step.count}개</span></span>{step.count === 0 && <Check className="size-4 text-emerald-600" />}</button>);
 }
 
 function formatDate(value: Date | string) {

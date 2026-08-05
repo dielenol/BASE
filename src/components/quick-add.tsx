@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 
 export function QuickAdd() {
   const { captureTask } = useInboxSync();
@@ -54,7 +55,11 @@ export function QuickAdd() {
           size="icon-lg"
           disabled={pending}
           aria-label="인박스에 빠르게 추가"
-          className="fixed bottom-20 right-4 z-50 size-12 rounded-full shadow-xl shadow-black/20 lg:bottom-7 lg:right-7"
+          data-quick-add
+          className={cn(
+            "fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 size-12 rounded-full shadow-xl shadow-black/20 transition-opacity lg:right-7 lg:bottom-7",
+            open && "pointer-events-none opacity-0",
+          )}
         >
           <Plus className="size-5" />
         </Button>

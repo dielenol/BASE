@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { Client } from "pg";
 
 test("shows a Korean recovery page for an unknown route", async ({ page }) => {
@@ -244,17 +244,60 @@ test("prioritizes the calendar grid and keeps the mobile task tray collapsed", a
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test("keeps primary work ahead of summaries and exposes usable mobile controls", async ({ page }, testInfo) => {
+  await page.goto("/today");
+  const todayActions = page.locator("[data-today-actions]");
+  const todayStats = page.locator("[data-today-stats]");
+  await expect(todayActions).toBeVisible();
+  await expect(todayStats).toBeVisible();
+  const todayLayout = await page.evaluate(() => ({
+    actionsTop: document.querySelector("[data-today-actions]")?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY,
+    statsTop: document.querySelector("[data-today-stats]")?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY,
+    viewportHeight: window.innerHeight,
+  }));
+
+  await page.goto("/review");
+  const reviewCurrent = page.locator("[data-review-current]");
+  const reviewSteps = page.locator("[data-review-steps]");
+  await expect(reviewCurrent).toBeVisible();
+  await expect(reviewSteps).toBeVisible();
+  const reviewLayout = await page.evaluate(() => ({
+    currentTop: document.querySelector("[data-review-current]")?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY,
+    stepsTop: document.querySelector("[data-review-steps]")?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY,
+  }));
+
+  if (testInfo.project.name === "mobile-chromium") {
+    expect(todayLayout.actionsTop).toBeLessThan(todayLayout.statsTop);
+    expect(todayLayout.actionsTop).toBeLessThan(todayLayout.viewportHeight);
+    expect(reviewLayout.currentTop).toBeLessThan(reviewLayout.stepsTop);
+
+    await page.goto("/tasks?view=all");
+    await expectMinimumTouchTarget(page.getByLabel("작업 검색").first());
+    await expectMinimumTouchTarget(page.getByRole("button", { name: /^필터 열기/ }));
+    await expect(page.getByLabel("프로젝트 필터")).toBeHidden();
+  } else {
+    expect(todayLayout.statsTop).toBeLessThan(todayLayout.actionsTop);
+    expect(Math.abs(reviewLayout.stepsTop - reviewLayout.currentTop)).toBeLessThan(20);
+
+    await page.goto("/tasks?view=all");
+    await expect(page.getByLabel("프로젝트 필터")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^필터 열기/ })).toBeHidden();
+  }
+
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test("places a task by choosing a date and time without dragging", async ({ page }, testInfo) => {
   const stamp = `${testInfo.project.name}_${Date.now()}`;
   const title = `E2E_TOUCH_PLACEMENT_${stamp}`;
   const creation = await page.request.post("/api/v1/tasks", {
-    data: { title, status: "active", durationMinutes: 45 },
+    data: { title, status: "active" },
   });
   expect(creation.status()).toBe(201);
   const { task } = await creation.json() as {
     task: { id: string; userId: string };
   };
-  const calendarId = await insertLifeOsCalendar(task.userId, stamp);
+  const calendarFixture = await insertLifeOsCalendar(task.userId, stamp);
   let placementPayload: Record<string, unknown> | undefined;
 
   try {
@@ -282,6 +325,8 @@ test("places a task by choosing a date and time without dragging", async ({ page
     await scheduleButton.press("Enter");
     const placementDialog = page.getByRole("dialog", { name: "작업을 캘린더에 배치" });
     await expect(placementDialog).toBeVisible();
+    await expect(placementDialog.getByRole("button", { name: "이 시간에 배치" })).toBeDisabled();
+    await placementDialog.getByRole("button", { name: "45분" }).click();
     await placementDialog.getByLabel("시작 시간").fill("10:30");
     await placementDialog.getByRole("button", { name: "이 시간에 배치" }).click();
 
@@ -293,9 +338,15 @@ test("places a task by choosing a date and time without dragging", async ({ page
       force: false,
     });
     expect(String(placementPayload?.startsAt)).toMatch(/T01:30:00\.000Z$/);
+    expect(
+      new Date(String(placementPayload?.endsAt)).getTime()
+      - new Date(String(placementPayload?.startsAt)).getTime(),
+    ).toBe(45 * 60_000);
+    const unchangedTask = await page.request.get(`/api/v1/tasks/${task.id}`);
+    expect((await unchangedTask.json() as { task: { durationMinutes: number | null } }).task.durationMinutes).toBeNull();
   } finally {
     await page.request.delete(`/api/v1/tasks/${task.id}?permanent=true`).catch(() => undefined);
-    await deleteCalendarFixture(calendarId);
+    await deleteCalendarFixture(calendarFixture);
   }
 });
 
@@ -375,6 +426,15 @@ async function insertLifeOsCalendar(userId: string, stamp: string) {
   const client = createTestClient();
   await client.connect();
   try {
+    const connectionMarker = `e2e-calendar-connection-${stamp}`;
+    const connection = await client.query(
+      `insert into google_connections
+        (user_id, access_token_encrypted, expires_at, scope)
+       values ($1, $2, now() + interval '1 hour', 'https://www.googleapis.com/auth/calendar')
+       on conflict (user_id) do nothing
+       returning user_id`,
+      [userId, connectionMarker],
+    );
     const result = await client.query<{ id: string }>(
       `insert into external_calendars
         (user_id, google_calendar_id, name, kind, access_role, color, time_zone, is_selected, is_primary, sync_state)
@@ -382,17 +442,28 @@ async function insertLifeOsCalendar(userId: string, stamp: string) {
        returning id`,
       [userId, `e2e-life-os-${stamp}`, `E2E Life OS ${stamp}`],
     );
-    return result.rows[0].id;
+    return {
+      id: result.rows[0].id,
+      userId,
+      connectionMarker,
+      createdConnection: connection.rowCount === 1,
+    };
   } finally {
     await client.end();
   }
 }
 
-async function deleteCalendarFixture(calendarId: string) {
+async function deleteCalendarFixture(fixture: Awaited<ReturnType<typeof insertLifeOsCalendar>>) {
   const client = createTestClient();
   await client.connect();
   try {
-    await client.query("delete from external_calendars where id = $1", [calendarId]);
+    await client.query("delete from external_calendars where id = $1", [fixture.id]);
+    if (fixture.createdConnection) {
+      await client.query(
+        "delete from google_connections where user_id = $1 and access_token_encrypted = $2",
+        [fixture.userId, fixture.connectionMarker],
+      );
+    }
   } finally {
     await client.end();
   }
@@ -404,4 +475,12 @@ function createTestClient() {
     throw new Error("A dedicated E2E database is required.");
   }
   return new Client({ connectionString });
+}
+
+async function expectMinimumTouchTarget(locator: Locator, minimum = 40) {
+  await expect(locator).toBeVisible();
+  const box = await locator.boundingBox();
+  expect(box, "interactive control should have a layout box").not.toBeNull();
+  expect(box!.height).toBeGreaterThanOrEqual(minimum);
+  expect(box!.width).toBeGreaterThanOrEqual(minimum);
 }

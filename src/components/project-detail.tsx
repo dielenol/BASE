@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, Loader2, Pause, Plus, Save, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, Loader2, Pause, Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
@@ -29,7 +29,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { pageGuides } from "@/content/page-guides";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
-import { getProjectNextReviewAt } from "@/modules/tasks/domain";
+import { getProjectNextReviewAt, isProjectReviewDue } from "@/modules/tasks/domain";
 import type { ProjectSummary, TaskSummary } from "@/modules/tasks/types";
 
 type ProjectDetailValue = ProjectSummary & { tasks: TaskSummary[] };
@@ -54,6 +54,7 @@ export function ProjectDetail({ project, areas, timeZone }: { project: ProjectDe
     project.reviewIntervalDays,
     project.createdAt,
   );
+  const reviewOverdue = isProjectReviewDue(project);
 
   function patchProject(payload: Record<string, unknown>, message: string) {
     startTransition(async () => {
@@ -134,13 +135,20 @@ export function ProjectDetail({ project, areas, timeZone }: { project: ProjectDe
         guide={pageGuides.projectDetail}
         actions={<Button variant="outline" asChild><Link href="/projects"><ArrowLeft />목록</Link></Button>}
       />
-      <div className="mb-4 grid gap-3 sm:grid-cols-3">
-        <Metric label="진행률" value={`${Math.round(progress * 100)}%`} note={`${project.completedTaskCount}/${project.totalTaskCount} 완료`} />
-        <Metric label="열린 작업" value={`${project.openTaskCount}개`} note={project.dueOn ? `마감 ${project.dueOn}` : "마감 없음"} />
-        <Metric label="다음 검토" value={formatDate(nextReviewAt)} note={project.lastReviewedAt ? `마지막 ${formatDate(project.lastReviewedAt)}` : "아직 검토 안 함"} />
-      </div>
+      {reviewOverdue && (
+        <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+          <AlertTriangle className="size-4 shrink-0" />
+          <div className="min-w-0 flex-1"><p className="text-sm font-medium">프로젝트 검토가 지났습니다</p><p className="mt-0.5 text-xs opacity-80">예정일 {formatDate(nextReviewAt)} · 다음 행동과 완료 기준을 확인해주세요.</p></div>
+          <Button type="button" size="sm" variant="outline" onClick={() => patchProject({ reviewed: true }, "프로젝트 검토를 완료했습니다.")} disabled={pending}><Check />지금 검토 완료</Button>
+        </div>
+      )}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <Card>
+        <div data-project-metrics className="order-2 grid gap-3 sm:grid-cols-3 xl:order-1 xl:col-span-2">
+          <Metric label="진행률" value={`${Math.round(progress * 100)}%`} note={`${project.completedTaskCount}/${project.totalTaskCount} 완료`} />
+          <Metric label="열린 작업" value={`${project.openTaskCount}개`} note={project.dueOn ? `마감 ${project.dueOn}` : "마감 없음"} />
+          <Metric label="다음 검토" value={formatDate(nextReviewAt)} note={project.lastReviewedAt ? `마지막 ${formatDate(project.lastReviewedAt)}` : "아직 검토 안 함"} />
+        </div>
+        <Card data-project-tasks className="order-1 xl:order-2">
           <CardHeader><CardTitle>프로젝트 작업</CardTitle><CardDescription>실제 완료 작업 수로 진행률을 계산합니다.</CardDescription></CardHeader>
           <CardContent className="px-5">
             <form aria-label="프로젝트 작업 추가" onSubmit={createTask} className="mb-3 flex gap-2"><Input aria-label="프로젝트 작업 제목" value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="다음 행동 추가" maxLength={240} /><Button type="submit" disabled={pending || !taskTitle.trim()}><Plus />추가</Button></form>
@@ -148,7 +156,7 @@ export function ProjectDetail({ project, areas, timeZone }: { project: ProjectDe
             {project.tasks.length > 0 ? <TaskList tasks={project.tasks} projects={[project]} selectable groupBy="status" timeZone={timeZone} /> : <p className="py-12 text-center text-sm text-muted-foreground">프로젝트의 첫 다음 행동을 추가하세요.</p>}
           </CardContent>
         </Card>
-        <Card className="h-fit">
+        <Card className="order-3 h-fit">
           <CardHeader><CardTitle>프로젝트 설정</CardTitle><CardDescription>상태·영역·검토 주기를 관리합니다.</CardDescription></CardHeader>
           <CardContent>
             <form onSubmit={save} className="space-y-4">
