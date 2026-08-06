@@ -41,7 +41,7 @@ import {
 } from "@/modules/ledger/cashflow";
 import { readAvailableItems, readLedgerState } from "@/modules/ledger/repository";
 import { getDateKey } from "@/modules/tasks/domain";
-import { listTaskChildren, listTasks } from "@/modules/tasks/repository";
+import { listTodayTaskOverview } from "@/modules/tasks/repository";
 
 export const metadata: Metadata = { title: "Today" };
 
@@ -53,7 +53,7 @@ export default async function TodayPage() {
   const dayStart = startOfZonedDay(todayKey, user.timeZone);
   const dayEnd = startOfZonedDay(tomorrowKey, user.timeZone);
   const tasksPromise = measureServerOperation("today.tasks", () =>
-    loadTodayTasks(user.id, todayKey),
+    loadTodayTasks(user.id, todayKey, user.timeZone, now),
   );
   const calendarPromise = measureServerOperation("today.calendar", () =>
     loadTodayCalendar(user.id, dayStart, dayEnd),
@@ -137,25 +137,13 @@ async function loadTodayCalendar(userId: string, dayStart: Date, dayEnd: Date) {
   return { events, health };
 }
 
-async function loadTodayTasks(userId: string, today: string) {
-  const [todayTasks, completedTasks, inboxTasks] = await Promise.all([
-    listTasks(userId, { view: "today", limit: 100 }),
-    listTasks(userId, { view: "completed", completedOn: today, limit: 100 }),
-    listTasks(userId, { view: "inbox", limit: 5 }),
-  ]);
-  const childrenByTaskId = await listTaskChildren(
-    userId,
-    todayTasks.filter((task) => task.seriesId).map((task) => task.id),
-  );
-
-  return {
-    todayTasks: todayTasks.map((task) => ({
-      ...task,
-      children: childrenByTaskId[task.id] ?? [],
-    })),
-    completedTasks,
-    inboxTasks,
-  };
+async function loadTodayTasks(
+  userId: string,
+  today: string,
+  timeZone: string,
+  now: Date,
+) {
+  return listTodayTaskOverview(userId, today, timeZone, now);
 }
 
 async function loadTodayLedger(userId: string, todayKey: string) {

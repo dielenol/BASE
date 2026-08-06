@@ -1,13 +1,6 @@
 import { jsonError } from "@/lib/http";
 import { requireUser } from "@/modules/auth/session";
-import {
-  getTaskDetail,
-  listAreas,
-  listProjects,
-  listTags,
-  listTasks,
-} from "@/modules/tasks/repository";
-import type { TaskEditorPayload } from "@/modules/tasks/types";
+import { getTaskEditorData } from "@/modules/tasks/repository";
 
 export async function GET(
   _request: Request,
@@ -16,19 +9,9 @@ export async function GET(
   try {
     const user = await requireUser();
     const { taskId } = await context.params;
-    const [task, projects, areas, tags, parentCandidates] = await Promise.all([
-      getTaskDetail(user.id, taskId),
-      listProjects(user.id),
-      listAreas(user.id),
-      listTags(user.id),
-      listTasks(user.id, { view: "all", limit: 200 }),
-    ]);
-    const payload: TaskEditorPayload = {
-      task,
-      timeZone: user.timeZone,
-      options: { projects, areas, tags, parentCandidates },
-    };
-    return Response.json(payload);
+    return Response.json(
+      await getTaskEditorData(user.id, taskId, user.timeZone),
+    );
   } catch (error) {
     return jsonError(error);
   }

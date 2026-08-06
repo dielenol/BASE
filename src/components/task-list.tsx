@@ -40,7 +40,7 @@ import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import { showTaskCompletionToast } from "@/lib/task-completion-toast";
 import { cn } from "@/lib/utils";
 import { getDateKey } from "@/modules/tasks/domain";
-import type { ProjectSummary, TaskStatus, TaskSummary } from "@/modules/tasks/types";
+import type { TaskProjectOption, TaskStatus, TaskSummary } from "@/modules/tasks/types";
 
 export type TaskListItem = TaskSummary;
 type TaskTreeRow = { task: TaskSummary; depth: number };
@@ -50,7 +50,8 @@ type TaskListProps = {
   tasks: TaskSummary[];
   compact?: boolean;
   selectable?: boolean;
-  projects?: ProjectSummary[];
+  projects?: TaskProjectOption[];
+  preloadDetails?: boolean;
   groupBy?: "none" | "project" | "status" | "planned" | "completed";
   sortBy?: "priority" | "planned" | "due" | "created" | "title" | "completed";
   timeZone?: string;
@@ -61,6 +62,7 @@ export function TaskList({
   compact = false,
   selectable = false,
   projects = [],
+  preloadDetails = false,
   groupBy = "none",
   sortBy = "priority",
   timeZone,
@@ -86,8 +88,10 @@ export function TaskList({
     .flatMap(([, rows]) => rows.map((row) => row.task))
     .filter((task) => !task.deletedAt);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
   const activeTaskIndex = navigableTasks.findIndex((task) => task.id === activeTaskId);
   const activeTask = activeTaskIndex >= 0 ? navigableTasks[activeTaskIndex] : undefined;
+  const detailTask = navigableTasks.find((task) => task.id === detailTaskId);
   const selectableIds = tasks.filter((task) => !task.deletedAt).map((task) => task.id);
   const bulkBusy = pending || bulkAction !== null;
 
@@ -221,20 +225,30 @@ export function TaskList({
                 selected={selectedIds.includes(task.id)}
                 timeZone={timeZone}
                 onSelectedChange={(checked) => updateTaskSelection(task.id, checked)}
-                onOpenDetail={() => setActiveTaskId(task.id)}
+                onPreloadDetail={preloadDetails
+                  ? () => setDetailTaskId(task.id)
+                  : undefined}
+                onOpenDetail={() => {
+                  setDetailTaskId(task.id);
+                  setActiveTaskId(task.id);
+                }}
               />
             ))}
           </div>
         </section>
       ))}
-      {activeTask && (
+      {detailTask && (
         <TaskDetailSheet
-          task={activeTask}
-          open
+          task={detailTask}
+          open={Boolean(activeTask)}
+          preload={preloadDetails}
           onOpenChange={(next) => { if (!next) setActiveTaskId(null); }}
-          previousTask={navigableTasks[activeTaskIndex - 1]}
-          nextTask={navigableTasks[activeTaskIndex + 1]}
-          onNavigate={(nextTask) => setActiveTaskId(nextTask.id)}
+          previousTask={activeTask ? navigableTasks[activeTaskIndex - 1] : undefined}
+          nextTask={activeTask ? navigableTasks[activeTaskIndex + 1] : undefined}
+          onNavigate={(nextTask) => {
+            setDetailTaskId(nextTask.id);
+            setActiveTaskId(nextTask.id);
+          }}
         />
       )}
     </div>
@@ -249,6 +263,7 @@ function TaskRow({
   selected,
   timeZone,
   onSelectedChange,
+  onPreloadDetail,
   onOpenDetail,
 }: {
   task: TaskSummary;
@@ -258,6 +273,7 @@ function TaskRow({
   selected: boolean;
   timeZone?: string;
   onSelectedChange: (checked: boolean) => void;
+  onPreloadDetail?: () => void;
   onOpenDetail: () => void;
 }) {
   const router = useRouter();
@@ -353,6 +369,7 @@ function TaskRow({
       className={cn("group flex gap-2 py-3", compact ? "px-0" : "px-1", pending && "opacity-60")}
       style={depth > 0 ? { paddingLeft: `${Math.min(depth, 6) * 1.25}rem` } : undefined}
       data-task-depth={depth}
+      onFocus={onPreloadDetail}
     >
       {selectable && !task.deletedAt && <Checkbox className="mt-0.5 cursor-pointer" checked={selected} aria-label={`${task.title} 일괄 작업 선택`} onCheckedChange={(checked) => onSelectedChange(checked === true)} />}
       <div

@@ -87,6 +87,34 @@ afterEach(() => {
 });
 
 describe("TaskDetailSheet", () => {
+  it("preloads editor data while closed and reuses it on first open", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === `/api/v1/tasks/${task.id}/editor`) {
+        return Response.json(taskEditorPayload());
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const rendered = render(createElement(TaskDetailSheet, {
+      task,
+      open: false,
+      preload: true,
+    }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(screen.queryByLabelText("제목")).not.toBeInTheDocument();
+
+    rendered.rerender(createElement(TaskDetailSheet, {
+      task,
+      open: true,
+      preload: true,
+    }));
+
+    expect(await screen.findByDisplayValue(task.title)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ["macOS", { metaKey: true }],
     ["Windows and Linux", { ctrlKey: true }],

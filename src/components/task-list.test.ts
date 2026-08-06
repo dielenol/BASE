@@ -64,13 +64,21 @@ afterEach(() => {
 
 describe("TaskList row actions", () => {
   it("opens task details from the text area with pointer and keyboard affordances", () => {
-    render(createElement(TaskList, { tasks: [task] }));
+    render(createElement(TaskList, { tasks: [task], preloadDetails: true }));
 
     const contentTrigger = screen.getByRole("button", {
       name: `${task.title} 상세 화면 열기`,
     });
     expect(contentTrigger).toHaveClass("cursor-pointer");
     expect(contentTrigger).toHaveAttribute("tabindex", "0");
+    expect(taskDetailSheet).not.toHaveBeenCalled();
+
+    fireEvent.focus(contentTrigger);
+    expect(taskDetailSheet.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({
+      open: false,
+      preload: true,
+      task,
+    }));
 
     fireEvent.click(screen.getByText(task.title));
 

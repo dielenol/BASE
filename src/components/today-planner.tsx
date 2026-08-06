@@ -77,6 +77,7 @@ export function TodayPlanner({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const detailTask = tasks.find((task) => task.id === detailTaskId);
+  const detailSheetTask = detailTask ?? tasks[0];
   const scheduledBlockByTaskId = new Map(
     scheduledBlocks.map((block) => [block.taskId, block]),
   );
@@ -294,17 +295,16 @@ export function TodayPlanner({
               </SortableContext>
             </DndContext>
           )}
-          {detailTask && (
+          {detailSheetTask && (
             <TaskDetailSheet
-              key={detailTask.id}
-              task={detailTask}
-              open
+              task={detailSheetTask}
+              open={Boolean(detailTask)}
               onOpenChange={(open) => {
                 if (!open) setDetailTaskId(null);
               }}
               onSubtasksChange={(children) => {
                 setTasks((current) => current.map((item) =>
-                  item.id === detailTask.id ? { ...item, children } : item,
+                  item.id === detailSheetTask.id ? { ...item, children } : item,
                 ));
               }}
             />

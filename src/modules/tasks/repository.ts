@@ -19,8 +19,8 @@ import { canTransitionTask, getDateKey, getUpcomingDateKey, taskCompletionPatch 
 import {
   advanceRecurringSeries,
   prepareRecurringOccurrenceReopen,
-  rolloverRecurringTasks,
 } from "@/modules/tasks/recurrence";
+import { ensureRecurringTasksPrepared } from "@/modules/tasks/read-preparation";
 import { getCarryoverDays } from "@/modules/tasks/recurrence-schedule";
 import type {
   CreateTaskInput,
@@ -29,8 +29,10 @@ import type {
 } from "@/modules/tasks/schemas";
 import type {
   TaskDetailChild,
+  TaskEditorPayload,
   TaskStatus,
   TaskSummary,
+  TodayTaskSummary,
 } from "@/modules/tasks/types";
 
 type RepositoryTransaction = Parameters<
@@ -39,6 +41,19 @@ type RepositoryTransaction = Parameters<
 
 type TaskWriteOptions = {
   minimumDate?: string;
+};
+
+type ListTasksInput = {
+  view: "inbox" | "today" | "upcoming" | "waiting" | "someday" | "routines" | "completed" | "trash" | "all";
+  projectId?: string;
+  query?: string;
+  completedOn?: string;
+  limit: number;
+};
+
+type PreparedTaskRead = {
+  now: Date;
+  timeZone: string;
 };
 
 const taskSummaryColumns = {
@@ -74,17 +89,19 @@ export class TaskNotFoundError extends PublicHttpError {
 
 export async function listTasks(
   userId: string,
-  input: {
-    view: "inbox" | "today" | "upcoming" | "waiting" | "someday" | "routines" | "completed" | "trash" | "all";
-    projectId?: string;
-    query?: string;
-    completedOn?: string;
-    limit: number;
-  },
+  input: ListTasksInput,
   now = new Date(),
 ) {
-  await rolloverRecurringTasks(userId, now);
+  await ensureRecurringTasksPrepared(userId, now);
   const timeZone = await getUserTimeZone(userId);
+  return listTasksPrepared(userId, input, { now, timeZone });
+}
+
+async function listTasksPrepared(
+  userId: string,
+  input: ListTasksInput,
+  { now, timeZone }: PreparedTaskRead,
+) {
   const today = getDateKey(now, timeZone);
   const upcoming = getUpcomingDateKey(now, 7, timeZone);
   const conditions = [eq(tasks.userId, userId)];
@@ -179,7 +196,7 @@ export async function listSchedulableTasks(
   limit = 30,
   now = new Date(),
 ) {
-  await rolloverRecurringTasks(userId, now);
+  await ensureRecurringTasksPrepared(userId, now);
   const timeZone = await getUserTimeZone(userId);
   const rows = await getDb()
     .select(taskSummaryColumns)
@@ -205,7 +222,7 @@ export async function listSchedulableTasks(
 }
 
 export async function getReviewTaskCounts(userId: string) {
-  await rolloverRecurringTasks(userId);
+  await ensureRecurringTasksPrepared(userId);
   const today = getDateKey(new Date(), await getUserTimeZone(userId));
   const [counts] = await getDb()
     .select({
@@ -221,8 +238,15 @@ export async function getReviewTaskCounts(userId: string) {
 }
 
 export async function getTaskDetail(userId: string, taskId: string) {
-  await rolloverRecurringTasks(userId);
   const timeZone = await getUserTimeZone(userId);
+  return getTaskDetailPrepared(userId, taskId, timeZone);
+}
+
+async function getTaskDetailPrepared(
+  userId: string,
+  taskId: string,
+  timeZone: string,
+) {
   const [task] = await getDb()
     .select(taskSummaryColumns)
     .from(tasks)
@@ -282,6 +306,14 @@ export async function listTaskChildren(
 ) {
   if (rootTaskIds.length === 0) return {} as Record<string, TaskDetailChild[]>;
   const timeZone = await getUserTimeZone(userId);
+  return listTaskChildrenPrepared(userId, rootTaskIds, timeZone);
+}
+
+async function listTaskChildrenPrepared(
+  userId: string,
+  rootTaskIds: string[],
+  timeZone: string,
+) {
   const rows = await getDb()
     .select(taskSummaryColumns)
     .from(tasks)
@@ -296,6 +328,98 @@ export async function listTaskChildren(
       buildTaskChildren(rootTaskId, summaries),
     ]),
   );
+}
+
+export async function getTaskEditorData(
+  userId: string,
+  taskId: string,
+  timeZone: string,
+): Promise<TaskEditorPayload> {
+  const [task, projects, areaOptions, tagOptions, parentCandidates] = await Promise.all([
+    getTaskDetailPrepared(userId, taskId, timeZone),
+    listProjectOptions(userId),
+    getDb()
+      .select({ id: areas.id, name: areas.name, color: areas.color })
+      .from(areas)
+      .where(and(eq(areas.userId, userId), isNull(areas.archivedAt)))
+      .orderBy(asc(areas.position)),
+    getDb()
+      .select({ id: tags.id, name: tags.name, color: tags.color })
+      .from(tags)
+      .where(eq(tags.userId, userId))
+      .orderBy(asc(tags.name)),
+    getDb()
+      .select({
+        id: tasks.id,
+        title: tasks.title,
+        parentTaskId: tasks.parentTaskId,
+      })
+      .from(tasks)
+      .where(and(
+        eq(tasks.userId, userId),
+        isNull(tasks.deletedAt),
+        or(
+          isNull(tasks.seriesId),
+          notInArray(tasks.status, ["done", "canceled", "skipped"]),
+        ),
+      ))
+      .orderBy(
+        desc(tasks.priority),
+        asc(tasks.plannedOn),
+        asc(tasks.dueOn),
+        desc(tasks.createdAt),
+      )
+      .limit(200),
+  ]);
+
+  return {
+    task,
+    timeZone,
+    options: {
+      projects,
+      areas: areaOptions,
+      tags: tagOptions,
+      parentCandidates,
+    },
+  };
+}
+
+export async function listTodayTaskOverview(
+  userId: string,
+  today: string,
+  timeZone: string,
+  now = new Date(),
+): Promise<{
+  todayTasks: TodayTaskSummary[];
+  completedTasks: TaskSummary[];
+  inboxTasks: TaskSummary[];
+}> {
+  await ensureRecurringTasksPrepared(userId, now);
+  const prepared = { now, timeZone };
+  const [todayTasks, completedTasks, inboxTasks] = await Promise.all([
+    listTasksPrepared(userId, { view: "today", limit: 100 }, prepared),
+    listTasksPrepared(
+      userId,
+      { view: "completed", completedOn: today, limit: 100 },
+      prepared,
+    ),
+    listTasksPrepared(userId, { view: "inbox", limit: 5 }, prepared),
+  ]);
+  const childRootIds = todayTasks
+    .filter((task) => task.seriesId)
+    .map((task) => task.id);
+  const childrenByTaskId = childRootIds.length > 0
+    ? await listTaskChildrenPrepared(userId, childRootIds, timeZone)
+    : {};
+
+  return {
+    todayTasks: todayTasks.map((task) => ({
+      ...task,
+      children: childrenByTaskId[task.id] ?? [],
+    })),
+    completedTasks,
+    inboxTasks,
+  };
 }
 
 export async function createTask(
@@ -872,6 +996,14 @@ export async function listProjects(userId: string) {
     .leftJoin(tasks, eq(projects.id, tasks.projectId))
     .where(and(eq(projects.userId, userId), isNull(projects.deletedAt)))
     .groupBy(projects.id, areas.id)
+    .orderBy(asc(projects.position), asc(projects.name));
+}
+
+export function listProjectOptions(userId: string) {
+  return getDb()
+    .select({ id: projects.id, name: projects.name })
+    .from(projects)
+    .where(and(eq(projects.userId, userId), isNull(projects.deletedAt)))
     .orderBy(asc(projects.position), asc(projects.name));
 }
 

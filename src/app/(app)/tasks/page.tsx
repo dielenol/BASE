@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { pageGuides } from "@/content/page-guides";
 import { requirePageUser } from "@/modules/auth/page";
-import { listProjects, listTasks } from "@/modules/tasks/repository";
+import { listProjectOptions, listTasks } from "@/modules/tasks/repository";
 
 export const metadata: Metadata = { title: "할 일" };
 
@@ -36,7 +36,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
   const sort = params.sort === "planned" || params.sort === "due" || params.sort === "created" || params.sort === "title" ? params.sort : "priority";
   const [taskRows, projectRows] = await Promise.all([
     listTasks(user.id, { view, query, projectId, limit: 200 }),
-    listProjects(user.id),
+    listProjectOptions(user.id),
   ]);
   return (
     <>
@@ -89,7 +89,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
           {taskRows.length > 0
             ? view === "completed"
               ? <TaskList tasks={taskRows} groupBy="completed" sortBy="completed" timeZone={user.timeZone} />
-              : <TaskList tasks={taskRows} projects={projectRows} selectable groupBy={group} sortBy={sort} timeZone={user.timeZone} />
+              : <TaskList tasks={taskRows} projects={projectRows} preloadDetails selectable groupBy={group} sortBy={sort} timeZone={user.timeZone} />
             : <EmptyState
                 icon={view === "completed" ? CheckCircle2 : ListTodo}
                 title={view === "completed" ? "완료 기록이 없습니다" : "표시할 작업이 없습니다"}

@@ -50,10 +50,21 @@ export type TodayTaskSummary = TaskSummary & {
 };
 
 export type TaskEditorOptions = {
-  projects: ProjectSummary[];
+  projects: TaskProjectOption[];
   areas: Array<{ id: string; name: string; color: string }>;
   tags: Array<{ id: string; name: string; color: string }>;
-  parentCandidates: TaskSummary[];
+  parentCandidates: TaskParentCandidate[];
+};
+
+export type TaskProjectOption = {
+  id: string;
+  name: string;
+};
+
+export type TaskParentCandidate = {
+  id: string;
+  title: string;
+  parentTaskId: string | null;
 };
 
 export type TaskEditorPayload = {

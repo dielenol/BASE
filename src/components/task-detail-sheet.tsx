@@ -56,7 +56,6 @@ import {
   type RecurrenceWeekday,
 } from "@/modules/tasks/recurrence-schedule";
 import type {
-  ProjectSummary,
   TaskDetail,
   TaskDetailChild,
   TaskEditorOptions,
@@ -98,6 +97,7 @@ export function TaskDetailSheet({
   nextTask,
   onNavigate,
   onSubtasksChange,
+  preload = false,
 }: {
   task: TaskSummary;
   trigger?: ReactNode;
@@ -107,14 +107,15 @@ export function TaskDetailSheet({
   nextTask?: TaskSummary;
   onNavigate?: (task: TaskSummary) => void;
   onSubtasksChange?: (children: TaskDetailChild[]) => void;
+  preload?: boolean;
 }) {
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
   const [detail, setDetail] = useState<TaskDetail | null>(null);
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [projects, setProjects] = useState<TaskEditorOptions["projects"]>([]);
   const [areas, setAreas] = useState<AreaOption[]>([]);
   const [tags, setTags] = useState<TagOption[]>([]);
-  const [candidateTasks, setCandidateTasks] = useState<TaskSummary[]>([]);
+  const [candidateTasks, setCandidateTasks] = useState<TaskEditorOptions["parentCandidates"]>([]);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [status, setStatus] = useState<TaskStatus>(task.status);
   const [subtaskTitle, setSubtaskTitle] = useState("");
@@ -122,6 +123,11 @@ export function TaskDetailSheet({
   const [pending, startTransition] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
   const editorOptionsRef = useRef<TaskEditorOptions | null>(null);
+  const editorRequestRef = useRef<{
+    taskId: string;
+    promise: Promise<TaskEditorPayload>;
+  } | null>(null);
+  const prefetchedPayloadRef = useRef<TaskEditorPayload | null>(null);
   const router = useRouter();
   const minimumTaskDate = getDateKey(new Date(), timeZone);
 
@@ -131,23 +137,77 @@ export function TaskDetailSheet({
   }
 
   useEffect(() => {
+    if (!preload || open || editorOptionsRef.current) return;
+    let canCacheDetail = true;
+    const existingRequest = editorRequestRef.current;
+    const promise = existingRequest?.taskId === task.id
+      ? existingRequest.promise
+      : requestJson<TaskEditorPayload>(`/api/v1/tasks/${task.id}/editor`);
+
+    if (promise !== existingRequest?.promise) {
+      editorRequestRef.current = { taskId: task.id, promise };
+    }
+    void promise
+      .then((payload) => {
+        editorOptionsRef.current = payload.options;
+        if (canCacheDetail) prefetchedPayloadRef.current = payload;
+      })
+      .catch(() => {
+        if (editorRequestRef.current?.promise === promise) {
+          editorRequestRef.current = null;
+        }
+      });
+    return () => {
+      canCacheDetail = false;
+    };
+  }, [open, preload, task.id]);
+
+  useEffect(() => {
     if (!open) return;
     let active = true;
     const cachedOptions = editorOptionsRef.current;
-    const detailRequest: Promise<TaskDetailPayload | TaskEditorPayload> = cachedOptions
-      ? requestJson<TaskDetailPayload>(`/api/v1/tasks/${task.id}`)
-      : requestJson<TaskEditorPayload>(`/api/v1/tasks/${task.id}/editor`);
+    const prefetchedPayload = prefetchedPayloadRef.current?.task.id === task.id
+      ? prefetchedPayloadRef.current
+      : null;
+    if (prefetchedPayload) prefetchedPayloadRef.current = null;
+    const pendingEditorRequest = editorRequestRef.current;
+    let detailRequest: Promise<TaskDetailPayload | TaskEditorPayload>;
+
+    if (prefetchedPayload) {
+      detailRequest = Promise.resolve(prefetchedPayload);
+    } else if (cachedOptions) {
+      detailRequest = requestJson<TaskDetailPayload>(`/api/v1/tasks/${task.id}`);
+    } else if (pendingEditorRequest?.taskId === task.id) {
+      detailRequest = pendingEditorRequest.promise;
+    } else if (pendingEditorRequest) {
+      detailRequest = Promise.all([
+        requestJson<TaskDetailPayload>(`/api/v1/tasks/${task.id}`),
+        pendingEditorRequest.promise,
+      ]).then(([payload, bootstrap]) => ({
+        ...payload,
+        options: bootstrap.options,
+      }));
+    } else {
+      const promise = requestJson<TaskEditorPayload>(
+        `/api/v1/tasks/${task.id}/editor`,
+      );
+      editorRequestRef.current = { taskId: task.id, promise };
+      detailRequest = promise;
+    }
     detailRequest
       .then((payload) => {
         if (!active) return;
         const nextDetail = payload.task;
+        const nextOptions = isTaskEditorPayload(payload)
+          ? payload.options
+          : cachedOptions;
         setDetail(nextDetail);
-        if (isTaskEditorPayload(payload)) {
-          editorOptionsRef.current = payload.options;
-          setProjects(payload.options.projects);
-          setAreas(payload.options.areas);
-          setTags(payload.options.tags);
-          setCandidateTasks(payload.options.parentCandidates);
+        if (nextOptions) {
+          editorOptionsRef.current = nextOptions;
+          setProjects(nextOptions.projects);
+          setAreas(nextOptions.areas);
+          setTags(nextOptions.tags);
+          setCandidateTasks(nextOptions.parentCandidates);
         }
         setSelectedTagIds(nextDetail.tags.map((tag) => tag.id));
         setStatus(nextDetail.status);
