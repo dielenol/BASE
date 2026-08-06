@@ -3,7 +3,7 @@ import "server-only";
 import { addDays, format, parseISO } from "date-fns";
 import { and, asc, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 
-import { getDb } from "@/db/client";
+import { getDb, getPool } from "@/db/client";
 import {
   areas,
   projects,
@@ -258,20 +258,14 @@ async function getTaskDetailPrepared(
   if (!task) throw new TaskNotFoundError();
   const summary = withCarryover(task, timeZone);
 
-  const [tagRows, taskRows, parentRows, seriesRows] = await Promise.all([
+  const [tagRows, childTasks, parentRows, seriesRows] = await Promise.all([
     getDb()
       .select({ id: tags.id, name: tags.name, color: tags.color })
       .from(taskTags)
       .innerJoin(tags, eq(taskTags.tagId, tags.id))
       .where(and(eq(taskTags.taskId, taskId), eq(tags.userId, userId)))
       .orderBy(asc(tags.name)),
-    getDb()
-      .select(taskSummaryColumns)
-      .from(tasks)
-      .leftJoin(projects, eq(tasks.projectId, projects.id))
-      .leftJoin(areas, eq(tasks.areaId, areas.id))
-      .where(and(eq(tasks.userId, userId), isNull(tasks.deletedAt)))
-      .orderBy(asc(tasks.position), asc(tasks.createdAt)),
+    listTaskDescendantsPrepared(userId, [taskId], timeZone),
     summary.parentTaskId
       ? getDb()
           .select({ id: tasks.id, title: tasks.title })
@@ -291,10 +285,7 @@ async function getTaskDetailPrepared(
   return {
     ...summary,
     tags: tagRows,
-    children: buildTaskChildren(
-      taskId,
-      taskRows.map((child) => withCarryover(child, timeZone)),
-    ),
+    children: buildTaskChildren(taskId, childTasks),
     parent: parentRows[0] ?? null,
     series: seriesRows[0] ?? null,
   };
@@ -314,20 +305,57 @@ async function listTaskChildrenPrepared(
   rootTaskIds: string[],
   timeZone: string,
 ) {
-  const rows = await getDb()
-    .select(taskSummaryColumns)
-    .from(tasks)
-    .leftJoin(projects, eq(tasks.projectId, projects.id))
-    .leftJoin(areas, eq(tasks.areaId, areas.id))
-    .where(and(eq(tasks.userId, userId), isNull(tasks.deletedAt)))
-    .orderBy(asc(tasks.position), asc(tasks.createdAt));
-  const summaries = rows.map((task) => withCarryover(task, timeZone));
+  const summaries = await listTaskDescendantsPrepared(
+    userId,
+    rootTaskIds,
+    timeZone,
+  );
   return Object.fromEntries(
     rootTaskIds.map((rootTaskId) => [
       rootTaskId,
       buildTaskChildren(rootTaskId, summaries),
     ]),
   );
+}
+
+async function listTaskDescendantsPrepared(
+  userId: string,
+  rootTaskIds: string[],
+  timeZone: string,
+) {
+  if (rootTaskIds.length === 0) return [] as TaskSummary[];
+  const { rows: descendantRows } = await getPool().query<{ id: string }>(
+    `with recursive task_descendants(id) as (
+      select id
+      from tasks
+      where user_id = $1
+        and parent_task_id = any($2::uuid[])
+        and deleted_at is null
+      union
+      select child.id
+      from tasks child
+      inner join task_descendants parent on child.parent_task_id = parent.id
+      where child.user_id = $1
+        and child.deleted_at is null
+    )
+    select id from task_descendants`,
+    [userId, rootTaskIds],
+  );
+  const descendantIds = descendantRows.map((row) => row.id);
+  if (descendantIds.length === 0) return [] as TaskSummary[];
+
+  const rows = await getDb()
+    .select(taskSummaryColumns)
+    .from(tasks)
+    .leftJoin(projects, eq(tasks.projectId, projects.id))
+    .leftJoin(areas, eq(tasks.areaId, areas.id))
+    .where(and(
+      eq(tasks.userId, userId),
+      inArray(tasks.id, descendantIds),
+      isNull(tasks.deletedAt),
+    ))
+    .orderBy(asc(tasks.position), asc(tasks.createdAt));
+  return rows.map((task) => withCarryover(task, timeZone));
 }
 
 export async function getTaskEditorData(
