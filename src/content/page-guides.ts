@@ -422,22 +422,22 @@ export const pageGuides = {
     note: "마이그레이션을 적용하면 이 주소는 편집 가능한 표 블록 페이지로 연결됩니다.",
   },
   tools: {
-    summary: "독립 실행한 로컬 Toolbox를 새 탭에서 열어 이미지 작업을 처리합니다.",
+    summary: "이 Mac의 로컬 Toolbox 모델을 연결해 Life OS 안에서 누끼를 만들고 검수합니다.",
     steps: [
       {
-        title: "Toolbox 실행",
-        description: "Toolbox 프로젝트에서 pnpm dev를 실행해 로컬 앱을 켜세요.",
+        title: "로컬 연결 확인",
+        description: "연결 배지를 확인하고 Chrome이 요청하면 로컬 네트워크 액세스를 허용하세요.",
       },
       {
-        title: "새 탭에서 열기",
-        description: "Toolbox 열기 버튼을 눌러 독립 로컬 앱으로 이동하세요.",
+        title: "원본과 유형 선택",
+        description: "이미지를 고르고 인물, 제품, 캐릭터 등 피사체에 맞는 유형을 선택하세요.",
       },
       {
-        title: "로컬에서 처리",
-        description: "누끼, WebP 최적화와 형식 변환은 Toolbox 화면에서 진행하세요.",
+        title: "네 배경에서 검수",
+        description: "체커보드·흰색·검정 배경을 비교하고 필요할 때만 대체 모델을 한 번 실행하세요.",
       },
     ],
-    note: "Life OS는 Toolbox의 연결 상태를 확인하거나 파일을 전송하지 않습니다.",
+    note: "원본은 Vercel에 업로드되지 않고 브라우저에서 이 Mac의 127.0.0.1 Toolbox로만 전송됩니다.",
   },
   review: {
     summary: "정해진 순서대로 시스템을 점검해 다음 주에도 신뢰할 수 있는 상태로 만듭니다.",
