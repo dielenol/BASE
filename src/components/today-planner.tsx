@@ -25,6 +25,7 @@ import { toast } from "sonner";
 
 import { TaskDetailSheet } from "@/components/task-detail-sheet";
 import { TaskDurationPicker } from "@/components/task-duration-picker";
+import { useTaskHierarchyAction } from "@/components/task-hierarchy-action-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -71,6 +72,7 @@ export function TodayPlanner({
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
   const [schedulingTask, setSchedulingTask] = useState<TodayTaskSummary | null>(null);
   const [pending, startTransition] = useTransition();
+  const runHierarchyAction = useTaskHierarchyAction();
   const router = useRouter();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -130,11 +132,14 @@ export function TodayPlanner({
   function patchTask(task: TodayTaskSummary, payload: Record<string, unknown>, message: string) {
     startTransition(async () => {
       try {
-        await requestJson(`/api/v1/tasks/${task.id}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(payload),
-        }, "작업을 변경하지 못했습니다.");
+        const result = await runHierarchyAction((cascade) =>
+          requestJson(`/api/v1/tasks/${task.id}`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ ...payload, ...(cascade ? { cascade: true } : {}) }),
+          }, "작업을 변경하지 못했습니다."),
+        );
+        if (!result.confirmed) return;
         if (payload.status === "done") {
           showTaskCompletionToast(() => reopenTaskImmediately(task));
         } else {
@@ -164,11 +169,14 @@ export function TodayPlanner({
 
   async function reopenTaskImmediately(task: TaskSummary) {
     try {
-      await requestJson(`/api/v1/tasks/${task.id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ status: "active" }),
-      }, "완료를 취소하지 못했습니다.");
+      const result = await runHierarchyAction((cascade) =>
+        requestJson(`/api/v1/tasks/${task.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ status: "active", ...(cascade ? { cascade: true } : {}) }),
+        }, "완료를 취소하지 못했습니다."),
+      );
+      if (!result.confirmed) return;
       setCompletedTasks((current) =>
         current.filter((item) => item.id !== task.id),
       );
@@ -186,11 +194,17 @@ export function TodayPlanner({
   ) {
     startTransition(async () => {
       try {
-        await requestJson(`/api/v1/tasks/${child.id}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ status: checked ? "done" : "active" }),
-        }, "루틴 항목을 변경하지 못했습니다.");
+        const result = await runHierarchyAction((cascade) =>
+          requestJson(`/api/v1/tasks/${child.id}`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              status: checked ? "done" : "active",
+              ...(cascade ? { cascade: true } : {}),
+            }),
+          }, "루틴 항목을 변경하지 못했습니다."),
+        );
+        if (!result.confirmed) return;
         const children = updateChildStatus(
           task.children,
           child.id,

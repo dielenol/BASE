@@ -42,6 +42,10 @@ export const updateTaskSchema = taskObject.partial().extend({
   restore: z.boolean().optional(),
 });
 
+export const updateTaskRequestSchema = updateTaskSchema.extend({
+  cascade: z.boolean().optional(),
+});
+
 export const taskListQuerySchema = z.object({
   view: z.enum(["inbox", "today", "upcoming", "waiting", "someday", "routines", "completed", "trash", "all"]).default("all"),
   projectId: z.string().uuid().optional(),
@@ -67,6 +71,7 @@ export const updateProjectSchema = projectSchema.partial().extend({
 
 export const taskBulkUpdateSchema = z.object({
   ids: z.array(z.string().uuid()).min(1).max(200),
+  cascade: z.boolean().optional(),
   patch: z
     .object({
       status: z.enum(taskStatuses).optional(),
@@ -78,7 +83,7 @@ export const taskBulkUpdateSchema = z.object({
     .refine((value) => Object.keys(value).length > 0, "변경할 값을 선택해주세요."),
 });
 
-export const taskBulkDeleteSchema = taskBulkUpdateSchema.pick({ ids: true });
+export const taskBulkDeleteSchema = taskBulkUpdateSchema.pick({ ids: true, cascade: true });
 
 export const taskReorderSchema = z.object({
   ids: z.array(z.string().uuid()).min(1).max(200).refine(

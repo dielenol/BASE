@@ -21,6 +21,7 @@ import {
   createTaskSeriesAction,
   updateTaskSeriesAction,
 } from "@/actions/task-series";
+import { useTaskHierarchyAction } from "@/components/task-hierarchy-action-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -121,6 +122,7 @@ export function TaskDetailSheet({
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [timeZone, setTimeZone] = useState("Asia/Seoul");
   const [pending, startTransition] = useTransition();
+  const runHierarchyAction = useTaskHierarchyAction();
   const formRef = useRef<HTMLFormElement>(null);
   const editorOptionsRef = useRef<TaskEditorOptions | null>(null);
   const editorRequestRef = useRef<{
@@ -265,11 +267,14 @@ export function TaskDetailSheet({
     };
     startTransition(async () => {
       try {
-        await requestJson(`/api/v1/tasks/${task.id}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(payload),
-        }, TASK_SAVE_ERROR_TITLE);
+        const result = await runHierarchyAction((cascade) =>
+          requestJson(`/api/v1/tasks/${task.id}`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ ...payload, ...(cascade ? { cascade: true } : {}) }),
+          }, TASK_SAVE_ERROR_TITLE),
+        );
+        if (!result.confirmed) return;
         toast.success("작업 상세를 저장했습니다.");
         setOpen(false);
         router.refresh();
@@ -319,11 +324,17 @@ export function TaskDetailSheet({
     if (!detail) return;
     startTransition(async () => {
       try {
-        await requestJson(`/api/v1/tasks/${child.id}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ status: checked ? "done" : "active" }),
-        }, "하위 작업 상태를 변경하지 못했습니다.");
+        const result = await runHierarchyAction((cascade) =>
+          requestJson(`/api/v1/tasks/${child.id}`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              status: checked ? "done" : "active",
+              ...(cascade ? { cascade: true } : {}),
+            }),
+          }, "하위 작업 상태를 변경하지 못했습니다."),
+        );
+        if (!result.confirmed) return;
         await refreshDetail();
         toast.success(checked ? "하위 작업을 완료했습니다." : "하위 작업을 다시 열었습니다.");
         router.refresh();
@@ -356,11 +367,14 @@ export function TaskDetailSheet({
     if (!detail) return;
     startTransition(async () => {
       try {
-        await requestJson(
-          `/api/v1/tasks/${child.id}`,
-          { method: "DELETE" },
-          "하위 작업을 제거하지 못했습니다.",
+        const result = await runHierarchyAction((cascade) =>
+          requestJson(
+            `/api/v1/tasks/${child.id}${cascade ? "?cascade=true" : ""}`,
+            { method: "DELETE" },
+            "하위 작업을 제거하지 못했습니다.",
+          ),
         );
+        if (!result.confirmed) return;
         await refreshDetail();
         toast.success("하위 작업을 휴지통으로 이동했습니다.");
         router.refresh();

@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   taskBulkDeleteSchema,
+  taskBulkUpdateSchema,
   taskListQuerySchema,
   taskSeriesSchema,
+  updateTaskRequestSchema,
   updateTaskSeriesSchema,
 } from "@/modules/tasks/schemas";
 
@@ -58,5 +60,17 @@ describe("task bulk delete schema", () => {
     expect(taskBulkDeleteSchema.parse({ ids: [sourceTaskId] }))
       .toEqual({ ids: [sourceTaskId] });
     expect(taskBulkDeleteSchema.safeParse({ ids: [] }).success).toBe(false);
+  });
+
+  it("accepts explicit cascade confirmation for single and bulk mutations", () => {
+    expect(updateTaskRequestSchema.parse({ status: "done", cascade: true }))
+      .toMatchObject({ status: "done", cascade: true });
+    expect(taskBulkUpdateSchema.parse({
+      ids: [sourceTaskId],
+      cascade: true,
+      patch: { status: "done" },
+    })).toMatchObject({ cascade: true });
+    expect(taskBulkDeleteSchema.parse({ ids: [sourceTaskId], cascade: true }))
+      .toEqual({ ids: [sourceTaskId], cascade: true });
   });
 });

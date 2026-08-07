@@ -6,6 +6,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 
 import { TaskList } from "@/components/task-list";
+import { TaskHierarchyActionProvider } from "@/components/task-hierarchy-action-provider";
+import {
+  HIERARCHY_CONFIRMATION_ERROR_CODE,
+  HIERARCHY_CONFIRMATION_KIND,
+} from "@/modules/tasks/hierarchy";
 import type { TaskSummary } from "@/modules/tasks/types";
 
 const { refresh, taskDetailSheet, toast } = vi.hoisted(() => ({
@@ -204,6 +209,60 @@ describe("TaskList row actions", () => {
       expect(screen.queryByRole("button", {
         name: "선택한 1개 작업을 휴지통으로 이동",
       })).not.toBeInTheDocument();
+      expect(refresh).toHaveBeenCalledOnce();
+    });
+  });
+
+  it("asks before cascading an action to descendants and retries only after approval", async () => {
+    const confirmationResponse = () => Response.json({
+      error: HIERARCHY_CONFIRMATION_ERROR_CODE,
+      message: "하위 작업에 함께 적용되는 변경입니다. 영향 범위를 확인해주세요.",
+      details: {
+        kind: HIERARCHY_CONFIRMATION_KIND,
+        action: "trash",
+        subjectTitle: task.title,
+        descendantCount: 2,
+      },
+    }, { status: 409 });
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(async () => confirmationResponse())
+      .mockImplementationOnce(async () => confirmationResponse())
+      .mockResolvedValueOnce(Response.json({ task: { id: task.id } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(createElement(TaskHierarchyActionProvider, null,
+      createElement(TaskList, { tasks: [task] }),
+    ));
+
+    fireEvent.click(screen.getByRole("button", {
+      name: `${task.title} 휴지통으로 이동`,
+    }));
+
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "하위 작업 2개도 함께 휴지통으로 옮길까요?",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "취소" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(refresh).not.toHaveBeenCalled();
+    });
+
+    fireEvent.click(screen.getByRole("button", {
+      name: `${task.title} 휴지통으로 이동`,
+    }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "하위 작업 2개도 함께 휴지통으로 옮길까요?",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "모두 휴지통으로" }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        `/api/v1/tasks/${task.id}?cascade=true`,
+        { method: "DELETE" },
+      );
+      expect(toast.success).toHaveBeenCalledWith("휴지통으로 이동했습니다.");
       expect(refresh).toHaveBeenCalledOnce();
     });
   });

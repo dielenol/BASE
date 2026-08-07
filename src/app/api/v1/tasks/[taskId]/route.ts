@@ -7,7 +7,7 @@ import {
   softDeleteTask,
   updateTask,
 } from "@/modules/tasks/repository";
-import { updateTaskSchema } from "@/modules/tasks/schemas";
+import { updateTaskRequestSchema } from "@/modules/tasks/schemas";
 
 export async function GET(
   _request: Request,
@@ -33,10 +33,11 @@ export async function PATCH(
     assertSameOrigin(request);
     const user = await requireUser();
     const { taskId } = await context.params;
-    const input = updateTaskSchema.parse(await request.json());
+    const { cascade, ...input } = updateTaskRequestSchema.parse(await request.json());
     return Response.json({
       task: await updateTask(user.id, taskId, input, {
         minimumDate: getDateKey(new Date(), user.timeZone),
+        hierarchyConfirmed: cascade === true,
       }),
     });
   } catch (error) {
@@ -52,11 +53,13 @@ export async function DELETE(
     assertSameOrigin(request);
     const user = await requireUser();
     const { taskId } = await context.params;
-    const permanent = new URL(request.url).searchParams.get("permanent") === "true";
+    const searchParams = new URL(request.url).searchParams;
+    const permanent = searchParams.get("permanent") === "true";
+    const hierarchyConfirmed = searchParams.get("cascade") === "true";
     return Response.json({
       task: permanent
-        ? await hardDeleteTask(user.id, taskId)
-        : await softDeleteTask(user.id, taskId),
+        ? await hardDeleteTask(user.id, taskId, { hierarchyConfirmed })
+        : await softDeleteTask(user.id, taskId, { hierarchyConfirmed }),
     });
   } catch (error) {
     return jsonError(error);

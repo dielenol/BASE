@@ -302,6 +302,99 @@ describe("task and project persistence", () => {
       .resolves.toMatchObject({ id: second.id, deletedAt: expect.any(Date) });
   });
 
+  it("requires confirmation and cascades status, trash, restore, and permanent deletion", async () => {
+    const parent = await createTask(ownerId, {
+      title: `계층 처리-${randomUUID()}`,
+      status: "active",
+      priority: 0,
+      tagIds: [],
+    });
+    const child = await createTask(ownerId, {
+      title: "계층 처리 하위",
+      status: "active",
+      priority: 0,
+      parentTaskId: parent.id,
+      tagIds: [],
+    });
+    const grandchild = await createTask(ownerId, {
+      title: "계층 처리 손자",
+      status: "active",
+      priority: 0,
+      parentTaskId: child.id,
+      tagIds: [],
+    });
+
+    await expect(updateTask(ownerId, parent.id, { status: "done" }, {
+      hierarchyConfirmed: false,
+    })).rejects.toMatchObject({
+      code: "HIERARCHY_CONFIRMATION_REQUIRED",
+      details: expect.objectContaining({ descendantCount: 2, nextStatus: "done" }),
+    });
+    await expect(getTaskDetail(ownerId, child.id)).resolves.toMatchObject({ status: "active" });
+
+    await updateTask(ownerId, parent.id, { status: "done" }, { hierarchyConfirmed: true });
+    await expect(getTaskDetail(ownerId, child.id)).resolves.toMatchObject({ status: "done" });
+    await expect(getTaskDetail(ownerId, grandchild.id)).resolves.toMatchObject({ status: "done" });
+
+    const destination = await createProject(ownerId, {
+      name: `계층 이동-${randomUUID()}`,
+      color: "#2563eb",
+      reviewIntervalDays: 7,
+    });
+    await expect(updateTask(ownerId, parent.id, { projectId: destination.id }, {
+      hierarchyConfirmed: false,
+    })).rejects.toMatchObject({
+      code: "HIERARCHY_CONFIRMATION_REQUIRED",
+      details: expect.objectContaining({ descendantCount: 2, action: "move" }),
+    });
+    await updateTask(ownerId, parent.id, { projectId: destination.id }, {
+      hierarchyConfirmed: true,
+    });
+    await expect(getTaskDetail(ownerId, child.id)).resolves.toMatchObject({
+      projectId: destination.id,
+    });
+    await expect(getTaskDetail(ownerId, grandchild.id)).resolves.toMatchObject({
+      projectId: destination.id,
+    });
+
+    await expect(softDeleteTask(ownerId, parent.id, {
+      hierarchyConfirmed: false,
+    })).rejects.toMatchObject({
+      code: "HIERARCHY_CONFIRMATION_REQUIRED",
+      details: expect.objectContaining({ descendantCount: 2, action: "trash" }),
+    });
+    await softDeleteTask(ownerId, parent.id, { hierarchyConfirmed: true });
+    await expect(getTaskDetail(ownerId, child.id)).resolves.toMatchObject({
+      deletedAt: expect.any(Date),
+    });
+    await expect(getTaskDetail(ownerId, grandchild.id)).resolves.toMatchObject({
+      deletedAt: expect.any(Date),
+    });
+
+    await expect(updateTask(ownerId, parent.id, { restore: true }, {
+      hierarchyConfirmed: false,
+    })).rejects.toMatchObject({
+      code: "HIERARCHY_CONFIRMATION_REQUIRED",
+      details: expect.objectContaining({ descendantCount: 2, action: "restore" }),
+    });
+    await updateTask(ownerId, parent.id, { restore: true }, { hierarchyConfirmed: true });
+    await expect(getTaskDetail(ownerId, child.id)).resolves.toMatchObject({ deletedAt: null });
+    await expect(getTaskDetail(ownerId, grandchild.id)).resolves.toMatchObject({ deletedAt: null });
+
+    await softDeleteTask(ownerId, parent.id);
+    await expect(hardDeleteTask(ownerId, parent.id, {
+      hierarchyConfirmed: false,
+    })).rejects.toMatchObject({
+      code: "HIERARCHY_CONFIRMATION_REQUIRED",
+      details: expect.objectContaining({ descendantCount: 2, action: "delete" }),
+    });
+    await expect(hardDeleteTask(ownerId, parent.id, {
+      hierarchyConfirmed: true,
+    })).resolves.toEqual({ id: parent.id });
+    await expect(getTaskDetail(ownerId, child.id)).rejects.toMatchObject({ status: 404 });
+    await expect(getTaskDetail(ownerId, grandchild.id)).rejects.toMatchObject({ status: 404 });
+  });
+
   it("blocks newly assigned task dates before the configured minimum", async () => {
     const minimumDate = "2026-07-27";
     const overdue = await createTask(ownerId, {

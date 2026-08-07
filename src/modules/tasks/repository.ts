@@ -22,6 +22,11 @@ import {
 } from "@/modules/tasks/recurrence";
 import { ensureRecurringTasksPrepared } from "@/modules/tasks/read-preparation";
 import { getCarryoverDays } from "@/modules/tasks/recurrence-schedule";
+import {
+  HIERARCHY_CONFIRMATION_ERROR_CODE,
+  HIERARCHY_CONFIRMATION_KIND,
+  type TaskHierarchyAction,
+} from "@/modules/tasks/hierarchy";
 import type {
   CreateTaskInput,
   UpdateProjectInput,
@@ -41,6 +46,7 @@ type RepositoryTransaction = Parameters<
 
 type TaskWriteOptions = {
   minimumDate?: string;
+  hierarchyConfirmed?: boolean;
 };
 
 type ListTasksInput = {
@@ -549,6 +555,12 @@ export async function updateTask(
 
     if (!existing) throw new TaskNotFoundError();
 
+    let activeDescendantIds: string[] | undefined;
+    const getActiveDescendantIds = async () => {
+      activeDescendantIds ??= await collectDescendantIds(tx, userId, taskId);
+      return activeDescendantIds;
+    };
+
     const { tagIds, restore, ...patch } = input;
     assertTaskDatesNotInPast(patch, options.minimumDate, existing);
     if (patch.status && existing.status === "skipped") {
@@ -629,7 +641,7 @@ export async function updateTask(
           "선택한 상위 작업을 찾을 수 없습니다. 목록을 새로고침한 뒤 다시 선택해주세요.",
         );
       }
-      const descendants = await collectDescendantIds(tx, userId, taskId);
+      const descendants = await getActiveDescendantIds();
       if (descendants.includes(parent.id)) {
         throw new PublicHttpError(
           400,
@@ -650,6 +662,62 @@ export async function updateTask(
       existing.seriesId
     ) {
       hierarchyPatch = { seriesId: null, seriesOccurrenceAt: null };
+    }
+
+    const parentChanged = Object.hasOwn(patch, "parentTaskId") &&
+      patch.parentTaskId !== existing.parentTaskId;
+    const nextProjectId = hierarchyPatch?.projectId !== undefined
+      ? hierarchyPatch.projectId
+      : patch.projectId !== undefined
+        ? patch.projectId
+        : existing.projectId;
+    const nextAreaId = hierarchyPatch?.areaId !== undefined
+      ? hierarchyPatch.areaId
+      : patch.areaId !== undefined
+        ? patch.areaId
+        : existing.areaId;
+    const classificationChanged = nextProjectId !== existing.projectId ||
+      nextAreaId !== existing.areaId ||
+      hierarchyPatch?.seriesId !== undefined ||
+      parentChanged;
+    const restoreChanged = restore === true && existing.deletedAt !== null;
+    const activeIds = patch.status !== undefined || classificationChanged
+      ? await getActiveDescendantIds()
+      : [];
+    const statusDescendantIds = patch.status && activeIds.length > 0
+      ? (await tx
+          .select({ id: tasks.id, status: tasks.status })
+          .from(tasks)
+          .where(and(
+            eq(tasks.userId, userId),
+            inArray(tasks.id, activeIds),
+          )))
+          .filter((task) => task.status !== "skipped" && task.status !== patch.status)
+          .map((task) => task.id)
+      : [];
+    const classificationDescendantIds = classificationChanged ? activeIds : [];
+    const restoreDescendantIds = restoreChanged
+      ? await collectDescendantIds(tx, userId, taskId, "deleted")
+      : [];
+    const cascadeDescendantIds = [...new Set([
+      ...statusDescendantIds,
+      ...classificationDescendantIds,
+      ...restoreDescendantIds,
+    ])];
+
+    if (cascadeDescendantIds.length > 0 && options.hierarchyConfirmed === false) {
+      throwHierarchyConfirmation({
+        action: restoreChanged
+          ? "restore"
+          : statusDescendantIds.length > 0 && classificationChanged
+            ? "update"
+            : statusDescendantIds.length > 0
+              ? "status"
+              : "move",
+        subjectTitle: existing.title,
+        descendantCount: cascadeDescendantIds.length,
+        ...(statusDescendantIds.length > 0 ? { nextStatus: patch.status } : {}),
+      });
     }
 
     const now = new Date();
@@ -691,13 +759,45 @@ export async function updateTask(
       .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId)))
       .returning();
 
-    if (hierarchyPatch) {
-      const descendantIds = await collectDescendantIds(tx, userId, taskId);
-      if (descendantIds.length > 0) {
+    if (cascadeDescendantIds.length > 0) {
+      if (statusDescendantIds.length > 0 && patch.status) {
         await tx
           .update(tasks)
-          .set({ ...hierarchyPatch, updatedAt: new Date() })
-          .where(and(eq(tasks.userId, userId), inArray(tasks.id, descendantIds)));
+          .set({
+            ...taskCompletionPatch(patch.status, now),
+            ...(patch.status === "waiting" ? { waitingFor: nextWaitingFor } : {}),
+          })
+          .where(and(
+            eq(tasks.userId, userId),
+            inArray(tasks.id, statusDescendantIds),
+          ));
+      }
+      if (classificationChanged || restoreChanged) {
+        await tx
+          .update(tasks)
+          .set({
+            ...(classificationChanged
+              ? {
+                  projectId: updated.projectId,
+                  areaId: updated.areaId,
+                  ...(hierarchyPatch?.seriesId !== undefined
+                    ? {
+                        seriesId: updated.seriesId,
+                        seriesOccurrenceAt: updated.seriesOccurrenceAt,
+                      }
+                    : {}),
+                }
+              : {}),
+            ...(restoreChanged ? { deletedAt: null } : {}),
+            updatedAt: now,
+          })
+          .where(and(
+            eq(tasks.userId, userId),
+            inArray(tasks.id, [...new Set([
+              ...classificationDescendantIds,
+              ...restoreDescendantIds,
+            ])]),
+          ));
       }
     }
 
@@ -720,25 +820,6 @@ export async function updateTask(
       | null = null;
 
     if (patch.status === "done") {
-      const descendantIds = await collectDescendantIds(tx, userId, taskId);
-      if (descendantIds.length > 0) {
-        await tx
-          .update(tasks)
-          .set({
-            status: "done",
-            completedAt: new Date(),
-            canceledAt: null,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(tasks.userId, userId),
-              inArray(tasks.id, descendantIds),
-              notInArray(tasks.status, ["done", "canceled", "skipped"]),
-            ),
-          );
-      }
-
       if (
         !existing.parentTaskId &&
         existing.seriesId &&
@@ -826,18 +907,47 @@ export async function updateTask(
   return result.updated;
 }
 
-export async function softDeleteTask(userId: string, taskId: string) {
-  const [deleted] = await getDb()
-    .update(tasks)
-    .set({ deletedAt: new Date(), updatedAt: new Date() })
-    .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId), isNull(tasks.deletedAt)))
-    .returning();
+export async function softDeleteTask(
+  userId: string,
+  taskId: string,
+  options: Pick<TaskWriteOptions, "hierarchyConfirmed"> = {},
+) {
+  return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId), isNull(tasks.deletedAt)))
+      .limit(1);
+    if (!existing) throw new TaskNotFoundError();
 
-  if (!deleted) throw new TaskNotFoundError();
-  return deleted;
+    const descendantIds = await collectDescendantIds(tx, userId, taskId);
+    if (descendantIds.length > 0 && options.hierarchyConfirmed === false) {
+      throwHierarchyConfirmation({
+        action: "trash",
+        subjectTitle: existing.title,
+        descendantCount: descendantIds.length,
+      });
+    }
+
+    const now = new Date();
+    const deleted = await tx
+      .update(tasks)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(and(
+        eq(tasks.userId, userId),
+        inArray(tasks.id, [taskId, ...descendantIds]),
+        isNull(tasks.deletedAt),
+      ))
+      .returning();
+    return deleted.find((task) => task.id === taskId)!;
+  });
 }
 
-export async function softDeleteTasksBulk(userId: string, taskIds: string[]) {
+export async function softDeleteTasksBulk(
+  userId: string,
+  taskIds: string[],
+  options: Pick<TaskWriteOptions, "hierarchyConfirmed"> = {},
+) {
   const uniqueIds = [...new Set(taskIds)];
   return getDb().transaction(async (tx) => {
     const ownedTasks = await tx
@@ -858,6 +968,21 @@ export async function softDeleteTasksBulk(userId: string, taskIds: string[]) {
       );
     }
 
+    const descendantIds = new Set<string>();
+    for (const taskId of uniqueIds) {
+      for (const descendantId of await collectDescendantIds(tx, userId, taskId)) {
+        descendantIds.add(descendantId);
+      }
+    }
+    if (descendantIds.size > 0 && options.hierarchyConfirmed === false) {
+      throwHierarchyConfirmation({
+        action: "trash",
+        subjectTitle: uniqueIds.length === 1 ? "선택한 작업" : `선택한 ${uniqueIds.length}개 작업`,
+        descendantCount: descendantIds.size,
+      });
+    }
+
+    const targetIds = [...new Set([...uniqueIds, ...descendantIds])];
     const now = new Date();
     const deleted = await tx
       .update(tasks)
@@ -865,12 +990,12 @@ export async function softDeleteTasksBulk(userId: string, taskIds: string[]) {
       .where(
         and(
           eq(tasks.userId, userId),
-          inArray(tasks.id, uniqueIds),
+          inArray(tasks.id, targetIds),
           isNull(tasks.deletedAt),
         ),
       )
       .returning({ id: tasks.id });
-    if (deleted.length !== uniqueIds.length) {
+    if (deleted.length !== targetIds.length) {
       throw new PublicHttpError(
         404,
         "TASK_NOT_FOUND",
@@ -881,14 +1006,35 @@ export async function softDeleteTasksBulk(userId: string, taskIds: string[]) {
   });
 }
 
-export async function hardDeleteTask(userId: string, taskId: string) {
-  const [deleted] = await getDb()
-    .delete(tasks)
-    .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId), isNotNull(tasks.deletedAt)))
-    .returning({ id: tasks.id });
+export async function hardDeleteTask(
+  userId: string,
+  taskId: string,
+  options: Pick<TaskWriteOptions, "hierarchyConfirmed"> = {},
+) {
+  return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select({ id: tasks.id, title: tasks.title })
+      .from(tasks)
+      .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId), isNotNull(tasks.deletedAt)))
+      .limit(1);
+    if (!existing) throw new TaskNotFoundError();
 
-  if (!deleted) throw new TaskNotFoundError();
-  return deleted;
+    const descendantIds = await collectDescendantIds(tx, userId, taskId, "all");
+    if (descendantIds.length > 0 && options.hierarchyConfirmed === false) {
+      throwHierarchyConfirmation({
+        action: "delete",
+        subjectTitle: existing.title,
+        descendantCount: descendantIds.length,
+      });
+    }
+
+    const [deleted] = await tx
+      .delete(tasks)
+      .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId), isNotNull(tasks.deletedAt)))
+      .returning({ id: tasks.id });
+    if (!deleted) throw new TaskNotFoundError();
+    return deleted;
+  });
 }
 
 export async function updateTasksBulk(
@@ -905,11 +1051,26 @@ export async function updateTasksBulk(
 ) {
   const uniqueIds = [...new Set(taskIds)];
   if (patch.status === "done") {
-    const updated = [];
-    for (const taskId of uniqueIds) {
-      updated.push(await updateTask(userId, taskId, patch, options));
+    const descendantIds = await getBulkHierarchyDescendantIds(userId, uniqueIds);
+    if (descendantIds.length > 0 && options.hierarchyConfirmed === false) {
+      throwHierarchyConfirmation({
+        action: Object.hasOwn(patch, "projectId") || Object.hasOwn(patch, "areaId")
+          ? "update"
+          : "status",
+        subjectTitle: uniqueIds.length === 1 ? "선택한 작업" : `선택한 ${uniqueIds.length}개 작업`,
+        descendantCount: descendantIds.length,
+        nextStatus: patch.status,
+      });
     }
-    return updated.map((task) => task.id);
+    const updated = [];
+    const rootIds = uniqueIds.filter((taskId) => !descendantIds.includes(taskId));
+    for (const taskId of rootIds) {
+      updated.push(await updateTask(userId, taskId, patch, {
+        ...options,
+        hierarchyConfirmed: true,
+      }));
+    }
+    return [...new Set([...updated.map((task) => task.id), ...descendantIds])];
   }
   return getDb().transaction(async (tx) => {
     const ownedTasks = await tx
@@ -966,13 +1127,98 @@ export async function updateTasksBulk(
       if (!area) throw new PublicHttpError(400, "INVALID_AREA", "영역을 사용할 수 없습니다.");
     }
 
-    const statusPatch = patch.status ? taskCompletionPatch(patch.status) : {};
-    const updated = await tx
+    const hasPlacementChange = Object.hasOwn(patch, "projectId") ||
+      Object.hasOwn(patch, "areaId");
+    const hierarchyAction = patch.status && hasPlacementChange
+      ? "update"
+      : patch.status
+        ? "status"
+        : hasPlacementChange
+          ? "move"
+          : null;
+    const descendantIds = new Set<string>();
+    if (hierarchyAction) {
+      for (const taskId of uniqueIds) {
+        for (const descendantId of await collectDescendantIds(tx, userId, taskId)) {
+          descendantIds.add(descendantId);
+        }
+      }
+      if (descendantIds.size > 0 && options.hierarchyConfirmed === false) {
+        throwHierarchyConfirmation({
+          action: hierarchyAction,
+          subjectTitle: uniqueIds.length === 1 ? "선택한 작업" : `선택한 ${uniqueIds.length}개 작업`,
+          descendantCount: descendantIds.size,
+          ...(patch.status ? { nextStatus: patch.status } : {}),
+        });
+      }
+    }
+
+    const now = new Date();
+    const statusPatch = patch.status ? taskCompletionPatch(patch.status, now) : {};
+    const updatedIds = new Set((await tx
       .update(tasks)
-      .set({ ...patch, ...statusPatch, updatedAt: new Date() })
-      .where(and(eq(tasks.userId, userId), inArray(tasks.id, uniqueIds)))
-      .returning({ id: tasks.id });
-    return updated.map((task) => task.id);
+      .set({ ...patch, ...statusPatch, updatedAt: now })
+      .where(and(
+        eq(tasks.userId, userId),
+        inArray(tasks.id, uniqueIds),
+      ))
+      .returning({ id: tasks.id })).map((task) => task.id));
+
+    if (descendantIds.size > 0 && patch.status) {
+      const statusUpdated = await tx
+        .update(tasks)
+        .set(taskCompletionPatch(patch.status, now))
+        .where(and(
+          eq(tasks.userId, userId),
+          inArray(tasks.id, [...descendantIds]),
+          notInArray(tasks.status, ["skipped"]),
+        ))
+        .returning({ id: tasks.id });
+      for (const task of statusUpdated) updatedIds.add(task.id);
+    }
+    if (
+      descendantIds.size > 0 &&
+      (Object.hasOwn(patch, "projectId") || Object.hasOwn(patch, "areaId"))
+    ) {
+      const moved = await tx
+        .update(tasks)
+        .set({
+          ...(Object.hasOwn(patch, "projectId") ? { projectId: patch.projectId } : {}),
+          ...(Object.hasOwn(patch, "areaId") ? { areaId: patch.areaId } : {}),
+          updatedAt: now,
+        })
+        .where(and(
+          eq(tasks.userId, userId),
+          inArray(tasks.id, [...descendantIds]),
+        ))
+        .returning({ id: tasks.id });
+      for (const task of moved) updatedIds.add(task.id);
+    }
+    return [...updatedIds];
+  });
+}
+
+async function getBulkHierarchyDescendantIds(userId: string, taskIds: string[]) {
+  return getDb().transaction(async (tx) => {
+    const ownedTasks = await tx
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(and(
+        eq(tasks.userId, userId),
+        inArray(tasks.id, taskIds),
+        isNull(tasks.deletedAt),
+      ));
+    if (ownedTasks.length !== taskIds.length) {
+      throw new PublicHttpError(404, "TASK_NOT_FOUND", "하나 이상의 작업을 찾을 수 없습니다.");
+    }
+
+    const descendantIds = new Set<string>();
+    for (const taskId of taskIds) {
+      for (const descendantId of await collectDescendantIds(tx, userId, taskId)) {
+        descendantIds.add(descendantId);
+      }
+    }
+    return [...descendantIds];
   });
 }
 
@@ -1271,11 +1517,19 @@ async function collectDescendantIds(
   tx: RepositoryTransaction,
   userId: string,
   rootTaskId: string,
+  visibility: "active" | "deleted" | "all" = "active",
 ) {
   const rows = await tx
     .select({ id: tasks.id, parentTaskId: tasks.parentTaskId })
     .from(tasks)
-    .where(and(eq(tasks.userId, userId), isNull(tasks.deletedAt)));
+    .where(and(
+      eq(tasks.userId, userId),
+      visibility === "active"
+        ? isNull(tasks.deletedAt)
+        : visibility === "deleted"
+          ? isNotNull(tasks.deletedAt)
+          : undefined,
+    ));
   const ids: string[] = [];
   const queue = [rootTaskId];
   while (queue.length > 0) {
@@ -1287,4 +1541,29 @@ async function collectDescendantIds(
     }
   }
   return ids;
+}
+
+function throwHierarchyConfirmation({
+  action,
+  subjectTitle,
+  descendantCount,
+  nextStatus,
+}: {
+  action: TaskHierarchyAction;
+  subjectTitle: string;
+  descendantCount: number;
+  nextStatus?: UpdateTaskInput["status"];
+}): never {
+  throw new PublicHttpError(
+    409,
+    HIERARCHY_CONFIRMATION_ERROR_CODE,
+    "하위 작업에 함께 적용되는 변경입니다. 영향 범위를 확인해주세요.",
+    {
+      kind: HIERARCHY_CONFIRMATION_KIND,
+      action,
+      subjectTitle,
+      descendantCount,
+      ...(nextStatus ? { nextStatus } : {}),
+    },
+  );
 }

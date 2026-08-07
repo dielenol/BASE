@@ -19,6 +19,7 @@ import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { TaskDetailSheet } from "@/components/task-detail-sheet";
+import { useTaskHierarchyAction } from "@/components/task-hierarchy-action-provider";
 import { MarkdownContent } from "@/components/markdown-content";
 import {
   AlertDialog,
@@ -73,6 +74,7 @@ export function TaskList({
   const [bulkPlannedOn, setBulkPlannedOn] = useState("");
   const [bulkAction, setBulkAction] = useState<"apply" | "trash" | null>(null);
   const [pending, startTransition] = useTransition();
+  const runHierarchyAction = useTaskHierarchyAction();
   const router = useRouter();
   const minimumTaskDate = getDateKey(new Date(), timeZone);
   const completedLast = groupBy === "none" && sortBy === "priority";
@@ -125,12 +127,19 @@ export function TaskList({
     setBulkAction("apply");
     startTransition(async () => {
       try {
-        await requestJson("/api/v1/tasks/bulk", {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ ids: selectedIds, patch }),
-        }, "작업을 일괄 변경하지 못했습니다.");
-        toast.success(`${selectedIds.length}개 작업을 정리했습니다.`);
+        const result = await runHierarchyAction((cascade) =>
+          requestJson<{ updatedCount: number }>("/api/v1/tasks/bulk", {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              ids: selectedIds,
+              patch,
+              ...(cascade ? { cascade: true } : {}),
+            }),
+          }, "작업을 일괄 변경하지 못했습니다."),
+        );
+        if (!result.confirmed) return;
+        toast.success(`${result.value.updatedCount}개 작업을 정리했습니다.`);
         resetBulkControls();
         router.refresh();
       } catch (error) {
@@ -147,12 +156,18 @@ export function TaskList({
     setBulkAction("trash");
     startTransition(async () => {
       try {
-        await requestJson("/api/v1/tasks/bulk", {
-          method: "DELETE",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ ids: selectedIds }),
-        }, "작업을 휴지통으로 이동하지 못했습니다.");
-        toast.success(`${selectedCount}개 작업을 휴지통으로 이동했습니다.`);
+        const result = await runHierarchyAction((cascade) =>
+          requestJson<{ deletedCount: number }>("/api/v1/tasks/bulk", {
+            method: "DELETE",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              ids: selectedIds,
+              ...(cascade ? { cascade: true } : {}),
+            }),
+          }, "작업을 휴지통으로 이동하지 못했습니다."),
+        );
+        if (!result.confirmed) return;
+        toast.success(`${result.value.deletedCount || selectedCount}개 작업을 휴지통으로 이동했습니다.`);
         resetBulkControls();
         router.refresh();
       } catch (error) {
@@ -279,17 +294,21 @@ function TaskRow({
   const router = useRouter();
   const [optimisticStatus, setOptimisticStatus] = useState(task.status);
   const [pending, startTransition] = useTransition();
+  const runHierarchyAction = useTaskHierarchyAction();
   const done = optimisticStatus === "done";
   const completionAction = done ? "완료 취소" : "완료 처리";
 
   function patch(payload: Record<string, unknown>, message?: string) {
     startTransition(async () => {
       try {
-        await requestJson(`/api/v1/tasks/${task.id}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(payload),
-        }, "작업을 변경하지 못했습니다.");
+        const result = await runHierarchyAction((cascade) =>
+          requestJson(`/api/v1/tasks/${task.id}`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ ...payload, ...(cascade ? { cascade: true } : {}) }),
+          }, "작업을 변경하지 못했습니다."),
+        );
+        if (!result.confirmed) return;
         if (message) toast.success(message);
         router.refresh();
       } catch (error) {
@@ -303,14 +322,20 @@ function TaskRow({
     status: "active" | "done",
     rollbackStatus: TaskStatus,
   ) {
-    setOptimisticStatus(status);
     startTransition(async () => {
       try {
-        await requestJson(`/api/v1/tasks/${task.id}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ status }),
-        }, "작업을 변경하지 못했습니다.");
+        const result = await runHierarchyAction((cascade) =>
+          requestJson(`/api/v1/tasks/${task.id}`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ status, ...(cascade ? { cascade: true } : {}) }),
+          }, "작업을 변경하지 못했습니다."),
+        );
+        if (!result.confirmed) {
+          setOptimisticStatus(rollbackStatus);
+          return;
+        }
+        setOptimisticStatus(status);
         if (status === "done") {
           showTaskCompletionToast(undoCompletion);
         } else {
@@ -325,13 +350,19 @@ function TaskRow({
   }
 
   async function undoCompletion() {
-    setOptimisticStatus("active");
     try {
-      await requestJson(`/api/v1/tasks/${task.id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ status: "active" }),
-      }, "완료를 취소하지 못했습니다.");
+      const result = await runHierarchyAction((cascade) =>
+        requestJson(`/api/v1/tasks/${task.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ status: "active", ...(cascade ? { cascade: true } : {}) }),
+        }, "완료를 취소하지 못했습니다."),
+      );
+      if (!result.confirmed) {
+        setOptimisticStatus("done");
+        return;
+      }
+      setOptimisticStatus("active");
       toast.success("작업을 진행 상태로 되돌렸습니다.");
       router.refresh();
     } catch (error) {
@@ -343,11 +374,18 @@ function TaskRow({
   function remove(permanent = false) {
     startTransition(async () => {
       try {
-        await requestJson(
-          `/api/v1/tasks/${task.id}${permanent ? "?permanent=true" : ""}`,
-          { method: "DELETE" },
-          "작업을 삭제하지 못했습니다.",
-        );
+        const result = await runHierarchyAction((cascade) => {
+          const searchParams = new URLSearchParams();
+          if (permanent) searchParams.set("permanent", "true");
+          if (cascade) searchParams.set("cascade", "true");
+          const query = searchParams.size > 0 ? `?${searchParams.toString()}` : "";
+          return requestJson(
+            `/api/v1/tasks/${task.id}${query}`,
+            { method: "DELETE" },
+            "작업을 삭제하지 못했습니다.",
+          );
+        });
+        if (!result.confirmed) return;
         toast.success(permanent ? "작업을 영구 삭제했습니다." : "휴지통으로 이동했습니다.");
         router.refresh();
       } catch (error) {
