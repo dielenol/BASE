@@ -75,7 +75,7 @@ test("previews and commits the anonymized ledger fixture through the API", async
       ignoredCount: 1,
       reconciledCount: 1,
       pendingReconciliationCount: 1,
-      parserVersion: "2026-08-v3",
+      parserVersion: "2026-08-v4",
     });
     expect(sync.fileHash).toMatch(/^[a-f0-9]{64}$/);
     expect(await fixtureEntryCount(client, userId!)).toBe(1);

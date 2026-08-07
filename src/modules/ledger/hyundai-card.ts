@@ -3,6 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 
 import * as cheerio from "cheerio";
+import * as XLSX from "xlsx";
 
 import { CATEGORIES, type Category, type LedgerEntry } from "@/modules/ledger/domain";
 import { buildLedgerImportIdentity } from "@/modules/ledger/import-identity";
@@ -28,7 +29,7 @@ export function parseHyundaiCardStatement(
   buffer: Buffer,
   fileName: string,
 ): LedgerImportBatch {
-  const rows = readHtmlTableRows(buffer);
+  const rows = readStatementRows(buffer);
   const headerIndex = rows.findIndex((row) =>
     row.some((cell) => normalizeCell(cell) === HEADER_LABELS.approvedDate),
   );
@@ -137,8 +138,15 @@ export function parseHyundaiCardStatement(
   };
 }
 
-function readHtmlTableRows(buffer: Buffer): SheetRow[] {
-  const $ = cheerio.load(buffer.toString("utf8"));
+function readStatementRows(buffer: Buffer): SheetRow[] {
+  if (isBinaryWorkbook(buffer)) return readWorkbookRows(buffer);
+  const html = decodeStatementText(buffer);
+  if (/<(?:html|table|tr)\b/i.test(html)) return readHtmlTableRows(html);
+  return readWorkbookRows(buffer);
+}
+
+function readHtmlTableRows(html: string): SheetRow[] {
+  const $ = cheerio.load(html);
   const rows: SheetRow[] = [];
   $("tr").each((_, row) => {
     const cells: SheetRow = [];
@@ -156,6 +164,42 @@ function readHtmlTableRows(buffer: Buffer): SheetRow[] {
     throw new Error("HTML 테이블 형식의 현대카드 이용내역을 찾을 수 없습니다.");
   }
   return rows;
+}
+
+function readWorkbookRows(buffer: Buffer): SheetRow[] {
+  const workbook = XLSX.read(buffer, { type: "buffer", raw: false });
+  const sheetName = workbook.SheetNames[0];
+  if (!sheetName) throw new Error("현대카드 이용내역 시트를 찾을 수 없습니다.");
+  const rows = XLSX.utils.sheet_to_json<SheetRow>(workbook.Sheets[sheetName], {
+    header: 1,
+    defval: "",
+    raw: false,
+  });
+  if (rows.length === 0) {
+    throw new Error("현대카드 이용내역 표를 찾을 수 없습니다.");
+  }
+  return rows;
+}
+
+function isBinaryWorkbook(buffer: Buffer) {
+  const isOle = buffer.length >= 8 &&
+    buffer.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]));
+  const isZip = buffer.length >= 4 && buffer.subarray(0, 2).toString("ascii") === "PK";
+  return isOle || isZip;
+}
+
+function decodeStatementText(buffer: Buffer) {
+  const header = buffer.subarray(0, Math.min(buffer.length, 2_048)).toString("latin1");
+  const declaresKoreanEncoding = /charset\s*=\s*["']?(?:euc-kr|cp949|ks_c_5601-1987)/i.test(header);
+  const encodings = declaresKoreanEncoding ? ["euc-kr", "utf-8"] : ["utf-8", "euc-kr"];
+  for (const encoding of encodings) {
+    try {
+      return new TextDecoder(encoding, { fatal: true }).decode(buffer);
+    } catch {
+      // Try the next encoding used by current and legacy exports.
+    }
+  }
+  throw new Error("현대카드 이용내역 문자 인코딩을 해석할 수 없습니다.");
 }
 
 function getColumnMap(header: string[]) {

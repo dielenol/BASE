@@ -67,6 +67,51 @@ describe("ledger statement parsers", () => {
     expect(kb.entries[1]).toMatchObject({ aggregationStatus: "excluded" });
   });
 
+  it("parses a binary Hyundai Card XLS workbook", () => {
+    const rows = [
+      ["2026년 8월 이용내역"],
+      [
+        "승인일",
+        "승인시각",
+        "카드종류",
+        "가맹점명",
+        "승인금액",
+        "이용구분",
+        "할부개월",
+        "승인번호",
+        "취소일",
+        "승인구분",
+      ],
+      ["2026.08.07", "10:30", "M Test", "바이너리 테스트 상점", "22,000", "일시불", "0", "800701", "-", "승인"],
+    ];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "이용내역");
+    const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xls" }) as Buffer;
+
+    const parsed = parseHyundaiCardStatement(buffer, "hyundai-binary.xls");
+    expect(parsed.entries).toHaveLength(1);
+    expect(parsed.entries[0]).toMatchObject({
+      title: "바이너리 테스트 상점",
+      amount: 22_000,
+      source: "hyundai-card",
+    });
+  });
+
+  it("decodes a legacy CP949 Hyundai Card HTML export", () => {
+    const fixture = Buffer.from(
+      "PGh0bWw+PGhlYWQ+PG1ldGEgY2hhcnNldD0iZXVjLWtyIj48L2hlYWQ+PGJvZHk+PHRhYmxlPjx0cj48dGQ+MjAyNrPiIDi/+SDAzL/rs7u/qjwvdGQ+PC90cj48dHI+PHRoPr3CwM7AzzwvdGg+PHRoPr3CwM69w7CiPC90aD48dGg+xKu15cG+t/k8L3RoPjx0aD6wobjNwaG47TwvdGg+PHRoPr3CwM6x3b7XPC90aD48dGg+wMy/67G4utA8L3RoPjx0aD7H0rrOsLO/+TwvdGg+PHRoPr3CwM65+MijPC90aD48dGg+w+u80sDPPC90aD48dGg+vcLAzrG4utA8L3RoPjwvdHI+PHRyPjx0ZD4yMDI2LjA4LjA3PC90ZD48dGQ+MTE6MzA8L3RkPjx0ZD5NIFRlc3Q8L3RkPjx0ZD7AzsTatfkgxde9usauILvzwaE8L3RkPjx0ZD4xNSwwMDA8L3RkPjx0ZD7Az73DutI8L3RkPjx0ZD4wPC90ZD48dGQ+ODAwNzAyPC90ZD48dGQ+LTwvdGQ+PHRkPr3CwM48L3RkPjwvdHI+PC90YWJsZT48L2JvZHk+PC9odG1sPg==",
+      "base64",
+    );
+
+    const parsed = parseHyundaiCardStatement(fixture, "hyundai-cp949.xls");
+    expect(parsed.entries).toHaveLength(1);
+    expect(parsed.entries[0]).toMatchObject({
+      title: "인코딩 테스트 상점",
+      amount: 15_000,
+      source: "hyundai-card",
+    });
+  });
+
   it("parses KB workbook rows and flags card payment duplication", () => {
     const rows = [
       ["계좌번호", "123-456"],
@@ -161,6 +206,6 @@ describe("ledger import upload validation", () => {
       source: "hyundai-card",
     });
     expect(result.batch.fileHash).toMatch(/^[a-f0-9]{64}$/);
-    expect(result.batch.parserVersion).toBe("2026-08-v3");
+    expect(result.batch.parserVersion).toBe("2026-08-v4");
   });
 });

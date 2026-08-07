@@ -582,7 +582,7 @@ function batch(
     entries,
     reconciliations,
     fileHash: "fixture-file-hash",
-    parserVersion: "2026-08-v3",
+    parserVersion: "2026-08-v4",
   };
 }
 

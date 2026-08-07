@@ -9,7 +9,7 @@ import {
   type LedgerEntry,
 } from "@/modules/ledger/domain";
 
-export const LEDGER_IMPORT_PARSER_VERSION = "2026-08-v3";
+export const LEDGER_IMPORT_PARSER_VERSION = "2026-08-v4";
 
 type IdentityInput = {
   source: Exclude<EntrySource, "manual">;
