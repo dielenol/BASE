@@ -113,6 +113,45 @@ describe("ledger domain", () => {
     expect(analytics.dailyBurn).toBeGreaterThan(0);
   });
 
+  it("includes recurring expenses and loans in the fixed-cost summary", () => {
+    const income: LedgerEntry = {
+      ...expense,
+      id: "income",
+      title: "급여",
+      amount: 1_000_000,
+      kind: "income",
+      category: "기타",
+    };
+    const loan: LedgerEntry = {
+      ...expense,
+      id: "loan",
+      title: "주택 대출",
+      amount: 300_000,
+      category: "대출",
+      loan: {
+        loanKind: "amortized",
+        principalAmount: 3_000_000,
+        annualInterestRate: 4,
+        totalPaymentMonths: 12,
+        monthlyPaymentAmount: 300_000,
+        paymentDay: 31,
+      },
+    };
+
+    const analytics = buildLedgerAnalytics(
+      { ...EMPTY_LEDGER_STATE, entries: [income, expense, loan] },
+      "2026-03",
+    );
+
+    expect(analytics).toMatchObject({
+      monthlyIncome: 1_000_000,
+      monthlyExpense: 400_000,
+      fixedExpense: 400_000,
+      freeCashAfterFixed: 600_000,
+      monthlyCashFlow: 600_000,
+    });
+  });
+
   it("calculates income, budgets, reverse periods, and an empty runway", () => {
     const income: LedgerEntry = {
       ...expense,

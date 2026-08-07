@@ -114,14 +114,14 @@ export default async function TodayPage() {
         </div>
 
         <div className="order-3 grid gap-4">
+          <Suspense fallback={null}>
+            <TodayInbox tasksPromise={tasksPromise} />
+          </Suspense>
           <Suspense fallback={<TodaySideCardSkeleton rows={3} />}>
             <TodayEvents calendarPromise={calendarPromise} timeZone={user.timeZone} />
           </Suspense>
           <Suspense fallback={<TodaySideCardSkeleton rows={2} />}>
             <TodayLedger ledgerPromise={ledgerPromise} today={todayKey} />
-          </Suspense>
-          <Suspense fallback={null}>
-            <TodayInbox tasksPromise={tasksPromise} />
           </Suspense>
         </div>
       </div>
@@ -310,13 +310,13 @@ async function TodayLedger({
   return (
     <Card>
       <CardHeader className="flex-row items-center justify-between space-y-0">
-        <div><CardTitle>가계 스냅샷</CardTitle><CardDescription>{getAccountingMonthKey(today)} 회계월</CardDescription></div>
+        <div><CardTitle>가계 스냅샷</CardTitle><CardDescription>{getAccountingMonthKey(today)} 회계월 합계</CardDescription></div>
         <Button variant="ghost" size="sm" asChild><Link href="/ledger">열기 <ArrowRight /></Link></Button>
       </CardHeader>
       <CardContent className="space-y-4">
         <div>
           <div className="mb-2 flex justify-between text-xs">
-            <span className="text-muted-foreground">고정비 이후 여유</span>
+            <span className="text-muted-foreground">수입 - 고정비</span>
             <span className="font-medium">{formatCurrency(analytics.freeCashAfterFixed)}</span>
           </div>
           <Progress value={analytics.monthlyIncome
@@ -326,8 +326,11 @@ async function TodayLedger({
         </div>
         <div className="grid grid-cols-2 gap-3">
           <MiniMetric label="수입" value={formatCurrency(analytics.monthlyIncome)} />
-          <MiniMetric label="현금흐름" value={formatCurrency(analytics.monthlyCashFlow)} />
+          <MiniMetric label="고정비" value={formatCurrency(analytics.fixedExpense)} />
         </div>
+        <p className="text-[11px] leading-5 text-muted-foreground">
+          반복지출·대출 포함 · 전체 지출 반영 후 {formatCurrency(analytics.monthlyCashFlow)}
+        </p>
       </CardContent>
     </Card>
   );
@@ -342,10 +345,18 @@ async function TodayInbox({
   if (inboxTasks.length === 0) return null;
 
   return (
-    <Card>
+    <Card className="border-amber-200/80 dark:border-amber-900/80">
       <CardHeader className="flex-row items-center justify-between space-y-0">
-        <div><CardTitle>정리 대기</CardTitle><CardDescription>인박스 {inboxTasks.length}개 미리보기</CardDescription></div>
-        <Inbox className="size-4 text-muted-foreground" />
+        <div>
+          <div className="flex items-center gap-2">
+            <CardTitle>정리 대기</CardTitle>
+            <Badge variant="outline" className="gap-1 border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+              <Inbox aria-hidden="true" className="size-3" />확인 필요 {inboxTasks.length}개
+            </Badge>
+          </div>
+          <CardDescription>오늘 시작 전에 분류할 인박스</CardDescription>
+        </div>
+        <Button variant="ghost" size="sm" asChild><Link href="/inbox">정리하기 <ArrowRight /></Link></Button>
       </CardHeader>
       <CardContent className="px-5"><TaskList tasks={inboxTasks} compact /></CardContent>
     </Card>
