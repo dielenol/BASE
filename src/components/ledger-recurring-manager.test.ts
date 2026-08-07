@@ -139,7 +139,7 @@ describe("LedgerRecurringManager loans", () => {
     expect(screen.getByText("상환율 1.9%")).toBeInTheDocument();
     expect(screen.getByText(/연 4.5%/)).toBeInTheDocument();
     expect(screen.getByText("상환 중")).toHaveClass("bg-violet-100", "text-violet-700");
-    expect(screen.getByText("7월 날짜 기준 납입 완료"))
+    expect(screen.getByText("7월 15일 납입 완료"))
       .toHaveClass("text-emerald-700");
 
     fireEvent.click(screen.getByRole("button", { name: new RegExp(loan.title) }));
@@ -149,6 +149,20 @@ describe("LedgerRecurringManager loans", () => {
     expect(screen.getByText("납입 완료")).toHaveClass("bg-emerald-100", "text-emerald-700");
     expect(screen.getByText("오늘 날짜와 매월 납입일을 비교해 자동 판정한 납입 내역입니다."))
       .toBeInTheDocument();
+  });
+
+  it("shows the scheduled payment date for an upcoming payment", async () => {
+    render(createElement(LedgerRecurringManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [loan] },
+      today: "2026-07-14",
+    }));
+
+    const loansTab = screen.getByRole("tab", { name: "대출" });
+    fireEvent.mouseDown(loansTab, { button: 0, ctrlKey: false });
+    await waitFor(() => expect(loansTab).toHaveAttribute("aria-selected", "true"));
+
+    expect(screen.getByText("7월 15일 납입 예정"))
+      .toHaveClass("text-amber-700");
   });
 
   it("does not mutate before confirmation and remains retryable after a network failure", async () => {

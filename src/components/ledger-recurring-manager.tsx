@@ -266,7 +266,7 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
                         <div className="flex justify-between gap-3 text-xs">
                           <span className={monthlyPayment ? monthlyPayment.isPaid ? "font-medium text-emerald-700 dark:text-emerald-300" : "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground"}>
                             {monthlyPayment
-                              ? `${monthName} ${monthlyPayment.isPaid ? "날짜 기준 납입 완료" : "납입 예정"}`
+                              ? `${formatPaymentDate(monthlyPayment.dueDate)} ${monthlyPayment.isPaid ? "납입 완료" : "납입 예정"}`
                               : `${monthName} 납입 없음`}
                           </span>
                           <span className="text-muted-foreground">
