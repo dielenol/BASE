@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import * as XLSX from "xlsx";
 import { describe, expect, it } from "vitest";
 
@@ -6,7 +8,7 @@ import { readLedgerImportForm } from "@/modules/ledger/imports";
 import { parseKbBankStatement } from "@/modules/ledger/kb-bank";
 
 describe("ledger statement parsers", () => {
-  it("parses Hyundai Card HTML, skips canceled rows, and keeps installment data", () => {
+  it("parses Hyundai Card HTML, records canceled rows, and keeps installment data", () => {
     const html = `
       <table>
         <tr><td>2026년 7월 이용내역</td></tr>
@@ -36,6 +38,33 @@ describe("ledger statement parsers", () => {
     });
     expect(parsed.entries[0].sourceKey).toContain("hyundai-card:2026-07-14");
     expect(parsed.latestApprovedDate).toBe("2026-07-14");
+    expect(parsed.reconciliations).toHaveLength(1);
+    expect(parsed.reconciliations[0]).toMatchObject({
+      title: "취소 상점",
+      reason: "cancelled",
+    });
+  });
+
+  it("parses anonymized current-format fixtures for both sources", () => {
+    const hyundaiBuffer = readFileSync(new URL("../../../tests/fixtures/ledger/hyundai-card-anonymized.html", import.meta.url));
+    const hyundai = parseHyundaiCardStatement(hyundaiBuffer, "hyundai-card-anonymized.html");
+    expect(hyundai).toMatchObject({ latestApprovedDate: "2026-08-06" });
+    expect(hyundai.entries).toHaveLength(2);
+    expect(hyundai.reconciliations.map((item) => item.reason)).toEqual([
+      "cancelled",
+      "refunded",
+    ]);
+
+    const fixture = JSON.parse(
+      readFileSync(new URL("../../../tests/fixtures/ledger/kb-bank-anonymized.json", import.meta.url), "utf8"),
+    ) as { sheetName: string; rows: Array<Array<string>> };
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(fixture.rows), fixture.sheetName);
+    const kbBuffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
+    const kb = parseKbBankStatement(kbBuffer, "kb-bank-anonymized.xlsx");
+    expect(kb.entries).toHaveLength(3);
+    expect(kb).toMatchObject({ latestApprovedDate: "2026-08-06" });
+    expect(kb.entries[1]).toMatchObject({ aggregationStatus: "excluded" });
   });
 
   it("parses KB workbook rows and flags card payment duplication", () => {
@@ -113,5 +142,7 @@ describe("ledger import upload validation", () => {
       amount: 25_000,
       source: "hyundai-card",
     });
+    expect(result.batch.fileHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(result.batch.parserVersion).toBe("2026-08-v2");
   });
 });

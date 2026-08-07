@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   applyClassificationRulesToEntries,
   applyClassificationRulesToEntry,
+  applyMerchantAliasesToEntry,
+  buildClassificationSuggestions,
   buildLedgerAnalytics,
+  buildLedgerSourceFreshness,
   buildLoanSummary,
   createClassificationRuleId,
   createEntryId,
@@ -20,6 +23,8 @@ import {
   monthPeriodLabel,
   normalizeAggregationStatus,
   normalizeClassificationRules,
+  normalizeMerchantAliases,
+  normalizeMerchantKey,
   normalizePaymentMethod,
   toMonthKey,
   type LedgerEntry,
@@ -283,8 +288,105 @@ describe("ledger domain", () => {
       category: "기타",
       aggregationStatus: "review",
       paymentMethod: "bank-account",
+      priority: 10,
       createdAt: "2026-07-01T00:00:00.000Z",
     });
+  });
+
+  it("uses merchant aliases and explicit rule priority before creation order", () => {
+    const aliased = applyMerchantAliasesToEntry(
+      { ...expense, title: "STARBUCKS KOREA 1234" },
+      normalizeMerchantAliases([
+        { alias: "starbucks korea", canonical: "스타벅스", priority: 20 },
+        { alias: "starbucks", canonical: "낮은 우선순위", priority: 10 },
+      ]),
+    );
+    expect(aliased).toMatchObject({
+      canonicalMerchant: "스타벅스",
+      merchantKey: normalizeMerchantKey("스타벅스"),
+    });
+
+    const classified = applyClassificationRulesToEntry(aliased, [
+      {
+        id: "low",
+        keyword: "스타벅스",
+        target: "merchant",
+        kind: "expense",
+        category: "개인 생활비",
+        aggregationStatus: "included",
+        priority: 10,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+      {
+        id: "high",
+        keyword: "스타벅스",
+        target: "merchant",
+        kind: "expense",
+        category: "개인 식비/카페",
+        aggregationStatus: "included",
+        priority: 100,
+        createdAt: "2026-02-01T00:00:00.000Z",
+      },
+    ]);
+    expect(classified).toMatchObject({
+      category: "개인 식비/카페",
+      classificationSource: "rule",
+      classificationRuleId: "high",
+    });
+  });
+
+  it("builds edit-history recommendations and source freshness", () => {
+    const suggestions = buildClassificationSuggestions([], [
+      {
+        merchantKey: "익명카페",
+        merchantName: "익명 카페",
+        category: "개인 식비/카페",
+        aggregationStatus: "included",
+        paymentMethod: "credit-card",
+      },
+      {
+        merchantKey: "익명카페",
+        merchantName: "익명 카페",
+        category: "개인 식비/카페",
+        aggregationStatus: "included",
+        paymentMethod: "credit-card",
+      },
+    ]);
+    expect(suggestions).toEqual([
+      expect.objectContaining({ merchantName: "익명 카페", sampleCount: 2 }),
+    ]);
+
+    expect(buildLedgerSourceFreshness([
+      {
+        id: "sync-1",
+        source: "hyundai-card",
+        syncedAt: "2026-08-06T00:00:00.000Z",
+        fileName: "fixture.html",
+        statementName: "현대카드",
+        importedCount: 1,
+        skippedCount: 0,
+        latestApprovedDate: "2026-08-06",
+      },
+      {
+        id: "sync-2",
+        source: "hyundai-card",
+        syncedAt: "2026-08-07T00:00:00.000Z",
+        fileName: "older-fixture.html",
+        statementName: "현대카드 과거 파일",
+        importedCount: 0,
+        skippedCount: 1,
+        latestApprovedDate: "2026-07-31",
+      },
+    ], "2026-08-07")).toEqual([
+      expect.objectContaining({
+        source: "hyundai-card",
+        lastImportedAt: "2026-08-07T00:00:00.000Z",
+        latestApprovedDate: "2026-08-06",
+        elapsedDays: 1,
+        status: "fresh",
+      }),
+      expect.objectContaining({ source: "kb-bank", elapsedDays: null, status: "never" }),
+    ]);
   });
 
   it("rejects missing and invalid installment metadata", () => {

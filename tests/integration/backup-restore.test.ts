@@ -10,6 +10,10 @@ import {
   calendarSyncChannels,
   customEmojis,
   externalCalendars,
+  ledgerClassificationHistory,
+  ledgerDuplicateCandidates,
+  ledgerEntries,
+  ledgerImportTombstones,
   projects,
   pushSubscriptions,
   tasks,
@@ -92,9 +96,53 @@ describe("backup restore", () => {
         assetId: emojiAsset.id,
       })
       .returning();
+    const ledgerEntryIds = [`backup-ledger-${randomUUID()}`, `backup-ledger-${randomUUID()}`];
+    await getDb().insert(ledgerEntries).values(ledgerEntryIds.map((id, index) => ({
+      id,
+      userId: ownerId,
+      title: `백업 원장 ${index + 1}`,
+      amount: 10_000,
+      kind: "expense",
+      cadence: "variable",
+      category: "기타",
+      date: "2026-08-01",
+      repeat: "none",
+      account: "현대카드",
+      source: "hyundai-card",
+      sourceKey: `backup-source-${randomUUID()}`,
+      aggregationStatus: index === 0 ? "included" : "review",
+    })));
+    const [duplicateCandidate] = await getDb().insert(ledgerDuplicateCandidates).values({
+      userId: ownerId,
+      existingEntryId: ledgerEntryIds[0],
+      candidateEntryId: ledgerEntryIds[1],
+      duplicateKey: `backup-duplicate-${randomUUID()}`,
+      reason: "백업 검증",
+      candidateAggregationStatus: "included",
+    }).returning();
+    const [tombstone] = await getDb().insert(ledgerImportTombstones).values({
+      userId: ownerId,
+      source: "hyundai-card",
+      sourceKey: `backup-tombstone-${randomUUID()}`,
+      title: "백업 무시 항목",
+      amount: 5_000,
+      date: "2026-08-01",
+      reason: "deleted",
+    }).returning();
+    const [classificationHistory] = await getDb().insert(ledgerClassificationHistory).values({
+      userId: ownerId,
+      entryId: ledgerEntryIds[0],
+      beforeValue: { category: "기타" },
+      afterValue: { category: "개인 생활비" },
+      reason: "manual",
+    }).returning();
     const envelope = await buildBackupEnvelope(ownerId);
     const ciphertext = encryptSecret(JSON.stringify(envelope), "BACKUP_ENCRYPTION_KEY");
 
+    await getDb().delete(ledgerDuplicateCandidates).where(eq(ledgerDuplicateCandidates.id, duplicateCandidate.id));
+    await getDb().delete(ledgerClassificationHistory).where(eq(ledgerClassificationHistory.id, classificationHistory.id));
+    await getDb().delete(ledgerImportTombstones).where(eq(ledgerImportTombstones.id, tombstone.id));
+    await getDb().delete(ledgerEntries).where(eq(ledgerEntries.userId, ownerId));
     await getDb().delete(customEmojis).where(eq(customEmojis.id, customEmoji.id));
     await getDb().delete(blobAssets).where(eq(blobAssets.id, emojiAsset.id));
     await getDb().update(tasks).set({ title: "미리보기 전 변경" }).where(eq(tasks.id, task.id));
@@ -110,6 +158,9 @@ describe("backup restore", () => {
     const preview = await previewBackupRestore(ownerId, ciphertext);
     expect(preview.changes.tasks.update).toBe(1);
     expect(preview.changes.customEmojis.create).toBe(1);
+    expect(preview.changes.ledgerDuplicateCandidates.create).toBe(1);
+    expect(preview.changes.ledgerImportTombstones.create).toBe(1);
+    expect(preview.changes.ledgerClassificationHistory.create).toBe(1);
     expect((await getDb().select().from(tasks).where(eq(tasks.id, task.id)))[0].title).toBe("미리보기 전 변경");
     await expect(previewBackupRestore(strangerId, ciphertext)).rejects.toMatchObject({ status: 403 });
     await expect(restoreEncryptedBackup(ownerId, ciphertext, "0".repeat(64))).rejects.toMatchObject({ status: 409 });
@@ -122,6 +173,9 @@ describe("backup restore", () => {
     expect(
       await getDb().select().from(customEmojis).where(eq(customEmojis.id, customEmoji.id)),
     ).toHaveLength(1);
+    expect(await getDb().select().from(ledgerDuplicateCandidates).where(eq(ledgerDuplicateCandidates.id, duplicateCandidate.id))).toHaveLength(1);
+    expect(await getDb().select().from(ledgerImportTombstones).where(eq(ledgerImportTombstones.id, tombstone.id))).toHaveLength(1);
+    expect(await getDb().select().from(ledgerClassificationHistory).where(eq(ledgerClassificationHistory.id, classificationHistory.id))).toHaveLength(1);
     expect((await getDb().select().from(externalCalendars).where(eq(externalCalendars.id, calendar.id)))[0]).toMatchObject({ syncToken: null, syncState: "pending" });
   });
 

@@ -1,37 +1,37 @@
 import { randomUUID } from "node:crypto";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
-import { ledgerEntries, ledgerSettings, users } from "@/db/schema";
-import type { LedgerEntry } from "@/modules/ledger/domain";
 import {
+  ledgerClassificationHistory,
+  ledgerDuplicateCandidates,
+  ledgerEntries,
+  ledgerImportTombstones,
+  ledgerSettings,
+  users,
+} from "@/db/schema";
+import { DEFAULT_BUDGETS, type LedgerEntry } from "@/modules/ledger/domain";
+import { buildLedgerImportIdentity } from "@/modules/ledger/import-identity";
+import {
+  applyLedgerClassificationRules,
   commitLedgerImport,
+  createLedgerEntry,
+  deleteLedgerEntry,
   findExistingLedgerSourceKeys,
+  previewLedgerClassificationRules,
+  previewLedgerImport,
+  readLedgerState,
+  resolveLedgerDuplicateCandidate,
+  restoreLedgerImportTombstone,
+  saveLedgerSettings,
+  scanLedgerDuplicateCandidates,
+  updateLedgerEntry,
 } from "@/modules/ledger/repository";
 
 const email = `ledger-import-${randomUUID()}@life-os.local`;
 let userId: string;
-
-const sourceKey = `hyundai-card:test:${randomUUID()}`;
-const entry: LedgerEntry = {
-  id: `hyundai-${randomUUID()}`,
-  title: "테스트 카페",
-  amount: 12_000,
-  kind: "expense",
-  cadence: "variable",
-  category: "기타",
-  date: "2026-07-14",
-  repeat: "none",
-  account: "현대카드",
-  settled: true,
-  paymentMethod: "credit-card",
-  aggregationStatus: "included",
-  source: "hyundai-card",
-  sourceKey,
-  sourceFileName: "fixture.html",
-};
 
 beforeAll(async () => {
   const [user] = await getDb().insert(users).values({ email }).returning();
@@ -47,6 +47,7 @@ beforeAll(async () => {
         kind: "expense",
         category: "개인 식비/카페",
         aggregationStatus: "review",
+        priority: 10,
         createdAt: "2026-07-14T00:00:00.000Z",
       },
     ],
@@ -59,38 +60,340 @@ afterAll(async () => {
 });
 
 describe("ledger import transaction", () => {
-  it("keeps preview lookup read-only and commits the same source key idempotently", async () => {
-    const beforeCount = await getDb()
-      .select({ id: ledgerEntries.id })
-      .from(ledgerEntries)
-      .where(eq(ledgerEntries.userId, userId));
-    expect(await findExistingLedgerSourceKeys(userId, [sourceKey])).toEqual(new Set());
-    const afterPreviewCount = await getDb()
-      .select({ id: ledgerEntries.id })
-      .from(ledgerEntries)
-      .where(eq(ledgerEntries.userId, userId));
-    expect(afterPreviewCount).toHaveLength(beforeCount.length);
+  it("keeps preview read-only and commits exact fingerprints idempotently", async () => {
+    const entry = importedEntry({ title: "테스트 카페", date: "2026-07-14", amount: 12_000 });
+    const beforeCount = await entriesForUser();
+    expect(await findExistingLedgerSourceKeys(userId, [entry.sourceKey!])).toEqual(new Set());
 
-    const batch = {
-      fileName: "fixture.html",
-      statementName: "현대카드 테스트",
-      latestApprovedDate: "2026-07-14",
-      entries: [entry],
-    };
-    const first = await commitLedgerImport(userId, "hyundai-card", batch);
-    const second = await commitLedgerImport(userId, "hyundai-card", batch);
+    const preview = await previewLedgerImport(userId, "hyundai-card", batch([entry]));
+    expect(preview).toEqual([
+      expect.objectContaining({ duplicate: false, suspectedDuplicate: false, ignored: false }),
+    ]);
+    expect(await entriesForUser()).toHaveLength(beforeCount.length);
+
+    const first = await commitLedgerImport(userId, "hyundai-card", batch([entry]));
+    const second = await commitLedgerImport(userId, "hyundai-card", batch([entry]));
     expect(first).toMatchObject({ importedCount: 1, skippedCount: 0 });
     expect(second).toMatchObject({ importedCount: 0, skippedCount: 1 });
 
-    const imported = await getDb()
-      .select()
-      .from(ledgerEntries)
-      .where(eq(ledgerEntries.userId, userId));
-    expect(imported).toHaveLength(1);
-    expect(imported[0]).toMatchObject({
+    const imported = (await entriesForUser()).find((item) => item.id === entry.id);
+    expect(imported).toMatchObject({
       category: "개인 식비/카페",
       aggregationStatus: "review",
-      sourceKey,
+      sourceKey: entry.sourceKey,
+      classificationSource: "rule",
+      fingerprint: entry.fingerprint,
     });
   });
+
+  it("reconciles cancellation rows into tombstones and blocks re-import", async () => {
+    const entry = importedEntry({ title: "취소 정합성 상점", date: "2026-07-20", amount: 44_000 });
+    await commitLedgerImport(userId, "hyundai-card", batch([entry]));
+
+    const reconciliationBatch = batch([], [{
+      sourceKey: entry.sourceKey!,
+      fingerprint: entry.fingerprint!,
+      title: entry.title,
+      amount: entry.amount,
+      date: entry.date,
+      reason: "cancelled",
+    }]);
+    const reconciled = await commitLedgerImport(userId, "hyundai-card", reconciliationBatch);
+    expect(reconciled).toMatchObject({ reconciledCount: 1, importedCount: 0 });
+    expect((await entriesForUser()).some((item) => item.id === entry.id)).toBe(false);
+
+    const [tombstone] = await getDb()
+      .select()
+      .from(ledgerImportTombstones)
+      .where(and(
+        eq(ledgerImportTombstones.userId, userId),
+        eq(ledgerImportTombstones.sourceKey, entry.sourceKey!),
+      ));
+    expect(tombstone).toMatchObject({ reason: "cancelled", title: entry.title });
+
+    const reimport = await commitLedgerImport(userId, "hyundai-card", batch([entry]));
+    expect(reimport).toMatchObject({ importedCount: 0, ignoredCount: 1 });
+  });
+
+  it("keeps user deletions ignored until the tombstone is restored", async () => {
+    const entry = importedEntry({ title: "사용자 삭제 상점", date: "2026-07-21", amount: 31_000 });
+    await commitLedgerImport(userId, "hyundai-card", batch([entry]));
+    expect(await deleteLedgerEntry(userId, entry.id)).toEqual({ id: entry.id });
+
+    const blocked = await commitLedgerImport(userId, "hyundai-card", batch([entry]));
+    expect(blocked).toMatchObject({ importedCount: 0, ignoredCount: 1 });
+    const [tombstone] = await getDb()
+      .select()
+      .from(ledgerImportTombstones)
+      .where(and(
+        eq(ledgerImportTombstones.userId, userId),
+        eq(ledgerImportTombstones.sourceKey, entry.sourceKey!),
+      ));
+    expect(tombstone.reason).toBe("deleted");
+
+    expect(await restoreLedgerImportTombstone(userId, tombstone.id)).toEqual({ id: tombstone.id });
+    const restoredImport = await commitLedgerImport(userId, "hyundai-card", batch([entry]));
+    expect(restoredImport.importedCount).toBe(1);
+  });
+
+  it("separates suspected duplicates from exact duplicates for review", async () => {
+    const first = importedEntry({
+      title: "익명 식료품점",
+      date: "2026-07-22",
+      amount: 27_500,
+      nativeId: `first-${randomUUID()}`,
+    });
+    const second = importedEntry({
+      title: "익명 식료품점",
+      date: "2026-07-22",
+      amount: 27_500,
+      nativeId: `second-${randomUUID()}`,
+    });
+    await commitLedgerImport(userId, "hyundai-card", batch([first]));
+    const preview = await previewLedgerImport(userId, "hyundai-card", batch([second]));
+    expect(preview[0]).toMatchObject({
+      duplicate: false,
+      suspectedDuplicate: true,
+      ignored: false,
+    });
+
+    const result = await commitLedgerImport(userId, "hyundai-card", batch([second]));
+    expect(result).toMatchObject({ importedCount: 1, suspectedDuplicateCount: 1 });
+    const state = await readLedgerState(userId, { includeImportReview: true });
+    const candidate = state.duplicateCandidates.find(
+      (item) => item.candidateEntryId === second.id,
+    );
+    expect(candidate).toMatchObject({ status: "pending", similarity: 90 });
+    expect(state.entries.find((item) => item.id === second.id)?.aggregationStatus).toBe("review");
+
+    expect(await resolveLedgerDuplicateCandidate(userId, candidate!.id, "ignore")).toMatchObject({
+      status: "ignored",
+    });
+    expect((await entriesForUser()).some((item) => item.id === second.id)).toBe(false);
+    const [resolved] = await getDb()
+      .select()
+      .from(ledgerDuplicateCandidates)
+      .where(eq(ledgerDuplicateCandidates.id, candidate!.id));
+    expect(resolved.status).toBe("ignored");
+
+    const [ignoredTombstone] = await getDb()
+      .select()
+      .from(ledgerImportTombstones)
+      .where(and(
+        eq(ledgerImportTombstones.userId, userId),
+        eq(ledgerImportTombstones.sourceKey, second.sourceKey!),
+      ));
+    await restoreLedgerImportTombstone(userId, ignoredTombstone.id);
+    expect(await commitLedgerImport(userId, "hyundai-card", batch([second]))).toMatchObject({
+      importedCount: 1,
+      suspectedDuplicateCount: 1,
+    });
+    const reopenedState = await readLedgerState(userId, { includeImportReview: true });
+    expect(reopenedState.duplicateCandidates.find((item) => item.id === candidate!.id)).toMatchObject({
+      status: "pending",
+    });
+
+    await deleteLedgerEntry(userId, first.id);
+    const afterExistingRemoval = await entriesForUser();
+    const remainingCandidate = afterExistingRemoval.find((item) => item.id === second.id);
+    expect(remainingCandidate?.aggregationStatus).toBe("included");
+    const duplicateKeyBeforeTitleEdit = remainingCandidate?.duplicateKey;
+    await updateLedgerEntry(userId, second.id, { title: "익명 식료품점 수정" });
+    expect((await entriesForUser()).find((item) => item.id === second.id)?.duplicateKey)
+      .not.toBe(duplicateKeyBeforeTitleEdit);
+  });
+
+  it("previews retroactive rules while preserving manual classifications", async () => {
+    const manual = importedEntry({ title: "보존 분류 상점", date: "2026-07-23", amount: 10_000 });
+    const retroactive = importedEntry({ title: "소급 분류 상점", date: "2026-07-24", amount: 20_000 });
+    await commitLedgerImport(userId, "hyundai-card", batch([manual, retroactive]));
+    await updateLedgerEntry(userId, manual.id, { category: "개인 생활비" });
+
+    await saveLedgerSettings(userId, {
+      cashReserve: 0,
+      budgets: { ...DEFAULT_BUDGETS },
+      budgetExcludedCategories: [],
+      merchantAliases: [],
+      classificationRules: [
+        {
+          id: "rule-preserved",
+          keyword: "보존 분류",
+          target: "title",
+          kind: "expense",
+          category: "의료비",
+          aggregationStatus: "included",
+          priority: 100,
+          createdAt: "2026-08-01T00:00:00.000Z",
+        },
+        {
+          id: "rule-retroactive",
+          keyword: "소급 분류",
+          target: "title",
+          kind: "expense",
+          category: "교통비",
+          aggregationStatus: "excluded",
+          priority: 90,
+          createdAt: "2026-08-01T00:00:01.000Z",
+        },
+      ],
+    });
+
+    const safePreview = await previewLedgerClassificationRules(userId, false);
+    expect(safePreview.map((item) => item.id)).toContain(retroactive.id);
+    expect(safePreview.map((item) => item.id)).not.toContain(manual.id);
+    expect((await previewLedgerClassificationRules(userId, true)).map((item) => item.id)).toContain(manual.id);
+
+    expect(await applyLedgerClassificationRules(userId, [manual.id, retroactive.id], false)).toEqual([
+      retroactive.id,
+    ]);
+    const rows = await entriesForUser();
+    expect(rows.find((item) => item.id === manual.id)).toMatchObject({
+      category: "개인 생활비",
+      classificationSource: "manual",
+    });
+    expect(rows.find((item) => item.id === retroactive.id)).toMatchObject({
+      category: "교통비",
+      aggregationStatus: "excluded",
+      classificationSource: "rule",
+      classificationRuleId: "rule-retroactive",
+    });
+    const history = await getDb()
+      .select()
+      .from(ledgerClassificationHistory)
+      .where(and(
+        eq(ledgerClassificationHistory.userId, userId),
+        eq(ledgerClassificationHistory.entryId, manual.id),
+      ));
+    expect(history).toHaveLength(1);
+    expect(history[0]).toMatchObject({ reason: "manual" });
+  });
+
+  it("uses merchant aliases while scanning existing entries and excludes new candidates", async () => {
+    const current = await readLedgerState(userId);
+    await saveLedgerSettings(userId, {
+      cashReserve: current.cashReserve,
+      budgets: current.budgets,
+      budgetExcludedCategories: current.budgetExcludedCategories,
+      classificationRules: current.classificationRules,
+      merchantAliases: [
+        {
+          id: "alias-starbucks-en",
+          alias: "starbucks korea",
+          canonical: "스타벅스",
+          priority: 20,
+          createdAt: "2026-08-01T00:00:00.000Z",
+        },
+        {
+          id: "alias-starbucks-ko",
+          alias: "스타벅스",
+          canonical: "스타벅스",
+          priority: 10,
+          createdAt: "2026-08-01T00:00:01.000Z",
+        },
+      ],
+    });
+    const firstId = `manual-${randomUUID()}`;
+    const secondId = `manual-${randomUUID()}`;
+    for (const [id, title] of [[firstId, "STARBUCKS KOREA 1234"], [secondId, "스타벅스 강남"]]) {
+      await createLedgerEntry(userId, {
+        id,
+        title,
+        amount: 6_500,
+        kind: "expense",
+        cadence: "variable",
+        category: "개인 식비/카페",
+        date: "2026-07-25",
+        repeat: "none",
+        account: "현금",
+        settled: true,
+        paymentMethod: "cash",
+        aggregationStatus: "included",
+        source: "manual",
+      });
+    }
+
+    expect((await scanLedgerDuplicateCandidates(userId)).createdCount).toBeGreaterThanOrEqual(1);
+    const state = await readLedgerState(userId, { includeImportReview: true });
+    const [existingId, candidateId] = [firstId, secondId].sort();
+    const candidate = state.duplicateCandidates.find(
+      (item) => item.existingEntryId === existingId && item.candidateEntryId === candidateId,
+    );
+    expect(candidate).toBeTruthy();
+    expect(state.entries.find((entry) => entry.id === candidateId)).toMatchObject({
+      canonicalMerchant: "스타벅스",
+      aggregationStatus: "review",
+    });
+    await resolveLedgerDuplicateCandidate(userId, candidate!.id, "keep");
+    expect((await entriesForUser()).find((entry) => entry.id === candidateId)?.aggregationStatus)
+      .toBe("included");
+  });
 });
+
+function importedEntry(input: {
+  title: string;
+  date: string;
+  amount: number;
+  nativeId?: string;
+}): LedgerEntry {
+  const nativeId = input.nativeId ?? randomUUID();
+  const sourceKey = `hyundai-card:${input.date}:12:30:M Test:${input.title}:${input.amount}:${nativeId}`;
+  const identity = buildLedgerImportIdentity({
+    source: "hyundai-card",
+    account: "현대카드 M Test",
+    date: input.date,
+    transactionTime: "12:30",
+    title: input.title,
+    amount: input.amount,
+    kind: "expense",
+    nativeId,
+    summary: "일시불",
+  });
+  return {
+    id: `hyundai-${randomUUID()}`,
+    title: input.title,
+    amount: input.amount,
+    kind: "expense",
+    cadence: "variable",
+    category: "기타",
+    date: input.date,
+    repeat: "none",
+    account: "현대카드 M Test",
+    memo: `승인번호 ${nativeId}`,
+    settled: true,
+    paymentMethod: "credit-card",
+    aggregationStatus: "included",
+    source: "hyundai-card",
+    sourceKey,
+    ...identity,
+    canonicalMerchant: input.title,
+    classificationSource: "parser",
+    classificationConfidence: 30,
+    sourceFileName: "fixture.html",
+  };
+}
+
+function batch(
+  entries: LedgerEntry[],
+  reconciliations: Array<{
+    sourceKey: string;
+    fingerprint: string;
+    title: string;
+    amount: number;
+    date: string;
+    reason: "cancelled" | "refunded";
+  }> = [],
+) {
+  return {
+    fileName: "fixture.html",
+    statementName: "현대카드 익명 fixture",
+    latestApprovedDate: "2026-07-24",
+    entries,
+    reconciliations,
+    fileHash: "fixture-file-hash",
+    parserVersion: "2026-08-v2",
+  };
+}
+
+function entriesForUser() {
+  return getDb().select().from(ledgerEntries).where(eq(ledgerEntries.userId, userId));
+}
