@@ -16,6 +16,16 @@ test("shows a Korean recovery page for an unknown route", async ({ page }) => {
 
 test("renders every top-level route without browser errors or horizontal overflow", async ({ page }) => {
   test.slow();
+  let toolboxHealthRequests = 0;
+  await page.route(/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/api\/health$/, async (route) => {
+    toolboxHealthRequests += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "Access-Control-Allow-Origin": "*" },
+      body: JSON.stringify({ status: "ok" }),
+    });
+  });
   const routes = [
     "/",
     "/sign-in",
@@ -55,6 +65,7 @@ test("renders every top-level route without browser errors or horizontal overflo
   }
 
   expect(browserErrors).toEqual([]);
+  expect(toolboxHealthRequests).toBeGreaterThan(0);
 });
 
 test("recovers a task mutation after the network request fails", async ({ page }, testInfo) => {
