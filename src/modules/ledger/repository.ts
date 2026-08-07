@@ -18,8 +18,8 @@ import { PublicHttpError } from "@/lib/errors";
 import {
   CATEGORIES,
   DEFAULT_BUDGETS,
-  applyClassificationRulesToEntry,
-  applyMerchantAliasesToEntry,
+  applyOrderedClassificationRulesToEntry,
+  applyOrderedMerchantAliasesToEntry,
   buildClassificationSuggestions,
   getEntryAggregationStatus,
   getEntryPaymentMethod,
@@ -56,6 +56,7 @@ import type {
 
 type ReadLedgerStateOptions = {
   includeImportReview?: boolean;
+  includeClassificationSuggestions?: boolean;
 };
 
 export async function readLedgerState(
@@ -63,6 +64,7 @@ export async function readLedgerState(
   options: ReadLedgerStateOptions = {},
 ) {
   const db = getDb();
+  const includeClassificationSuggestions = options.includeClassificationSuggestions ?? true;
   const [entryRows, settingRows, syncRows, candidateRows, tombstoneRows, historyRows] = await Promise.all([
     db.select().from(ledgerEntries).where(eq(ledgerEntries.userId, userId)).orderBy(desc(ledgerEntries.date)),
     db.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
@@ -88,17 +90,19 @@ export async function readLedgerState(
           .orderBy(desc(ledgerImportTombstones.createdAt))
           .limit(50)
       : Promise.resolve([]),
-    db
-      .select()
-      .from(ledgerClassificationHistory)
-      .where(
-        and(
-          eq(ledgerClassificationHistory.userId, userId),
-          eq(ledgerClassificationHistory.reason, "manual"),
-        ),
-      )
-      .orderBy(desc(ledgerClassificationHistory.createdAt))
-      .limit(1_000),
+    includeClassificationSuggestions
+      ? db
+          .select()
+          .from(ledgerClassificationHistory)
+          .where(
+            and(
+              eq(ledgerClassificationHistory.userId, userId),
+              eq(ledgerClassificationHistory.reason, "manual"),
+            ),
+          )
+          .orderBy(desc(ledgerClassificationHistory.createdAt))
+          .limit(1_000)
+      : Promise.resolve([]),
   ]);
   const settings = Object.fromEntries(settingRows.map((row) => [row.key, row.value]));
   const entries = entryRows.map(toDomainEntry);
@@ -127,10 +131,12 @@ export async function readLedgerState(
       reconciliationStatus:
         row.reconciliationStatus as LedgerImportTombstone["reconciliationStatus"],
     })),
-    classificationSuggestions: buildClassificationSuggestions(
-      entries,
-      toClassificationHistorySamples(historyRows, entries),
-    ),
+    classificationSuggestions: includeClassificationSuggestions
+      ? buildClassificationSuggestions(
+          entries,
+          toClassificationHistorySamples(historyRows, entries),
+        )
+      : [],
   };
 }
 
@@ -659,7 +665,7 @@ export async function scanLedgerDuplicateCandidates(userId: string) {
     const now = new Date();
 
     for (const row of rows) {
-      const entry = applyMerchantAliasesToEntry(toDomainEntry(row), aliases);
+      const entry = applyOrderedMerchantAliasesToEntry(toDomainEntry(row), aliases);
       const identity = buildLedgerIdentityFromEntry(entry);
       const duplicateKey = identity.duplicateKey;
       if (
@@ -1013,14 +1019,14 @@ function prepareImportedEntry(
   rules: readonly ClassificationRule[],
   aliases: readonly MerchantAlias[],
 ) {
-  const aliased = applyMerchantAliasesToEntry({
+  const aliased = applyOrderedMerchantAliasesToEntry({
     ...entry,
     source,
     sourceFileName: fileName,
     ...(syncedAt ? { syncedAt } : {}),
   }, aliases);
   const aliasIdentity = buildLedgerIdentityFromEntry(aliased);
-  return applyClassificationRulesToEntry(
+  return applyOrderedClassificationRulesToEntry(
     {
       ...aliased,
       merchantKey: aliasIdentity.merchantKey,
@@ -1035,9 +1041,9 @@ function prepareEntryForClassificationRules(
   rules: readonly ClassificationRule[],
   aliases: readonly MerchantAlias[],
 ) {
-  const aliased = applyMerchantAliasesToEntry(entry, aliases);
+  const aliased = applyOrderedMerchantAliasesToEntry(entry, aliases);
   const identity = buildLedgerIdentityFromEntry(aliased);
-  return applyClassificationRulesToEntry(
+  return applyOrderedClassificationRulesToEntry(
     { ...aliased, duplicateKey: identity.duplicateKey },
     rules,
   );
@@ -1202,7 +1208,14 @@ function toClassificationHistorySamples(
       ? after.merchantName.trim()
       : merchantNames.get(merchantKey);
     if (!category || !aggregationStatus || !paymentMethod || !merchantKey || !merchantName) return [];
-    return [{ merchantKey, merchantName, category, aggregationStatus, paymentMethod }];
+    return [{
+      entryId: row.entryId,
+      merchantKey,
+      merchantName,
+      category,
+      aggregationStatus,
+      paymentMethod,
+    }];
   });
 }
 

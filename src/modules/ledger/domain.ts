@@ -179,7 +179,9 @@ export type ClassificationSuggestion = {
   sampleCount: number;
 };
 
-export type ClassificationHistorySample = Omit<ClassificationSuggestion, "sampleCount">;
+export type ClassificationHistorySample = Omit<ClassificationSuggestion, "sampleCount"> & {
+  entryId?: string;
+};
 
 export type LedgerSourceFreshness = {
   source: Exclude<EntrySource, "manual">;
@@ -386,16 +388,23 @@ export function applyClassificationRulesToEntries(
   entries: LedgerEntry[],
   rules: readonly ClassificationRule[],
 ) {
-  return rules.length === 0
-    ? entries
-    : entries.map((entry) => applyClassificationRulesToEntry(entry, rules));
+  if (rules.length === 0) return entries;
+  const orderedRules = orderClassificationRules(rules);
+  return entries.map((entry) => applyOrderedClassificationRulesToEntry(entry, orderedRules));
 }
 
 export function applyClassificationRulesToEntry(
   entry: LedgerEntry,
   rules: readonly ClassificationRule[],
 ): LedgerEntry {
-  const matchingRule = getMatchingClassificationRule(entry, rules);
+  return applyOrderedClassificationRulesToEntry(entry, orderClassificationRules(rules));
+}
+
+export function applyOrderedClassificationRulesToEntry(
+  entry: LedgerEntry,
+  orderedRules: readonly ClassificationRule[],
+): LedgerEntry {
+  const matchingRule = orderedRules.find((rule) => entryMatchesClassificationRule(entry, rule));
   if (!matchingRule) return entry;
 
   return {
@@ -413,8 +422,7 @@ export function getMatchingClassificationRule(
   entry: LedgerEntry,
   rules: readonly ClassificationRule[],
 ) {
-  return [...rules]
-    .sort((left, right) => (right.priority ?? 0) - (left.priority ?? 0) || left.createdAt.localeCompare(right.createdAt))
+  return orderClassificationRules(rules)
     .find((rule) => entryMatchesClassificationRule(entry, rule));
 }
 
@@ -429,15 +437,16 @@ export function entryMatchesClassificationRule(
 
 export function normalizeClassificationRules(value: unknown): ClassificationRule[] {
   if (!Array.isArray(value)) return [];
-  return value.flatMap((rule, index) => {
+  const normalized = value.flatMap((rule, index) => {
     const normalized = normalizeClassificationRule(rule, (value.length - index) * 10);
     return normalized ? [normalized] : [];
-  }).sort((left, right) => (right.priority ?? 0) - (left.priority ?? 0) || left.createdAt.localeCompare(right.createdAt));
+  });
+  return orderClassificationRules(normalized);
 }
 
 export function normalizeMerchantAliases(value: unknown): MerchantAlias[] {
   if (!Array.isArray(value)) return [];
-  return value.flatMap((item, index) => {
+  const normalized = value.flatMap((item, index) => {
     if (!item || typeof item !== "object") return [];
     const alias = item as Partial<MerchantAlias>;
     const aliasText = typeof alias.alias === "string" ? alias.alias.trim() : "";
@@ -452,16 +461,23 @@ export function normalizeMerchantAliases(value: unknown): MerchantAlias[] {
         ? alias.createdAt
         : new Date().toISOString(),
     }];
-  }).sort((left, right) => right.priority - left.priority || left.createdAt.localeCompare(right.createdAt));
+  });
+  return orderMerchantAliases(normalized);
 }
 
 export function applyMerchantAliasesToEntry(
   entry: LedgerEntry,
   aliases: readonly MerchantAlias[],
 ): LedgerEntry {
+  return applyOrderedMerchantAliasesToEntry(entry, orderMerchantAliases(aliases));
+}
+
+export function applyOrderedMerchantAliasesToEntry(
+  entry: LedgerEntry,
+  orderedAliases: readonly MerchantAlias[],
+): LedgerEntry {
   const normalizedTitle = normalizeMerchantKey(entry.title);
-  const match = [...aliases]
-    .sort((left, right) => right.priority - left.priority || left.createdAt.localeCompare(right.createdAt))
+  const match = orderedAliases
     .find((alias) => normalizedTitle.includes(normalizeMerchantKey(alias.alias)));
   const canonicalMerchant = match?.canonical ?? entry.canonicalMerchant ?? entry.title;
   return {
@@ -489,6 +505,7 @@ export function buildClassificationSuggestions(
     : entries.flatMap((entry) => {
         if (entry.category === "기타" || entry.classificationSource === "parser") return [];
         return [{
+          entryId: entry.id,
           merchantKey: entry.merchantKey || normalizeMerchantKey(entry.canonicalMerchant || entry.title),
           merchantName: entry.canonicalMerchant || entry.title,
           category: entry.category,
@@ -496,11 +513,15 @@ export function buildClassificationSuggestions(
           paymentMethod: getEntryPaymentMethod(entry),
         }];
       });
-  for (const sample of samples) {
+  const seenEntryClassifications = new Set<string>();
+  for (const [sampleIndex, sample] of samples.entries()) {
     if (sample.category === "기타") continue;
     const merchantKey = sample.merchantKey;
     if (!merchantKey) continue;
     const key = [merchantKey, sample.category, sample.aggregationStatus, sample.paymentMethod].join(":");
+    const distinctKey = `${sample.entryId ?? `sample-${sampleIndex}`}:${key}`;
+    if (seenEntryClassifications.has(distinctKey)) continue;
+    seenEntryClassifications.add(distinctKey);
     const current = groups.get(key);
     groups.set(key, {
       merchantName: sample.merchantName,
@@ -990,6 +1011,21 @@ function normalizePriority(value: unknown, fallback: number) {
   return typeof value === "number" && Number.isFinite(value)
     ? Math.max(-10_000, Math.min(10_000, Math.round(value)))
     : fallback;
+}
+
+function orderClassificationRules(rules: readonly ClassificationRule[]) {
+  return [...rules].sort(
+    (left, right) =>
+      (right.priority ?? 0) - (left.priority ?? 0) ||
+      left.createdAt.localeCompare(right.createdAt),
+  );
+}
+
+function orderMerchantAliases(aliases: readonly MerchantAlias[]) {
+  return [...aliases].sort(
+    (left, right) =>
+      right.priority - left.priority || left.createdAt.localeCompare(right.createdAt),
+  );
 }
 
 function getDateDistance(startDate: string, endDate: string) {

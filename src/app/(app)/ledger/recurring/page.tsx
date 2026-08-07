@@ -10,6 +10,6 @@ export const metadata: Metadata = { title: "반복·대출" };
 
 export default async function LedgerRecurringPage() {
   const user = await requirePageUser();
-  const state = await readLedgerState(user.id);
+  const state = await readLedgerState(user.id, { includeClassificationSuggestions: false });
   return <><LedgerNavigation /><LedgerRecurringManager state={state} today={getDateKey(new Date(), user.timeZone)} /></>;
 }

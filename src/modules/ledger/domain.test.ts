@@ -336,21 +336,20 @@ describe("ledger domain", () => {
   });
 
   it("builds edit-history recommendations and source freshness", () => {
+    const sample = {
+      merchantKey: "익명카페",
+      merchantName: "익명 카페",
+      category: "개인 식비/카페" as const,
+      aggregationStatus: "included" as const,
+      paymentMethod: "credit-card" as const,
+    };
+    expect(buildClassificationSuggestions([], [
+      { ...sample, entryId: "same-entry" },
+      { ...sample, entryId: "same-entry" },
+    ])).toEqual([]);
     const suggestions = buildClassificationSuggestions([], [
-      {
-        merchantKey: "익명카페",
-        merchantName: "익명 카페",
-        category: "개인 식비/카페",
-        aggregationStatus: "included",
-        paymentMethod: "credit-card",
-      },
-      {
-        merchantKey: "익명카페",
-        merchantName: "익명 카페",
-        category: "개인 식비/카페",
-        aggregationStatus: "included",
-        paymentMethod: "credit-card",
-      },
+      { ...sample, entryId: "entry-1" },
+      { ...sample, entryId: "entry-2" },
     ]);
     expect(suggestions).toEqual([
       expect.objectContaining({ merchantName: "익명 카페", sampleCount: 2 }),

@@ -14,7 +14,7 @@ export default async function LedgerCashflowPage() {
   const user = await requirePageUser();
   const today = getDateKey(new Date(), user.timeZone);
   const [state, rawItems] = await Promise.all([
-    readLedgerState(user.id),
+    readLedgerState(user.id, { includeClassificationSuggestions: false }),
     readAvailableItems(user.id),
   ]);
   const items = normalizeAvailableItems(rawItems, today);

@@ -148,7 +148,7 @@ async function loadTodayTasks(
 
 async function loadTodayLedger(userId: string, todayKey: string) {
   const [ledgerState, available] = await Promise.all([
-    readLedgerState(userId),
+    readLedgerState(userId, { includeClassificationSuggestions: false }),
     readAvailableItems(userId),
   ]);
   const analytics = buildLedgerAnalytics(ledgerState, getAccountingMonthKey(todayKey));
