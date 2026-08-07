@@ -76,6 +76,8 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
   const [aliasForm, setAliasForm] = useState<AliasForm>(EMPTY_ALIAS);
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
   const [previewChanges, setPreviewChanges] = useState<ClassificationPreview[]>([]);
+  const [previewToken, setPreviewToken] = useState<string | null>(null);
+  const [includeLegacy, setIncludeLegacy] = useState(false);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
 
@@ -90,7 +92,13 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
     setRuleForm({ ...EMPTY_RULE, priority: highestPriority(state.classificationRules) + 10 });
     setAliasForm({ ...EMPTY_ALIAS, priority: highestPriority(state.merchantAliases) + 10 });
     setEditingRuleId(null);
+    setIncludeLegacy(false);
+    clearClassificationPreview();
+  }
+
+  function clearClassificationPreview() {
     setPreviewChanges([]);
+    setPreviewToken(null);
   }
 
   function settingsPayload() {
@@ -143,7 +151,7 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
       priority: Math.max(highestPriority(rules), nextRule.priority ?? 0) + 10,
     });
     setEditingRuleId(null);
-    setPreviewChanges([]);
+    clearClassificationPreview();
   }
 
   function editRule(rule: ClassificationRule) {
@@ -174,7 +182,7 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
         createdAt: new Date().toISOString(),
       },
     ]);
-    setPreviewChanges([]);
+    clearClassificationPreview();
     toast.success(`${suggestion.merchantName} 추천을 규칙에 추가했습니다.`);
   }
 
@@ -197,7 +205,7 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
       ...EMPTY_ALIAS,
       priority: Math.max(highestPriority(aliases), nextAlias.priority) + 10,
     });
-    setPreviewChanges([]);
+    clearClassificationPreview();
   }
 
   function save() {
@@ -217,16 +225,20 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
     startTransition(async () => {
       try {
         await persistSettings();
-        const payload = await requestJson<{ changes?: ClassificationPreview[] }>(
+        const payload = await requestJson<{
+          changes?: ClassificationPreview[];
+          previewToken?: string;
+        }>(
           "/api/v1/ledger/classification/preview",
           {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ includeProtected: false }),
+            body: JSON.stringify({ includeLegacy }),
           },
           "분류 소급 적용을 미리보지 못했습니다.",
         );
         setPreviewChanges(payload.changes ?? []);
+        setPreviewToken(payload.previewToken ?? null);
         toast.success(`설정을 저장하고 ${(payload.changes ?? []).length}건의 변경을 계산했습니다.`);
       } catch (error) {
         toast.error(getClientRequestMessage(error, "분류 소급 적용을 미리보지 못했습니다."));
@@ -235,7 +247,7 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
   }
 
   function applyPreviewedClassification() {
-    if (previewChanges.length === 0) return;
+    if (previewChanges.length === 0 || !previewToken) return;
     startTransition(async () => {
       try {
         const payload = await requestJson<{ updatedCount?: number }>(
@@ -243,14 +255,15 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
           {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ ids: previewChanges.map((change) => change.id), includeProtected: false }),
+            body: JSON.stringify({ previewToken, includeLegacy }),
           },
           "분류 규칙을 소급 적용하지 못했습니다.",
         );
         toast.success(`${payload.updatedCount ?? 0}건에 분류 규칙을 적용했습니다.`);
-        setPreviewChanges([]);
+        clearClassificationPreview();
         router.refresh();
       } catch (error) {
+        clearClassificationPreview();
         toast.error(getClientRequestMessage(error, "분류 규칙을 소급 적용하지 못했습니다."));
       }
     });
@@ -287,19 +300,20 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
             {state.classificationSuggestions.length > 0 && <section className="space-y-2"><div className="flex items-center gap-2 text-sm font-medium"><Sparkles className="size-4" />과거 수정 이력 추천</div>{state.classificationSuggestions.slice(0, 5).map((suggestion) => <div key={`${suggestion.merchantKey}-${suggestion.category}`} className="flex items-center gap-2 rounded-lg bg-muted p-3 text-xs"><div className="min-w-0 flex-1"><p className="truncate font-medium">{suggestion.merchantName} → {suggestion.category}</p><p className="text-muted-foreground">같은 분류 {suggestion.sampleCount}회</p></div><Button type="button" size="sm" variant="outline" onClick={() => addSuggestedRule(suggestion)}>규칙 추가</Button></div>)}</section>}
 
             <div className="space-y-2">
-              {rules.length === 0 ? <p className="rounded-lg bg-muted p-4 text-sm text-muted-foreground">등록된 규칙이 없습니다.</p> : [...rules].sort((left, right) => (right.priority ?? 0) - (left.priority ?? 0)).map((rule) => <div key={rule.id} className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center"><div className="min-w-0 flex-1"><p className="font-medium"><Badge variant="outline" className="mr-2">우선 {rule.priority ?? 0}</Badge>“{rule.keyword}” → {rule.category}</p><p className="mt-1 text-xs text-muted-foreground">{CLASSIFICATION_RULE_TARGET_LABELS[rule.target]} · {CLASSIFICATION_RULE_KIND_LABELS[rule.kind]} · {AGGREGATION_STATUS_LABELS[rule.aggregationStatus]}{rule.paymentMethod ? ` · ${PAYMENT_METHOD_LABELS[rule.paymentMethod]}` : ""}</p></div><div className="flex gap-1"><Button type="button" size="icon-sm" variant="ghost" aria-label="규칙 수정" onClick={() => editRule(rule)}><Pencil /></Button><Button type="button" size="icon-sm" variant="ghost" aria-label="규칙 삭제" onClick={() => { setRules((current) => current.filter((item) => item.id !== rule.id)); setPreviewChanges([]); }}><Trash2 /></Button></div></div>)}
+              {rules.length === 0 ? <p className="rounded-lg bg-muted p-4 text-sm text-muted-foreground">등록된 규칙이 없습니다.</p> : [...rules].sort((left, right) => (right.priority ?? 0) - (left.priority ?? 0)).map((rule) => <div key={rule.id} className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center"><div className="min-w-0 flex-1"><p className="font-medium"><Badge variant="outline" className="mr-2">우선 {rule.priority ?? 0}</Badge>“{rule.keyword}” → {rule.category}</p><p className="mt-1 text-xs text-muted-foreground">{CLASSIFICATION_RULE_TARGET_LABELS[rule.target]} · {CLASSIFICATION_RULE_KIND_LABELS[rule.kind]} · {AGGREGATION_STATUS_LABELS[rule.aggregationStatus]}{rule.paymentMethod ? ` · ${PAYMENT_METHOD_LABELS[rule.paymentMethod]}` : ""}</p></div><div className="flex gap-1"><Button type="button" size="icon-sm" variant="ghost" aria-label="규칙 수정" onClick={() => editRule(rule)}><Pencil /></Button><Button type="button" size="icon-sm" variant="ghost" aria-label="규칙 삭제" onClick={() => { setRules((current) => current.filter((item) => item.id !== rule.id)); clearClassificationPreview(); }}><Trash2 /></Button></div></div>)}
             </div>
 
             <section className="space-y-2 rounded-lg border p-3">
               <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-medium">기존 거래 소급 적용</p><p className="text-xs text-muted-foreground">현재 규칙을 먼저 저장하고 변경분만 계산합니다. 사용자 직접 수정값과 기존 수동 데이터는 제외합니다.</p></div><Button type="button" variant="outline" disabled={pending} onClick={previewRetroactiveClassification}>{pending && <Loader2 className="animate-spin" />}변경 미리보기</Button></div>
-              {previewChanges.length > 0 && <><div className="max-h-52 divide-y overflow-y-auto rounded-lg bg-muted px-3">{previewChanges.slice(0, 100).map((change) => <div key={change.id} className="flex items-center gap-2 py-2 text-xs"><div className="min-w-0 flex-1"><p className="truncate font-medium">{change.title}</p><p className="text-muted-foreground">{change.date} · {change.before.category} → {change.after.category}</p></div><Badge variant="outline">{AGGREGATION_STATUS_LABELS[change.after.aggregationStatus]}</Badge></div>)}</div><Button type="button" disabled={pending} onClick={applyPreviewedClassification}>{pending && <Loader2 className="animate-spin" />}{previewChanges.length}건 적용</Button></>}
+              <label className="flex items-start gap-2 rounded-md bg-muted/60 p-2 text-xs"><Checkbox checked={includeLegacy} onCheckedChange={(value) => { setIncludeLegacy(value === true); clearClassificationPreview(); }} /><span><span className="font-medium">마이그레이션 이전 legacy 거래 포함</span><span className="mt-0.5 block text-muted-foreground">사용자가 직접 수정한 manual 거래는 포함하지 않습니다.</span></span></label>
+              {previewChanges.length > 0 && <><div className="max-h-52 divide-y overflow-y-auto rounded-lg bg-muted px-3">{previewChanges.slice(0, 100).map((change) => <div key={change.id} className="flex items-center gap-2 py-2 text-xs"><div className="min-w-0 flex-1"><p className="truncate font-medium">{change.title}{change.protected ? " · legacy" : ""}</p><p className="text-muted-foreground">{change.date} · {change.before.category} → {change.after.category}</p></div><Badge variant="outline">{AGGREGATION_STATUS_LABELS[change.after.aggregationStatus]}</Badge></div>)}</div><Button type="button" disabled={pending || !previewToken} onClick={applyPreviewedClassification}>{pending && <Loader2 className="animate-spin" />}{previewChanges.length}건 적용</Button></>}
               {previewChanges.length === 0 && <p className="text-xs text-muted-foreground">미리보기를 실행하면 실제 저장 전에 변경 대상과 결과를 확인할 수 있습니다.</p>}
             </section>
           </TabsContent>
           <TabsContent value="aliases" className="space-y-4 pt-2">
             <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_1fr_120px_auto] sm:items-end"><div className="space-y-2"><Label htmlFor="merchant-alias">원본 이름 조각</Label><Input id="merchant-alias" placeholder="예: 스타벅스코리아" value={aliasForm.alias} onChange={(event) => setAliasForm((current) => ({ ...current, alias: event.target.value }))} /></div><div className="space-y-2"><Label htmlFor="merchant-canonical">표준 가맹점명</Label><Input id="merchant-canonical" placeholder="예: 스타벅스" value={aliasForm.canonical} onChange={(event) => setAliasForm((current) => ({ ...current, canonical: event.target.value }))} /></div><div className="space-y-2"><Label htmlFor="alias-priority">우선순위</Label><Input id="alias-priority" type="number" step="1" value={aliasForm.priority} onChange={(event) => setAliasForm((current) => ({ ...current, priority: Number(event.target.value) }))} /></div><Button type="button" onClick={addAlias}><Plus />추가</Button></div>
             <p className="text-xs text-muted-foreground">부분 일치하는 별칭이 여러 개면 우선순위가 높은 표준 이름을 사용합니다. 표준 이름은 fingerprint가 아닌 중복 의심·자동분류에 사용됩니다.</p>
-            <div className="space-y-2">{aliases.length === 0 ? <p className="rounded-lg bg-muted p-4 text-sm text-muted-foreground">등록된 가맹점 별칭이 없습니다.</p> : [...aliases].sort((left, right) => right.priority - left.priority).map((alias) => <div key={alias.id} className="flex items-center gap-2 rounded-lg border p-3"><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{alias.alias} → {alias.canonical}</p><p className="text-xs text-muted-foreground">우선순위 {alias.priority}</p></div><Button type="button" size="icon-sm" variant="ghost" aria-label={`${alias.alias} 별칭 삭제`} onClick={() => { setAliases((current) => current.filter((item) => item.id !== alias.id)); setPreviewChanges([]); }}><Trash2 /></Button></div>)}</div>
+            <div className="space-y-2">{aliases.length === 0 ? <p className="rounded-lg bg-muted p-4 text-sm text-muted-foreground">등록된 가맹점 별칭이 없습니다.</p> : [...aliases].sort((left, right) => right.priority - left.priority).map((alias) => <div key={alias.id} className="flex items-center gap-2 rounded-lg border p-3"><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{alias.alias} → {alias.canonical}</p><p className="text-xs text-muted-foreground">우선순위 {alias.priority}</p></div><Button type="button" size="icon-sm" variant="ghost" aria-label={`${alias.alias} 별칭 삭제`} onClick={() => { setAliases((current) => current.filter((item) => item.id !== alias.id)); clearClassificationPreview(); }}><Trash2 /></Button></div>)}</div>
           </TabsContent>
         </Tabs>
         <DialogFooter><Button onClick={save} disabled={pending}>{pending && <Loader2 className="animate-spin" />}설정 저장</Button></DialogFooter>

@@ -75,12 +75,12 @@ export const ledgerSettingsSchema = z.object({
 });
 
 export const ledgerClassificationPreviewSchema = z.object({
-  includeProtected: z.boolean().default(false),
+  includeLegacy: z.boolean().default(false),
 });
 
 export const ledgerClassificationApplySchema = z.object({
-  ids: z.array(z.string().trim().min(1).max(200)).min(1).max(1_000),
-  includeProtected: z.boolean().default(false),
+  previewToken: z.string().regex(/^[a-f0-9]{64}$/),
+  includeLegacy: z.boolean().default(false),
 });
 
 export const ledgerDuplicateResolveSchema = z.object({

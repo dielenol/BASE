@@ -326,8 +326,13 @@ describe("ledger import transaction", () => {
   it("previews retroactive rules while preserving manual classifications", async () => {
     const manual = importedEntry({ title: "보존 분류 상점", date: "2026-07-23", amount: 10_000 });
     const retroactive = importedEntry({ title: "소급 분류 상점", date: "2026-07-24", amount: 20_000 });
-    await commitLedgerImport(userId, "hyundai-card", batch([manual, retroactive]));
+    const legacy = importedEntry({ title: "legacy 소급 상점", date: "2026-07-25", amount: 30_000 });
+    await commitLedgerImport(userId, "hyundai-card", batch([manual, retroactive, legacy]));
     await updateLedgerEntry(userId, manual.id, { category: "개인 생활비" });
+    await getDb()
+      .update(ledgerEntries)
+      .set({ classificationSource: "legacy" })
+      .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, legacy.id)));
 
     await saveLedgerSettings(userId, {
       cashReserve: 0,
@@ -355,17 +360,36 @@ describe("ledger import transaction", () => {
           priority: 90,
           createdAt: "2026-08-01T00:00:01.000Z",
         },
+        {
+          id: "rule-legacy",
+          keyword: "legacy 소급",
+          target: "title",
+          kind: "expense",
+          category: "공용 생활비",
+          aggregationStatus: "included",
+          priority: 80,
+          createdAt: "2026-08-01T00:00:02.000Z",
+        },
       ],
     });
 
     const safePreview = await previewLedgerClassificationRules(userId, false);
-    expect(safePreview.map((item) => item.id)).toContain(retroactive.id);
-    expect(safePreview.map((item) => item.id)).not.toContain(manual.id);
-    expect((await previewLedgerClassificationRules(userId, true)).map((item) => item.id)).toContain(manual.id);
+    expect(safePreview.changes.map((item) => item.id)).toContain(retroactive.id);
+    expect(safePreview.changes.map((item) => item.id)).not.toContain(manual.id);
+    expect(safePreview.changes.map((item) => item.id)).not.toContain(legacy.id);
+    const legacyPreview = await previewLedgerClassificationRules(userId, true);
+    expect(legacyPreview.changes.map((item) => item.id)).toContain(legacy.id);
+    expect(legacyPreview.changes.map((item) => item.id)).not.toContain(manual.id);
 
-    expect(await applyLedgerClassificationRules(userId, [manual.id, retroactive.id], false)).toEqual([
+    expect(await applyLedgerClassificationRules(userId, safePreview.previewToken, false)).toEqual([
       retroactive.id,
     ]);
+    const remainingLegacyPreview = await previewLedgerClassificationRules(userId, true);
+    expect(await applyLedgerClassificationRules(
+      userId,
+      remainingLegacyPreview.previewToken,
+      true,
+    )).toEqual([legacy.id]);
     const rows = await entriesForUser();
     expect(rows.find((item) => item.id === manual.id)).toMatchObject({
       category: "개인 생활비",
@@ -377,6 +401,11 @@ describe("ledger import transaction", () => {
       classificationSource: "rule",
       classificationRuleId: "rule-retroactive",
     });
+    expect(rows.find((item) => item.id === legacy.id)).toMatchObject({
+      category: "공용 생활비",
+      classificationSource: "rule",
+      classificationRuleId: "rule-legacy",
+    });
     const history = await getDb()
       .select()
       .from(ledgerClassificationHistory)
@@ -386,6 +415,49 @@ describe("ledger import transaction", () => {
       ));
     expect(history).toHaveLength(1);
     expect(history[0]).toMatchObject({ reason: "manual" });
+  });
+
+  it("rejects a retroactive apply when rules changed after preview", async () => {
+    const entry = importedEntry({ title: "토큰 검증 상점", date: "2026-07-30", amount: 21_000 });
+    await commitLedgerImport(userId, "hyundai-card", batch([entry]));
+    const baseSettings = await readLedgerState(userId);
+    const rule = {
+      id: "rule-token",
+      keyword: "토큰 검증",
+      target: "title" as const,
+      kind: "expense" as const,
+      category: "교통비" as const,
+      aggregationStatus: "included" as const,
+      priority: 1_000,
+      createdAt: "2026-08-02T00:00:00.000Z",
+    };
+    await saveLedgerSettings(userId, {
+      cashReserve: baseSettings.cashReserve,
+      budgets: baseSettings.budgets,
+      budgetExcludedCategories: baseSettings.budgetExcludedCategories,
+      merchantAliases: baseSettings.merchantAliases,
+      classificationRules: [rule],
+    });
+    const preview = await previewLedgerClassificationRules(userId, false);
+    expect(preview.changes.map((change) => change.id)).toContain(entry.id);
+
+    await saveLedgerSettings(userId, {
+      cashReserve: baseSettings.cashReserve,
+      budgets: baseSettings.budgets,
+      budgetExcludedCategories: baseSettings.budgetExcludedCategories,
+      merchantAliases: baseSettings.merchantAliases,
+      classificationRules: [{ ...rule, category: "의료비" }],
+    });
+
+    await expect(
+      applyLedgerClassificationRules(userId, preview.previewToken, false),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "LEDGER_CLASSIFICATION_PREVIEW_STALE",
+    });
+    expect((await entriesForUser()).find((item) => item.id === entry.id)).toMatchObject({
+      classificationSource: "parser",
+    });
   });
 
   it("uses merchant aliases while scanning existing entries and excludes new candidates", async () => {

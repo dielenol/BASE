@@ -7,8 +7,8 @@ export async function POST(request: Request) {
   try {
     assertSameOrigin(request);
     const user = await requireUser();
-    const { ids, includeProtected } = ledgerClassificationApplySchema.parse(await request.json());
-    const updatedIds = await applyLedgerClassificationRules(user.id, ids, includeProtected);
+    const { previewToken, includeLegacy } = ledgerClassificationApplySchema.parse(await request.json());
+    const updatedIds = await applyLedgerClassificationRules(user.id, previewToken, includeLegacy);
     return Response.json({ updatedIds, updatedCount: updatedIds.length });
   } catch (error) {
     return jsonError(error);

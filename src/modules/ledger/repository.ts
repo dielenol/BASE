@@ -1,5 +1,7 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+
 import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
@@ -12,6 +14,7 @@ import {
   ledgerImportTombstones,
   ledgerSettings,
 } from "@/db/schema";
+import { PublicHttpError } from "@/lib/errors";
 import {
   CATEGORIES,
   DEFAULT_BUDGETS,
@@ -859,55 +862,71 @@ export async function restoreLedgerImportTombstone(userId: string, tombstoneId: 
 
 export async function previewLedgerClassificationRules(
   userId: string,
-  includeProtected = false,
+  includeLegacy = false,
 ) {
-  const state = await readLedgerState(userId);
-  return state.entries.flatMap((entry) => {
-    if (!includeProtected && isProtectedClassification(entry.classificationSource)) return [];
-    const classified = prepareEntryForClassificationRules(
-      entry,
-      state.classificationRules,
-      state.merchantAliases,
-    );
-    if (classified.classificationSource !== "rule" || !classificationChanged(entry, classified)) {
-      return [];
-    }
-    return [{
-      id: entry.id,
-      title: entry.title,
-      date: entry.date,
-      protected: isProtectedClassification(entry.classificationSource),
-      before: classificationSnapshot(entry),
-      after: classificationSnapshot(classified),
-      ruleId: classified.classificationRuleId,
-    }];
-  });
+  const db = getDb();
+  const [rows, settingRows] = await Promise.all([
+    db.select().from(ledgerEntries).where(eq(ledgerEntries.userId, userId)),
+    db.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
+  ]);
+  const settings = Object.fromEntries(settingRows.map((row) => [row.key, row.value]));
+  const changes = buildClassificationPreview(
+    rows.map(toDomainEntry),
+    normalizeClassificationRules(settings.classificationRules),
+    normalizeMerchantAliases(settings.merchantAliases),
+    includeLegacy,
+  );
+  return {
+    changes,
+    previewToken: createClassificationPreviewToken(changes, includeLegacy),
+  };
 }
 
 export async function applyLedgerClassificationRules(
   userId: string,
-  entryIds: string[],
-  includeProtected = false,
+  previewToken: string,
+  includeLegacy = false,
 ) {
-  const uniqueIds = [...new Set(entryIds)];
   return getDb().transaction(async (tx) => {
-    const [rows, settingRows] = await Promise.all([
-      tx
-        .select()
-        .from(ledgerEntries)
-        .where(and(eq(ledgerEntries.userId, userId), inArray(ledgerEntries.id, uniqueIds))),
-      tx.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
-    ]);
+    const rows = await tx
+      .select()
+      .from(ledgerEntries)
+      .where(eq(ledgerEntries.userId, userId))
+      .for("update");
+    const settingRows = await tx
+      .select()
+      .from(ledgerSettings)
+      .where(eq(ledgerSettings.userId, userId))
+      .for("update");
     const settings = Object.fromEntries(settingRows.map((row) => [row.key, row.value]));
     const rules = normalizeClassificationRules(settings.classificationRules);
     const aliases = normalizeMerchantAliases(settings.merchantAliases);
+    const entries = rows.map(toDomainEntry);
+    const changes = buildClassificationPreview(entries, rules, aliases, includeLegacy);
+    const currentToken = createClassificationPreviewToken(changes, includeLegacy);
+    if (currentToken !== previewToken) {
+      throw new PublicHttpError(
+        409,
+        "LEDGER_CLASSIFICATION_PREVIEW_STALE",
+        "미리보기 이후 거래나 규칙이 변경되었습니다. 변경 미리보기를 다시 실행해주세요.",
+      );
+    }
+    const rowsById = new Map(rows.map((row) => [row.id, row]));
+    const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
     const updatedIds: string[] = [];
+    const appliedAt = new Date();
 
-    for (const row of rows) {
-      const before = toDomainEntry(row);
-      if (!includeProtected && isProtectedClassification(before.classificationSource)) continue;
+    for (const change of changes) {
+      const row = rowsById.get(change.id);
+      const before = entriesById.get(change.id);
+      if (!row || !before) {
+        throw new PublicHttpError(
+          409,
+          "LEDGER_CLASSIFICATION_PREVIEW_STALE",
+          "적용 대상 거래가 변경되었습니다. 변경 미리보기를 다시 실행해주세요.",
+        );
+      }
       const after = prepareEntryForClassificationRules(before, rules, aliases);
-      if (after.classificationSource !== "rule" || !classificationChanged(before, after)) continue;
       const [updated] = await tx
         .update(ledgerEntries)
         .set({
@@ -920,11 +939,22 @@ export async function applyLedgerClassificationRules(
           classificationSource: "rule",
           classificationRuleId: after.classificationRuleId,
           classificationConfidence: 100,
-          updatedAt: new Date(),
+          updatedAt: appliedAt,
         })
-        .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, row.id)))
+        .where(
+          and(
+            eq(ledgerEntries.userId, userId),
+            eq(ledgerEntries.id, row.id),
+          ),
+        )
         .returning();
-      if (!updated) continue;
+      if (!updated) {
+        throw new PublicHttpError(
+          409,
+          "LEDGER_CLASSIFICATION_PREVIEW_STALE",
+          "적용 중 거래가 변경되었습니다. 변경 미리보기를 다시 실행해주세요.",
+        );
+      }
       await recordClassificationChange(
         tx,
         userId,
@@ -1174,6 +1204,48 @@ function toClassificationHistorySamples(
     if (!category || !aggregationStatus || !paymentMethod || !merchantKey || !merchantName) return [];
     return [{ merchantKey, merchantName, category, aggregationStatus, paymentMethod }];
   });
+}
+
+function buildClassificationPreview(
+  entries: readonly LedgerEntry[],
+  rules: readonly ClassificationRule[],
+  aliases: readonly MerchantAlias[],
+  includeLegacy: boolean,
+) {
+  return entries.flatMap((entry) => {
+    if (!canReapplyClassification(entry.classificationSource, includeLegacy)) return [];
+    const classified = prepareEntryForClassificationRules(entry, rules, aliases);
+    if (classified.classificationSource !== "rule" || !classificationChanged(entry, classified)) {
+      return [];
+    }
+    return [{
+      id: entry.id,
+      title: entry.title,
+      date: entry.date,
+      protected: isProtectedClassification(entry.classificationSource),
+      before: classificationSnapshot(entry),
+      after: classificationSnapshot(classified),
+      ruleId: classified.classificationRuleId,
+    }];
+  });
+}
+
+function createClassificationPreviewToken(
+  changes: ReturnType<typeof buildClassificationPreview>,
+  includeLegacy: boolean,
+) {
+  const stableChanges = [...changes].sort((left, right) => left.id.localeCompare(right.id));
+  return createHash("sha256")
+    .update(JSON.stringify({ includeLegacy, changes: stableChanges }))
+    .digest("hex");
+}
+
+function canReapplyClassification(
+  source: EntryClassificationSource | null | undefined,
+  includeLegacy: boolean,
+) {
+  if (source === "manual") return false;
+  return source !== "legacy" || includeLegacy;
 }
 
 function classificationSnapshot(entry: LedgerEntry) {
