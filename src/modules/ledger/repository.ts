@@ -1,71 +1,220 @@
 import "server-only";
 
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
-import { availableItems, cardSyncs, ledgerEntries, ledgerSettings } from "@/db/schema";
 import {
+  availableItems,
+  cardSyncs,
+  ledgerClassificationHistory,
+  ledgerDuplicateCandidates,
+  ledgerEntries,
+  ledgerImportTombstones,
+  ledgerSettings,
+} from "@/db/schema";
+import {
+  CATEGORIES,
   DEFAULT_BUDGETS,
   applyClassificationRulesToEntry,
+  applyMerchantAliasesToEntry,
+  buildClassificationSuggestions,
+  getEntryAggregationStatus,
+  getEntryPaymentMethod,
+  normalizeAggregationStatus,
+  normalizeClassificationRules,
+  normalizeMerchantAliases,
+  normalizeMerchantKey,
+  normalizePaymentMethod,
   type Category,
   type CardSyncRecord,
+  type ClassificationHistorySample,
   type ClassificationRule,
   type EntryAggregationStatus,
   type EntryCadence,
+  type EntryClassificationSource,
   type EntryKind,
   type EntryPaymentMethod,
   type EntryRepeat,
   type EntrySource,
+  type LedgerDuplicateCandidate,
   type LedgerEntry,
-  normalizeClassificationRules,
+  type LedgerImportTombstone,
+  type MerchantAlias,
 } from "@/modules/ledger/domain";
+import {
+  buildLedgerIdentityFromEntry,
+  LEDGER_IMPORT_PARSER_VERSION,
+} from "@/modules/ledger/import-identity";
+import type { LedgerImportBatch, LedgerImportSource } from "@/modules/ledger/imports";
 
-export async function readLedgerState(userId: string) {
-  const [entryRows, settingRows, syncRows] = await Promise.all([
-    getDb().select().from(ledgerEntries).where(eq(ledgerEntries.userId, userId)).orderBy(desc(ledgerEntries.date)),
-    getDb().select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
-    getDb().select().from(cardSyncs).where(eq(cardSyncs.userId, userId)).orderBy(desc(cardSyncs.syncedAt)),
+type ReadLedgerStateOptions = {
+  includeImportReview?: boolean;
+};
+
+export async function readLedgerState(
+  userId: string,
+  options: ReadLedgerStateOptions = {},
+) {
+  const db = getDb();
+  const [entryRows, settingRows, syncRows, candidateRows, tombstoneRows, historyRows] = await Promise.all([
+    db.select().from(ledgerEntries).where(eq(ledgerEntries.userId, userId)).orderBy(desc(ledgerEntries.date)),
+    db.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
+    db.select().from(cardSyncs).where(eq(cardSyncs.userId, userId)).orderBy(desc(cardSyncs.syncedAt)),
+    options.includeImportReview
+      ? db
+          .select()
+          .from(ledgerDuplicateCandidates)
+          .where(
+            and(
+              eq(ledgerDuplicateCandidates.userId, userId),
+              eq(ledgerDuplicateCandidates.status, "pending"),
+            ),
+          )
+          .orderBy(desc(ledgerDuplicateCandidates.createdAt))
+          .limit(100)
+      : Promise.resolve([]),
+    options.includeImportReview
+      ? db
+          .select()
+          .from(ledgerImportTombstones)
+          .where(eq(ledgerImportTombstones.userId, userId))
+          .orderBy(desc(ledgerImportTombstones.createdAt))
+          .limit(50)
+      : Promise.resolve([]),
+    db
+      .select()
+      .from(ledgerClassificationHistory)
+      .where(
+        and(
+          eq(ledgerClassificationHistory.userId, userId),
+          eq(ledgerClassificationHistory.reason, "manual"),
+        ),
+      )
+      .orderBy(desc(ledgerClassificationHistory.createdAt))
+      .limit(1_000),
   ]);
   const settings = Object.fromEntries(settingRows.map((row) => [row.key, row.value]));
+  const entries = entryRows.map(toDomainEntry);
+  const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+
   return {
-    entries: entryRows.map(toDomainEntry),
+    entries,
     cashReserve: typeof settings.cashReserve === "number" ? settings.cashReserve : 0,
     budgets: { ...DEFAULT_BUDGETS, ...objectValue(settings.budgets) } as Record<Category, number>,
     budgetExcludedCategories: Array.isArray(settings.budgetExcludedCategories)
       ? (settings.budgetExcludedCategories as Category[])
       : [],
     classificationRules: normalizeClassificationRules(settings.classificationRules),
+    merchantAliases: normalizeMerchantAliases(settings.merchantAliases),
     cardSyncs: syncRows.map((row) => ({
       ...row,
       source: row.source as CardSyncRecord["source"],
     })),
+    duplicateCandidates: candidateRows.map((row) =>
+      toDomainDuplicateCandidate(row, entriesById),
+    ),
+    importTombstones: tombstoneRows.map((row) => ({
+      ...row,
+      source: row.source as LedgerImportTombstone["source"],
+      reason: row.reason as LedgerImportTombstone["reason"],
+    })),
+    classificationSuggestions: buildClassificationSuggestions(
+      entries,
+      toClassificationHistorySamples(historyRows, entries),
+    ),
   };
 }
 
 export async function createLedgerEntry(userId: string, input: LedgerEntry) {
+  const identity = buildLedgerIdentityFromEntry(input);
   const [entry] = await getDb()
     .insert(ledgerEntries)
-    .values(toInsertEntry(userId, input))
+    .values(toInsertEntry(userId, {
+      ...input,
+      merchantKey: input.merchantKey ?? identity.merchantKey,
+      canonicalMerchant: input.canonicalMerchant ?? input.title,
+      duplicateKey: input.duplicateKey ?? identity.duplicateKey,
+      classificationSource: input.classificationSource ?? "manual",
+      classificationConfidence: input.classificationConfidence ?? 100,
+    }))
     .returning();
   return toDomainEntry(entry);
 }
 
-export async function updateLedgerEntry(userId: string, entryId: string, input: Partial<LedgerEntry>) {
-  const patch = toStorageEntry(input);
-  const [entry] = await getDb()
-    .update(ledgerEntries)
-    .set({ ...patch, updatedAt: new Date() })
-    .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entryId)))
-    .returning();
-  return entry ? toDomainEntry(entry) : null;
+export async function updateLedgerEntry(
+  userId: string,
+  entryId: string,
+  input: Partial<LedgerEntry>,
+) {
+  return getDb().transaction(async (tx) => {
+    const [before] = await tx
+      .select()
+      .from(ledgerEntries)
+      .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entryId)))
+      .limit(1);
+    if (!before) return null;
+
+    const classificationEdited = hasClassificationPatch(input);
+    const beforeEntry = toDomainEntry(before);
+    const identityChanged = input.title !== undefined || input.date !== undefined ||
+      input.amount !== undefined || input.kind !== undefined;
+    const identity = identityChanged
+      ? buildLedgerIdentityFromEntry({
+          ...beforeEntry,
+          ...input,
+          ...(input.title !== undefined
+            ? { canonicalMerchant: input.title, merchantKey: normalizeMerchantKey(input.title) }
+            : {}),
+        })
+      : null;
+    const patch = {
+      ...toStorageEntry(input),
+      ...(input.title !== undefined
+        ? {
+            merchantKey: normalizeMerchantKey(input.title),
+            canonicalMerchant: input.title,
+          }
+        : {}),
+      ...(identity ? { duplicateKey: identity.duplicateKey } : {}),
+      ...(classificationEdited
+        ? {
+            classificationSource: "manual" as const,
+            classificationRuleId: null,
+            classificationConfidence: 100,
+          }
+        : {}),
+      updatedAt: new Date(),
+    };
+    const [entry] = await tx
+      .update(ledgerEntries)
+      .set(patch)
+      .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entryId)))
+      .returning();
+    if (entry && classificationEdited) {
+      await recordClassificationChange(tx, userId, before, entry, "manual");
+    }
+    return entry ? toDomainEntry(entry) : null;
+  });
 }
 
 export async function deleteLedgerEntry(userId: string, entryId: string) {
-  const [entry] = await getDb()
-    .delete(ledgerEntries)
-    .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entryId)))
-    .returning({ id: ledgerEntries.id });
-  return entry;
+  return getDb().transaction(async (tx) => {
+    const [entry] = await tx
+      .select()
+      .from(ledgerEntries)
+      .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entryId)))
+      .limit(1);
+    if (!entry) return null;
+
+    if (isImportedSource(entry.source)) {
+      await insertTombstone(tx, userId, toDomainEntry(entry), "deleted");
+    }
+    await settleDuplicateCandidatesForRemovedEntries(tx, userId, [entryId], new Date());
+    await tx
+      .delete(ledgerEntries)
+      .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entryId)));
+    return { id: entry.id };
+  });
 }
 
 export async function updateLedgerEntriesBulk(
@@ -75,11 +224,26 @@ export async function updateLedgerEntriesBulk(
 ) {
   const uniqueIds = [...new Set(entryIds)];
   return getDb().transaction(async (tx) => {
+    const beforeRows = await tx
+      .select()
+      .from(ledgerEntries)
+      .where(and(eq(ledgerEntries.userId, userId), inArray(ledgerEntries.id, uniqueIds)));
     const updated = await tx
       .update(ledgerEntries)
-      .set({ ...toStorageEntry(patch), updatedAt: new Date() })
+      .set({
+        ...toStorageEntry(patch),
+        classificationSource: "manual",
+        classificationRuleId: null,
+        classificationConfidence: 100,
+        updatedAt: new Date(),
+      })
       .where(and(eq(ledgerEntries.userId, userId), inArray(ledgerEntries.id, uniqueIds)))
-      .returning({ id: ledgerEntries.id });
+      .returning();
+    const beforeById = new Map(beforeRows.map((entry) => [entry.id, entry]));
+    for (const entry of updated) {
+      const before = beforeById.get(entry.id);
+      if (before) await recordClassificationChange(tx, userId, before, entry, "manual");
+    }
     return updated.map((entry) => entry.id);
   });
 }
@@ -91,6 +255,7 @@ export async function saveLedgerSettings(
     budgets: Record<Category, number>;
     budgetExcludedCategories: Category[];
     classificationRules: ClassificationRule[];
+    merchantAliases: MerchantAlias[];
   },
 ) {
   await getDb().transaction(async (tx) => {
@@ -104,7 +269,7 @@ export async function saveLedgerSettings(
         });
     }
   });
-  return readLedgerState(userId);
+  return readLedgerState(userId, { includeImportReview: true });
 }
 
 export async function findExistingLedgerSourceKeys(userId: string, sourceKeys: string[]) {
@@ -126,49 +291,227 @@ export async function findExistingLedgerSourceKeys(userId: string, sourceKeys: s
   return existing;
 }
 
+export async function previewLedgerImport(
+  userId: string,
+  source: LedgerImportSource,
+  batch: LedgerImportBatch,
+) {
+  const db = getDb();
+  const [entryRows, settingRows, tombstoneRows] = await Promise.all([
+    db
+      .select({
+        id: ledgerEntries.id,
+        sourceKey: ledgerEntries.sourceKey,
+        fingerprint: ledgerEntries.fingerprint,
+        duplicateKey: ledgerEntries.duplicateKey,
+      })
+      .from(ledgerEntries)
+      .where(eq(ledgerEntries.userId, userId)),
+    db.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
+    db
+      .select({
+        source: ledgerImportTombstones.source,
+        sourceKey: ledgerImportTombstones.sourceKey,
+        fingerprint: ledgerImportTombstones.fingerprint,
+      })
+      .from(ledgerImportTombstones)
+      .where(eq(ledgerImportTombstones.userId, userId)),
+  ]);
+  const settings = Object.fromEntries(settingRows.map((row) => [row.key, row.value]));
+  const rules = normalizeClassificationRules(settings.classificationRules);
+  const aliases = normalizeMerchantAliases(settings.merchantAliases);
+  const sourceKeys = new Set(entryRows.flatMap((entry) => entry.sourceKey ? [entry.sourceKey] : []));
+  const fingerprints = new Set(entryRows.flatMap((entry) => entry.fingerprint ? [entry.fingerprint] : []));
+  const duplicateKeys = new Set(entryRows.flatMap((entry) => entry.duplicateKey ? [entry.duplicateKey] : []));
+  const tombstoneSourceKeys = new Set(
+    [
+      ...tombstoneRows.flatMap((item) => item.source === source && item.sourceKey ? [item.sourceKey] : []),
+      ...batch.reconciliations.map((item) => item.sourceKey),
+    ],
+  );
+  const tombstoneFingerprints = new Set(
+    [
+      ...tombstoneRows.flatMap((item) => item.source === source && item.fingerprint ? [item.fingerprint] : []),
+      ...batch.reconciliations.map((item) => item.fingerprint),
+    ],
+  );
+
+  return batch.entries.map((entry) => {
+    const classified = prepareImportedEntry(entry, source, batch.fileName, null, rules, aliases);
+    const sourceKey = classified.sourceKey ?? classified.id;
+    const fingerprint = classified.fingerprint ?? "";
+    const duplicateKey = classified.duplicateKey ?? "";
+    const ignored = tombstoneSourceKeys.has(sourceKey) || Boolean(fingerprint && tombstoneFingerprints.has(fingerprint));
+    const duplicate = sourceKeys.has(sourceKey) || Boolean(fingerprint && fingerprints.has(fingerprint));
+    const suspectedDuplicate = !ignored && !duplicate && Boolean(duplicateKey && duplicateKeys.has(duplicateKey));
+
+    sourceKeys.add(sourceKey);
+    if (fingerprint) fingerprints.add(fingerprint);
+    if (duplicateKey) duplicateKeys.add(duplicateKey);
+    return { ...classified, duplicate, suspectedDuplicate, ignored };
+  });
+}
+
 export async function commitLedgerImport(
   userId: string,
   source: Exclude<EntrySource, "manual">,
-  input: {
-    fileName: string;
-    statementName: string;
-    latestApprovedDate?: string;
-    entries: LedgerEntry[];
-  },
+  input: LedgerImportBatch,
 ) {
   return getDb().transaction(async (tx) => {
-    const [settingsRow] = await tx
-      .select({ value: ledgerSettings.value })
-      .from(ledgerSettings)
-      .where(
-        and(
-          eq(ledgerSettings.userId, userId),
-          eq(ledgerSettings.key, "classificationRules"),
-        ),
-      );
-    const rules = normalizeClassificationRules(settingsRow?.value);
+    const [settingRows, tombstoneRows] = await Promise.all([
+      tx.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
+      tx.select().from(ledgerImportTombstones).where(eq(ledgerImportTombstones.userId, userId)),
+    ]);
+    const settings = Object.fromEntries(settingRows.map((row) => [row.key, row.value]));
+    const rules = normalizeClassificationRules(settings.classificationRules);
+    const aliases = normalizeMerchantAliases(settings.merchantAliases);
     const syncedAt = new Date();
     let importedCount = 0;
     let skippedCount = 0;
+    let suspectedDuplicateCount = 0;
+    let reconciledCount = 0;
+    let ignoredCount = 0;
+    const reconciledSourceKeys = new Set<string>();
+    const reconciledFingerprints = new Set<string>();
+
+    for (const reconciliation of input.reconciliations) {
+      reconciledSourceKeys.add(reconciliation.sourceKey);
+      reconciledFingerprints.add(reconciliation.fingerprint);
+      const matches = await tx
+        .select()
+        .from(ledgerEntries)
+        .where(
+          and(
+            eq(ledgerEntries.userId, userId),
+            or(
+              eq(ledgerEntries.sourceKey, reconciliation.sourceKey),
+              eq(ledgerEntries.fingerprint, reconciliation.fingerprint),
+            ),
+          ),
+        );
+      await insertTombstone(tx, userId, {
+        id: matches[0]?.id ?? reconciliation.sourceKey,
+        title: reconciliation.title,
+        amount: reconciliation.amount,
+        kind: "expense",
+        cadence: "variable",
+        category: "기타",
+        date: reconciliation.date,
+        repeat: "none",
+        account: source,
+        settled: true,
+        source,
+        sourceKey: reconciliation.sourceKey,
+        fingerprint: reconciliation.fingerprint,
+      }, reconciliation.reason);
+      reconciledCount += 1;
+      if (matches.length > 0) {
+        const ids = matches.map((entry) => entry.id);
+        await settleDuplicateCandidatesForRemovedEntries(tx, userId, ids, syncedAt);
+        await tx
+          .delete(ledgerEntries)
+          .where(and(eq(ledgerEntries.userId, userId), inArray(ledgerEntries.id, ids)));
+      }
+    }
+
+    const currentRows = await tx
+      .select({
+        id: ledgerEntries.id,
+        sourceKey: ledgerEntries.sourceKey,
+        fingerprint: ledgerEntries.fingerprint,
+        duplicateKey: ledgerEntries.duplicateKey,
+      })
+      .from(ledgerEntries)
+      .where(eq(ledgerEntries.userId, userId));
+    const sourceKeys = new Set(currentRows.flatMap((entry) => entry.sourceKey ? [entry.sourceKey] : []));
+    const fingerprints = new Set(currentRows.flatMap((entry) => entry.fingerprint ? [entry.fingerprint] : []));
+    const duplicateEntries = new Map<string, string>();
+    for (const row of currentRows) {
+      if (row.duplicateKey && !duplicateEntries.has(row.duplicateKey)) {
+        duplicateEntries.set(row.duplicateKey, row.id);
+      }
+    }
+    const tombstoneSourceKeys = new Set(
+      [
+        ...tombstoneRows.flatMap((item) => item.source === source && item.sourceKey ? [item.sourceKey] : []),
+        ...reconciledSourceKeys,
+      ],
+    );
+    const tombstoneFingerprints = new Set(
+      [
+        ...tombstoneRows.flatMap((item) => item.source === source && item.fingerprint ? [item.fingerprint] : []),
+        ...reconciledFingerprints,
+      ],
+    );
 
     for (const entry of input.entries) {
-      const classified = applyClassificationRulesToEntry(
-        {
-          ...entry,
-          source,
-          sourceFileName: input.fileName,
-          syncedAt,
-        },
-        rules,
-      );
+      const classified = prepareImportedEntry(entry, source, input.fileName, syncedAt, rules, aliases);
+      const sourceKey = classified.sourceKey ?? classified.id;
+      const fingerprint = classified.fingerprint ?? "";
+      const duplicateKey = classified.duplicateKey ?? "";
+      if (
+        tombstoneSourceKeys.has(sourceKey) ||
+        Boolean(fingerprint && tombstoneFingerprints.has(fingerprint))
+      ) {
+        ignoredCount += 1;
+        continue;
+      }
+      if (sourceKeys.has(sourceKey) || Boolean(fingerprint && fingerprints.has(fingerprint))) {
+        skippedCount += 1;
+        continue;
+      }
+
+      const existingEntryId = duplicateKey ? duplicateEntries.get(duplicateKey) : undefined;
+      const candidateAggregationStatus = getEntryAggregationStatus(classified);
+      const pendingEntry = existingEntryId
+        ? { ...classified, aggregationStatus: "review" as const }
+        : classified;
       const [inserted] = await tx
         .insert(ledgerEntries)
-        .values(toInsertEntry(userId, classified))
+        .values(toInsertEntry(userId, pendingEntry))
         .onConflictDoNothing()
         .returning({ id: ledgerEntries.id });
+      if (!inserted) {
+        skippedCount += 1;
+        continue;
+      }
 
-      if (inserted) importedCount += 1;
-      else skippedCount += 1;
+      importedCount += 1;
+      sourceKeys.add(sourceKey);
+      if (fingerprint) fingerprints.add(fingerprint);
+      if (duplicateKey && !duplicateEntries.has(duplicateKey)) {
+        duplicateEntries.set(duplicateKey, inserted.id);
+      }
+      if (existingEntryId && duplicateKey) {
+        suspectedDuplicateCount += 1;
+        await tx
+          .insert(ledgerDuplicateCandidates)
+          .values({
+            userId,
+            existingEntryId,
+            candidateEntryId: inserted.id,
+            duplicateKey,
+            similarity: 90,
+            reason: "같은 날짜·금액·가맹점",
+            candidateAggregationStatus,
+          })
+          .onConflictDoUpdate({
+            target: [
+              ledgerDuplicateCandidates.userId,
+              ledgerDuplicateCandidates.existingEntryId,
+              ledgerDuplicateCandidates.candidateEntryId,
+            ],
+            set: {
+              duplicateKey,
+              similarity: 90,
+              reason: "같은 날짜·금액·가맹점",
+              status: "pending",
+              candidateAggregationStatus,
+              resolvedAt: null,
+              updatedAt: syncedAt,
+            },
+          });
+      }
     }
 
     const syncRecord = {
@@ -179,11 +522,243 @@ export async function commitLedgerImport(
       statementName: input.statementName,
       importedCount,
       skippedCount,
+      suspectedDuplicateCount,
+      reconciledCount,
+      ignoredCount,
       latestApprovedDate: input.latestApprovedDate,
+      fileHash: input.fileHash,
+      parserVersion: input.parserVersion ?? LEDGER_IMPORT_PARSER_VERSION,
     } satisfies CardSyncRecord;
 
     await tx.insert(cardSyncs).values({ userId, ...syncRecord });
     return syncRecord;
+  });
+}
+
+export async function scanLedgerDuplicateCandidates(userId: string) {
+  return getDb().transaction(async (tx) => {
+    const [rows, settingRows] = await Promise.all([
+      tx
+        .select()
+        .from(ledgerEntries)
+        .where(eq(ledgerEntries.userId, userId))
+        .orderBy(asc(ledgerEntries.date), asc(ledgerEntries.id)),
+      tx.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
+    ]);
+    const settings = Object.fromEntries(settingRows.map((row) => [row.key, row.value]));
+    const aliases = normalizeMerchantAliases(settings.merchantAliases);
+    const groups = new Map<string, Array<typeof rows[number]>>();
+
+    for (const row of rows) {
+      const entry = applyMerchantAliasesToEntry(toDomainEntry(row), aliases);
+      const identity = buildLedgerIdentityFromEntry(entry);
+      const duplicateKey = identity.duplicateKey;
+      if (
+        row.merchantKey !== identity.merchantKey ||
+        row.canonicalMerchant !== entry.canonicalMerchant ||
+        row.duplicateKey !== duplicateKey ||
+        (isImportedSource(row.source) && !row.fingerprint)
+      ) {
+        await tx
+          .update(ledgerEntries)
+          .set({
+            merchantKey: identity.merchantKey,
+            duplicateKey,
+            fingerprint: row.fingerprint ?? identity.fingerprint,
+            canonicalMerchant: entry.canonicalMerchant,
+          })
+          .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, row.id)));
+      }
+      if (!duplicateKey) continue;
+      const group = groups.get(duplicateKey) ?? [];
+      group.push(row);
+      groups.set(duplicateKey, group);
+    }
+
+    let createdCount = 0;
+    for (const [duplicateKey, group] of groups) {
+      if (group.length < 2) continue;
+      const [existing, ...candidates] = group;
+      for (const candidate of candidates) {
+        const [created] = await tx
+          .insert(ledgerDuplicateCandidates)
+          .values({
+            userId,
+            existingEntryId: existing.id,
+            candidateEntryId: candidate.id,
+            duplicateKey,
+            similarity: 90,
+            reason: "같은 날짜·금액·가맹점",
+            candidateAggregationStatus: getEntryAggregationStatus(toDomainEntry(candidate)),
+          })
+          .onConflictDoNothing()
+          .returning({ id: ledgerDuplicateCandidates.id });
+        if (created) {
+          createdCount += 1;
+          await tx
+            .update(ledgerEntries)
+            .set({ aggregationStatus: "review", updatedAt: new Date() })
+            .where(and(
+              eq(ledgerEntries.userId, userId),
+              eq(ledgerEntries.id, candidate.id),
+            ));
+        }
+      }
+    }
+    return { createdCount };
+  });
+}
+
+export async function resolveLedgerDuplicateCandidate(
+  userId: string,
+  candidateId: string,
+  action: "keep" | "ignore",
+) {
+  return getDb().transaction(async (tx) => {
+    const [candidate] = await tx
+      .select()
+      .from(ledgerDuplicateCandidates)
+      .where(
+        and(
+          eq(ledgerDuplicateCandidates.userId, userId),
+          eq(ledgerDuplicateCandidates.id, candidateId),
+          eq(ledgerDuplicateCandidates.status, "pending"),
+        ),
+      )
+      .limit(1);
+    if (!candidate) return null;
+    const [entry] = await tx
+      .select()
+      .from(ledgerEntries)
+      .where(
+        and(
+          eq(ledgerEntries.userId, userId),
+          eq(ledgerEntries.id, candidate.candidateEntryId),
+        ),
+      )
+      .limit(1);
+    const now = new Date();
+
+    if (action === "keep") {
+      if (entry?.aggregationStatus === "review") {
+        await tx
+          .update(ledgerEntries)
+          .set({
+            aggregationStatus: candidate.candidateAggregationStatus,
+            updatedAt: now,
+          })
+          .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entry.id)));
+      }
+    } else if (entry) {
+      if (isImportedSource(entry.source)) {
+        await insertTombstone(tx, userId, toDomainEntry(entry), "ignored");
+      }
+      await tx
+        .delete(ledgerEntries)
+        .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entry.id)));
+    }
+
+    const [resolved] = await tx
+      .update(ledgerDuplicateCandidates)
+      .set({ status: action === "keep" ? "kept" : "ignored", resolvedAt: now, updatedAt: now })
+      .where(eq(ledgerDuplicateCandidates.id, candidate.id))
+      .returning();
+    return resolved;
+  });
+}
+
+export async function restoreLedgerImportTombstone(userId: string, tombstoneId: string) {
+  const [restored] = await getDb()
+    .delete(ledgerImportTombstones)
+    .where(
+      and(
+        eq(ledgerImportTombstones.userId, userId),
+        eq(ledgerImportTombstones.id, tombstoneId),
+      ),
+    )
+    .returning({ id: ledgerImportTombstones.id });
+  return restored ?? null;
+}
+
+export async function previewLedgerClassificationRules(
+  userId: string,
+  includeProtected = false,
+) {
+  const state = await readLedgerState(userId);
+  return state.entries.flatMap((entry) => {
+    if (!includeProtected && isProtectedClassification(entry.classificationSource)) return [];
+    const classified = prepareEntryForClassificationRules(
+      entry,
+      state.classificationRules,
+      state.merchantAliases,
+    );
+    if (classified.classificationSource !== "rule" || !classificationChanged(entry, classified)) {
+      return [];
+    }
+    return [{
+      id: entry.id,
+      title: entry.title,
+      date: entry.date,
+      protected: isProtectedClassification(entry.classificationSource),
+      before: classificationSnapshot(entry),
+      after: classificationSnapshot(classified),
+      ruleId: classified.classificationRuleId,
+    }];
+  });
+}
+
+export async function applyLedgerClassificationRules(
+  userId: string,
+  entryIds: string[],
+  includeProtected = false,
+) {
+  const uniqueIds = [...new Set(entryIds)];
+  return getDb().transaction(async (tx) => {
+    const [rows, settingRows] = await Promise.all([
+      tx
+        .select()
+        .from(ledgerEntries)
+        .where(and(eq(ledgerEntries.userId, userId), inArray(ledgerEntries.id, uniqueIds))),
+      tx.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
+    ]);
+    const settings = Object.fromEntries(settingRows.map((row) => [row.key, row.value]));
+    const rules = normalizeClassificationRules(settings.classificationRules);
+    const aliases = normalizeMerchantAliases(settings.merchantAliases);
+    const updatedIds: string[] = [];
+
+    for (const row of rows) {
+      const before = toDomainEntry(row);
+      if (!includeProtected && isProtectedClassification(before.classificationSource)) continue;
+      const after = prepareEntryForClassificationRules(before, rules, aliases);
+      if (after.classificationSource !== "rule" || !classificationChanged(before, after)) continue;
+      const [updated] = await tx
+        .update(ledgerEntries)
+        .set({
+          category: after.category,
+          aggregationStatus: after.aggregationStatus,
+          paymentMethod: after.paymentMethod,
+          merchantKey: after.merchantKey,
+          canonicalMerchant: after.canonicalMerchant,
+          duplicateKey: after.duplicateKey,
+          classificationSource: "rule",
+          classificationRuleId: after.classificationRuleId,
+          classificationConfidence: 100,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, row.id)))
+        .returning();
+      if (!updated) continue;
+      await recordClassificationChange(
+        tx,
+        userId,
+        row,
+        updated,
+        "rule_reapply",
+        after.classificationRuleId ?? undefined,
+      );
+      updatedIds.push(row.id);
+    }
+    return updatedIds;
   });
 }
 
@@ -223,6 +798,44 @@ export async function replaceAvailableItems(
   return readAvailableItems(userId);
 }
 
+function prepareImportedEntry(
+  entry: LedgerEntry,
+  source: Exclude<EntrySource, "manual">,
+  fileName: string,
+  syncedAt: Date | null,
+  rules: readonly ClassificationRule[],
+  aliases: readonly MerchantAlias[],
+) {
+  const aliased = applyMerchantAliasesToEntry({
+    ...entry,
+    source,
+    sourceFileName: fileName,
+    ...(syncedAt ? { syncedAt } : {}),
+  }, aliases);
+  const aliasIdentity = buildLedgerIdentityFromEntry(aliased);
+  return applyClassificationRulesToEntry(
+    {
+      ...aliased,
+      merchantKey: aliasIdentity.merchantKey,
+      duplicateKey: aliasIdentity.duplicateKey,
+    },
+    rules,
+  );
+}
+
+function prepareEntryForClassificationRules(
+  entry: LedgerEntry,
+  rules: readonly ClassificationRule[],
+  aliases: readonly MerchantAlias[],
+) {
+  const aliased = applyMerchantAliasesToEntry(entry, aliases);
+  const identity = buildLedgerIdentityFromEntry(aliased);
+  return applyClassificationRulesToEntry(
+    { ...aliased, duplicateKey: identity.duplicateKey },
+    rules,
+  );
+}
+
 function toDomainEntry(row: typeof ledgerEntries.$inferSelect): LedgerEntry {
   return {
     ...row,
@@ -233,8 +846,35 @@ function toDomainEntry(row: typeof ledgerEntries.$inferSelect): LedgerEntry {
     paymentMethod: row.paymentMethod as EntryPaymentMethod | null,
     aggregationStatus: row.aggregationStatus as EntryAggregationStatus | null,
     source: row.source as EntrySource | null,
+    classificationSource: row.classificationSource as EntryClassificationSource,
     installment: row.installment as LedgerEntry["installment"],
     loan: row.loan as LedgerEntry["loan"],
+  };
+}
+
+function toDomainDuplicateCandidate(
+  row: typeof ledgerDuplicateCandidates.$inferSelect,
+  entriesById: Map<string, LedgerEntry>,
+): LedgerDuplicateCandidate {
+  const existing = entriesById.get(row.existingEntryId);
+  const candidate = entriesById.get(row.candidateEntryId);
+  return {
+    ...row,
+    status: row.status as LedgerDuplicateCandidate["status"],
+    candidateAggregationStatus:
+      row.candidateAggregationStatus as EntryAggregationStatus,
+    existingEntry: existing ? duplicateEntrySummary(existing) : undefined,
+    candidateEntry: candidate ? duplicateEntrySummary(candidate) : undefined,
+  };
+}
+
+function duplicateEntrySummary(entry: LedgerEntry) {
+  return {
+    id: entry.id,
+    title: entry.title,
+    amount: entry.amount,
+    date: entry.date,
+    source: entry.source,
   };
 }
 
@@ -257,6 +897,15 @@ function toStorageEntry(input: Partial<LedgerEntry>) {
     ...(input.aggregationStatus !== undefined ? { aggregationStatus: input.aggregationStatus } : {}),
     ...(input.source !== undefined ? { source: input.source } : {}),
     ...(input.sourceKey !== undefined ? { sourceKey: input.sourceKey } : {}),
+    ...(input.fingerprint !== undefined ? { fingerprint: input.fingerprint } : {}),
+    ...(input.duplicateKey !== undefined ? { duplicateKey: input.duplicateKey } : {}),
+    ...(input.merchantKey !== undefined ? { merchantKey: input.merchantKey } : {}),
+    ...(input.canonicalMerchant !== undefined ? { canonicalMerchant: input.canonicalMerchant } : {}),
+    ...(input.classificationSource !== undefined && input.classificationSource !== null
+      ? { classificationSource: input.classificationSource }
+      : {}),
+    ...(input.classificationRuleId !== undefined ? { classificationRuleId: input.classificationRuleId } : {}),
+    ...(input.classificationConfidence !== undefined ? { classificationConfidence: input.classificationConfidence } : {}),
     ...(input.sourceFileName !== undefined ? { sourceFileName: input.sourceFileName } : {}),
     ...(input.syncedAt !== undefined ? { syncedAt: input.syncedAt } : {}),
     ...(input.installment !== undefined ? { installment: input.installment } : {}),
@@ -284,6 +933,13 @@ function toInsertEntry(userId: string, input: LedgerEntry) {
     aggregationStatus: input.aggregationStatus,
     source: input.source,
     sourceKey: input.sourceKey,
+    fingerprint: input.fingerprint,
+    duplicateKey: input.duplicateKey,
+    merchantKey: input.merchantKey,
+    canonicalMerchant: input.canonicalMerchant,
+    classificationSource: input.classificationSource ?? "legacy",
+    classificationRuleId: input.classificationRuleId,
+    classificationConfidence: input.classificationConfidence,
     sourceFileName: input.sourceFileName,
     syncedAt: input.syncedAt instanceof Date
       ? input.syncedAt
@@ -299,4 +955,152 @@ function objectValue(value: unknown) {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+function hasClassificationPatch(input: Partial<LedgerEntry>) {
+  return input.category !== undefined ||
+    input.aggregationStatus !== undefined ||
+    input.paymentMethod !== undefined;
+}
+
+function isImportedSource(source: string | null | undefined): source is LedgerImportSource {
+  return source === "hyundai-card" || source === "kb-bank";
+}
+
+function isProtectedClassification(source: EntryClassificationSource | null | undefined) {
+  return source === "manual" || source === "legacy";
+}
+
+function toClassificationHistorySamples(
+  rows: Array<typeof ledgerClassificationHistory.$inferSelect>,
+  entries: readonly LedgerEntry[],
+) {
+  const merchantNames = new Map(
+    entries.flatMap((entry) => {
+      const key = entry.merchantKey || normalizeMerchantKey(entry.canonicalMerchant || entry.title);
+      return key ? [[key, entry.canonicalMerchant || entry.title] as const] : [];
+    }),
+  );
+  return rows.flatMap((row): ClassificationHistorySample[] => {
+    const after = objectValue(row.afterValue);
+    const category = CATEGORIES.includes(after.category as Category)
+      ? after.category as Category
+      : null;
+    const aggregationStatus = normalizeAggregationStatus(after.aggregationStatus);
+    const paymentMethod = normalizePaymentMethod(after.paymentMethod);
+    const merchantKey = row.merchantKey ?? "";
+    const merchantName = typeof after.merchantName === "string" && after.merchantName.trim()
+      ? after.merchantName.trim()
+      : merchantNames.get(merchantKey);
+    if (!category || !aggregationStatus || !paymentMethod || !merchantKey || !merchantName) return [];
+    return [{ merchantKey, merchantName, category, aggregationStatus, paymentMethod }];
+  });
+}
+
+function classificationSnapshot(entry: LedgerEntry) {
+  return {
+    category: entry.category,
+    aggregationStatus: getEntryAggregationStatus(entry as LedgerEntry),
+    paymentMethod: getEntryPaymentMethod(entry),
+    classificationSource: entry.classificationSource ?? null,
+    classificationRuleId: entry.classificationRuleId ?? null,
+    merchantName: entry.canonicalMerchant ?? entry.title,
+  };
+}
+
+function classificationChanged(left: LedgerEntry, right: LedgerEntry) {
+  return JSON.stringify(classificationSnapshot(left)) !== JSON.stringify(classificationSnapshot(right));
+}
+
+async function recordClassificationChange(
+  tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0],
+  userId: string,
+  before: typeof ledgerEntries.$inferSelect,
+  after: typeof ledgerEntries.$inferSelect,
+  reason: string,
+  ruleId?: string,
+) {
+  const beforeEntry = toDomainEntry(before);
+  const afterEntry = toDomainEntry(after);
+  if (!classificationChanged(beforeEntry, afterEntry)) return;
+  await tx.insert(ledgerClassificationHistory).values({
+    userId,
+    entryId: after.id,
+    merchantKey: after.merchantKey,
+    beforeValue: classificationSnapshot(beforeEntry),
+    afterValue: classificationSnapshot(afterEntry),
+    reason,
+    ruleId,
+  });
+}
+
+async function settleDuplicateCandidatesForRemovedEntries(
+  tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0],
+  userId: string,
+  removedEntryIds: string[],
+  resolvedAt: Date,
+) {
+  const removedIds = new Set(removedEntryIds);
+  const candidates = await tx
+    .select()
+    .from(ledgerDuplicateCandidates)
+    .where(
+      and(
+        eq(ledgerDuplicateCandidates.userId, userId),
+        eq(ledgerDuplicateCandidates.status, "pending"),
+        or(
+          inArray(ledgerDuplicateCandidates.existingEntryId, removedEntryIds),
+          inArray(ledgerDuplicateCandidates.candidateEntryId, removedEntryIds),
+        ),
+      ),
+    );
+  for (const candidate of candidates) {
+    if (
+      removedIds.has(candidate.existingEntryId) &&
+      !removedIds.has(candidate.candidateEntryId)
+    ) {
+      await tx
+        .update(ledgerEntries)
+        .set({
+          aggregationStatus: candidate.candidateAggregationStatus,
+          updatedAt: resolvedAt,
+        })
+        .where(
+          and(
+            eq(ledgerEntries.userId, userId),
+            eq(ledgerEntries.id, candidate.candidateEntryId),
+            eq(ledgerEntries.aggregationStatus, "review"),
+          ),
+        );
+    }
+  }
+  if (candidates.length > 0) {
+    await tx
+      .update(ledgerDuplicateCandidates)
+      .set({ status: "ignored", resolvedAt, updatedAt: resolvedAt })
+      .where(inArray(ledgerDuplicateCandidates.id, candidates.map((candidate) => candidate.id)));
+  }
+}
+
+async function insertTombstone(
+  tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0],
+  userId: string,
+  entry: LedgerEntry,
+  reason: LedgerImportTombstone["reason"],
+) {
+  if (!isImportedSource(entry.source)) return;
+  await tx
+    .insert(ledgerImportTombstones)
+    .values({
+      userId,
+      source: entry.source,
+      sourceKey: entry.sourceKey,
+      fingerprint: entry.fingerprint,
+      originalEntryId: entry.id,
+      title: entry.title,
+      amount: entry.amount,
+      date: entry.date,
+      reason,
+    })
+    .onConflictDoNothing();
 }

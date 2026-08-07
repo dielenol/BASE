@@ -18,12 +18,20 @@ import type { LedgerImportSource } from "@/modules/ledger/imports";
 type Preview = {
   fileName: string;
   statementName: string;
+  latestApprovedDate?: string;
   totalCount: number;
   newCount: number;
   duplicateCount: number;
+  suspectedDuplicateCount: number;
+  ignoredCount: number;
+  reconciliationCount: number;
   reviewCount: number;
   omittedCount: number;
-  entries: Array<LedgerEntry & { duplicate: boolean }>;
+  entries: Array<LedgerEntry & {
+    duplicate: boolean;
+    suspectedDuplicate: boolean;
+    ignored: boolean;
+  }>;
 };
 
 export function LedgerImportDialog() {
@@ -69,13 +77,21 @@ export function LedgerImportDialog() {
     if (!data || !preview) return;
     startTransition(async () => {
       try {
-        const payload = await requestJson<{ sync?: { importedCount: number; skippedCount: number } }>(
+        const payload = await requestJson<{ sync?: {
+          importedCount: number;
+          skippedCount: number;
+          suspectedDuplicateCount?: number;
+          reconciledCount?: number;
+          ignoredCount?: number;
+        } }>(
           "/api/v1/ledger/imports/commit",
           { method: "POST", body: data },
           "파일 가져오기에 실패했습니다.",
         );
         if (!payload.sync) throw new Error("Missing import result");
-        toast.success(`${payload.sync.importedCount}건을 가져오고 ${payload.sync.skippedCount}건을 건너뛰었습니다.`);
+        toast.success(
+          `${payload.sync.importedCount}건 가져오기 · 중복 ${payload.sync.skippedCount}건 · 정합성 처리 ${payload.sync.reconciledCount ?? 0}건`,
+        );
         setOpen(false);
         setPreview(null);
         setFile(null);
@@ -99,14 +115,14 @@ export function LedgerImportDialog() {
           <div className="rounded-lg border border-dashed p-8 text-center"><FileSearch className="mx-auto mb-2 size-8 text-muted-foreground" /><p className="text-sm text-muted-foreground">10MB 이하 파일을 선택한 뒤 미리보기를 실행하세요.</p></div>
         ) : (
           <div className="space-y-3">
-            <div className="rounded-lg bg-muted p-3"><p className="font-medium">{preview.statementName}</p><p className="mt-1 text-xs text-muted-foreground">{preview.fileName}</p><div className="mt-3 flex flex-wrap gap-2"><Badge>신규 {preview.newCount}</Badge><Badge variant="outline">중복 {preview.duplicateCount}</Badge><Badge variant={preview.reviewCount ? "destructive" : "outline"}>검토 {preview.reviewCount}</Badge></div></div>
+            <div className="rounded-lg bg-muted p-3"><p className="font-medium">{preview.statementName}</p><p className="mt-1 text-xs text-muted-foreground">{preview.fileName}{preview.latestApprovedDate ? ` · 데이터 기준 ${preview.latestApprovedDate}` : ""}</p><div className="mt-3 flex flex-wrap gap-2"><Badge>가져오기 {preview.newCount}</Badge><Badge variant="outline">확정 중복 {preview.duplicateCount}</Badge><Badge variant={preview.suspectedDuplicateCount ? "destructive" : "outline"}>중복 의심 {preview.suspectedDuplicateCount}</Badge><Badge variant="outline">취소·환불 {preview.reconciliationCount}</Badge><Badge variant="outline">무시 목록 {preview.ignoredCount}</Badge></div></div>
             <div className="max-h-72 divide-y overflow-y-auto rounded-lg border">
-              {preview.entries.slice(0, 50).map((entry) => <div key={`${entry.id}-${entry.sourceKey}`} className="flex items-center gap-3 p-3"><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{entry.title}</p><p className="text-xs text-muted-foreground">{entry.date} · {entry.category}</p></div><div className="text-right"><p className="text-sm tabular-nums">{formatCurrency(entry.amount)}</p>{entry.duplicate && <Badge variant="outline" className="mt-1">중복</Badge>}</div></div>)}
+              {preview.entries.slice(0, 50).map((entry) => <div key={`${entry.id}-${entry.sourceKey}`} className="flex items-center gap-3 p-3"><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{entry.title}</p><p className="text-xs text-muted-foreground">{entry.date} · {entry.category}</p></div><div className="text-right"><p className="text-sm tabular-nums">{formatCurrency(entry.amount)}</p><div className="mt-1 flex justify-end gap-1">{entry.duplicate && <Badge variant="outline">중복</Badge>}{entry.suspectedDuplicate && <Badge variant="destructive">의심</Badge>}{entry.ignored && <Badge variant="outline">무시</Badge>}</div></div></div>)}
             </div>
             {(preview.entries.length > 50 || preview.omittedCount > 0) && <p className="text-xs text-muted-foreground">화면에는 일부만 표시하며 확정 시 전체 {preview.totalCount}건을 다시 검사합니다.</p>}
           </div>
         )}
-        <DialogFooter>{preview ? <><Button variant="outline" onClick={requestPreview} disabled={pending}>다시 미리보기</Button><Button onClick={commit} disabled={pending || preview.newCount === 0}>{pending && <Loader2 className="animate-spin" />}신규 {preview.newCount}건 가져오기</Button></> : <Button onClick={requestPreview} disabled={pending || !file}>{pending && <Loader2 className="animate-spin" />}미리보기</Button>}</DialogFooter>
+        <DialogFooter>{preview ? <><Button variant="outline" onClick={requestPreview} disabled={pending}>다시 미리보기</Button><Button onClick={commit} disabled={pending || (preview.newCount === 0 && preview.reconciliationCount === 0)}>{pending && <Loader2 className="animate-spin" />}{preview.newCount > 0 ? `${preview.newCount}건 가져오기` : `${preview.reconciliationCount}건 정합성 처리`}</Button></> : <Button onClick={requestPreview} disabled={pending || !file}>{pending && <Loader2 className="animate-spin" />}미리보기</Button>}</DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -413,6 +413,13 @@ export const ledgerEntries = pgTable(
     aggregationStatus: text("aggregation_status"),
     source: text("source"),
     sourceKey: text("source_key"),
+    fingerprint: text("fingerprint"),
+    duplicateKey: text("duplicate_key"),
+    merchantKey: text("merchant_key"),
+    canonicalMerchant: text("canonical_merchant"),
+    classificationSource: text("classification_source").default("legacy").notNull(),
+    classificationRuleId: text("classification_rule_id"),
+    classificationConfidence: integer("classification_confidence"),
     sourceFileName: text("source_file_name"),
     syncedAt: timestamp("synced_at", { withTimezone: true }),
     installment: jsonb("installment").$type<Record<string, unknown>>(),
@@ -425,6 +432,9 @@ export const ledgerEntries = pgTable(
       .on(table.userId, table.sourceKey)
       .where(sql`${table.sourceKey} is not null`),
     index("ledger_entries_user_date_idx").on(table.userId, table.date),
+    index("ledger_entries_user_fingerprint_idx").on(table.userId, table.fingerprint),
+    index("ledger_entries_user_duplicate_key_idx").on(table.userId, table.duplicateKey),
+    index("ledger_entries_user_merchant_key_idx").on(table.userId, table.merchantKey),
   ],
 );
 
@@ -454,10 +464,99 @@ export const cardSyncs = pgTable(
     statementName: text("statement_name").notNull(),
     importedCount: integer("imported_count").notNull(),
     skippedCount: integer("skipped_count").notNull(),
+    suspectedDuplicateCount: integer("suspected_duplicate_count").default(0).notNull(),
+    reconciledCount: integer("reconciled_count").default(0).notNull(),
+    ignoredCount: integer("ignored_count").default(0).notNull(),
     latestApprovedDate: date("latest_approved_date"),
+    fileHash: text("file_hash"),
+    parserVersion: text("parser_version"),
     ...timestamps,
   },
   (table) => [primaryKey({ columns: [table.userId, table.id] })],
+);
+
+export const ledgerImportTombstones = pgTable(
+  "ledger_import_tombstones",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    source: text("source").notNull(),
+    sourceKey: text("source_key"),
+    fingerprint: text("fingerprint"),
+    originalEntryId: text("original_entry_id"),
+    title: text("title").notNull(),
+    amount: integer("amount").notNull(),
+    date: date("date").notNull(),
+    reason: text("reason").notNull(),
+    note: text("note"),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("ledger_import_tombstones_source_key_unique")
+      .on(table.userId, table.source, table.sourceKey)
+      .where(sql`${table.sourceKey} is not null`),
+    index("ledger_import_tombstones_fingerprint_idx").on(
+      table.userId,
+      table.source,
+      table.fingerprint,
+    ),
+    index("ledger_import_tombstones_user_created_idx").on(table.userId, table.createdAt),
+  ],
+);
+
+export const ledgerDuplicateCandidates = pgTable(
+  "ledger_duplicate_candidates",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    existingEntryId: text("existing_entry_id").notNull(),
+    candidateEntryId: text("candidate_entry_id").notNull(),
+    duplicateKey: text("duplicate_key").notNull(),
+    similarity: integer("similarity").default(100).notNull(),
+    reason: text("reason").notNull(),
+    status: text("status").default("pending").notNull(),
+    candidateAggregationStatus: text("candidate_aggregation_status").notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("ledger_duplicate_candidates_pair_unique").on(
+      table.userId,
+      table.existingEntryId,
+      table.candidateEntryId,
+    ),
+    index("ledger_duplicate_candidates_user_status_idx").on(table.userId, table.status),
+    index("ledger_duplicate_candidates_user_key_idx").on(table.userId, table.duplicateKey),
+  ],
+);
+
+export const ledgerClassificationHistory = pgTable(
+  "ledger_classification_history",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    entryId: text("entry_id").notNull(),
+    merchantKey: text("merchant_key"),
+    beforeValue: jsonb("before_value").$type<Record<string, unknown>>().notNull(),
+    afterValue: jsonb("after_value").$type<Record<string, unknown>>().notNull(),
+    reason: text("reason").notNull(),
+    ruleId: text("rule_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("ledger_classification_history_user_entry_idx").on(table.userId, table.entryId),
+    index("ledger_classification_history_user_merchant_idx").on(
+      table.userId,
+      table.merchantKey,
+      table.createdAt,
+    ),
+  ],
 );
 
 export const availableItems = pgTable(

@@ -24,7 +24,7 @@ export default async function LedgerPage({ searchParams }: PageProps<"/ledger">)
     typeof params.periodEnd === "string" && /^\d{4}-\d{2}-\d{2}$/.test(params.periodEnd)
       ? params.periodEnd
       : getMonthEnd(selectedMonth);
-  const state = await readLedgerState(user.id);
+  const state = await readLedgerState(user.id, { includeImportReview: true });
 
   return (
     <>

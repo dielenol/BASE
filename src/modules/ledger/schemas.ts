@@ -16,6 +16,15 @@ export const classificationRuleSchema = z.object({
   category: z.enum(CATEGORIES),
   aggregationStatus: z.enum(["included", "excluded", "review"]),
   paymentMethod: z.enum(PAYMENT_METHODS).optional(),
+  priority: z.number().int().min(-10_000).max(10_000).optional(),
+  createdAt: z.iso.datetime(),
+});
+
+export const merchantAliasSchema = z.object({
+  id: z.string().trim().min(1).max(200),
+  alias: z.string().trim().min(1).max(200),
+  canonical: z.string().trim().min(1).max(200),
+  priority: z.number().int().min(-10_000).max(10_000),
   createdAt: z.iso.datetime(),
 });
 
@@ -62,6 +71,20 @@ export const ledgerSettingsSchema = z.object({
   budgets: z.record(z.enum(CATEGORIES), z.number().int().nonnegative()),
   budgetExcludedCategories: z.array(z.enum(CATEGORIES)),
   classificationRules: z.array(classificationRuleSchema).max(500),
+  merchantAliases: z.array(merchantAliasSchema).max(500).default([]),
+});
+
+export const ledgerClassificationPreviewSchema = z.object({
+  includeProtected: z.boolean().default(false),
+});
+
+export const ledgerClassificationApplySchema = z.object({
+  ids: z.array(z.string().trim().min(1).max(200)).min(1).max(1_000),
+  includeProtected: z.boolean().default(false),
+});
+
+export const ledgerDuplicateResolveSchema = z.object({
+  action: z.enum(["keep", "ignore"]),
 });
 
 export const ledgerBulkUpdateSchema = z.object({

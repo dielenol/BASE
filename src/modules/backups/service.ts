@@ -20,7 +20,10 @@ import {
   externalCalendars,
   externalEvents,
   games,
+  ledgerClassificationHistory,
+  ledgerDuplicateCandidates,
   ledgerEntries,
+  ledgerImportTombstones,
   ledgerSettings,
   notionImports,
   projects,
@@ -57,6 +60,9 @@ const restoreDatasetNames = [
   "ledgerEntries",
   "ledgerSettings",
   "cardSyncs",
+  "ledgerImportTombstones",
+  "ledgerDuplicateCandidates",
+  "ledgerClassificationHistory",
   "availableItems",
   "games",
   "documents",
@@ -88,6 +94,9 @@ export async function buildBackupEnvelope(userId: string) {
     ledgerEntryRows,
     ledgerSettingRows,
     cardSyncRows,
+    ledgerImportTombstoneRows,
+    ledgerDuplicateCandidateRows,
+    ledgerClassificationHistoryRows,
     availableRows,
     gameRows,
     documentRows,
@@ -114,6 +123,9 @@ export async function buildBackupEnvelope(userId: string) {
     db.select().from(ledgerEntries).where(eq(ledgerEntries.userId, userId)),
     db.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
     db.select().from(cardSyncs).where(eq(cardSyncs.userId, userId)),
+    db.select().from(ledgerImportTombstones).where(eq(ledgerImportTombstones.userId, userId)),
+    db.select().from(ledgerDuplicateCandidates).where(eq(ledgerDuplicateCandidates.userId, userId)),
+    db.select().from(ledgerClassificationHistory).where(eq(ledgerClassificationHistory.userId, userId)),
     db.select().from(availableItems).where(eq(availableItems.userId, userId)),
     db.select().from(games).where(eq(games.userId, userId)),
     db.select().from(documents).where(eq(documents.userId, userId)),
@@ -143,6 +155,9 @@ export async function buildBackupEnvelope(userId: string) {
       ledgerEntries: ledgerEntryRows,
       ledgerSettings: ledgerSettingRows,
       cardSyncs: cardSyncRows,
+      ledgerImportTombstones: ledgerImportTombstoneRows,
+      ledgerDuplicateCandidates: ledgerDuplicateCandidateRows,
+      ledgerClassificationHistory: ledgerClassificationHistoryRows,
       availableItems: availableRows,
       games: gameRows,
       documents: documentRows,
@@ -270,6 +285,9 @@ export async function restoreEncryptedBackup(
     await tx.delete(games).where(eq(games.userId, userId));
     await tx.delete(customEmojis).where(eq(customEmojis.userId, userId));
     await tx.delete(blobAssets).where(eq(blobAssets.userId, userId));
+    await tx.delete(ledgerDuplicateCandidates).where(eq(ledgerDuplicateCandidates.userId, userId));
+    await tx.delete(ledgerClassificationHistory).where(eq(ledgerClassificationHistory.userId, userId));
+    await tx.delete(ledgerImportTombstones).where(eq(ledgerImportTombstones.userId, userId));
     await tx.delete(ledgerEntries).where(eq(ledgerEntries.userId, userId));
     await tx.delete(ledgerSettings).where(eq(ledgerSettings.userId, userId));
     await tx.delete(cardSyncs).where(eq(cardSyncs.userId, userId));
@@ -293,6 +311,9 @@ export async function restoreEncryptedBackup(
     const ledgerEntryRows = restoreRows<typeof ledgerEntries.$inferInsert>(envelope, "ledgerEntries");
     const ledgerSettingRows = restoreRows<typeof ledgerSettings.$inferInsert>(envelope, "ledgerSettings");
     const cardSyncRows = restoreRows<typeof cardSyncs.$inferInsert>(envelope, "cardSyncs");
+    const ledgerImportTombstoneRows = restoreRows<typeof ledgerImportTombstones.$inferInsert>(envelope, "ledgerImportTombstones");
+    const ledgerDuplicateCandidateRows = restoreRows<typeof ledgerDuplicateCandidates.$inferInsert>(envelope, "ledgerDuplicateCandidates");
+    const ledgerClassificationHistoryRows = restoreRows<typeof ledgerClassificationHistory.$inferInsert>(envelope, "ledgerClassificationHistory");
     const availableRows = restoreRows<typeof availableItems.$inferInsert>(envelope, "availableItems");
     const gameRows = restoreRows<typeof games.$inferInsert>(envelope, "games");
     const documentRows = restoreRows<typeof documents.$inferInsert>(envelope, "documents");
@@ -315,6 +336,9 @@ export async function restoreEncryptedBackup(
     if (ledgerEntryRows.length) await tx.insert(ledgerEntries).values(ledgerEntryRows);
     if (ledgerSettingRows.length) await tx.insert(ledgerSettings).values(ledgerSettingRows);
     if (cardSyncRows.length) await tx.insert(cardSyncs).values(cardSyncRows);
+    if (ledgerImportTombstoneRows.length) await tx.insert(ledgerImportTombstones).values(ledgerImportTombstoneRows);
+    if (ledgerDuplicateCandidateRows.length) await tx.insert(ledgerDuplicateCandidates).values(ledgerDuplicateCandidateRows);
+    if (ledgerClassificationHistoryRows.length) await tx.insert(ledgerClassificationHistory).values(ledgerClassificationHistoryRows);
     if (availableRows.length) await tx.insert(availableItems).values(availableRows);
     if (gameRows.length) await tx.insert(games).values(gameRows);
     if (documentRows.length) await tx.insert(documents).values(documentRows);

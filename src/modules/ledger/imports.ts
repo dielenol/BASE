@@ -2,6 +2,10 @@ import "server-only";
 
 import { PublicHttpError } from "@/lib/errors";
 import type { LedgerEntry } from "@/modules/ledger/domain";
+import {
+  hashLedgerImportFile,
+  LEDGER_IMPORT_PARSER_VERSION,
+} from "@/modules/ledger/import-identity";
 
 export type LedgerImportSource = "hyundai-card" | "kb-bank";
 
@@ -10,6 +14,18 @@ export type LedgerImportBatch = {
   statementName: string;
   latestApprovedDate?: string;
   entries: LedgerEntry[];
+  reconciliations: LedgerImportReconciliation[];
+  fileHash?: string;
+  parserVersion?: string;
+};
+
+export type LedgerImportReconciliation = {
+  sourceKey: string;
+  fingerprint: string;
+  title: string;
+  amount: number;
+  date: string;
+  reason: "cancelled" | "refunded";
 };
 
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
@@ -39,8 +55,13 @@ export async function readLedgerImportForm(request: Request) {
   assertAllowedExtension(source, file.name);
 
   const buffer = Buffer.from(await file.arrayBuffer());
-  const batch = await parseLedgerImport(source, buffer, file.name);
-  if (batch.entries.length > MAX_IMPORT_ENTRIES) {
+  const parsed = await parseLedgerImport(source, buffer, file.name);
+  const batch = {
+    ...parsed,
+    fileHash: hashLedgerImportFile(buffer),
+    parserVersion: LEDGER_IMPORT_PARSER_VERSION,
+  };
+  if (batch.entries.length + batch.reconciliations.length > MAX_IMPORT_ENTRIES) {
     throw new PublicHttpError(
       400,
       "TOO_MANY_LEDGER_ENTRIES",

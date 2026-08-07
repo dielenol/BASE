@@ -13,6 +13,7 @@ import {
   type LedgerEntry,
 } from "@/modules/ledger/domain";
 import type { LedgerImportBatch } from "@/modules/ledger/imports";
+import { buildLedgerImportIdentity } from "@/modules/ledger/import-identity";
 
 const HEADER_LABELS = {
   transactionDateTime: "거래일시",
@@ -69,6 +70,17 @@ export function parseKbBankStatement(buffer: Buffer, fileName: string): LedgerIm
       deposit,
       balance,
     ].join(":");
+    const identity = buildLedgerImportIdentity({
+      source: "kb-bank",
+      account: accountNumber,
+      date,
+      transactionTime: transactionDateTime,
+      title,
+      amount,
+      kind,
+      summary,
+      memo,
+    });
 
     latestApprovedDate =
       !latestApprovedDate || date > latestApprovedDate ? date : latestApprovedDate;
@@ -88,6 +100,15 @@ export function parseKbBankStatement(buffer: Buffer, fileName: string): LedgerIm
       aggregationStatus: classification.aggregationStatus,
       source: "kb-bank",
       sourceKey,
+      ...identity,
+      canonicalMerchant: title,
+      classificationSource: "parser",
+      classificationConfidence:
+        classification.aggregationStatus === "review"
+          ? 30
+          : classification.category === "기타"
+            ? 50
+            : 80,
       sourceFileName: fileName,
     });
   }
@@ -98,6 +119,7 @@ export function parseKbBankStatement(buffer: Buffer, fileName: string): LedgerIm
     statementName: `KB국민은행 거래내역 / ${accountNumber}`,
     latestApprovedDate,
     entries,
+    reconciliations: [],
   };
 }
 

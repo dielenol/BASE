@@ -23,8 +23,11 @@ export type EntryRepeat = "none" | "monthly" | "daily";
 export type EntrySource = "manual" | "hyundai-card" | "kb-bank";
 export type EntryPaymentMethod = "cash" | "bank-account" | "credit-card";
 export type EntryAggregationStatus = "included" | "excluded" | "review";
-export type ClassificationRuleTarget = "all" | "title" | "account" | "memo";
+export type EntryClassificationSource = "parser" | "rule" | "manual" | "legacy";
+export type ClassificationRuleTarget = "all" | "merchant" | "title" | "account" | "memo";
 export type ClassificationRuleKind = "all" | EntryKind;
+export type ImportTombstoneReason = "deleted" | "ignored" | "cancelled" | "refunded";
+export type DuplicateCandidateStatus = "pending" | "kept" | "ignored";
 export type LoanKind = "amortized" | "credit-line";
 
 export const PAYMENT_METHODS = ["cash", "bank-account", "credit-card"] as const;
@@ -38,9 +41,10 @@ export const AGGREGATION_STATUS_LABELS: Record<EntryAggregationStatus, string> =
   excluded: "집계제외",
   review: "검토필요",
 };
-export const CLASSIFICATION_RULE_TARGETS = ["all", "title", "account", "memo"] as const;
+export const CLASSIFICATION_RULE_TARGETS = ["all", "merchant", "title", "account", "memo"] as const;
 export const CLASSIFICATION_RULE_TARGET_LABELS: Record<ClassificationRuleTarget, string> = {
   all: "전체",
+  merchant: "가맹점 별칭",
   title: "항목명",
   account: "계좌/수단",
   memo: "메모",
@@ -76,6 +80,15 @@ export type ClassificationRule = {
   category: Category;
   aggregationStatus: EntryAggregationStatus;
   paymentMethod?: EntryPaymentMethod;
+  priority?: number;
+  createdAt: string;
+};
+
+export type MerchantAlias = {
+  id: string;
+  alias: string;
+  canonical: string;
+  priority: number;
   createdAt: string;
 };
 
@@ -97,6 +110,13 @@ export type LedgerEntry = {
   aggregationStatus?: EntryAggregationStatus | null;
   source?: EntrySource | null;
   sourceKey?: string | null;
+  fingerprint?: string | null;
+  duplicateKey?: string | null;
+  merchantKey?: string | null;
+  canonicalMerchant?: string | null;
+  classificationSource?: EntryClassificationSource | null;
+  classificationRuleId?: string | null;
+  classificationConfidence?: number | null;
   sourceFileName?: string | null;
   syncedAt?: Date | null;
   installment?: CardInstallment | null;
@@ -111,7 +131,59 @@ export type CardSyncRecord = {
   statementName: string;
   importedCount: number;
   skippedCount: number;
+  suspectedDuplicateCount?: number;
+  reconciledCount?: number;
+  ignoredCount?: number;
   latestApprovedDate?: string | null;
+  fileHash?: string | null;
+  parserVersion?: string | null;
+};
+
+export type LedgerImportTombstone = {
+  id: string;
+  source: Exclude<EntrySource, "manual">;
+  sourceKey?: string | null;
+  fingerprint?: string | null;
+  originalEntryId?: string | null;
+  title: string;
+  amount: number;
+  date: string;
+  reason: ImportTombstoneReason;
+  note?: string | null;
+  createdAt: Date | string;
+};
+
+export type LedgerDuplicateCandidate = {
+  id: string;
+  existingEntryId: string;
+  candidateEntryId: string;
+  duplicateKey: string;
+  similarity: number;
+  reason: string;
+  status: DuplicateCandidateStatus;
+  candidateAggregationStatus: EntryAggregationStatus;
+  existingEntry?: Pick<LedgerEntry, "id" | "title" | "amount" | "date" | "source">;
+  candidateEntry?: Pick<LedgerEntry, "id" | "title" | "amount" | "date" | "source">;
+  createdAt: Date | string;
+};
+
+export type ClassificationSuggestion = {
+  merchantKey: string;
+  merchantName: string;
+  category: Category;
+  aggregationStatus: EntryAggregationStatus;
+  paymentMethod: EntryPaymentMethod;
+  sampleCount: number;
+};
+
+export type ClassificationHistorySample = Omit<ClassificationSuggestion, "sampleCount">;
+
+export type LedgerSourceFreshness = {
+  source: Exclude<EntrySource, "manual">;
+  lastImportedAt?: Date | string | null;
+  latestApprovedDate?: string | null;
+  elapsedDays: number | null;
+  status: "never" | "fresh" | "stale";
 };
 
 export type LedgerOccurrence = LedgerEntry & {
@@ -127,6 +199,10 @@ export type LedgerState = {
   cashReserve: number;
   cardSyncs: CardSyncRecord[];
   classificationRules: ClassificationRule[];
+  merchantAliases: MerchantAlias[];
+  duplicateCandidates: LedgerDuplicateCandidate[];
+  importTombstones: LedgerImportTombstone[];
+  classificationSuggestions: ClassificationSuggestion[];
 };
 
 export type CategorySummary = {
@@ -200,6 +276,10 @@ export const EMPTY_LEDGER_STATE: LedgerState = {
   cashReserve: 0,
   cardSyncs: [],
   classificationRules: [],
+  merchantAliases: [],
+  duplicateCandidates: [],
+  importTombstones: [],
+  classificationSuggestions: [],
 };
 
 export function formatCurrency(amount: number) {
@@ -295,6 +375,10 @@ export function createClassificationRuleId() {
   return `rule-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export function createMerchantAliasId() {
+  return `alias-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export function applyClassificationRulesToEntries(
   entries: LedgerEntry[],
   rules: readonly ClassificationRule[],
@@ -308,7 +392,7 @@ export function applyClassificationRulesToEntry(
   entry: LedgerEntry,
   rules: readonly ClassificationRule[],
 ): LedgerEntry {
-  const matchingRule = rules.find((rule) => entryMatchesClassificationRule(entry, rule));
+  const matchingRule = getMatchingClassificationRule(entry, rules);
   if (!matchingRule) return entry;
 
   return {
@@ -316,7 +400,19 @@ export function applyClassificationRulesToEntry(
     category: matchingRule.category,
     aggregationStatus: matchingRule.aggregationStatus,
     ...(matchingRule.paymentMethod ? { paymentMethod: matchingRule.paymentMethod } : {}),
+    classificationSource: "rule",
+    classificationRuleId: matchingRule.id,
+    classificationConfidence: 100,
   };
+}
+
+export function getMatchingClassificationRule(
+  entry: LedgerEntry,
+  rules: readonly ClassificationRule[],
+) {
+  return [...rules]
+    .sort((left, right) => (right.priority ?? 0) - (left.priority ?? 0) || left.createdAt.localeCompare(right.createdAt))
+    .find((rule) => entryMatchesClassificationRule(entry, rule));
 }
 
 export function entryMatchesClassificationRule(
@@ -330,9 +426,123 @@ export function entryMatchesClassificationRule(
 
 export function normalizeClassificationRules(value: unknown): ClassificationRule[] {
   if (!Array.isArray(value)) return [];
-  return value.flatMap((rule) => {
-    const normalized = normalizeClassificationRule(rule);
+  return value.flatMap((rule, index) => {
+    const normalized = normalizeClassificationRule(rule, (value.length - index) * 10);
     return normalized ? [normalized] : [];
+  }).sort((left, right) => (right.priority ?? 0) - (left.priority ?? 0) || left.createdAt.localeCompare(right.createdAt));
+}
+
+export function normalizeMerchantAliases(value: unknown): MerchantAlias[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item, index) => {
+    if (!item || typeof item !== "object") return [];
+    const alias = item as Partial<MerchantAlias>;
+    const aliasText = typeof alias.alias === "string" ? alias.alias.trim() : "";
+    const canonical = typeof alias.canonical === "string" ? alias.canonical.trim() : "";
+    if (!aliasText || !canonical) return [];
+    return [{
+      id: typeof alias.id === "string" && alias.id.trim() ? alias.id : createMerchantAliasId(),
+      alias: aliasText,
+      canonical,
+      priority: normalizePriority(alias.priority, (value.length - index) * 10),
+      createdAt: typeof alias.createdAt === "string" && alias.createdAt.trim()
+        ? alias.createdAt
+        : new Date().toISOString(),
+    }];
+  }).sort((left, right) => right.priority - left.priority || left.createdAt.localeCompare(right.createdAt));
+}
+
+export function applyMerchantAliasesToEntry(
+  entry: LedgerEntry,
+  aliases: readonly MerchantAlias[],
+): LedgerEntry {
+  const normalizedTitle = normalizeMerchantKey(entry.title);
+  const match = [...aliases]
+    .sort((left, right) => right.priority - left.priority || left.createdAt.localeCompare(right.createdAt))
+    .find((alias) => normalizedTitle.includes(normalizeMerchantKey(alias.alias)));
+  const canonicalMerchant = match?.canonical ?? entry.canonicalMerchant ?? entry.title;
+  return {
+    ...entry,
+    canonicalMerchant,
+    merchantKey: normalizeMerchantKey(canonicalMerchant),
+  };
+}
+
+export function normalizeMerchantKey(value: string) {
+  return value
+    .normalize("NFKC")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s\p{P}\p{S}]+/gu, "");
+}
+
+export function buildClassificationSuggestions(
+  entries: readonly LedgerEntry[],
+  historySamples: readonly ClassificationHistorySample[] = [],
+): ClassificationSuggestion[] {
+  const groups = new Map<string, { merchantName: string; category: Category; aggregationStatus: EntryAggregationStatus; paymentMethod: EntryPaymentMethod; count: number }>();
+  const samples: ClassificationHistorySample[] = historySamples.length > 0
+    ? [...historySamples]
+    : entries.flatMap((entry) => {
+        if (entry.category === "기타" || entry.classificationSource === "parser") return [];
+        return [{
+          merchantKey: entry.merchantKey || normalizeMerchantKey(entry.canonicalMerchant || entry.title),
+          merchantName: entry.canonicalMerchant || entry.title,
+          category: entry.category,
+          aggregationStatus: getEntryAggregationStatus(entry),
+          paymentMethod: getEntryPaymentMethod(entry),
+        }];
+      });
+  for (const sample of samples) {
+    if (sample.category === "기타") continue;
+    const merchantKey = sample.merchantKey;
+    if (!merchantKey) continue;
+    const key = [merchantKey, sample.category, sample.aggregationStatus, sample.paymentMethod].join(":");
+    const current = groups.get(key);
+    groups.set(key, {
+      merchantName: sample.merchantName,
+      category: sample.category,
+      aggregationStatus: sample.aggregationStatus,
+      paymentMethod: sample.paymentMethod,
+      count: (current?.count ?? 0) + 1,
+    });
+  }
+  return [...groups.entries()]
+    .filter(([, value]) => value.count >= 2)
+    .map(([key, value]) => ({
+      merchantKey: key.split(":", 1)[0],
+      merchantName: value.merchantName,
+      category: value.category,
+      aggregationStatus: value.aggregationStatus,
+      paymentMethod: value.paymentMethod,
+      sampleCount: value.count,
+    }))
+    .sort((left, right) => right.sampleCount - left.sampleCount || left.merchantName.localeCompare(right.merchantName, "ko-KR"))
+    .slice(0, 20);
+}
+
+export function buildLedgerSourceFreshness(
+  syncs: readonly CardSyncRecord[],
+  today: string,
+  staleAfterDays = 7,
+): LedgerSourceFreshness[] {
+  return (["hyundai-card", "kb-bank"] as const).map((source) => {
+    const sourceSyncs = syncs.filter((sync) => sync.source === source);
+    const latestImport = [...sourceSyncs]
+      .sort((left, right) => new Date(right.syncedAt).getTime() - new Date(left.syncedAt).getTime())[0];
+    const latestApprovedDate = sourceSyncs
+      .flatMap((sync) => sync.latestApprovedDate ? [sync.latestApprovedDate] : [])
+      .sort((left, right) => right.localeCompare(left))[0] ?? null;
+    const elapsedDays = latestApprovedDate
+      ? getDateDistance(latestApprovedDate, today)
+      : null;
+    return {
+      source,
+      lastImportedAt: latestImport?.syncedAt ?? null,
+      latestApprovedDate,
+      elapsedDays,
+      status: !latestImport ? "never" : elapsedDays !== null && elapsedDays > staleAfterDays ? "stale" : "fresh",
+    };
   });
 }
 
@@ -717,7 +927,8 @@ function getClassificationTargetText(
 ) {
   return normalizeClassificationText(
     {
-      all: `${entry.title} ${entry.account} ${entry.memo ?? ""}`,
+      all: `${entry.canonicalMerchant ?? ""} ${entry.title} ${entry.account} ${entry.memo ?? ""}`,
+      merchant: entry.canonicalMerchant ?? entry.title,
       title: entry.title,
       account: entry.account,
       memo: entry.memo ?? "",
@@ -726,10 +937,13 @@ function getClassificationTargetText(
 }
 
 function normalizeClassificationText(value: string) {
-  return value.trim().toLowerCase().replace(/\s+/g, "");
+  return value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, "");
 }
 
-function normalizeClassificationRule(value: unknown): ClassificationRule | null {
+function normalizeClassificationRule(
+  value: unknown,
+  fallbackPriority: number,
+): ClassificationRule | null {
   if (!value || typeof value !== "object") return null;
   const rule = value as Partial<ClassificationRule>;
   const keyword = typeof rule.keyword === "string" ? rule.keyword.trim() : "";
@@ -764,6 +978,27 @@ function normalizeClassificationRule(value: unknown): ClassificationRule | null 
     category,
     aggregationStatus,
     ...(paymentMethod ? { paymentMethod } : {}),
+    priority: normalizePriority(rule.priority, fallbackPriority),
     createdAt,
   };
+}
+
+function normalizePriority(value: unknown, fallback: number) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(-10_000, Math.min(10_000, Math.round(value)))
+    : fallback;
+}
+
+function getDateDistance(startDate: string, endDate: string) {
+  const start = Date.UTC(
+    Number(startDate.slice(0, 4)),
+    Number(startDate.slice(5, 7)) - 1,
+    Number(startDate.slice(8, 10)),
+  );
+  const end = Date.UTC(
+    Number(endDate.slice(0, 4)),
+    Number(endDate.slice(5, 7)) - 1,
+    Number(endDate.slice(8, 10)),
+  );
+  return Math.max(0, Math.floor((end - start) / (24 * 60 * 60 * 1000)));
 }

@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import * as cheerio from "cheerio";
 
 import { CATEGORIES, type Category, type LedgerEntry } from "@/modules/ledger/domain";
+import { buildLedgerImportIdentity } from "@/modules/ledger/import-identity";
 import type { LedgerImportBatch } from "@/modules/ledger/imports";
 
 const HEADER_LABELS = {
@@ -35,17 +36,15 @@ export function parseHyundaiCardStatement(
 
   const columns = getColumnMap(rows[headerIndex].map(normalizeCell));
   const entries: LedgerEntry[] = [];
+  const reconciliations: LedgerImportBatch["reconciliations"] = [];
   let latestApprovedDate: string | undefined;
 
   for (const row of rows.slice(headerIndex + 1)) {
     const approvedDate = parseKoreanDate(row[columns.approvedDate]);
     const merchantName = normalizeCell(row[columns.merchantName]);
-    const amount = parseAmount(row[columns.amount]);
-    if (!approvedDate || !merchantName || !amount) continue;
-
-    const canceledDate = normalizeCell(row[columns.canceledDate]);
-    const approvalStatus = normalizeCell(row[columns.approvalStatus]);
-    if ((canceledDate && canceledDate !== "-") || approvalStatus.includes("취소")) continue;
+    const signedAmount = parseAmount(row[columns.amount]);
+    if (!approvedDate || !merchantName || signedAmount === null || signedAmount === 0) continue;
+    const amount = Math.abs(signedAmount);
 
     const approvedTime = normalizeCell(row[columns.approvedTime]);
     const cardType = normalizeCell(row[columns.cardType]);
@@ -62,18 +61,49 @@ export function parseHyundaiCardStatement(
       amount,
       approvalNumber,
     ].join(":");
+    const identity = buildLedgerImportIdentity({
+      source: "hyundai-card",
+      account: cardType,
+      date: approvedDate,
+      transactionTime: approvedTime,
+      title: merchantName,
+      amount,
+      kind: "expense",
+      nativeId: approvalNumber,
+      summary: usageType,
+    });
 
     latestApprovedDate =
       !latestApprovedDate || approvedDate > latestApprovedDate
         ? approvedDate
         : latestApprovedDate;
+    const canceledDate = normalizeCell(row[columns.canceledDate]);
+    const approvalStatus = normalizeCell(row[columns.approvalStatus]);
+    const reconciliationReason =
+      signedAmount < 0 || approvalStatus.includes("환불")
+        ? "refunded"
+        : (canceledDate && canceledDate !== "-") || approvalStatus.includes("취소")
+          ? "cancelled"
+          : null;
+    if (reconciliationReason) {
+      reconciliations.push({
+        sourceKey,
+        fingerprint: identity.fingerprint,
+        title: merchantName,
+        amount,
+        date: approvedDate,
+        reason: reconciliationReason,
+      });
+      continue;
+    }
+    const category = inferHyundaiCardCategory(merchantName);
     entries.push({
       id: createStableEntryId(sourceKey),
       title: merchantName,
       amount,
       kind: "expense",
       cadence: "variable",
-      category: inferHyundaiCardCategory(merchantName),
+      category,
       date: approvedDate,
       repeat: "none",
       account: cardType ? `현대카드 ${cardType}` : "현대카드",
@@ -83,6 +113,10 @@ export function parseHyundaiCardStatement(
       aggregationStatus: "included",
       source: "hyundai-card",
       sourceKey,
+      ...identity,
+      canonicalMerchant: merchantName,
+      classificationSource: "parser",
+      classificationConfidence: category === "기타" ? 30 : 80,
       sourceFileName: fileName,
       installment:
         totalInstallmentMonths > 1
@@ -91,12 +125,15 @@ export function parseHyundaiCardStatement(
     });
   }
 
-  if (entries.length === 0) throw new Error("동기화할 현대카드 이용내역이 없습니다.");
+  if (entries.length === 0 && reconciliations.length === 0) {
+    throw new Error("동기화할 현대카드 이용내역이 없습니다.");
+  }
   return {
     fileName,
     statementName: buildStatementName(rows.slice(0, headerIndex)),
     latestApprovedDate,
     entries,
+    reconciliations,
   };
 }
 
@@ -190,7 +227,7 @@ function parseKoreanDate(value: CellValue) {
 
 function parseAmount(value: CellValue) {
   const amount = Number(normalizeCell(value).replace(/[^\d-]/g, ""));
-  return Number.isFinite(amount) && amount > 0 ? amount : null;
+  return Number.isFinite(amount) ? amount : null;
 }
 
 function parseInstallmentMonths(value: CellValue) {

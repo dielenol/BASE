@@ -6,7 +6,6 @@ import {
   ChevronRight,
   CircleDollarSign,
   ClipboardCopy,
-  CreditCard,
   Landmark,
   Loader2,
   ReceiptText,
@@ -21,6 +20,7 @@ import { LedgerEntryDialog } from "@/components/ledger-entry-dialog";
 import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { LedgerImportDialog } from "@/components/ledger-import-dialog";
+import { LedgerImportReviewCard } from "@/components/ledger-import-review-card";
 import { LedgerSettingsDialog } from "@/components/ledger-settings-dialog";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -242,7 +242,7 @@ export function LedgerDashboard({
             </CardContent>
           </Card>
           {(installments.length > 0 || loans.length > 0) && <Card><CardHeader><CardTitle>할부·대출 진행</CardTitle></CardHeader><CardContent className="space-y-4">{installments.slice(0, 4).map(({ entry, progress }) => <div key={`${entry.sourceId}-${entry.occurrenceDate}`}><div className="flex justify-between text-xs"><span className="truncate">{entry.title}</span><span>{progress.paidMonths}/{progress.totalMonths}개월</span></div><Progress className="mt-1.5" value={(progress.paidMonths / progress.totalMonths) * 100} /><p className="mt-1 text-[11px] text-muted-foreground">잔여 {formatCurrency(progress.remainingAmount)}</p></div>)}{loans.slice(0, 4).map(({ entry, summary }) => <div key={entry.id}><div className="flex justify-between text-xs"><span className="truncate">{entry.title}</span><span>{formatCurrency(summary.remainingPrincipal)}</span></div><Progress className="mt-1.5" value={(summary.repaymentRate ?? 0) * 100} /></div>)}</CardContent></Card>}
-          {state.cardSyncs.length > 0 && <Card><CardHeader><CardTitle>최근 가져오기</CardTitle></CardHeader><CardContent className="space-y-3">{state.cardSyncs.slice(0, 5).map((sync) => <div key={sync.id} className="flex gap-2 text-xs"><CreditCard className="mt-0.5 size-3.5" /><div className="min-w-0"><p className="truncate font-medium">{sync.statementName}</p><p className="text-muted-foreground">신규 {sync.importedCount} · 중복 {sync.skippedCount}</p></div></div>)}</CardContent></Card>}
+          <LedgerImportReviewCard state={state} today={today} />
         </div>
       </div>
     </>

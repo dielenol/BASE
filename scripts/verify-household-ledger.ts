@@ -104,6 +104,10 @@ function toState(entries: LedgerEntry[], settings: Record<string, unknown>): Led
     budgetExcludedCategories: (settings.budgetExcludedCategories ?? []) as LedgerState["budgetExcludedCategories"],
     classificationRules: (settings.classificationRules ?? []) as LedgerState["classificationRules"],
     cardSyncs: [],
+    merchantAliases: [],
+    duplicateCandidates: [],
+    importTombstones: [],
+    classificationSuggestions: [],
   };
 }
 
