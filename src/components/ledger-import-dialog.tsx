@@ -17,6 +17,7 @@ import type { LedgerImportSource } from "@/modules/ledger/imports";
 
 type Preview = {
   fileName: string;
+  previewFileHash: string;
   statementName: string;
   latestApprovedDate?: string;
   totalCount: number;
@@ -48,7 +49,10 @@ export function LedgerImportDialog() {
     const data = new FormData();
     data.set("source", source);
     data.set("file", file);
-    if (confirmed) data.set("confirmed", "true");
+    if (confirmed) {
+      data.set("confirmed", "true");
+      if (preview?.previewFileHash) data.set("previewFileHash", preview.previewFileHash);
+    }
     return data;
   }
 

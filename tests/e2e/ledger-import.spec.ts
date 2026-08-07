@@ -40,6 +40,7 @@ test("previews and commits the anonymized ledger fixture through the API", async
         ignoredCount: number;
         reconciliationCount: number;
         pendingReconciliationCount: number;
+        previewFileHash: string;
         latestApprovedDate: string;
       };
     };
@@ -50,12 +51,25 @@ test("previews and commits the anonymized ledger fixture through the API", async
       pendingReconciliationCount: 1,
       latestApprovedDate: "2026-08-06",
     });
+    expect(preview.previewFileHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(await fixtureEntryCount(client, userId!)).toBe(beforeCount);
+
+    const mismatchedCommit = await request.post("/api/v1/ledger/imports/commit", {
+      multipart: {
+        source: "hyundai-card",
+        confirmed: "true",
+        previewFileHash: "0".repeat(64),
+        file: { name: uploadName, mimeType: "text/html", buffer: fixture },
+      },
+    });
+    expect(mismatchedCommit.status()).toBe(409);
     expect(await fixtureEntryCount(client, userId!)).toBe(beforeCount);
 
     const commitResponse = await request.post("/api/v1/ledger/imports/commit", {
       multipart: {
         source: "hyundai-card",
         confirmed: "true",
+        previewFileHash: preview.previewFileHash,
         file: { name: uploadName, mimeType: "text/html", buffer: fixture },
       },
     });
@@ -84,6 +98,7 @@ test("previews and commits the anonymized ledger fixture through the API", async
       multipart: {
         source: "hyundai-card",
         confirmed: "true",
+        previewFileHash: preview.previewFileHash,
         file: { name: uploadName, mimeType: "text/html", buffer: fixture },
       },
     });

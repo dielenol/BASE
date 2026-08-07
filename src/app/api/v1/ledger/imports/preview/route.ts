@@ -29,6 +29,7 @@ export async function POST(request: Request) {
       preview: {
         source,
         fileName: batch.fileName,
+        previewFileHash: batch.fileHash,
         statementName: batch.statementName,
         latestApprovedDate: batch.latestApprovedDate,
         totalCount: previewEntries.length,

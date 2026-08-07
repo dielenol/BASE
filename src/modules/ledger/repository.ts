@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 
-import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import {
@@ -426,6 +426,9 @@ export async function commitLedgerImport(
   input: LedgerImportBatch,
 ) {
   return getDb().transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`ledger-import:${userId}:${source}`}, 0))`,
+    );
     const [settingRows, tombstoneRows] = await Promise.all([
       tx.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
       tx.select().from(ledgerImportTombstones).where(eq(ledgerImportTombstones.userId, userId)),
