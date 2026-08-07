@@ -160,10 +160,11 @@ export async function updateLedgerEntry(
       .limit(1);
     if (!before) return null;
 
-    const classificationEdited = hasClassificationPatch(input);
     const beforeEntry = toDomainEntry(before);
+    const classificationEdited = hasClassificationChange(beforeEntry, input);
     const identityChanged = input.title !== undefined || input.date !== undefined ||
       input.amount !== undefined || input.kind !== undefined;
+    const updatedAt = new Date();
     const identity = identityChanged
       ? buildLedgerIdentityFromEntry({
           ...beforeEntry,
@@ -189,7 +190,7 @@ export async function updateLedgerEntry(
             classificationConfidence: 100,
           }
         : {}),
-      updatedAt: new Date(),
+      updatedAt,
     };
     const [entry] = await tx
       .update(ledgerEntries)
@@ -198,6 +199,15 @@ export async function updateLedgerEntry(
       .returning();
     if (entry && classificationEdited) {
       await recordClassificationChange(tx, userId, before, entry, "manual");
+    }
+    if (entry && identityChanged) {
+      await settleStaleDuplicateCandidates(tx, userId, [entry.id], updatedAt);
+      const [current] = await tx
+        .select()
+        .from(ledgerEntries)
+        .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entry.id)))
+        .limit(1);
+      return current ? toDomainEntry(current) : null;
     }
     return entry ? toDomainEntry(entry) : null;
   });
@@ -643,7 +653,7 @@ export async function scanLedgerDuplicateCandidates(userId: string) {
     ]);
     const settings = Object.fromEntries(settingRows.map((row) => [row.key, row.value]));
     const aliases = normalizeMerchantAliases(settings.merchantAliases);
-    const groups = new Map<string, Array<typeof rows[number]>>();
+    const now = new Date();
 
     for (const row of rows) {
       const entry = applyMerchantAliasesToEntry(toDomainEntry(row), aliases);
@@ -665,17 +675,44 @@ export async function scanLedgerDuplicateCandidates(userId: string) {
           })
           .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, row.id)));
       }
-      if (!duplicateKey) continue;
-      const group = groups.get(duplicateKey) ?? [];
-      group.push(row);
-      groups.set(duplicateKey, group);
     }
+
+    await settleStaleDuplicateCandidates(tx, userId, undefined, now);
+    const currentRows = await tx
+      .select()
+      .from(ledgerEntries)
+      .where(eq(ledgerEntries.userId, userId))
+      .orderBy(asc(ledgerEntries.date), asc(ledgerEntries.id));
+    const groups = new Map<string, Array<typeof currentRows[number]>>();
+    for (const row of currentRows) {
+      if (!row.duplicateKey) continue;
+      const group = groups.get(row.duplicateKey) ?? [];
+      group.push(row);
+      groups.set(row.duplicateKey, group);
+    }
+    const pendingPairs = new Set(
+      (await tx
+        .select({
+          existingEntryId: ledgerDuplicateCandidates.existingEntryId,
+          candidateEntryId: ledgerDuplicateCandidates.candidateEntryId,
+        })
+        .from(ledgerDuplicateCandidates)
+        .where(
+          and(
+            eq(ledgerDuplicateCandidates.userId, userId),
+            eq(ledgerDuplicateCandidates.status, "pending"),
+          ),
+        ))
+        .map((candidate) => `${candidate.existingEntryId}|${candidate.candidateEntryId}`),
+    );
 
     let createdCount = 0;
     for (const [duplicateKey, group] of groups) {
       if (group.length < 2) continue;
       const [existing, ...candidates] = group;
       for (const candidate of candidates) {
+        const pairKey = `${existing.id}|${candidate.id}`;
+        if (pendingPairs.has(pairKey)) continue;
         const [created] = await tx
           .insert(ledgerDuplicateCandidates)
           .values({
@@ -687,13 +724,28 @@ export async function scanLedgerDuplicateCandidates(userId: string) {
             reason: "같은 날짜·금액·가맹점",
             candidateAggregationStatus: getEntryAggregationStatus(toDomainEntry(candidate)),
           })
-          .onConflictDoNothing()
+          .onConflictDoUpdate({
+            target: [
+              ledgerDuplicateCandidates.userId,
+              ledgerDuplicateCandidates.existingEntryId,
+              ledgerDuplicateCandidates.candidateEntryId,
+            ],
+            set: {
+              duplicateKey,
+              similarity: 90,
+              reason: "같은 날짜·금액·가맹점",
+              status: "pending",
+              candidateAggregationStatus: getEntryAggregationStatus(toDomainEntry(candidate)),
+              resolvedAt: null,
+              updatedAt: now,
+            },
+          })
           .returning({ id: ledgerDuplicateCandidates.id });
         if (created) {
           createdCount += 1;
           await tx
             .update(ledgerEntries)
-            .set({ aggregationStatus: "review", updatedAt: new Date() })
+            .set({ aggregationStatus: "review", updatedAt: now })
             .where(and(
               eq(ledgerEntries.userId, userId),
               eq(ledgerEntries.id, candidate.id),
@@ -723,17 +775,29 @@ export async function resolveLedgerDuplicateCandidate(
       )
       .limit(1);
     if (!candidate) return null;
-    const [entry] = await tx
+    const entries = await tx
       .select()
       .from(ledgerEntries)
       .where(
         and(
           eq(ledgerEntries.userId, userId),
-          eq(ledgerEntries.id, candidate.candidateEntryId),
+          inArray(ledgerEntries.id, [candidate.existingEntryId, candidate.candidateEntryId]),
         ),
-      )
-      .limit(1);
+      );
+    const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+    const existingEntry = entriesById.get(candidate.existingEntryId);
+    const entry = entriesById.get(candidate.candidateEntryId);
     const now = new Date();
+
+    if (!duplicateCandidateIsCurrent(candidate, existingEntry, entry)) {
+      await settleStaleDuplicateCandidates(
+        tx,
+        userId,
+        [candidate.existingEntryId, candidate.candidateEntryId],
+        now,
+      );
+      return { ...candidate, status: "stale" as const, resolvedAt: now, updatedAt: now };
+    }
 
     if (action === "keep") {
       if (entry?.aggregationStatus === "review") {
@@ -1070,10 +1134,12 @@ function objectValue(value: unknown) {
     : {};
 }
 
-function hasClassificationPatch(input: Partial<LedgerEntry>) {
-  return input.category !== undefined ||
-    input.aggregationStatus !== undefined ||
-    input.paymentMethod !== undefined;
+function hasClassificationChange(before: LedgerEntry, input: Partial<LedgerEntry>) {
+  return (input.category !== undefined && input.category !== before.category) ||
+    (input.aggregationStatus !== undefined &&
+      input.aggregationStatus !== getEntryAggregationStatus(before)) ||
+    (input.paymentMethod !== undefined &&
+      input.paymentMethod !== getEntryPaymentMethod(before));
 }
 
 function isImportedSource(source: string | null | undefined): source is LedgerImportSource {
@@ -1145,6 +1211,105 @@ async function recordClassificationChange(
     reason,
     ruleId,
   });
+}
+
+function duplicateCandidateIsCurrent(
+  candidate: typeof ledgerDuplicateCandidates.$inferSelect,
+  existingEntry: typeof ledgerEntries.$inferSelect | undefined,
+  candidateEntry: typeof ledgerEntries.$inferSelect | undefined,
+) {
+  return Boolean(
+    existingEntry?.duplicateKey &&
+    candidateEntry?.duplicateKey &&
+    candidate.duplicateKey === existingEntry.duplicateKey &&
+    candidate.duplicateKey === candidateEntry.duplicateKey,
+  );
+}
+
+async function settleStaleDuplicateCandidates(
+  tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0],
+  userId: string,
+  relatedEntryIds: string[] | undefined,
+  resolvedAt: Date,
+) {
+  const pendingCondition = relatedEntryIds && relatedEntryIds.length > 0
+    ? and(
+        eq(ledgerDuplicateCandidates.userId, userId),
+        eq(ledgerDuplicateCandidates.status, "pending"),
+        or(
+          inArray(ledgerDuplicateCandidates.existingEntryId, relatedEntryIds),
+          inArray(ledgerDuplicateCandidates.candidateEntryId, relatedEntryIds),
+        ),
+      )
+    : and(
+        eq(ledgerDuplicateCandidates.userId, userId),
+        eq(ledgerDuplicateCandidates.status, "pending"),
+      );
+  const candidates = await tx
+    .select()
+    .from(ledgerDuplicateCandidates)
+    .where(pendingCondition);
+  if (candidates.length === 0) return 0;
+
+  const entryIds = [...new Set(candidates.flatMap((candidate) => [
+    candidate.existingEntryId,
+    candidate.candidateEntryId,
+  ]))];
+  const entries = await tx
+    .select()
+    .from(ledgerEntries)
+    .where(and(eq(ledgerEntries.userId, userId), inArray(ledgerEntries.id, entryIds)));
+  const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+  const staleCandidates = candidates.filter((candidate) =>
+    !duplicateCandidateIsCurrent(
+      candidate,
+      entriesById.get(candidate.existingEntryId),
+      entriesById.get(candidate.candidateEntryId),
+    ));
+  if (staleCandidates.length === 0) return 0;
+
+  await tx
+    .update(ledgerDuplicateCandidates)
+    .set({ status: "stale", resolvedAt, updatedAt: resolvedAt })
+    .where(inArray(ledgerDuplicateCandidates.id, staleCandidates.map((candidate) => candidate.id)));
+
+  const restorationByEntryId = new Map<string, EntryAggregationStatus>();
+  for (const candidate of staleCandidates) {
+    if (!restorationByEntryId.has(candidate.candidateEntryId)) {
+      restorationByEntryId.set(
+        candidate.candidateEntryId,
+        candidate.candidateAggregationStatus as EntryAggregationStatus,
+      );
+    }
+  }
+  const candidateEntryIds = [...restorationByEntryId.keys()];
+  const remainingPending = new Set(
+    (await tx
+      .select({ candidateEntryId: ledgerDuplicateCandidates.candidateEntryId })
+      .from(ledgerDuplicateCandidates)
+      .where(
+        and(
+          eq(ledgerDuplicateCandidates.userId, userId),
+          eq(ledgerDuplicateCandidates.status, "pending"),
+          inArray(ledgerDuplicateCandidates.candidateEntryId, candidateEntryIds),
+        ),
+      ))
+      .map((candidate) => candidate.candidateEntryId),
+  );
+  for (const [entryId, aggregationStatus] of restorationByEntryId) {
+    if (remainingPending.has(entryId)) continue;
+    await tx
+      .update(ledgerEntries)
+      .set({ aggregationStatus, updatedAt: resolvedAt })
+      .where(
+        and(
+          eq(ledgerEntries.userId, userId),
+          eq(ledgerEntries.id, entryId),
+          eq(ledgerEntries.aggregationStatus, "review"),
+        ),
+      );
+  }
+  return staleCandidates.length;
 }
 
 async function settleDuplicateCandidatesForRemovedEntries(

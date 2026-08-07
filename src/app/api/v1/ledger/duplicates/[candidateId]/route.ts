@@ -20,6 +20,13 @@ export async function PATCH(
         "검토할 중복 후보를 찾을 수 없습니다.",
       );
     }
+    if (candidate.status === "stale") {
+      throw new PublicHttpError(
+        409,
+        "LEDGER_DUPLICATE_CANDIDATE_STALE",
+        "거래 내용이 변경되어 중복 후보를 자동으로 닫았습니다. 다시 검사해주세요.",
+      );
+    }
     return Response.json({ candidate });
   } catch (error) {
     return jsonError(error);

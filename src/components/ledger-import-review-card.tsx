@@ -42,6 +42,7 @@ export function LedgerImportReviewCard({ state, today }: { state: LedgerState; t
         router.refresh();
       } catch (error) {
         toast.error(getClientRequestMessage(error, "가져오기 검토 작업을 처리하지 못했습니다."));
+        router.refresh();
       } finally {
         setPendingAction(null);
       }

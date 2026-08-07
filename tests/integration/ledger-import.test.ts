@@ -259,6 +259,70 @@ describe("ledger import transaction", () => {
       .not.toBe(duplicateKeyBeforeTitleEdit);
   });
 
+  it("closes a duplicate candidate when an identity field changes", async () => {
+    const first = importedEntry({
+      title: "수정 전 중복 상점",
+      date: "2026-07-28",
+      amount: 19_000,
+      nativeId: `stale-first-${randomUUID()}`,
+    });
+    const second = importedEntry({
+      title: "수정 전 중복 상점",
+      date: "2026-07-28",
+      amount: 19_000,
+      nativeId: `stale-second-${randomUUID()}`,
+    });
+    await commitLedgerImport(userId, "hyundai-card", batch([first, second]));
+    const before = await readLedgerState(userId, { includeImportReview: true });
+    const candidate = before.duplicateCandidates.find(
+      (item) => item.candidateEntryId === second.id,
+    );
+    expect(candidate).toBeTruthy();
+
+    await updateLedgerEntry(userId, second.id, { title: "수정 후 별도 상점" });
+
+    const after = await readLedgerState(userId, { includeImportReview: true });
+    expect(after.duplicateCandidates.some((item) => item.id === candidate!.id)).toBe(false);
+    expect(after.entries.find((item) => item.id === second.id)).toMatchObject({
+      title: "수정 후 별도 상점",
+      aggregationStatus: "included",
+    });
+    const [staleCandidate] = await getDb()
+      .select()
+      .from(ledgerDuplicateCandidates)
+      .where(eq(ledgerDuplicateCandidates.id, candidate!.id));
+    expect(staleCandidate.status).toBe("stale");
+    expect(await resolveLedgerDuplicateCandidate(userId, candidate!.id, "ignore")).toBeNull();
+    expect((await entriesForUser()).some((item) => item.id === second.id)).toBe(true);
+  });
+
+  it("does not mark an entry as manually classified when classification values are unchanged", async () => {
+    const entry = importedEntry({ title: "메모 전용 수정 상점", date: "2026-07-29", amount: 13_000 });
+    await commitLedgerImport(userId, "hyundai-card", batch([entry]));
+    const before = (await entriesForUser()).find((item) => item.id === entry.id)!;
+
+    await updateLedgerEntry(userId, entry.id, {
+      memo: "사용자 메모만 변경",
+      category: before.category as LedgerEntry["category"],
+      aggregationStatus: before.aggregationStatus as LedgerEntry["aggregationStatus"],
+      paymentMethod: before.paymentMethod as LedgerEntry["paymentMethod"],
+    });
+
+    const after = (await entriesForUser()).find((item) => item.id === entry.id)!;
+    expect(after).toMatchObject({
+      memo: "사용자 메모만 변경",
+      classificationSource: before.classificationSource,
+    });
+    const history = await getDb()
+      .select()
+      .from(ledgerClassificationHistory)
+      .where(and(
+        eq(ledgerClassificationHistory.userId, userId),
+        eq(ledgerClassificationHistory.entryId, entry.id),
+      ));
+    expect(history).toHaveLength(0);
+  });
+
   it("previews retroactive rules while preserving manual classifications", async () => {
     const manual = importedEntry({ title: "보존 분류 상점", date: "2026-07-23", amount: 10_000 });
     const retroactive = importedEntry({ title: "소급 분류 상점", date: "2026-07-24", amount: 20_000 });

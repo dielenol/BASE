@@ -37,6 +37,8 @@ import {
   AGGREGATION_STATUS_LABELS,
   CATEGORIES,
   PAYMENT_METHOD_LABELS,
+  getEntryAggregationStatus,
+  getEntryPaymentMethod,
   type LedgerEntry,
 } from "@/modules/ledger/domain";
 
@@ -200,7 +202,7 @@ export function LedgerEntryDialog({
               </Select>
             </Field>
             <Field label="집계" id="entry-aggregation">
-              <Select name="aggregationStatus" defaultValue={entry?.aggregationStatus ?? "included"}>
+              <Select name="aggregationStatus" defaultValue={entry ? getEntryAggregationStatus(entry) : "included"}>
                 <SelectTrigger id="entry-aggregation" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>{Object.entries(AGGREGATION_STATUS_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
               </Select>
@@ -225,7 +227,7 @@ export function LedgerEntryDialog({
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="결제수단" id="entry-payment">
-              <Select name="paymentMethod" defaultValue={entry?.paymentMethod ?? "credit-card"}>
+              <Select name="paymentMethod" defaultValue={entry ? getEntryPaymentMethod(entry) : "credit-card"}>
                 <SelectTrigger id="entry-payment" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>{Object.entries(PAYMENT_METHOD_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
               </Select>

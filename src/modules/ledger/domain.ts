@@ -27,7 +27,7 @@ export type EntryClassificationSource = "parser" | "rule" | "manual" | "legacy";
 export type ClassificationRuleTarget = "all" | "merchant" | "title" | "account" | "memo";
 export type ClassificationRuleKind = "all" | EntryKind;
 export type ImportTombstoneReason = "deleted" | "ignored" | "cancelled" | "refunded";
-export type DuplicateCandidateStatus = "pending" | "kept" | "ignored";
+export type DuplicateCandidateStatus = "pending" | "kept" | "ignored" | "stale";
 export type ReconciliationStatus = "matched" | "pending";
 export type LoanKind = "amortized" | "credit-line";
 
