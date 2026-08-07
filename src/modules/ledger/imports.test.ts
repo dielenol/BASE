@@ -94,6 +94,24 @@ describe("ledger statement parsers", () => {
     });
     expect(parsed.statementName).toContain("123-456");
   });
+
+  it("keeps same-second KB transactions distinct when their balances differ", () => {
+    const rows = [
+      ["계좌번호", "123-456"],
+      [],
+      ["거래일시", "적요", "보낸분/받는분", "송금메모", "출금액", "입금액", "잔액", "거래점"],
+      ["2026.07.14 08:00:00", "체크카드", "동일 상점", "", "10,000", "", "990,000", "모바일"],
+      ["2026.07.14 08:00:00", "체크카드", "동일 상점", "", "10,000", "", "980,000", "모바일"],
+    ];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "거래내역");
+    const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
+
+    const parsed = parseKbBankStatement(buffer, "kb-same-second.xlsx");
+    expect(parsed.entries).toHaveLength(2);
+    expect(parsed.entries[0].sourceKey).not.toBe(parsed.entries[1].sourceKey);
+    expect(parsed.entries[0].fingerprint).not.toBe(parsed.entries[1].fingerprint);
+  });
 });
 
 describe("ledger import upload validation", () => {
@@ -143,6 +161,6 @@ describe("ledger import upload validation", () => {
       source: "hyundai-card",
     });
     expect(result.batch.fileHash).toMatch(/^[a-f0-9]{64}$/);
-    expect(result.batch.parserVersion).toBe("2026-08-v2");
+    expect(result.batch.parserVersion).toBe("2026-08-v3");
   });
 });

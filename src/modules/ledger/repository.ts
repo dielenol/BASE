@@ -45,7 +45,11 @@ import {
   buildLedgerIdentityFromEntry,
   LEDGER_IMPORT_PARSER_VERSION,
 } from "@/modules/ledger/import-identity";
-import type { LedgerImportBatch, LedgerImportSource } from "@/modules/ledger/imports";
+import type {
+  LedgerImportBatch,
+  LedgerImportReconciliation,
+  LedgerImportSource,
+} from "@/modules/ledger/imports";
 
 type ReadLedgerStateOptions = {
   includeImportReview?: boolean;
@@ -117,6 +121,8 @@ export async function readLedgerState(
       ...row,
       source: row.source as LedgerImportTombstone["source"],
       reason: row.reason as LedgerImportTombstone["reason"],
+      reconciliationStatus:
+        row.reconciliationStatus as LedgerImportTombstone["reconciliationStatus"],
     })),
     classificationSuggestions: buildClassificationSuggestions(
       entries,
@@ -313,6 +319,8 @@ export async function previewLedgerImport(
         source: ledgerImportTombstones.source,
         sourceKey: ledgerImportTombstones.sourceKey,
         fingerprint: ledgerImportTombstones.fingerprint,
+        reason: ledgerImportTombstones.reason,
+        reconciliationStatus: ledgerImportTombstones.reconciliationStatus,
       })
       .from(ledgerImportTombstones)
       .where(eq(ledgerImportTombstones.userId, userId)),
@@ -335,8 +343,30 @@ export async function previewLedgerImport(
       ...batch.reconciliations.map((item) => item.fingerprint),
     ],
   );
+  const batchSourceKeys = new Set(
+    batch.entries.flatMap((entry) => entry.sourceKey ? [entry.sourceKey] : []),
+  );
+  const batchFingerprints = new Set(
+    batch.entries.flatMap((entry) => entry.fingerprint ? [entry.fingerprint] : []),
+  );
+  const matchedTombstoneSourceKeys = new Set(
+    tombstoneRows.flatMap((item) =>
+      item.source === source &&
+      item.reconciliationStatus === "matched" &&
+      item.sourceKey
+        ? [item.sourceKey]
+        : []),
+  );
+  const matchedTombstoneFingerprints = new Set(
+    tombstoneRows.flatMap((item) =>
+      item.source === source &&
+      item.reconciliationStatus === "matched" &&
+      item.fingerprint
+        ? [item.fingerprint]
+        : []),
+  );
 
-  return batch.entries.map((entry) => {
+  const entries = batch.entries.map((entry) => {
     const classified = prepareImportedEntry(entry, source, batch.fileName, null, rules, aliases);
     const sourceKey = classified.sourceKey ?? classified.id;
     const fingerprint = classified.fingerprint ?? "";
@@ -350,6 +380,25 @@ export async function previewLedgerImport(
     if (duplicateKey) duplicateKeys.add(duplicateKey);
     return { ...classified, duplicate, suspectedDuplicate, ignored };
   });
+  let reconciledCount = 0;
+  let pendingReconciliationCount = 0;
+  const seenReconciliations = new Set<string>();
+  for (const reconciliation of batch.reconciliations) {
+    const key = `${reconciliation.sourceKey}|${reconciliation.fingerprint}`;
+    if (seenReconciliations.has(key)) continue;
+    seenReconciliations.add(key);
+    const matched =
+      sourceKeys.has(reconciliation.sourceKey) ||
+      fingerprints.has(reconciliation.fingerprint) ||
+      batchSourceKeys.has(reconciliation.sourceKey) ||
+      batchFingerprints.has(reconciliation.fingerprint) ||
+      matchedTombstoneSourceKeys.has(reconciliation.sourceKey) ||
+      matchedTombstoneFingerprints.has(reconciliation.fingerprint);
+    if (matched) reconciledCount += 1;
+    else pendingReconciliationCount += 1;
+  }
+
+  return { entries, reconciledCount, pendingReconciliationCount };
 }
 
 export async function commitLedgerImport(
@@ -370,11 +419,22 @@ export async function commitLedgerImport(
     let skippedCount = 0;
     let suspectedDuplicateCount = 0;
     let reconciledCount = 0;
+    let pendingReconciliationCount = 0;
     let ignoredCount = 0;
     const reconciledSourceKeys = new Set<string>();
     const reconciledFingerprints = new Set<string>();
+    const batchSourceKeys = new Set(
+      input.entries.flatMap((entry) => entry.sourceKey ? [entry.sourceKey] : []),
+    );
+    const batchFingerprints = new Set(
+      input.entries.flatMap((entry) => entry.fingerprint ? [entry.fingerprint] : []),
+    );
+    const seenReconciliations = new Set<string>();
 
     for (const reconciliation of input.reconciliations) {
+      const reconciliationKey = `${reconciliation.sourceKey}|${reconciliation.fingerprint}`;
+      if (seenReconciliations.has(reconciliationKey)) continue;
+      seenReconciliations.add(reconciliationKey);
       reconciledSourceKeys.add(reconciliation.sourceKey);
       reconciledFingerprints.add(reconciliation.fingerprint);
       const matches = await tx
@@ -389,22 +449,24 @@ export async function commitLedgerImport(
             ),
           ),
         );
-      await insertTombstone(tx, userId, {
-        id: matches[0]?.id ?? reconciliation.sourceKey,
-        title: reconciliation.title,
-        amount: reconciliation.amount,
-        kind: "expense",
-        cadence: "variable",
-        category: "기타",
-        date: reconciliation.date,
-        repeat: "none",
-        account: source,
-        settled: true,
+      const sameBatchMatch =
+        batchSourceKeys.has(reconciliation.sourceKey) ||
+        batchFingerprints.has(reconciliation.fingerprint);
+      const matched = matches.length > 0 || sameBatchMatch;
+      await upsertReconciliationTombstone(
+        tx,
+        userId,
         source,
-        sourceKey: reconciliation.sourceKey,
-        fingerprint: reconciliation.fingerprint,
-      }, reconciliation.reason);
-      reconciledCount += 1;
+        reconciliation,
+        matches[0]?.id ??
+          input.entries.find((entry) =>
+            entry.sourceKey === reconciliation.sourceKey ||
+            entry.fingerprint === reconciliation.fingerprint)?.id ??
+          reconciliation.sourceKey,
+        matched ? "matched" : "pending",
+      );
+      if (matched) reconciledCount += 1;
+      else pendingReconciliationCount += 1;
       if (matches.length > 0) {
         const ids = matches.map((entry) => entry.id);
         await settleDuplicateCandidatesForRemovedEntries(tx, userId, ids, syncedAt);
@@ -443,6 +505,23 @@ export async function commitLedgerImport(
         ...reconciledFingerprints,
       ],
     );
+    const pendingTombstonesBySourceKey = new Map(
+      tombstoneRows.flatMap((item) =>
+        item.source === source &&
+        item.reconciliationStatus === "pending" &&
+        item.sourceKey
+          ? [[item.sourceKey, item] as const]
+          : []),
+    );
+    const pendingTombstonesByFingerprint = new Map(
+      tombstoneRows.flatMap((item) =>
+        item.source === source &&
+        item.reconciliationStatus === "pending" &&
+        item.fingerprint
+          ? [[item.fingerprint, item] as const]
+          : []),
+    );
+    const resolvedPendingTombstones = new Set<string>();
 
     for (const entry of input.entries) {
       const classified = prepareImportedEntry(entry, source, input.fileName, syncedAt, rules, aliases);
@@ -453,6 +532,22 @@ export async function commitLedgerImport(
         tombstoneSourceKeys.has(sourceKey) ||
         Boolean(fingerprint && tombstoneFingerprints.has(fingerprint))
       ) {
+        const pendingTombstone =
+          pendingTombstonesBySourceKey.get(sourceKey) ??
+          (fingerprint ? pendingTombstonesByFingerprint.get(fingerprint) : undefined);
+        if (pendingTombstone && !resolvedPendingTombstones.has(pendingTombstone.id)) {
+          await tx
+            .update(ledgerImportTombstones)
+            .set({ reconciliationStatus: "matched", updatedAt: syncedAt })
+            .where(
+              and(
+                eq(ledgerImportTombstones.userId, userId),
+                eq(ledgerImportTombstones.id, pendingTombstone.id),
+              ),
+            );
+          resolvedPendingTombstones.add(pendingTombstone.id);
+          reconciledCount += 1;
+        }
         ignoredCount += 1;
         continue;
       }
@@ -524,6 +619,7 @@ export async function commitLedgerImport(
       skippedCount,
       suspectedDuplicateCount,
       reconciledCount,
+      pendingReconciliationCount,
       ignoredCount,
       latestApprovedDate: input.latestApprovedDate,
       fileHash: input.fileHash,
@@ -668,6 +764,23 @@ export async function resolveLedgerDuplicateCandidate(
 }
 
 export async function restoreLedgerImportTombstone(userId: string, tombstoneId: string) {
+  const [tombstone] = await getDb()
+    .select({
+      id: ledgerImportTombstones.id,
+      reason: ledgerImportTombstones.reason,
+    })
+    .from(ledgerImportTombstones)
+    .where(
+      and(
+        eq(ledgerImportTombstones.userId, userId),
+        eq(ledgerImportTombstones.id, tombstoneId),
+      ),
+    )
+    .limit(1);
+  if (!tombstone) return null;
+  if (tombstone.reason === "cancelled" || tombstone.reason === "refunded") {
+    return { id: tombstone.id, restored: false as const, reason: tombstone.reason };
+  }
   const [restored] = await getDb()
     .delete(ledgerImportTombstones)
     .where(
@@ -677,7 +790,7 @@ export async function restoreLedgerImportTombstone(userId: string, tombstoneId: 
       ),
     )
     .returning({ id: ledgerImportTombstones.id });
-  return restored ?? null;
+  return restored ? { ...restored, restored: true as const } : null;
 }
 
 export async function previewLedgerClassificationRules(
@@ -1103,4 +1216,66 @@ async function insertTombstone(
       reason,
     })
     .onConflictDoNothing();
+}
+
+async function upsertReconciliationTombstone(
+  tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0],
+  userId: string,
+  source: LedgerImportSource,
+  reconciliation: LedgerImportReconciliation,
+  originalEntryId: string,
+  reconciliationStatus: "matched" | "pending",
+) {
+  await tx
+    .insert(ledgerImportTombstones)
+    .values({
+      userId,
+      source,
+      sourceKey: reconciliation.sourceKey,
+      fingerprint: reconciliation.fingerprint,
+      originalEntryId,
+      title: reconciliation.title,
+      amount: reconciliation.amount,
+      date: reconciliation.date,
+      reason: reconciliation.reason,
+      reconciliationStatus,
+      note: reconciliationStatus === "pending" ? "원거래 미매칭" : null,
+    })
+    .onConflictDoNothing();
+
+  const [current] = await tx
+    .select({ reconciliationStatus: ledgerImportTombstones.reconciliationStatus })
+    .from(ledgerImportTombstones)
+    .where(
+      and(
+        eq(ledgerImportTombstones.userId, userId),
+        eq(ledgerImportTombstones.source, source),
+        eq(ledgerImportTombstones.sourceKey, reconciliation.sourceKey),
+      ),
+    )
+    .limit(1);
+  const nextStatus =
+    reconciliationStatus === "matched" || current?.reconciliationStatus !== "matched"
+      ? reconciliationStatus
+      : "matched";
+  await tx
+    .update(ledgerImportTombstones)
+    .set({
+      fingerprint: reconciliation.fingerprint,
+      originalEntryId,
+      title: reconciliation.title,
+      amount: reconciliation.amount,
+      date: reconciliation.date,
+      reason: reconciliation.reason,
+      reconciliationStatus: nextStatus,
+      note: nextStatus === "pending" ? "원거래 미매칭" : null,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(ledgerImportTombstones.userId, userId),
+        eq(ledgerImportTombstones.source, source),
+        eq(ledgerImportTombstones.sourceKey, reconciliation.sourceKey),
+      ),
+    );
 }

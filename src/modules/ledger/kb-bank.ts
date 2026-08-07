@@ -78,6 +78,7 @@ export function parseKbBankStatement(buffer: Buffer, fileName: string): LedgerIm
       title,
       amount,
       kind,
+      discriminator: [balance, branch].join("|"),
       summary,
       memo,
     });

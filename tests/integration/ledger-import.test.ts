@@ -66,7 +66,7 @@ describe("ledger import transaction", () => {
     expect(await findExistingLedgerSourceKeys(userId, [entry.sourceKey!])).toEqual(new Set());
 
     const preview = await previewLedgerImport(userId, "hyundai-card", batch([entry]));
-    expect(preview).toEqual([
+    expect(preview.entries).toEqual([
       expect.objectContaining({ duplicate: false, suspectedDuplicate: false, ignored: false }),
     ]);
     expect(await entriesForUser()).toHaveLength(beforeCount.length);
@@ -99,7 +99,11 @@ describe("ledger import transaction", () => {
       reason: "cancelled",
     }]);
     const reconciled = await commitLedgerImport(userId, "hyundai-card", reconciliationBatch);
-    expect(reconciled).toMatchObject({ reconciledCount: 1, importedCount: 0 });
+    expect(reconciled).toMatchObject({
+      reconciledCount: 1,
+      pendingReconciliationCount: 0,
+      importedCount: 0,
+    });
     expect((await entriesForUser()).some((item) => item.id === entry.id)).toBe(false);
 
     const [tombstone] = await getDb()
@@ -109,10 +113,59 @@ describe("ledger import transaction", () => {
         eq(ledgerImportTombstones.userId, userId),
         eq(ledgerImportTombstones.sourceKey, entry.sourceKey!),
       ));
-    expect(tombstone).toMatchObject({ reason: "cancelled", title: entry.title });
+    expect(tombstone).toMatchObject({
+      reason: "cancelled",
+      reconciliationStatus: "matched",
+      title: entry.title,
+    });
+    expect(await restoreLedgerImportTombstone(userId, tombstone.id)).toMatchObject({
+      id: tombstone.id,
+      restored: false,
+    });
 
     const reimport = await commitLedgerImport(userId, "hyundai-card", batch([entry]));
     expect(reimport).toMatchObject({ importedCount: 0, ignoredCount: 1 });
+  });
+
+  it("keeps unmatched refunds pending until the original transaction appears", async () => {
+    const entry = importedEntry({ title: "미매칭 환불 상점", date: "2026-07-20", amount: 17_000 });
+    const reconciliationBatch = batch([], [{
+      sourceKey: entry.sourceKey!,
+      fingerprint: entry.fingerprint!,
+      title: entry.title,
+      amount: entry.amount,
+      date: entry.date,
+      reason: "refunded",
+    }]);
+
+    const preview = await previewLedgerImport(userId, "hyundai-card", reconciliationBatch);
+    expect(preview).toMatchObject({ reconciledCount: 0, pendingReconciliationCount: 1 });
+    const pending = await commitLedgerImport(userId, "hyundai-card", reconciliationBatch);
+    expect(pending).toMatchObject({ reconciledCount: 0, pendingReconciliationCount: 1 });
+
+    const [pendingTombstone] = await getDb()
+      .select()
+      .from(ledgerImportTombstones)
+      .where(and(
+        eq(ledgerImportTombstones.userId, userId),
+        eq(ledgerImportTombstones.sourceKey, entry.sourceKey!),
+      ));
+    expect(pendingTombstone).toMatchObject({
+      reason: "refunded",
+      reconciliationStatus: "pending",
+    });
+
+    const laterApproval = await commitLedgerImport(userId, "hyundai-card", batch([entry]));
+    expect(laterApproval).toMatchObject({
+      importedCount: 0,
+      ignoredCount: 1,
+      reconciledCount: 1,
+    });
+    const [matchedTombstone] = await getDb()
+      .select()
+      .from(ledgerImportTombstones)
+      .where(eq(ledgerImportTombstones.id, pendingTombstone.id));
+    expect(matchedTombstone.reconciliationStatus).toBe("matched");
   });
 
   it("keeps user deletions ignored until the tombstone is restored", async () => {
@@ -131,7 +184,10 @@ describe("ledger import transaction", () => {
       ));
     expect(tombstone.reason).toBe("deleted");
 
-    expect(await restoreLedgerImportTombstone(userId, tombstone.id)).toEqual({ id: tombstone.id });
+    expect(await restoreLedgerImportTombstone(userId, tombstone.id)).toEqual({
+      id: tombstone.id,
+      restored: true,
+    });
     const restoredImport = await commitLedgerImport(userId, "hyundai-card", batch([entry]));
     expect(restoredImport.importedCount).toBe(1);
   });
@@ -151,7 +207,7 @@ describe("ledger import transaction", () => {
     });
     await commitLedgerImport(userId, "hyundai-card", batch([first]));
     const preview = await previewLedgerImport(userId, "hyundai-card", batch([second]));
-    expect(preview[0]).toMatchObject({
+    expect(preview.entries[0]).toMatchObject({
       duplicate: false,
       suspectedDuplicate: true,
       ignored: false,
@@ -390,7 +446,7 @@ function batch(
     entries,
     reconciliations,
     fileHash: "fixture-file-hash",
-    parserVersion: "2026-08-v2",
+    parserVersion: "2026-08-v3",
   };
 }
 

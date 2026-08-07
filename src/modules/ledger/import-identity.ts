@@ -9,7 +9,7 @@ import {
   type LedgerEntry,
 } from "@/modules/ledger/domain";
 
-export const LEDGER_IMPORT_PARSER_VERSION = "2026-08-v2";
+export const LEDGER_IMPORT_PARSER_VERSION = "2026-08-v3";
 
 type IdentityInput = {
   source: Exclude<EntrySource, "manual">;
@@ -20,6 +20,7 @@ type IdentityInput = {
   amount: number;
   kind: EntryKind;
   nativeId?: string;
+  discriminator?: string;
   summary?: string;
   memo?: string;
 };
@@ -29,6 +30,7 @@ export function buildLedgerImportIdentity(input: IdentityInput) {
   const normalizedAccount = normalizeIdentityText(input.account);
   const normalizedTime = normalizeTime(input.transactionTime);
   const normalizedNativeId = normalizeIdentityText(input.nativeId ?? "");
+  const normalizedDiscriminator = normalizeIdentityText(input.discriminator ?? "");
   const normalizedSummary = normalizeIdentityText(input.summary ?? "");
   const normalizedMemo = normalizeIdentityText(input.memo ?? "");
   const exactIdentity = [
@@ -40,6 +42,7 @@ export function buildLedgerImportIdentity(input: IdentityInput) {
     Math.abs(Math.round(input.amount)),
     merchantKey,
     normalizedNativeId,
+    normalizedDiscriminator,
     normalizedSummary,
     normalizedMemo,
   ].join("|");

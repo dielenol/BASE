@@ -18,6 +18,13 @@ export async function DELETE(
         "복원할 무시 기록을 찾을 수 없습니다.",
       );
     }
+    if (!restored.restored) {
+      throw new PublicHttpError(
+        409,
+        "LEDGER_RECONCILIATION_RESTORE_BLOCKED",
+        "취소·환불 정합성 기록은 일반 무시 기록처럼 복원할 수 없습니다.",
+      );
+    }
     return Response.json({ restored });
   } catch (error) {
     return jsonError(error);

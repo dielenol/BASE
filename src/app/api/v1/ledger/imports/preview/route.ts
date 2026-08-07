@@ -11,7 +11,11 @@ export async function POST(request: Request) {
     assertSameOrigin(request);
     const user = await requireUser();
     const { source, batch } = await readLedgerImportForm(request);
-    const previewEntries = await previewLedgerImport(user.id, source, batch);
+    const {
+      entries: previewEntries,
+      reconciledCount,
+      pendingReconciliationCount,
+    } = await previewLedgerImport(user.id, source, batch);
     const duplicateCount = previewEntries.filter((entry) => entry.duplicate).length;
     const ignoredCount = previewEntries.filter((entry) => entry.ignored).length;
     const suspectedDuplicateCount = previewEntries.filter(
@@ -32,7 +36,8 @@ export async function POST(request: Request) {
         duplicateCount,
         suspectedDuplicateCount,
         ignoredCount,
-        reconciliationCount: batch.reconciliations.length,
+        reconciliationCount: reconciledCount,
+        pendingReconciliationCount,
         reviewCount,
         entries: previewEntries.slice(0, 500),
         omittedCount: Math.max(0, previewEntries.length - 500),

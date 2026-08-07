@@ -39,13 +39,15 @@ test("previews and commits the anonymized ledger fixture through the API", async
         newCount: number;
         ignoredCount: number;
         reconciliationCount: number;
+        pendingReconciliationCount: number;
         latestApprovedDate: string;
       };
     };
     expect(preview).toMatchObject({
       newCount: 1,
       ignoredCount: 1,
-      reconciliationCount: 2,
+      reconciliationCount: 1,
+      pendingReconciliationCount: 1,
       latestApprovedDate: "2026-08-06",
     });
     expect(await fixtureEntryCount(client, userId!)).toBe(beforeCount);
@@ -63,6 +65,7 @@ test("previews and commits the anonymized ledger fixture through the API", async
         importedCount: number;
         ignoredCount: number;
         reconciledCount: number;
+        pendingReconciliationCount: number;
         fileHash: string;
         parserVersion: string;
       };
@@ -70,8 +73,9 @@ test("previews and commits the anonymized ledger fixture through the API", async
     expect(sync).toMatchObject({
       importedCount: 1,
       ignoredCount: 1,
-      reconciledCount: 2,
-      parserVersion: "2026-08-v2",
+      reconciledCount: 1,
+      pendingReconciliationCount: 1,
+      parserVersion: "2026-08-v3",
     });
     expect(sync.fileHash).toMatch(/^[a-f0-9]{64}$/);
     expect(await fixtureEntryCount(client, userId!)).toBe(1);

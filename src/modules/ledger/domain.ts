@@ -28,6 +28,7 @@ export type ClassificationRuleTarget = "all" | "merchant" | "title" | "account" 
 export type ClassificationRuleKind = "all" | EntryKind;
 export type ImportTombstoneReason = "deleted" | "ignored" | "cancelled" | "refunded";
 export type DuplicateCandidateStatus = "pending" | "kept" | "ignored";
+export type ReconciliationStatus = "matched" | "pending";
 export type LoanKind = "amortized" | "credit-line";
 
 export const PAYMENT_METHODS = ["cash", "bank-account", "credit-card"] as const;
@@ -133,6 +134,7 @@ export type CardSyncRecord = {
   skippedCount: number;
   suspectedDuplicateCount?: number;
   reconciledCount?: number;
+  pendingReconciliationCount?: number;
   ignoredCount?: number;
   latestApprovedDate?: string | null;
   fileHash?: string | null;
@@ -149,6 +151,7 @@ export type LedgerImportTombstone = {
   amount: number;
   date: string;
   reason: ImportTombstoneReason;
+  reconciliationStatus?: ReconciliationStatus | null;
   note?: string | null;
   createdAt: Date | string;
 };

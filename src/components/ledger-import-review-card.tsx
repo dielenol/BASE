@@ -88,7 +88,7 @@ export function LedgerImportReviewCard({ state, today }: { state: LedgerState; t
                   {latestSync && (
                     <>
                       <dt className="text-muted-foreground">처리 결과</dt>
-                      <dd>신규 {latestSync.importedCount} · 중복 {latestSync.skippedCount} · 정합성 {latestSync.reconciledCount ?? 0}</dd>
+                      <dd>신규 {latestSync.importedCount} · 중복 {latestSync.skippedCount} · 정합성 {latestSync.reconciledCount ?? 0} · 미매칭 {latestSync.pendingReconciliationCount ?? 0}</dd>
                     </>
                   )}
                 </dl>
@@ -123,9 +123,9 @@ export function LedgerImportReviewCard({ state, today }: { state: LedgerState; t
               <div key={item.id} className="flex items-center gap-2 rounded-lg border p-3 text-xs">
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{item.title} · {formatCurrency(item.amount)}</p>
-                  <p className="mt-1 text-muted-foreground">{item.date} · {TOMBSTONE_REASON_LABELS[item.reason]}</p>
+                  <p className="mt-1 text-muted-foreground">{item.date} · {TOMBSTONE_REASON_LABELS[item.reason]}{item.reconciliationStatus === "pending" ? " · 원거래 미매칭" : item.reconciliationStatus === "matched" ? " · 매칭 완료" : ""}</p>
                 </div>
-                <Button type="button" size="icon-sm" variant="ghost" aria-label={`${item.title} 다시 가져오기 허용`} title="무시 목록에서 제거" disabled={pending} onClick={() => mutate(`restore-${item.id}`, `/api/v1/ledger/tombstones/${item.id}`, { method: "DELETE" }, "다음 파일 가져오기부터 이 거래를 다시 허용합니다.")}>{pendingAction === `restore-${item.id}` ? <Loader2 className="animate-spin" /> : <RefreshCcw />}</Button>
+                {(item.reason === "deleted" || item.reason === "ignored") && <Button type="button" size="icon-sm" variant="ghost" aria-label={`${item.title} 다시 가져오기 허용`} title="무시 목록에서 제거" disabled={pending} onClick={() => mutate(`restore-${item.id}`, `/api/v1/ledger/tombstones/${item.id}`, { method: "DELETE" }, "다음 파일 가져오기부터 이 거래를 다시 허용합니다.")}>{pendingAction === `restore-${item.id}` ? <Loader2 className="animate-spin" /> : <RefreshCcw />}</Button>}
               </div>
             ))}
             </div>
