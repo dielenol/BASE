@@ -44,6 +44,13 @@ import {
 
 export function LedgerRecurringManager({ state, today }: { state: LedgerState; today: string }) {
   const recurring = state.entries.filter((entry) => entry.repeat !== "none" && !entry.loan);
+  const activeRecurring = recurring.filter((entry) => !entry.endDate || entry.endDate >= today);
+  const recurringIncome = activeRecurring
+    .filter((entry) => entry.kind === "income")
+    .reduce((sum, entry) => sum + entry.amount, 0);
+  const recurringExpense = activeRecurring
+    .filter((entry) => entry.kind === "expense")
+    .reduce((sum, entry) => sum + entry.amount, 0);
   const monthKey = today.slice(0, 7);
   const monthName = `${Number(monthKey.slice(5, 7))}월`;
   const loanItems = useMemo(
@@ -77,6 +84,7 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
   const overallRepaymentRate = totalPrincipal > 0 ? totalPaidPrincipal / totalPrincipal : 0;
   const paidThisMonth = monthlyPayments.filter((payment) => payment.isPaid).length;
   const [filter, setFilter] = useState("all");
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [expandedLoanId, setExpandedLoanId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
@@ -114,6 +122,10 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
           <Card>
             <CardHeader><CardTitle>반복 수입·지출</CardTitle><CardDescription>{recurring.length}개 등록됨</CardDescription></CardHeader>
             <CardContent className="space-y-3">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <RecurringMetric kind="income" value={recurringIncome} />
+                <RecurringMetric kind="expense" value={recurringExpense} />
+              </div>
               <Select value={filter} onValueChange={setFilter}><SelectTrigger className="w-40"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">전체</SelectItem><SelectItem value="income">반복 수입</SelectItem><SelectItem value="expense">반복 지출</SelectItem></SelectContent></Select>
               <div className="divide-y">
                 {filtered.length === 0 ? <p className="py-12 text-center text-sm text-muted-foreground">반복 항목이 없습니다.</p> : filtered.map((entry) => {
@@ -122,40 +134,56 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
                   const kindLabel = isIncome ? "수입" : "지출";
                   const occurrenceDay = Math.max(1, entry.occurrenceDay ?? Number(entry.date.slice(8, 10)));
                   return (
-                    <div key={entry.id} className="flex items-start gap-3 py-3 sm:items-center">
-                      <div
-                        aria-hidden="true"
-                        className={`grid size-8 shrink-0 place-items-center rounded-lg text-sm font-semibold ${isIncome ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300"}`}
+                    <div key={entry.id} className="flex items-start gap-2 py-3 sm:items-center">
+                      <button
+                        type="button"
+                        className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-md p-1 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 sm:items-center"
+                        aria-label={`${entry.title} 수정 화면 열기`}
+                        title="반복 항목 수정"
+                        onClick={() => setEditingEntryId(entry.id)}
                       >
-                        {isIncome ? "+" : "−"}
-                      </div>
-                      <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <p className="truncate font-medium">{entry.title}</p>
-                            <Badge variant={active ? "default" : "outline"}>{active ? "활성" : "종료"}</Badge>
-                          </div>
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            <span className={`font-medium ${isIncome ? "text-emerald-700 dark:text-emerald-300" : "text-orange-700 dark:text-orange-300"}`}>
-                              {kindLabel}
+                        <span
+                          aria-hidden="true"
+                          className={`grid size-8 shrink-0 place-items-center rounded-lg text-sm font-semibold ${isIncome ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300"}`}
+                        >
+                          {isIncome ? "+" : "−"}
+                        </span>
+                        <span className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center gap-2">
+                              <span className="truncate font-medium">{entry.title}</span>
+                              <Badge variant={active ? "default" : "outline"}>{active ? "활성" : "종료"}</Badge>
                             </span>
-                            {` · ${entry.repeat === "monthly" ? `매월 ${occurrenceDay}일` : "매일"} · ${entry.account}${entry.endDate ? ` · ${entry.endDate}까지` : ""}`}
-                          </p>
-                        </div>
-                        <div className="mt-3 flex items-center justify-between gap-3 sm:mt-0 sm:justify-normal">
-                          <p
+                            <span className="mt-1 block text-xs text-muted-foreground">
+                              <span className={`font-medium ${isIncome ? "text-emerald-700 dark:text-emerald-300" : "text-orange-700 dark:text-orange-300"}`}>
+                                {kindLabel}
+                              </span>
+                              {` · ${entry.repeat === "monthly" ? `매월 ${occurrenceDay}일` : "매일"} · ${entry.account}${entry.endDate ? ` · ${entry.endDate}까지` : ""}`}
+                            </span>
+                          </span>
+                          <span
                             aria-label={`${kindLabel} ${formatCurrency(entry.amount)}`}
-                            className={`font-semibold tabular-nums ${isIncome ? "text-emerald-700 dark:text-emerald-300" : "text-orange-700 dark:text-orange-300"}`}
+                            className={`mt-3 block shrink-0 font-semibold tabular-nums sm:mt-0 ${isIncome ? "text-emerald-700 dark:text-emerald-300" : "text-orange-700 dark:text-orange-300"}`}
                           >
                             <span aria-hidden="true">{isIncome ? "+" : "−"}</span>
                             {formatCurrency(entry.amount)}
-                          </p>
-                          <div className="flex gap-1">
-                            <Button variant="ghost" size="icon-sm" aria-label={active ? "반복 종료" : "반복 재개"} onClick={() => toggleActive(entry)} disabled={pending}>{active ? <PowerOff /> : <Power />}</Button>
-                            <LedgerEntryDialog entry={entry} trigger={<Button variant="ghost" size="icon-sm" aria-label={`${entry.title} 수정`}><Pencil /></Button>} />
-                          </div>
-                        </div>
+                          </span>
+                        </span>
+                      </button>
+                      <div className="flex shrink-0 gap-1 pt-1 sm:pt-0">
+                        <Button variant="ghost" size="icon-sm" aria-label={active ? "반복 종료" : "반복 재개"} onClick={() => toggleActive(entry)} disabled={pending}>{active ? <PowerOff /> : <Power />}</Button>
+                        <Button variant="ghost" size="icon-sm" aria-label={`${entry.title} 수정`} onClick={() => setEditingEntryId(entry.id)}><Pencil /></Button>
                       </div>
+                      {editingEntryId === entry.id && (
+                        <LedgerEntryDialog
+                          entry={entry}
+                          trigger={null}
+                          open
+                          onOpenChange={(open) => {
+                            if (!open) setEditingEntryId(null);
+                          }}
+                        />
+                      )}
                     </div>
                   );
                 })}
@@ -609,6 +637,21 @@ function formatRepaymentRate(rate: number | null) {
 function formatPaymentDate(date: string) {
   const [, month, day] = date.split("-").map(Number);
   return `${month}월 ${day}일`;
+}
+
+function RecurringMetric({ kind, value }: { kind: "income" | "expense"; value: number }) {
+  const isIncome = kind === "income";
+  const label = `반복 ${isIncome ? "수입" : "지출"}`;
+  return (
+    <div role="group" aria-label={`${label} 합계`} className="rounded-lg bg-muted p-3">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className={`mt-1 font-semibold tabular-nums ${isIncome ? "text-emerald-700 dark:text-emerald-300" : "text-orange-700 dark:text-orange-300"}`}>
+        <span aria-hidden="true">{isIncome ? "+" : "−"}</span>
+        {formatCurrency(value)}
+      </p>
+      <p className="mt-1 text-[11px] text-muted-foreground">활성 항목 합계</p>
+    </div>
+  );
 }
 
 function LoanMetric({ label, value }: { label: string; value: number }) {

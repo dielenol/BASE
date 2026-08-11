@@ -26,10 +26,6 @@ vi.mock("@/components/page-header", () => ({
   PageHeader: () => null,
 }));
 
-vi.mock("@/components/ledger-entry-dialog", () => ({
-  LedgerEntryDialog: () => null,
-}));
-
 const loan: LedgerEntry = {
   id: "loan-1",
   title: "테스트 주택 대출",
@@ -114,6 +110,28 @@ describe("LedgerRecurringManager recurring entries", () => {
     expect(incomeAmount).toHaveClass("text-emerald-700");
     expect(expenseAmount).toHaveTextContent("−₩14,900");
     expect(expenseAmount).toHaveClass("text-orange-700");
+
+    expect(screen.getByRole("group", { name: "반복 수입 합계" }))
+      .toHaveTextContent("+₩3,200,000");
+    expect(screen.getByRole("group", { name: "반복 지출 합계" }))
+      .toHaveTextContent("−₩14,900");
+  });
+
+  it("opens the entry editor from the row body", async () => {
+    render(createElement(LedgerRecurringManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [recurringIncome] },
+      today: "2026-07-24",
+    }));
+
+    const rowBody = screen.getByRole("button", {
+      name: `${recurringIncome.title} 수정 화면 열기`,
+    });
+    expect(rowBody).toHaveClass("cursor-pointer");
+
+    fireEvent.click(rowBody);
+
+    const editor = await screen.findByRole("dialog", { name: "원장 항목 수정" });
+    expect(within(editor).getByLabelText("항목명")).toHaveValue(recurringIncome.title);
   });
 });
 
