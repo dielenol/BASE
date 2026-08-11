@@ -37,7 +37,9 @@ export function CalendarHealthBanner({
         )}
       </div>
       <Button variant="outline" size="sm" asChild>
-        <Link href="/settings">설정 열기</Link>
+        <Link href="/settings">
+          {health.status === "permission_lost" ? "권한 다시 연결" : "설정 열기"}
+        </Link>
       </Button>
     </div>
   );

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { buildCalendarHealth } from "@/modules/calendar/health";
+import {
+  buildCalendarHealth,
+  needsGoogleCalendarReauthorization,
+} from "@/modules/calendar/health";
 
 const calendar = {
   kind: "life_os",
@@ -46,6 +49,32 @@ describe("calendar health", () => {
       failedMutationCount: 1,
       calendars: [{ ...calendar, permissionLostAt: new Date() }],
     }).status).toBe("permission_lost");
+  });
+
+  it("treats legacy invalid_grant errors as lost Google authorization", () => {
+    expect(buildCalendarHealth({
+      googleConnected: true,
+      failedMutationCount: 0,
+      calendars: [{
+        ...calendar,
+        syncState: "pending",
+        syncError: "Google token refresh failed: invalid_grant",
+      }],
+    })).toMatchObject({
+      status: "permission_lost",
+      canReadEvents: false,
+      canScheduleTasks: false,
+      title: "Calendar 권한을 다시 연결해주세요",
+    });
+  });
+
+  it("keeps calendar-specific permission loss separate from global reauthorization", () => {
+    expect(needsGoogleCalendarReauthorization({
+      syncError: "Google Calendar request failed (404): notFound",
+    })).toBe(false);
+    expect(needsGoogleCalendarReauthorization({
+      syncError: "Google token refresh failed: invalid_grant",
+    })).toBe(true);
   });
 
   it("marks selected calendars as stale when synchronization failed", () => {

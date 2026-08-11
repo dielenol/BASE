@@ -24,8 +24,10 @@ import {
 import { withCalendarOperationLease } from "@/modules/calendar/operation-lease";
 import {
   findSchedulingConflicts,
+  getCalendarHealth,
   listCalendars,
   releaseTimeBlocksForEvents,
+  restoreGoogleCalendarAuthorization,
 } from "@/modules/calendar/repository";
 import { syncCalendar } from "@/modules/calendar/sync";
 import {
@@ -64,6 +66,7 @@ beforeAll(async () => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 afterAll(async () => {
@@ -79,6 +82,75 @@ describe("calendar mirror persistence", () => {
     expect(calendar).not.toHaveProperty("syncToken");
     expect(calendar).not.toHaveProperty("operationLeaseToken");
     expect(calendar).not.toHaveProperty("operationLeaseUntil");
+  });
+
+  it("turns invalid_grant into a recoverable authorization state", async () => {
+    const [reauthUser] = await getDb()
+      .insert(users)
+      .values({ email: `calendar-reauth-${randomUUID()}@life-os.local` })
+      .returning();
+
+    try {
+      const [reauthCalendar] = await getDb()
+        .insert(externalCalendars)
+        .values({
+          userId: reauthUser.id,
+          googleCalendarId: `reauth-${randomUUID()}`,
+          name: "Reauthorization Test",
+          kind: "life_os",
+          accessRole: "owner",
+          syncState: "synced",
+        })
+        .returning();
+      await saveGoogleConnection(reauthUser.id, {
+        accessToken: "expired-access-token",
+        refreshToken: "revoked-refresh-token",
+        expiresAt: new Date(Date.now() - 60_000),
+        scope: "calendar",
+      });
+      vi.stubEnv("AUTH_GOOGLE_ID", "calendar-test-client");
+      vi.stubEnv("AUTH_GOOGLE_SECRET", "calendar-test-secret");
+      vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({ error: "invalid_grant" }, { status: 400 }),
+      ));
+
+      await expect(syncCalendar(reauthUser.id, reauthCalendar.id)).rejects.toMatchObject({
+        status: 409,
+        code: "GOOGLE_REAUTH_REQUIRED",
+      });
+      expect(await getDb()
+        .select()
+        .from(externalCalendars)
+        .where(eq(externalCalendars.id, reauthCalendar.id)))
+        .toEqual([expect.objectContaining({
+          syncState: "failed",
+          syncError: "Google Calendar 권한이 만료되었습니다. Google 권한을 다시 연결해주세요.",
+          permissionLostAt: expect.any(Date),
+        })]);
+      expect(await getCalendarHealth(reauthUser.id)).toMatchObject({
+        status: "permission_lost",
+        canReadEvents: false,
+        canScheduleTasks: false,
+      });
+
+      await saveGoogleConnection(reauthUser.id, {
+        accessToken: "renewed-access-token",
+        expiresAt: new Date(Date.now() + 60 * 60_000),
+        scope: "calendar",
+      });
+      await restoreGoogleCalendarAuthorization(reauthUser.id);
+      expect(await getDb()
+        .select()
+        .from(externalCalendars)
+        .where(eq(externalCalendars.id, reauthCalendar.id)))
+        .toEqual([expect.objectContaining({
+          syncState: "pending",
+          syncError: null,
+          permissionLostAt: null,
+        })]);
+    } finally {
+      await getDb().delete(users).where(eq(users.id, reauthUser.id));
+    }
   });
 
   it("does not treat transparent or declined family events as conflicts", async () => {

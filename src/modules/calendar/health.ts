@@ -1,3 +1,5 @@
+import { isGoogleReauthorizationFailureMessage } from "@/modules/auth/errors";
+
 export type CalendarHealthStatus =
   | "healthy"
   | "disconnected"
@@ -35,14 +37,14 @@ export function buildCalendarHealth(input: CalendarHealthInput): CalendarHealth 
     .flatMap((calendar) => calendar.lastSyncedAt ? [new Date(calendar.lastSyncedAt)] : [])
     .sort((left, right) => right.getTime() - left.getTime())[0]
     ?.toISOString() ?? null;
-  const permissionLost = selectedCalendars.some((calendar) => calendar.permissionLostAt);
+  const permissionLost = selectedCalendars.some(hasCalendarAuthorizationFailure);
   const syncFailed = input.failedMutationCount > 0 || selectedCalendars.some(
     (calendar) => calendar.syncState === "failed" || Boolean(calendar.syncError),
   );
   const canScheduleTasks = input.googleConnected && input.calendars.some(
     (calendar) => calendar.kind === "life_os"
       && calendar.isSelected
-      && !calendar.permissionLostAt
+      && !hasCalendarAuthorizationFailure(calendar)
       && (calendar.accessRole === "owner" || calendar.accessRole === "writer"),
   );
 
@@ -110,4 +112,18 @@ export function buildCalendarHealth(input: CalendarHealthInput): CalendarHealth 
     message: "선택한 Google Calendar가 정상적으로 연결되어 있습니다.",
     lastSyncedAt,
   };
+}
+
+export function hasCalendarAuthorizationFailure(calendar: {
+  permissionLostAt: Date | string | null;
+  syncError: string | null;
+}) {
+  return Boolean(calendar.permissionLostAt)
+    || needsGoogleCalendarReauthorization(calendar);
+}
+
+export function needsGoogleCalendarReauthorization(calendar: {
+  syncError: string | null;
+}) {
+  return isGoogleReauthorizationFailureMessage(calendar.syncError);
 }

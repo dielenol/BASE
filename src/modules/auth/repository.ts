@@ -6,6 +6,10 @@ import { getDb, getPool } from "@/db/client";
 import { googleConnections, type User } from "@/db/schema";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { getServerEnv, requireEnv } from "@/lib/env";
+import {
+  GoogleReauthorizationRequiredError,
+  GoogleTokenRefreshError,
+} from "@/modules/auth/errors";
 
 type UserProfile = {
   email: string;
@@ -134,7 +138,7 @@ export async function getGoogleAccessToken(userId: string) {
     .limit(1);
 
   if (!connection) {
-    throw new Error("Google Calendar is not connected.");
+    throw new GoogleReauthorizationRequiredError("connection_missing");
   }
 
   if (connection.expiresAt.getTime() > Date.now() + 5 * 60 * 1000) {
@@ -142,31 +146,41 @@ export async function getGoogleAccessToken(userId: string) {
   }
 
   if (!connection.refreshTokenEncrypted) {
-    throw new Error("Google refresh token is missing. Sign in again with consent.");
+    throw new GoogleReauthorizationRequiredError("refresh_token_missing");
   }
 
-  const response = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: requireEnv("AUTH_GOOGLE_ID"),
-      client_secret: requireEnv("AUTH_GOOGLE_SECRET"),
-      grant_type: "refresh_token",
-      refresh_token: decryptSecret(connection.refreshTokenEncrypted),
-    }),
-    cache: "no-store",
+  const tokenRequestBody = new URLSearchParams({
+    client_id: requireEnv("AUTH_GOOGLE_ID"),
+    client_secret: requireEnv("AUTH_GOOGLE_SECRET"),
+    grant_type: "refresh_token",
+    refresh_token: decryptSecret(connection.refreshTokenEncrypted),
   });
+  let response: Response;
+  try {
+    response = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: tokenRequestBody,
+      cache: "no-store",
+    });
+  } catch {
+    throw new GoogleTokenRefreshError();
+  }
 
-  const payload = (await response.json()) as {
+  const payload = await response.json().catch(() => null) as {
     access_token?: string;
     expires_in?: number;
     scope?: string;
     token_type?: string;
     error?: string;
-  };
+  } | null;
 
-  if (!response.ok || !payload.access_token) {
-    throw new Error(`Google token refresh failed: ${payload.error ?? response.status}`);
+  if (payload?.error === "invalid_grant") {
+    throw new GoogleReauthorizationRequiredError(payload.error);
+  }
+
+  if (!response.ok || !payload?.access_token) {
+    throw new GoogleTokenRefreshError();
   }
 
   const expiresAt = new Date(Date.now() + (payload.expires_in ?? 3600) * 1000);

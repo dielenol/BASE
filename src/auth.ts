@@ -4,6 +4,7 @@ import Google from "next-auth/providers/google";
 import { getServerEnv } from "@/lib/env";
 import { isAllowedGoogleEmail } from "@/modules/auth/policy";
 import { ensureUser, saveGoogleConnection } from "@/modules/auth/repository";
+import { restoreGoogleCalendarAuthorization } from "@/modules/calendar/repository";
 
 const calendarScopes = [
   "openid",
@@ -57,6 +58,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         scope: account.scope ?? calendarScopes,
         tokenType: account.token_type,
       });
+      await restoreGoogleCalendarAuthorization(lifeOsUser.id);
 
       token.sub = lifeOsUser.id;
       token.email = user.email.toLowerCase();

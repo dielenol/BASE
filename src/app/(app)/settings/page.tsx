@@ -23,6 +23,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { pageGuides } from "@/content/page-guides";
 import { requirePageUser } from "@/modules/auth/page";
 import { listBackups } from "@/modules/backups/service";
+import { needsGoogleCalendarReauthorization } from "@/modules/calendar/health";
 import { listCalendars } from "@/modules/calendar/repository";
 import { listCustomEmojis } from "@/modules/knowledge/custom-emojis";
 import { getSettingsDiagnostics } from "@/modules/settings/repository";
@@ -38,6 +39,7 @@ export default async function SettingsPage() {
     listCustomEmojis(user.id),
   ]);
   const calendarErrors = calendars.filter((calendar) => calendar.syncError || calendar.permissionLostAt).length;
+  const needsCalendarReauthorization = calendars.some(needsGoogleCalendarReauthorization);
   const latestCalendarSync = calendars
     .map((calendar) => calendar.lastSyncedAt)
     .filter((value): value is Date => Boolean(value))
@@ -55,9 +57,9 @@ export default async function SettingsPage() {
         <div className="grid gap-3 md:grid-cols-3">
           <StatusCard
             title="캘린더"
-            status={!diagnostics.googleConnected ? "연결 필요" : calendarNeedsAttention ? "조치 필요" : "정상"}
+            status={!diagnostics.googleConnected ? "연결 필요" : needsCalendarReauthorization ? "권한 재연결" : calendarNeedsAttention ? "조치 필요" : "정상"}
             healthy={diagnostics.googleConnected && !calendarNeedsAttention}
-            note={!diagnostics.googleConnected ? "Google Calendar 권한을 다시 연결해주세요." : `${calendars.length}개 · 동기화 대기 ${diagnostics.pendingCalendarMutations}개 · 변경 알림 ${diagnostics.activeCalendarChannels}/${diagnostics.selectedCalendars}${diagnostics.missingCalendarChannels ? ` · 미등록 ${diagnostics.missingCalendarChannels}` : ""}${diagnostics.expiringCalendarChannels ? ` · 갱신 예정 ${diagnostics.expiringCalendarChannels}` : ""}${latestCalendarSync ? ` · 최근 ${formatDate(latestCalendarSync, user.timeZone)}` : ""}`}
+            note={!diagnostics.googleConnected || needsCalendarReauthorization ? "Google Calendar 권한을 다시 연결해주세요." : `${calendars.length}개 · 동기화 대기 ${diagnostics.pendingCalendarMutations}개 · 변경 알림 ${diagnostics.activeCalendarChannels}/${diagnostics.selectedCalendars}${diagnostics.missingCalendarChannels ? ` · 미등록 ${diagnostics.missingCalendarChannels}` : ""}${diagnostics.expiringCalendarChannels ? ` · 갱신 예정 ${diagnostics.expiringCalendarChannels}` : ""}${latestCalendarSync ? ` · 최근 ${formatDate(latestCalendarSync, user.timeZone)}` : ""}`}
           />
           <StatusCard
             title="알림"
@@ -86,6 +88,7 @@ export default async function SettingsPage() {
               lastSyncedAt: calendar.lastSyncedAt,
             }))}
             googleConnected={diagnostics.googleConnected}
+            needsReauthorization={needsCalendarReauthorization}
             failedMutationCount={diagnostics.failedCalendarMutations}
             connectionAction={(
               <GoogleCalendarConnectionAction connected={diagnostics.googleConnected} />

@@ -11,6 +11,10 @@ import {
   tasks,
   timeBlocks,
 } from "@/db/schema";
+import {
+  GOOGLE_REAUTH_REQUIRED_MESSAGE,
+  isGoogleReauthorizationFailureMessage,
+} from "@/modules/auth/errors";
 import { buildCalendarHealth } from "@/modules/calendar/health";
 
 export function listCalendars(userId: string) {
@@ -34,6 +38,45 @@ export function listCalendars(userId: string) {
     .from(externalCalendars)
     .where(eq(externalCalendars.userId, userId))
     .orderBy(asc(externalCalendars.name));
+}
+
+export async function markGoogleCalendarAuthorizationLost(userId: string) {
+  const now = new Date();
+  return getDb()
+    .update(externalCalendars)
+    .set({
+      syncState: "failed",
+      syncError: GOOGLE_REAUTH_REQUIRED_MESSAGE,
+      permissionLostAt: now,
+      updatedAt: now,
+    })
+    .where(eq(externalCalendars.userId, userId))
+    .returning({ id: externalCalendars.id });
+}
+
+export async function restoreGoogleCalendarAuthorization(userId: string) {
+  const calendars = await getDb()
+    .select({
+      id: externalCalendars.id,
+      syncError: externalCalendars.syncError,
+    })
+    .from(externalCalendars)
+    .where(eq(externalCalendars.userId, userId));
+  const calendarIds = calendars
+    .filter((calendar) => isGoogleReauthorizationFailureMessage(calendar.syncError))
+    .map((calendar) => calendar.id);
+
+  if (calendarIds.length === 0) return [];
+  return getDb()
+    .update(externalCalendars)
+    .set({
+      syncState: "pending",
+      syncError: null,
+      permissionLostAt: null,
+      updatedAt: new Date(),
+    })
+    .where(inArray(externalCalendars.id, calendarIds))
+    .returning({ id: externalCalendars.id });
 }
 
 type CalendarRows = Awaited<ReturnType<typeof listCalendars>>;

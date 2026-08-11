@@ -12,6 +12,7 @@ import {
   timeBlocks,
 } from "@/db/schema";
 import { getServerEnv } from "@/lib/env";
+import { isGoogleReauthorizationRequiredError } from "@/modules/auth/errors";
 import { GoogleCalendarApiError } from "@/modules/calendar/errors";
 import { calendarPath, googleCalendarRequest } from "@/modules/calendar/google-client";
 import { normalizeGoogleEvent } from "@/modules/calendar/normalization";
@@ -118,7 +119,8 @@ export async function syncCalendar(userId: string, calendarRecordId: string, for
       }
     } catch (error) {
       const permissionLost =
-        error instanceof GoogleCalendarApiError && [401, 403, 404].includes(error.status);
+        isGoogleReauthorizationRequiredError(error)
+        || (error instanceof GoogleCalendarApiError && [401, 403, 404].includes(error.status));
       await db
         .update(externalCalendars)
         .set({
