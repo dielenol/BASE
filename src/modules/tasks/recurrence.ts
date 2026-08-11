@@ -30,6 +30,7 @@ import {
 } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
 import { startOfZonedDay, zonedDateTimeToUtc } from "@/lib/time-zone";
+import { deleteTimeBlock } from "@/modules/calendar/mutations";
 import {
   getDateKey,
 } from "@/modules/tasks/domain";
@@ -696,6 +697,211 @@ export async function rolloverRecurringTasks(
   return result;
 }
 
+export async function removeTodayRecurringCarryovers(
+  userId: string,
+  timeZone: string,
+  now = new Date(),
+) {
+  const today = getDateKey(now, timeZone);
+  const seriesRows = await getDb()
+    .select({ id: taskSeries.id })
+    .from(taskSeries)
+    .where(eq(taskSeries.userId, userId))
+    .orderBy(asc(taskSeries.createdAt));
+  const result = {
+    removedTaskIds: [] as string[],
+    removedCount: 0,
+    createdCount: 0,
+  };
+
+  for (const candidate of seriesRows) {
+    const timeBlockIds = await listTodayCarryoverTimeBlockIds(
+      userId,
+      candidate.id,
+      today,
+      timeZone,
+    );
+    for (const timeBlockId of timeBlockIds) {
+      await deleteTimeBlock(userId, timeBlockId);
+    }
+
+    const changes = await getDb().transaction(async (tx) => {
+      await lockSeries(tx, candidate.id);
+      const [series] = await tx
+        .select()
+        .from(taskSeries)
+        .where(
+          and(
+            eq(taskSeries.id, candidate.id),
+            eq(taskSeries.userId, userId),
+          ),
+        )
+        .limit(1);
+      if (!series) return { removedTaskIds: [] as string[], created: 0 };
+
+      const roots = await listOpenSeriesRoots(tx, userId, series.id);
+      const carriedRoots = roots.filter((root) =>
+        isTodayRecurringCarryover(root, today, timeZone),
+      );
+      if (carriedRoots.length === 0) {
+        return { removedTaskIds: [] as string[], created: 0 };
+      }
+
+      for (const root of carriedRoots) {
+        await skipOccurrence(
+          tx,
+          userId,
+          series.id,
+          root.seriesOccurrenceAt!,
+          now,
+        );
+      }
+
+      const remainingRoots = await listOpenSeriesRoots(tx, userId, series.id);
+      let nextOccurrenceAt: Date | null = null;
+      let created = 0;
+
+      if (series.isActive && remainingRoots[0]?.seriesOccurrenceAt) {
+        nextOccurrenceAt = getNextOccurrenceAfterOpenRoot(
+          series,
+          remainingRoots[0],
+        );
+      } else if (series.isActive) {
+        const seriesToday = getDateKey(now, series.timeZone);
+        let occurrence = getNextSeriesOccurrence({
+          rrule: series.rrule,
+          startsAt: series.startsAt,
+          after: endOfZonedDay(seriesToday, series.timeZone),
+        });
+        let createdOccurrence: Date | null = null;
+
+        while (occurrence) {
+          const rootId = await createOccurrence(tx, series, occurrence);
+          if (rootId) {
+            created = 1;
+            createdOccurrence = occurrence;
+            break;
+          }
+          occurrence = getNextSeriesOccurrence({
+            rrule: series.rrule,
+            startsAt: series.startsAt,
+            after: occurrence,
+          });
+        }
+
+        nextOccurrenceAt = createdOccurrence
+          ? getNextSeriesOccurrence({
+              rrule: series.rrule,
+              startsAt: series.startsAt,
+              after: createdOccurrence,
+            })
+          : null;
+
+        if (!createdOccurrence) {
+          const seriesTodayStart = startOfZonedDay(
+            seriesToday,
+            series.timeZone,
+          );
+          const currentOccurrence = getNextSeriesOccurrence({
+            rrule: series.rrule,
+            startsAt: series.startsAt,
+            after: subMilliseconds(seriesTodayStart, 1),
+          });
+          if (
+            currentOccurrence &&
+            getDateKey(currentOccurrence, series.timeZone) === seriesToday
+          ) {
+            const rootId = await createOccurrence(
+              tx,
+              series,
+              currentOccurrence,
+            );
+            if (rootId) {
+              await skipOccurrence(
+                tx,
+                userId,
+                series.id,
+                currentOccurrence,
+                now,
+              );
+            }
+          }
+        }
+      }
+
+      await tx
+        .update(taskSeries)
+        .set({
+          nextOccurrenceAt,
+          generatedThrough: null,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(taskSeries.id, series.id),
+            eq(taskSeries.userId, userId),
+          ),
+        );
+
+      return {
+        removedTaskIds: carriedRoots.map((root) => root.id),
+        created,
+      };
+    });
+
+    result.removedTaskIds.push(...changes.removedTaskIds);
+    result.removedCount += changes.removedTaskIds.length;
+    result.createdCount += changes.created;
+  }
+
+  return result;
+}
+
+async function listTodayCarryoverTimeBlockIds(
+  userId: string,
+  seriesId: string,
+  today: string,
+  timeZone: string,
+) {
+  const roots = await listOpenSeriesRoots(
+    getDb() as Transaction,
+    userId,
+    seriesId,
+  );
+  const occurrences = roots
+    .filter((root) => isTodayRecurringCarryover(root, today, timeZone))
+    .map((root) => root.seriesOccurrenceAt)
+    .filter((occurrence): occurrence is Date => occurrence !== null);
+  if (occurrences.length === 0) return [];
+
+  const rows = await getDb()
+    .selectDistinct({ id: timeBlocks.id })
+    .from(timeBlocks)
+    .innerJoin(tasks, eq(timeBlocks.taskId, tasks.id))
+    .where(
+      and(
+        eq(timeBlocks.userId, userId),
+        eq(tasks.userId, userId),
+        eq(tasks.seriesId, seriesId),
+        inArray(tasks.seriesOccurrenceAt, occurrences),
+      ),
+    );
+  return rows.map((row) => row.id);
+}
+
+function isTodayRecurringCarryover(
+  root: Awaited<ReturnType<typeof listOpenSeriesRoots>>[number],
+  today: string,
+  timeZone: string,
+) {
+  return Boolean(
+    root.status !== "inbox" &&
+      root.plannedOn === today &&
+      root.seriesOccurrenceAt &&
+      getDateKey(root.seriesOccurrenceAt, timeZone) < today,
+  );
+}
+
 export const generateRecurringTasks = rolloverRecurringTasks;
 
 function getNextOccurrenceAfterOpenRoot(
@@ -1244,6 +1450,7 @@ async function listOpenSeriesRoots(
   return tx
     .select({
       id: tasks.id,
+      status: tasks.status,
       plannedOn: tasks.plannedOn,
       seriesOccurrenceAt: tasks.seriesOccurrenceAt,
     })

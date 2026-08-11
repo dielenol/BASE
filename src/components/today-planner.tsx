@@ -17,7 +17,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { CalendarClock, Check, CheckCircle2, GripVertical, History, Inbox, Loader2, MoonStar, Repeat2, RotateCcw } from "lucide-react";
+import { CalendarClock, Check, CheckCircle2, GripVertical, History, Inbox, Loader2, MoonStar, Repeat2, RotateCcw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -26,6 +26,7 @@ import { toast } from "sonner";
 import { TaskDetailSheet } from "@/components/task-detail-sheet";
 import { TaskDurationPicker } from "@/components/task-duration-picker";
 import { useTaskHierarchyAction } from "@/components/task-hierarchy-action-provider";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -80,6 +81,9 @@ export function TodayPlanner({
   );
   const detailTask = tasks.find((task) => task.id === detailTaskId);
   const detailSheetTask = detailTask ?? tasks[0];
+  const carryoverTasks = tasks.filter(
+    (task) => task.seriesId && task.carryoverDays > 0,
+  );
   const scheduledBlockByTaskId = new Map(
     scheduledBlocks.map((block) => [block.taskId, block]),
   );
@@ -159,6 +163,36 @@ export function TodayPlanner({
         router.refresh();
       } catch (error) {
         toast.error(getClientRequestMessage(error, "작업을 변경하지 못했습니다."));
+      }
+    });
+  }
+
+  function removeCarryovers() {
+    startTransition(async () => {
+      try {
+        const result = await requestJson<{
+          removedTaskIds: string[];
+          removedCount: number;
+        }>("/api/v1/tasks/carryovers", {
+          method: "DELETE",
+        }, "이월 업무를 제거하지 못했습니다.");
+        const removedIds = new Set(result.removedTaskIds);
+        setTasks((current) =>
+          current.filter((task) => !removedIds.has(task.id)),
+        );
+        setDetailTaskId((current) =>
+          current && removedIds.has(current) ? null : current,
+        );
+        if (result.removedCount > 0) {
+          toast.success(`이월 업무 ${result.removedCount}개를 제거했습니다.`);
+        } else {
+          toast.info("제거할 이월 업무가 없습니다.");
+        }
+        router.refresh();
+      } catch (error) {
+        toast.error(
+          getClientRequestMessage(error, "이월 업무를 제거하지 못했습니다."),
+        );
       }
     });
   }
@@ -272,7 +306,14 @@ export function TodayPlanner({
       <Card data-today-actions className="order-1 xl:order-2">
         <CardHeader className="flex-row items-start justify-between space-y-0">
           <div><CardTitle>오늘의 다음 행동</CardTitle><CardDescription>순서를 정하고 빈 시간에 배치한 뒤 하루를 마감합니다.</CardDescription></div>
-          <DayCloseDialog tasks={tasks.filter((task) => task.status !== "done")} completedCount={completedTasks.length} today={today} tomorrow={tomorrow} onPatch={patchTask} pending={pending} />
+          <div className="flex flex-wrap justify-end gap-2">
+            <CarryoverCleanupButton
+              count={carryoverTasks.length}
+              pending={pending}
+              onRemove={removeCarryovers}
+            />
+            <DayCloseDialog tasks={tasks.filter((task) => task.status !== "done")} completedCount={completedTasks.length} today={today} tomorrow={tomorrow} onPatch={patchTask} pending={pending} />
+          </div>
         </CardHeader>
         <CardContent className="px-5">
           {tasks.length === 0 ? (
@@ -543,6 +584,10 @@ function DayCloseDialog({ tasks, completedCount, today, tomorrow, onPatch, pendi
   const routineTasks = tasks.filter((task) => task.seriesId);
   const manualTasks = tasks.filter((task) => !task.seriesId);
   return <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) setStep(0); }}><DialogTrigger asChild><Button variant="outline"><MoonStar />하루 마감</Button></DialogTrigger><DialogContent className="sm:max-w-xl"><DialogHeader><DialogTitle>하루 마감 · {step + 1}/3</DialogTitle><DialogDescription>{step === 0 ? "완료한 일과 남은 약속을 확인합니다." : step === 1 ? "일반 작업을 재계획합니다. 미완료 루틴은 다음 날 자동으로 이월됩니다." : "오늘의 일반 작업을 모두 정리했습니다."}</DialogDescription></DialogHeader>{step === 0 && <div className="grid grid-cols-3 gap-3"><CapacityMetric label="완료" value={completedCount} suffix="개" /><CapacityMetric label="직접 정리" value={manualTasks.length} suffix="개" /><CapacityMetric label="자동 이월" value={routineTasks.length} suffix="개" /></div>}{step === 1 && <div className="max-h-80 space-y-2 overflow-y-auto">{routineTasks.length > 0 && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100"><History className="mr-1 inline size-3.5" />루틴 {routineTasks.length}개는 체크 상태를 유지한 채 다음 날 Today로 자동 이월됩니다.</p>}{manualTasks.length === 0 ? <p className="rounded-lg bg-muted p-6 text-center text-sm">직접 처리할 일반 작업이 없습니다.</p> : manualTasks.map((task) => <div key={task.id} className="rounded-lg border p-3"><p className="text-sm font-medium">{task.title}</p><div className="mt-2 flex flex-wrap gap-1"><Button size="sm" variant="outline" onClick={() => onPatch(task, { plannedOn: tomorrow, status: "active" }, "내일로 연기했습니다.")} disabled={pending}>내일</Button><DatePicker ariaLabel={`${task.title} 마감 연기일`} className="w-36" minValue={today} onValueChange={(date) => date && onPatch(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} /><Button size="sm" variant="outline" onClick={() => onPatch(task, { plannedOn: null, status: "inbox" }, "인박스로 이동했습니다.")} disabled={pending}>Inbox</Button><Button size="sm" onClick={() => onPatch(task, { status: "done" }, "작업을 완료했습니다.")} disabled={pending}>완료</Button></div></div>)}</div>}{step === 2 && <div className="rounded-xl border border-dashed p-10 text-center">{manualTasks.length === 0 ? <><Check className="mx-auto mb-3 size-9 text-emerald-600" /><p className="font-medium">오늘을 닫을 준비가 됐습니다.</p>{routineTasks.length > 0 && <p className="mt-1 text-sm text-muted-foreground">미완료 루틴은 내일 자동 이월됩니다.</p>}</> : <><Loader2 className="mx-auto mb-3 size-7 animate-spin text-muted-foreground" /><p className="font-medium">아직 일반 작업 {manualTasks.length}개를 처리해야 합니다.</p></>}</div>}<DialogFooter className="flex-row justify-between"><Button variant="outline" onClick={() => setStep((current) => Math.max(0, current - 1))} disabled={step === 0}>이전</Button>{step < 2 ? <Button onClick={() => setStep((current) => current + 1)}>다음</Button> : <Button onClick={() => setOpen(false)} disabled={manualTasks.length > 0}>마감 완료</Button>}</DialogFooter></DialogContent></Dialog>;
+}
+
+function CarryoverCleanupButton({ count, pending, onRemove }: { count: number; pending: boolean; onRemove: () => void }) {
+  return <AlertDialog><AlertDialogTrigger asChild><Button variant="outline" disabled={pending || count === 0}><Trash2 />{pending ? "제거 중" : "이월업무 제거"}</Button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>이월 업무 {count}개를 제거할까요?</AlertDialogTitle><AlertDialogDescription>오늘로 넘어온 반복 업무만 건너뜀 처리하고 연결된 시간 블록도 함께 삭제합니다. 일반 업무와 반복 설정은 유지되며, 다음 예약 회차가 있으면 그때 다시 나타납니다.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>취소</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={onRemove}>이월 업무 제거</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>;
 }
 
 function RoutineChecklist({ items, pending, onToggle, depth = 0 }: { items: TaskDetailChild[]; pending: boolean; onToggle: (child: TaskDetailChild, checked: boolean) => void; depth?: number }) {

@@ -7,6 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getDb, getPool } from "@/db/client";
 import {
   areas,
+  calendarMutationQueue,
+  externalCalendars,
+  externalEvents,
   projects,
   tags,
   taskSeries,
@@ -20,6 +23,7 @@ import {
   advanceRecurringSeries,
   cleanupRecurringTaskCopies,
   createRecurringSeries,
+  removeTodayRecurringCarryovers,
   rolloverRecurringTasks,
   updateRecurringSeries,
 } from "@/modules/tasks/recurrence";
@@ -381,6 +385,244 @@ describe("rolling recurring routines", () => {
     expect(await openRoots(series.id)).toEqual([
       expect.objectContaining({ plannedOn: "2026-07-17", status: "active" }),
     ]);
+  });
+
+  it("removes only today's carried routines and keeps the next scheduled occurrence", async () => {
+    const [owner] = await getDb()
+      .insert(users)
+      .values({
+        email: `carryover-cleanup-${randomUUID()}@life-os.local`,
+        timeZone: "Asia/Seoul",
+      })
+      .returning();
+
+    try {
+      const manualTask = await createTask(owner.id, {
+        title: "유지할 일반 업무",
+        status: "active",
+        plannedOn: "2026-07-22",
+        priority: 0,
+        tagIds: [],
+      });
+      const root = await createTask(owner.id, {
+        title: "제거할 이월 루틴",
+        status: "active",
+        priority: 0,
+        tagIds: [],
+      });
+      const completedChild = await createTask(owner.id, {
+        title: "이미 완료한 항목",
+        status: "active",
+        priority: 0,
+        parentTaskId: root.id,
+        tagIds: [],
+      });
+      const openChild = await createTask(owner.id, {
+        title: "남은 항목",
+        status: "active",
+        priority: 0,
+        parentTaskId: root.id,
+        tagIds: [],
+      });
+      const { series } = await createRecurringSeries(owner.id, {
+        sourceTaskId: root.id,
+        frequency: "daily",
+        startsOn: "2026-07-20",
+        timeZone: "Asia/Seoul",
+      }, "Asia/Seoul");
+      const [attachedRoot] = await getDb()
+        .select({ seriesOccurrenceAt: tasks.seriesOccurrenceAt })
+        .from(tasks)
+        .where(eq(tasks.id, root.id));
+      const originalOccurrenceAt = attachedRoot.seriesOccurrenceAt!;
+
+      await getDb()
+        .update(tasks)
+        .set({
+          status: "done",
+          completedAt: new Date("2026-07-20T03:00:00.000Z"),
+        })
+        .where(eq(tasks.id, completedChild.id));
+      const now = new Date("2026-07-22T03:00:00.000Z");
+      await rolloverRecurringTasks(owner.id, now);
+      const startsAt = new Date("2026-07-22T04:00:00.000Z");
+      const endsAt = new Date("2026-07-22T05:00:00.000Z");
+      const [calendar] = await getDb()
+        .insert(externalCalendars)
+        .values({
+          userId: owner.id,
+          googleCalendarId: `carryover-calendar-${randomUUID()}`,
+          name: "이월 정리 캘린더",
+          kind: "life_os",
+          accessRole: "owner",
+        })
+        .returning();
+      const [event] = await getDb()
+        .insert(externalEvents)
+        .values({
+          userId: owner.id,
+          externalCalendarId: calendar.id,
+          googleEventId: `carryover-event-${randomUUID()}`,
+          title: root.title,
+          startsAt,
+          endsAt,
+          syncState: "pending",
+        })
+        .returning();
+      const [block] = await getDb()
+        .insert(timeBlocks)
+        .values({
+          userId: owner.id,
+          taskId: root.id,
+          externalCalendarId: calendar.id,
+          externalEventId: event.id,
+          startsAt,
+          endsAt,
+          syncState: "pending",
+        })
+        .returning();
+      const [queuedCreate] = await getDb()
+        .insert(calendarMutationQueue)
+        .values({
+          userId: owner.id,
+          externalCalendarId: calendar.id,
+          externalEventId: event.id,
+          operation: "create_event",
+          payload: {
+            summary: root.title,
+            startsAt: startsAt.toISOString(),
+            endsAt: endsAt.toISOString(),
+          },
+        })
+        .returning();
+
+      const result = await removeTodayRecurringCarryovers(
+        owner.id,
+        "Asia/Seoul",
+        now,
+      );
+
+      expect(result).toEqual({
+        removedTaskIds: [root.id],
+        removedCount: 1,
+        createdCount: 1,
+      });
+      const removedTree = await getDb()
+        .select({ id: tasks.id, status: tasks.status })
+        .from(tasks)
+        .where(
+          and(
+            eq(tasks.seriesId, series.id),
+            eq(tasks.seriesOccurrenceAt, originalOccurrenceAt),
+          ),
+        );
+      expect(removedTree).toEqual(expect.arrayContaining([
+        { id: root.id, status: "skipped" },
+        { id: completedChild.id, status: "done" },
+        { id: openChild.id, status: "skipped" },
+      ]));
+      const [storedManualTask] = await getDb()
+        .select({ status: tasks.status, plannedOn: tasks.plannedOn })
+        .from(tasks)
+        .where(eq(tasks.id, manualTask.id));
+      expect(storedManualTask).toEqual({
+        status: "active",
+        plannedOn: "2026-07-22",
+      });
+      expect(
+        await getDb().select().from(timeBlocks).where(eq(timeBlocks.id, block.id)),
+      ).toEqual([]);
+      expect(
+        await getDb().select().from(externalEvents).where(eq(externalEvents.id, event.id)),
+      ).toEqual([]);
+      expect(
+        await getDb()
+          .select()
+          .from(calendarMutationQueue)
+          .where(eq(calendarMutationQueue.id, queuedCreate.id)),
+      ).toEqual([]);
+      const [nextRoot] = await openRoots(series.id);
+      expect(nextRoot).toMatchObject({
+        title: "제거할 이월 루틴",
+        status: "active",
+        plannedOn: "2026-07-23",
+      });
+
+      const repeated = await removeTodayRecurringCarryovers(
+        owner.id,
+        "Asia/Seoul",
+        now,
+      );
+      expect(repeated).toEqual({
+        removedTaskIds: [],
+        removedCount: 0,
+        createdCount: 0,
+      });
+      expect((await openRoots(series.id)).map((task) => task.id)).toEqual([
+        nextRoot.id,
+      ]);
+    } finally {
+      await getDb().delete(users).where(eq(users.id, owner.id));
+    }
+  });
+
+  it("keeps an ended series active so extending its end date resumes future occurrences", async () => {
+    const [owner] = await getDb()
+      .insert(users)
+      .values({
+        email: `carryover-extension-${randomUUID()}@life-os.local`,
+        timeZone: "Asia/Seoul",
+      })
+      .returning();
+
+    try {
+      const root = await createTask(owner.id, {
+        title: "연장할 이월 루틴",
+        status: "active",
+        priority: 0,
+        tagIds: [],
+      });
+      const { series } = await createRecurringSeries(owner.id, {
+        sourceTaskId: root.id,
+        frequency: "daily",
+        startsOn: "2026-07-20",
+        endsOn: "2026-07-22",
+        timeZone: "Asia/Seoul",
+      }, "Asia/Seoul");
+      const now = new Date("2026-07-22T03:00:00.000Z");
+      await rolloverRecurringTasks(owner.id, now);
+
+      expect(
+        await removeTodayRecurringCarryovers(owner.id, "Asia/Seoul", now),
+      ).toMatchObject({ removedCount: 1, createdCount: 0 });
+      expect(await openRoots(series.id)).toEqual([]);
+      expect(await getTaskSeries(owner.id, series.id)).toMatchObject({
+        isActive: true,
+        nextOccurrenceAt: null,
+      });
+
+      await rolloverRecurringTasks(owner.id, now);
+      expect(await openRoots(series.id)).toEqual([]);
+
+      await updateRecurringSeries(
+        owner.id,
+        series.id,
+        { endsOn: "2026-07-24" },
+        now,
+      );
+      expect(await getTaskSeries(owner.id, series.id)).toMatchObject({
+        isActive: true,
+      });
+      expect(await openRoots(series.id)).toEqual([
+        expect.objectContaining({
+          title: "연장할 이월 루틴",
+          plannedOn: "2026-07-23",
+          status: "active",
+        }),
+      ]);
+    } finally {
+      await getDb().delete(users).where(eq(users.id, owner.id));
+    }
   });
 
   it("propagates direct parent completion to every open descendant", async () => {

@@ -347,6 +347,61 @@ describe("TodayPlanner routines", () => {
       .toBeInTheDocument();
   });
 
+  it("confirms and removes only the carried routine from Today", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      removedTaskIds: [routine.id],
+      removedCount: 1,
+      createdCount: 1,
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const manualTask: TodayTaskSummary = {
+      ...routine,
+      id: "manual-task",
+      title: "유지할 일반 업무",
+      seriesId: null,
+      seriesOccurrenceAt: null,
+      carryoverDays: 0,
+      children: [],
+    };
+
+    render(createElement(TodayPlanner, {
+      tasks: [routine, manualTask],
+      completedTasks: [],
+      freeSlots: [],
+      busyMinutes: 0,
+      workMinutes: 720,
+      today: "2026-07-22",
+      tomorrow: "2026-07-23",
+      timeZone: "Asia/Seoul",
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: "이월업무 제거" }));
+    const dialog = screen.getByRole("alertdialog", {
+      name: "이월 업무 1개를 제거할까요?",
+    });
+    expect(within(dialog).getByText(/시간 블록도 함께 삭제/))
+      .toBeInTheDocument();
+    expect(within(dialog).getByText(/일반 업무와 반복 설정은 유지/))
+      .toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", {
+      name: "이월 업무 제거",
+    }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v1/tasks/carryovers",
+        expect.objectContaining({ method: "DELETE" }),
+      );
+      expect(screen.queryByText("운동 루틴")).not.toBeInTheDocument();
+      expect(screen.getByText("유지할 일반 업무")).toBeInTheDocument();
+      expect(toast.success)
+        .toHaveBeenCalledWith("이월 업무 1개를 제거했습니다.");
+      expect(refresh).toHaveBeenCalledOnce();
+    });
+  });
+
   it("shows and reopens completed tasks supplied by the Today server query", async () => {
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ task: {} }));
     vi.stubGlobal("fetch", fetchMock);
