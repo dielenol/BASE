@@ -1,0 +1,54 @@
+/** @vitest-environment jsdom */
+import "@testing-library/jest-dom/vitest";
+
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { createElement } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { DatePicker } from "@/components/ui/date-picker";
+
+afterEach(cleanup);
+
+describe("DatePicker minimum date", () => {
+  it("disables dates before the minimum and allows the minimum date", () => {
+    const onValueChange = vi.fn();
+    render(createElement(
+      DatePicker,
+      {
+        ariaLabel: "계획일",
+        defaultValue: "2026-07-28",
+        minValue: "2026-07-27",
+        onValueChange,
+      },
+    ));
+
+    fireEvent.click(screen.getByRole("button", { name: "계획일" }));
+
+    const pastDate = screen.getByRole("button", { name: "2026년 7월 26일 선택" });
+    expect(pastDate).toBeDisabled();
+    fireEvent.click(pastDate);
+    expect(onValueChange).not.toHaveBeenCalled();
+
+    const minimumDate = screen.getByRole("button", { name: "2026년 7월 27일 선택" });
+    expect(minimumDate).toBeEnabled();
+    fireEvent.click(minimumDate);
+    expect(onValueChange).toHaveBeenCalledWith("2026-07-27");
+  });
+});
+
+describe("DatePicker calendar navigation", () => {
+  it("jumps directly to a selected year and month", () => {
+    render(createElement(DatePicker, { ariaLabel: "거래일", defaultValue: "2026-07-28" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "거래일" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "연도 선택" }));
+    fireEvent.click(screen.getByRole("option", { name: "2024년" }));
+
+    expect(screen.getByRole("grid", { name: "2024년 7월" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("combobox", { name: "월 선택" }));
+    fireEvent.click(screen.getByRole("option", { name: "12월" }));
+
+    expect(screen.getByRole("grid", { name: "2024년 12월" })).toBeInTheDocument();
+  });
+});

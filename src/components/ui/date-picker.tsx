@@ -19,6 +19,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
 type DatePickerProps = {
@@ -36,6 +37,10 @@ type DatePickerProps = {
 };
 
 const weekDays = ["일", "월", "화", "수", "목", "금", "토"];
+const monthOptions = Array.from({ length: 12 }, (_, index) => ({
+  value: String(index),
+  label: `${index + 1}월`,
+}));
 
 export function DatePicker({
   id,
@@ -69,6 +74,13 @@ export function DatePicker({
       Array.from({ length: 7 }, (_, dayIndex) => addDays(firstDay, weekIndex * 7 + dayIndex)),
     );
   }, [month]);
+  const yearOptions = useMemo(() => {
+    const displayedYear = month.getFullYear();
+    const currentYear = today.getFullYear();
+    const firstYear = Math.min(currentYear - 100, displayedYear);
+    const lastYear = Math.max(currentYear + 100, displayedYear);
+    return Array.from({ length: lastYear - firstYear + 1 }, (_, index) => firstYear + index);
+  }, [month, today]);
 
   useEffect(() => {
     if (controlled) return;
@@ -107,6 +119,13 @@ export function DatePicker({
   function changeMonth(offset: number) {
     const nextMonth = addMonths(month, offset);
     setMonth(nextMonth);
+    setFocusedDate(startOfMonth(nextMonth));
+  }
+
+  function changeDisplayedMonth(year: number, monthIndex: number) {
+    const nextMonth = new Date(month);
+    nextMonth.setFullYear(year, monthIndex, 1);
+    setMonth(startOfMonth(nextMonth));
     setFocusedDate(startOfMonth(nextMonth));
   }
 
@@ -177,9 +196,37 @@ export function DatePicker({
           <Button type="button" variant="ghost" size="icon-sm" onClick={() => changeMonth(-1)} aria-label="이전 달">
             <ChevronLeft />
           </Button>
-          <p className="text-sm font-semibold" aria-live="polite">
-            {format(month, "yyyy년 M월", { locale: ko })}
-          </p>
+          <div className="flex items-center gap-1">
+            <Select
+              value={String(month.getFullYear())}
+              onValueChange={(year) => changeDisplayedMonth(Number(year), month.getMonth())}
+            >
+              <SelectTrigger size="sm" aria-label="연도 선택" className="w-[5.75rem] border-0 bg-transparent px-2 font-semibold shadow-none hover:bg-muted">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper" className="z-[80] min-w-24">
+                {yearOptions.map((year) => (
+                  <SelectItem key={year} value={String(year)}>{year}년</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              value={String(month.getMonth())}
+              onValueChange={(monthIndex) => changeDisplayedMonth(month.getFullYear(), Number(monthIndex))}
+            >
+              <SelectTrigger size="sm" aria-label="월 선택" className="w-[4.25rem] border-0 bg-transparent px-2 font-semibold shadow-none hover:bg-muted">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper" className="z-[80] min-w-20">
+                {monthOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="sr-only" aria-live="polite">
+              {format(month, "yyyy년 M월", { locale: ko })}
+            </span>
+          </div>
           <Button type="button" variant="ghost" size="icon-sm" onClick={() => changeMonth(1)} aria-label="다음 달">
             <ChevronRight />
           </Button>
