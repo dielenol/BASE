@@ -361,6 +361,83 @@ test("places a task by choosing a date and time without dragging", async ({ page
   }
 });
 
+test("asks for duration after dropping an unestimated task", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Pointer drag is covered in the desktop project.");
+  const stamp = `${testInfo.project.name}_${Date.now()}`;
+  const title = `DND_${Date.now().toString().slice(-9)}`;
+  const creation = await page.request.post("/api/v1/tasks", {
+    data: { title, status: "active" },
+  });
+  expect(creation.status()).toBe(201);
+  const { task } = await creation.json() as {
+    task: { id: string; userId: string };
+  };
+  const calendarFixture = await insertLifeOsCalendar(task.userId, stamp);
+  let placementPayload: Record<string, unknown> | undefined;
+
+  try {
+    await page.route("**/api/v1/calendar/time-blocks", async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      placementPayload = route.request().postDataJSON() as Record<string, unknown>;
+      await route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({ timeBlock: { id: "e2e-dropped-time-block" } }),
+      });
+    });
+    await page.goto("/calendar?view=week");
+
+    const dragHandle = page.getByRole("button", {
+      name: `${title}, 캘린더로 이동 후 배치 시간 선택`,
+    });
+    const dropSlot = page.locator(
+      '[data-calendar-drop-slot][data-calendar-minute="630"]',
+    ).first();
+    await dragHandle.scrollIntoViewIfNeeded();
+    await expect(dragHandle).toBeEnabled();
+    await dragHandle.hover();
+    await expect(dropSlot).toBeVisible();
+    const droppedDay = await dropSlot.getAttribute("data-calendar-day");
+    expect(droppedDay).not.toBeNull();
+
+    const sourceBox = await dragHandle.boundingBox();
+    const targetBox = await dropSlot.boundingBox();
+    expect(sourceBox).not.toBeNull();
+    expect(targetBox).not.toBeNull();
+    await page.mouse.move(sourceBox!.x + sourceBox!.width / 2, sourceBox!.y + sourceBox!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(sourceBox!.x + sourceBox!.width / 2 + 10, sourceBox!.y + sourceBox!.height / 2, { steps: 3 });
+    await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height / 2, { steps: 15 });
+    await page.mouse.up();
+
+    const durationDialog = page.getByRole("dialog", { name: "소요 시간을 선택" });
+    await expect(durationDialog).toBeVisible();
+    await expect(durationDialog.getByLabel("시작 시간")).toHaveCount(0);
+    await expect(durationDialog.getByText("배치 위치").locator("..")).toContainText("10:30");
+    await expect(durationDialog.getByRole("button", { name: "이 위치에 배치" })).toBeDisabled();
+    await durationDialog.getByRole("button", { name: "45분" }).click();
+    await durationDialog.getByRole("button", { name: "이 위치에 배치" }).click();
+
+    await expect(page.getByText("시간 블록을 만들었습니다.")).toBeVisible();
+    expect(placementPayload).toMatchObject({
+      taskId: task.id,
+      startsAt: `${droppedDay}T01:30:00.000Z`,
+      timeZone: "Asia/Seoul",
+      force: false,
+    });
+    expect(
+      new Date(String(placementPayload?.endsAt)).getTime()
+      - new Date(String(placementPayload?.startsAt)).getTime(),
+    ).toBe(45 * 60_000);
+  } finally {
+    await page.request.delete(`/api/v1/tasks/${task.id}?permanent=true`).catch(() => undefined);
+    await deleteCalendarFixture(calendarFixture);
+  }
+});
+
 test("keeps destructive confirmation recoverable and keyboard accessible", async ({ page }, testInfo) => {
   test.slow();
   const originalResponse = await page.request.get("/api/v1/ledger/available");

@@ -64,6 +64,14 @@ type Placement = {
   durationMinutes: number;
 };
 
+type TaskSchedulingRequest = {
+  task: TaskListItem;
+  droppedAt?: {
+    day: string;
+    minute: number;
+  };
+};
+
 const GRID_START_MINUTE = 6 * 60;
 const GRID_END_MINUTE = 24 * 60;
 const GRID_HEIGHT = GRID_END_MINUTE - GRID_START_MINUTE;
@@ -159,7 +167,7 @@ export function CalendarBoard({
   );
   const [taskTrayOpen, setTaskTrayOpen] = useState(false);
   const [conflict, setConflict] = useState<Placement | null>(null);
-  const [schedulingTask, setSchedulingTask] = useState<TaskListItem | null>(null);
+  const [schedulingTask, setSchedulingTask] = useState<TaskSchedulingRequest | null>(null);
   const [now, setNow] = useState(() => new Date(initialNow));
   const [pending, startTransition] = useTransition();
   useEffect(() => {
@@ -194,12 +202,17 @@ export function CalendarBoard({
     const active = event.active.data.current as
       | { type?: "task" | "block"; taskId?: string; timeBlockId?: string; durationMinutes?: number }
       | undefined;
-    if (
-      !target?.day
-      || target.minute === undefined
-      || !active?.type
-      || active.durationMinutes === undefined
-    ) return;
+    if (!target?.day || target.minute === undefined || !active?.type) return;
+    if (active.type === "task" && active.durationMinutes === undefined) {
+      const task = tasks.find((item) => item.id === active.taskId);
+      if (!task) return;
+      setSchedulingTask({
+        task,
+        droppedAt: { day: target.day, minute: target.minute },
+      });
+      return;
+    }
+    if (active.durationMinutes === undefined) return;
     mutatePlacement(
       {
         type: active.type,
@@ -274,11 +287,11 @@ export function CalendarBoard({
     >
       <div className="grid gap-4 xl:grid-cols-[220px_minmax(0,1fr)]">
         <aside className="order-2 grid h-fit gap-4 xl:order-1" data-calendar-sidebar>
-          <div className="rounded-xl border bg-card p-3">
+          <div className="min-w-0 rounded-xl border bg-card p-3">
             <div className="mb-3 flex items-center justify-between"><h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">캘린더</h2><Badge variant="outline">{selectedCalendarIds.length}</Badge></div>
             <div className="space-y-2">{calendars.map((calendar) => <label key={calendar.id} className="flex min-h-10 items-center gap-2 text-xs sm:min-h-0"><Checkbox checked={selectedCalendarIds.includes(calendar.id)} onCheckedChange={(checked) => setSelectedCalendarIds((current) => checked === true ? [...new Set([...current, calendar.id])] : current.filter((id) => id !== calendar.id))} /><span className="size-2.5 rounded-full" style={{ backgroundColor: calendar.color }} /><span className="truncate">{calendar.name}</span></label>)}</div>
           </div>
-          <div className="rounded-xl border bg-card p-3" data-calendar-task-tray>
+          <div className="min-w-0 rounded-xl border bg-card p-3" data-calendar-task-tray>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h2 id="calendar-task-tray-title" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">배치할 작업</h2>
@@ -304,7 +317,7 @@ export function CalendarBoard({
             >
               {!canScheduleTasks && <p className="mb-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">{health.title} <Link href="/settings" className="font-medium underline underline-offset-2">설정 열기</Link></p>}
               {tasks.length > 0 && canScheduleTasks && <p className="mb-2 text-[11px] leading-4 text-muted-foreground">작업을 누르면 시간을 직접 고를 수 있고, 이동 핸들로 끌어 놓을 수도 있습니다.</p>}
-              <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">{tasks.map((task) => <DraggableTask key={task.id} task={task} disabled={!canScheduleTasks} onSchedule={() => setSchedulingTask(task)} />)}{tasks.length === 0 && <p className="rounded-lg bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">활성 작업이 없습니다. 인박스를 정리한 뒤 여기로 드래그하세요.</p>}</div>
+              <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">{tasks.map((task) => <DraggableTask key={task.id} task={task} disabled={!canScheduleTasks} onSchedule={() => setSchedulingTask({ task })} />)}{tasks.length === 0 && <p className="rounded-lg bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">활성 작업이 없습니다. 인박스를 정리한 뒤 여기로 드래그하세요.</p>}</div>
             </div>
           </div>
         </aside>
@@ -318,10 +331,11 @@ export function CalendarBoard({
       </div>
       {schedulingTask && (
         <TaskPlacementDialog
-          key={schedulingTask.id}
-          task={schedulingTask}
+          key={schedulingTask.task.id}
+          task={schedulingTask.task}
           days={days}
-          defaultDay={days.includes(currentDay) ? currentDay : days[0]}
+          defaultDay={schedulingTask.droppedAt?.day ?? (days.includes(currentDay) ? currentDay : days[0])}
+          defaultMinute={schedulingTask.droppedAt?.minute}
           pending={pending}
           onClose={() => setSchedulingTask(null)}
           onPlace={(placement) => {
@@ -347,7 +361,7 @@ function DraggableTask({
   onSchedule: () => void;
 }) {
   const durationMinutes = task.durationMinutes;
-  const canDrag = !disabled && durationMinutes !== null;
+  const canDrag = !disabled;
   const {
     attributes,
     listeners,
@@ -385,7 +399,11 @@ function DraggableTask({
         type="button"
         disabled={!canDrag}
         className="grid w-11 shrink-0 cursor-grab place-items-center border-l text-muted-foreground hover:bg-muted active:cursor-grabbing disabled:cursor-not-allowed disabled:hover:bg-transparent sm:w-9"
-        aria-label={canDrag ? `${task.title}, 캘린더로 이동` : `${task.title}, 배치 시간을 먼저 선택해야 이동 가능`}
+        aria-label={
+          canDrag && durationMinutes === null
+            ? `${task.title}, 캘린더로 이동 후 배치 시간 선택`
+            : `${task.title}, 캘린더로 이동`
+        }
         {...listeners}
         {...attributes}
       >
@@ -480,7 +498,7 @@ function DayColumn({
 
 function DropSlot({ day, minute }: { day: string; minute: number }) {
   const { setNodeRef, isOver } = useDroppable({ id: `slot-${day}-${minute}`, data: { day, minute } });
-  return <div ref={setNodeRef} className={cn("absolute z-0 w-full transition-colors", isOver && "bg-violet-100 dark:bg-violet-950")} style={{ top: minute - GRID_START_MINUTE, height: 30 }} />;
+  return <div ref={setNodeRef} data-calendar-drop-slot data-calendar-day={day} data-calendar-minute={minute} className={cn("absolute z-0 w-full transition-colors", isOver && "bg-violet-100 dark:bg-violet-950")} style={{ top: minute - GRID_START_MINUTE, height: 30 }} />;
 }
 
 function PositionedEvent({ event, position, timeZone }: { event: CalendarDisplayEvent; position: ReturnType<typeof layoutDayEvents>[number]; timeZone: string }) {
@@ -540,6 +558,7 @@ function TaskPlacementDialog({
   task,
   days,
   defaultDay,
+  defaultMinute,
   pending,
   onClose,
   onPlace,
@@ -547,13 +566,15 @@ function TaskPlacementDialog({
   task: TaskListItem;
   days: string[];
   defaultDay: string;
+  defaultMinute?: number;
   pending: boolean;
   onClose: () => void;
   onPlace: (placement: Placement) => void;
 }) {
   const [day, setDay] = useState(defaultDay);
-  const [time, setTime] = useState("09:00");
+  const [time, setTime] = useState(() => defaultMinute === undefined ? "09:00" : minuteLabel(defaultMinute));
   const [durationMinutes, setDurationMinutes] = useState<number | null>(task.durationMinutes);
+  const droppedOnGrid = defaultMinute !== undefined;
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -581,30 +602,43 @@ function TaskPlacementDialog({
       <DialogContent className="sm:max-w-md">
         <form onSubmit={submit} className="space-y-5">
           <DialogHeader>
-            <DialogTitle>작업을 캘린더에 배치</DialogTitle>
-            <DialogDescription>{task.title} · {task.durationMinutes ? `${task.durationMinutes}분` : "배치 시간 선택 필요"}</DialogDescription>
+            <DialogTitle>{droppedOnGrid ? "소요 시간을 선택" : "작업을 캘린더에 배치"}</DialogTitle>
+            <DialogDescription>
+              {droppedOnGrid
+                ? `${task.title} · ${format(new Date(`${day}T12:00:00`), "M월 d일 EEE", { locale: ko })} ${time}`
+                : `${task.title} · ${task.durationMinutes ? `${task.durationMinutes}분` : "배치 시간 선택 필요"}`}
+            </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="task-placement-day">날짜</Label>
-              <Select value={day} onValueChange={setDay}>
-                <SelectTrigger id="task-placement-day" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {days.map((item) => (
-                    <SelectItem key={item} value={item}>
-                      {format(new Date(`${item}T12:00:00`), "M월 d일 EEE", { locale: ko })}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+          {droppedOnGrid ? (
+            <div className="rounded-lg bg-muted p-3">
+              <p className="text-xs text-muted-foreground">배치 위치</p>
+              <p className="mt-1 text-sm font-medium">
+                {format(new Date(`${day}T12:00:00`), "M월 d일 EEEE", { locale: ko })} · {time}
+              </p>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="task-placement-time">시작 시간</Label>
-              <Input id="task-placement-time" type="time" min="06:00" max="23:30" step={1800} value={time} onChange={(event) => setTime(event.target.value)} required />
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="task-placement-day">날짜</Label>
+                <Select value={day} onValueChange={setDay}>
+                  <SelectTrigger id="task-placement-day" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {days.map((item) => (
+                      <SelectItem key={item} value={item}>
+                        {format(new Date(`${item}T12:00:00`), "M월 d일 EEE", { locale: ko })}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="task-placement-time">시작 시간</Label>
+                <Input id="task-placement-time" type="time" min="06:00" max="23:30" step={1800} value={time} onChange={(event) => setTime(event.target.value)} required />
+              </div>
             </div>
-          </div>
+          )}
           <TaskDurationPicker
             id={`calendar-task-duration-${task.id}`}
             value={durationMinutes}
@@ -612,7 +646,7 @@ function TaskPlacementDialog({
           />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>취소</Button>
-            <Button type="submit" disabled={pending || durationMinutes === null}><Clock3 />이 시간에 배치</Button>
+            <Button type="submit" disabled={pending || durationMinutes === null}><Clock3 />{droppedOnGrid ? "이 위치에 배치" : "이 시간에 배치"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
