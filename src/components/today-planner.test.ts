@@ -173,6 +173,50 @@ describe("TodayPlanner routines", () => {
     expect(screen.queryByRole("button", { name: "일반 작업 아래로" })).not.toBeInTheDocument();
   });
 
+  it("shows project color and area without replacing Today controls", () => {
+    const classifiedTask: TodayTaskSummary = {
+      ...routine,
+      id: "classified-task",
+      title: "분류된 작업",
+      projectId: "project-1",
+      projectName: "건강 프로젝트",
+      projectColor: "#db2777",
+      areaId: "area-1",
+      areaName: "건강",
+      seriesId: null,
+      seriesOccurrenceAt: null,
+      carryoverDays: 0,
+      children: [],
+    };
+
+    render(createElement(TodayPlanner, {
+      tasks: [classifiedTask],
+      completedTasks: [],
+      freeSlots: [],
+      busyMinutes: 0,
+      workMinutes: 720,
+      today: "2026-07-22",
+      tomorrow: "2026-07-23",
+      timeZone: "Asia/Seoul",
+    }));
+
+    const row = screen.getByRole("button", { name: "분류된 작업 상세 열기" })
+      .closest("[data-today-task-kind]");
+    expect(row).not.toBeNull();
+    const project = within(row as HTMLElement).getByText("건강 프로젝트");
+    expect(project.querySelector("svg")).toHaveStyle({ color: "#db2777" });
+    expect(within(row as HTMLElement).getByLabelText("영역 건강"))
+      .toHaveTextContent("건강");
+    expect(within(row as HTMLElement).getByRole("button", { name: "빈 시간 배치" }))
+      .toBeInTheDocument();
+    expect(within(row as HTMLElement).getByRole("button", { name: "내일" }))
+      .toBeInTheDocument();
+    expect(within(row as HTMLElement).getByRole("button", { name: "Inbox" }))
+      .toBeInTheDocument();
+    expect(within(row as HTMLElement).getByRole("button", { name: "분류된 작업 순서 변경" }))
+      .toBeInTheDocument();
+  });
+
   it("requires an explicit duration before placing an unestimated task", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       Response.json({ timeBlock: { id: "block-1" } }, { status: 201 }),
@@ -412,6 +456,11 @@ describe("TodayPlanner routines", () => {
       completedTasks: [{
         ...routine,
         status: "done",
+        projectId: "project-1",
+        projectName: "건강 프로젝트",
+        projectColor: "#db2777",
+        areaId: "area-1",
+        areaName: "건강",
         completedAt: "2026-07-22T03:30:00.000Z",
       }],
       freeSlots: [],
@@ -429,6 +478,10 @@ describe("TodayPlanner routines", () => {
     expect(within(completedHistory as HTMLElement).getByText("오늘 완료"))
       .toBeInTheDocument();
     expect(within(completedHistory as HTMLElement).getByText("운동 루틴"))
+      .toBeInTheDocument();
+    expect(within(completedHistory as HTMLElement).getByText("건강 프로젝트"))
+      .toBeInTheDocument();
+    expect(within(completedHistory as HTMLElement).getByLabelText("영역 건강"))
       .toBeInTheDocument();
 
     fireEvent.click(

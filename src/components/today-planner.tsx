@@ -17,7 +17,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { CalendarClock, Check, CheckCircle2, GripVertical, History, Inbox, Loader2, MoonStar, Repeat2, RotateCcw, Trash2 } from "lucide-react";
+import { CalendarClock, Check, CheckCircle2, Folder, GripVertical, History, Inbox, Loader2, MoonStar, Repeat2, RotateCcw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -382,10 +382,10 @@ export function TodayPlanner({
                         <p className="text-sm font-medium">{task.title}</p>
                         {task.seriesId && <Badge variant="outline" className="h-5 gap-1 px-1.5 text-[10px]"><Repeat2 className="size-3" />반복 회차</Badge>}
                       </div>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {formatCompletionTime(task.completedAt, timeZone)}
-                        {task.projectName ? ` · ${task.projectName}` : ""}
-                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                        <TodayTaskClassification task={task} />
+                        <span>{formatCompletionTime(task.completedAt, timeZone)}</span>
+                      </div>
                     </div>
                     <Button
                       size="xs"
@@ -482,12 +482,15 @@ function SortableTodayTask({
           {task.seriesId && <Badge variant="outline" className="h-5 gap-1 px-1.5 text-[10px]"><Repeat2 className="size-3" />루틴</Badge>}
           {task.carryoverDays > 0 && <Badge className="h-5 gap-1 bg-amber-100 px-1.5 text-[10px] text-amber-800 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200"><History className="size-3" />{task.carryoverDays}일 이월</Badge>}
         </div>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {scheduledBlock
-            ? `일정 ${formatTime(scheduledBlock.startsAt, timeZone)}–${formatTime(scheduledBlock.endsAt, timeZone)}`
-            : task.durationMinutes ? `${task.durationMinutes}분` : "예상 시간 미입력"}
-          {task.dueOn ? ` · 마감 ${task.dueOn}` : ""}
-        </p>
+        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          <TodayTaskClassification task={task} />
+          <span>
+            {scheduledBlock
+              ? `일정 ${formatTime(scheduledBlock.startsAt, timeZone)}–${formatTime(scheduledBlock.endsAt, timeZone)}`
+              : task.durationMinutes ? `${task.durationMinutes}분` : "예상 시간 미입력"}
+          </span>
+          {task.dueOn && <span>마감 {task.dueOn}</span>}
+        </div>
         {task.seriesId && task.children.length > 0 && (
           <div className="pointer-events-auto mt-3 rounded-lg border bg-muted/20 p-3">
             <RoutineChecklist items={task.children} pending={pending} onToggle={(child, checked) => onRoutineToggle(task, child, checked)} />
@@ -526,6 +529,29 @@ function SortableTodayTask({
         <GripVertical className="size-5" />
       </Button>
     </div>
+  );
+}
+
+function TodayTaskClassification({ task }: { task: TaskSummary }) {
+  return (
+    <>
+      {task.projectName && (
+        <span className="inline-flex items-center gap-1">
+          <Folder className="size-3" style={{ color: task.projectColor ?? undefined }} />
+          {task.projectName}
+        </span>
+      )}
+      {task.areaName && (
+        <Badge
+          variant="secondary"
+          className="rounded-md px-1.5 text-[10px] text-muted-foreground"
+          aria-label={`영역 ${task.areaName}`}
+          title="영역"
+        >
+          {task.areaName}
+        </Badge>
+      )}
+    </>
   );
 }
 
