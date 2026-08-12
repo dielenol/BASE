@@ -54,16 +54,21 @@ export const taskListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 
-export const projectSchema = z.object({
+const projectBaseSchema = z.object({
   name: z.string().trim().min(1).max(160),
   description: z.string().trim().max(10_000).optional().nullable(),
   areaId: z.string().uuid().optional().nullable(),
   dueOn: dateKeySchema.optional().nullable(),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#2563eb"),
-  reviewIntervalDays: z.number().int().min(1).max(365).default(7),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  reviewIntervalDays: z.number().int().min(1).max(365),
 });
 
-export const updateProjectSchema = projectSchema.partial().extend({
+export const projectSchema = projectBaseSchema.extend({
+  color: projectBaseSchema.shape.color.default("#2563eb"),
+  reviewIntervalDays: projectBaseSchema.shape.reviewIntervalDays.default(7),
+});
+
+export const updateProjectSchema = projectBaseSchema.partial().extend({
   status: z.enum(["active", "on_hold", "completed", "archived"]).optional(),
   reviewed: z.boolean().optional(),
   restore: z.boolean().optional(),

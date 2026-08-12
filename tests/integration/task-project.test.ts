@@ -26,6 +26,7 @@ import {
   createRecurringSeries,
   deactivateRecurringSeries,
 } from "@/modules/tasks/recurrence";
+import { updateProjectSchema } from "@/modules/tasks/schemas";
 
 let ownerId: string;
 let strangerId: string;
@@ -216,8 +217,8 @@ describe("task and project persistence", () => {
   it("returns task detail relations and real project progress", async () => {
     const project = await createProject(ownerId, {
       name: "통합 테스트 프로젝트",
-      color: "#2563eb",
-      reviewIntervalDays: 7,
+      color: "#7c3aed",
+      reviewIntervalDays: 30,
     });
     const parent = await createTask(ownerId, {
       title: "상위 작업",
@@ -248,8 +249,13 @@ describe("task and project persistence", () => {
     const summary = (await listProjects(ownerId)).find((item) => item.id === project.id);
     expect(summary).toMatchObject({ totalTaskCount: 2, completedTaskCount: 2, openTaskCount: 0 });
 
-    const reviewed = await updateProject(ownerId, project.id, { reviewed: true });
+    const reviewed = await updateProject(
+      ownerId,
+      project.id,
+      updateProjectSchema.parse({ reviewed: true }),
+    );
     expect(reviewed.lastReviewedAt).toBeInstanceOf(Date);
+    expect(reviewed).toMatchObject({ color: "#7c3aed", reviewIntervalDays: 30 });
   });
 
   it("rejects cross-user bulk updates and permanently deletes only trashed tasks", async () => {
