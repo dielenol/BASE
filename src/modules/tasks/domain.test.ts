@@ -4,6 +4,7 @@ import {
   canTransitionTask,
   getDateKey,
   getProjectNextReviewAt,
+  getProjectTaskPresentation,
   getUpcomingDateKey,
   isProjectReviewDue,
   taskCompletionPatch,
@@ -15,8 +16,31 @@ describe("task domain", () => {
     expect(canTransitionTask("inbox", "active")).toBe(true);
     expect(canTransitionTask("active", "waiting")).toBe(true);
     expect(canTransitionTask("waiting", "inbox")).toBe(false);
+    expect(canTransitionTask("someday", "done")).toBe(true);
     expect(canTransitionTask("done", "active")).toBe(true);
     expect(canTransitionTask("active", "active")).toBe(true);
+  });
+
+  it("presents every task as complete while preserving completed project data", () => {
+    const project = {
+      status: "completed",
+      completedTaskCount: 1,
+      totalTaskCount: 2,
+      openTaskCount: 1,
+    };
+
+    expect(getProjectTaskPresentation(project)).toEqual({
+      completionInherited: true,
+      completedTaskCount: 2,
+      openTaskCount: 0,
+      progress: 1,
+    });
+    expect(project).toEqual({
+      status: "completed",
+      completedTaskCount: 1,
+      totalTaskCount: 2,
+      openTaskCount: 1,
+    });
   });
 
   it("records completion and clears cancellation independently", () => {

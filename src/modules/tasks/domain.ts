@@ -8,7 +8,7 @@ const transitions: Record<TaskStatus, readonly TaskStatus[]> = {
   inbox: ["active", "waiting", "someday", "done", "canceled"],
   active: ["inbox", "waiting", "someday", "done", "canceled"],
   waiting: ["active", "someday", "done", "canceled"],
-  someday: ["active", "canceled"],
+  someday: ["active", "done", "canceled"],
   done: ["active"],
   canceled: ["active"],
 };
@@ -65,4 +65,25 @@ export function isProjectReviewDue(
       project.createdAt,
     ) <= now
   );
+}
+
+export function getProjectTaskPresentation(project: {
+  status: string;
+  completedTaskCount: number;
+  totalTaskCount: number;
+  openTaskCount: number;
+}) {
+  const completionInherited = project.status === "completed";
+  return {
+    completionInherited,
+    completedTaskCount: completionInherited
+      ? project.totalTaskCount
+      : project.completedTaskCount,
+    openTaskCount: completionInherited ? 0 : project.openTaskCount,
+    progress: completionInherited
+      ? 1
+      : project.totalTaskCount > 0
+        ? project.completedTaskCount / project.totalTaskCount
+        : 0,
+  };
 }

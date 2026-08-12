@@ -20,6 +20,7 @@ import { Progress } from "@/components/ui/progress";
 import { pageGuides } from "@/content/page-guides";
 import { cn } from "@/lib/utils";
 import { requirePageUser } from "@/modules/auth/page";
+import { getProjectTaskPresentation } from "@/modules/tasks/domain";
 import { listAreas, listProjects } from "@/modules/tasks/repository";
 import type { ProjectSummary } from "@/modules/tasks/types";
 
@@ -90,7 +91,12 @@ export default async function ProjectsPage() {
   const projectGroups = PROJECT_STATUS_GROUPS
     .map((group) => ({
       ...group,
-      projects: projectRows.filter((project) => project.status === group.status),
+      projects: projectRows
+        .filter((project) => project.status === group.status)
+        .map((project) => ({
+          ...project,
+          taskPresentation: getProjectTaskPresentation(project),
+        })),
     }))
     .filter((group) => group.projects.length > 0);
 
@@ -154,9 +160,9 @@ export default async function ProjectsPage() {
                           <div>
                             <div className="mb-2 flex justify-between text-[11px] text-muted-foreground">
                               <span>완료 작업</span>
-                              <span>{project.completedTaskCount}/{project.totalTaskCount} · 열린 작업 {project.openTaskCount}</span>
+                              <span>{project.taskPresentation.completedTaskCount}/{project.totalTaskCount} · 열린 작업 {project.taskPresentation.openTaskCount}</span>
                             </div>
-                            <Progress value={project.totalTaskCount > 0 ? (project.completedTaskCount / project.totalTaskCount) * 100 : 0} />
+                            <Progress value={project.taskPresentation.progress * 100} />
                           </div>
                           {project.dueOn && <p className="text-xs">마감 {project.dueOn}</p>}
                         </CardContent>

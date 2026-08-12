@@ -112,6 +112,7 @@ export function TaskDetailSheet({
   onDeleted,
   onSubtasksChange,
   preload = false,
+  completionInherited = false,
 }: {
   task: TaskSummary;
   trigger?: ReactNode;
@@ -123,6 +124,7 @@ export function TaskDetailSheet({
   onDeleted?: (taskId: string) => void;
   onSubtasksChange?: (children: TaskDetailChild[]) => void;
   preload?: boolean;
+  completionInherited?: boolean;
 }) {
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
@@ -261,15 +263,16 @@ export function TaskDetailSheet({
       if (event.key !== "Enter" || (!event.metaKey && !event.ctrlKey)) return;
       if (event.defaultPrevented || event.isComposing) return;
       event.preventDefault();
-      if (event.repeat || pending) return;
+      if (event.repeat || pending || completionInherited) return;
       formRef.current?.requestSubmit();
     }
     window.addEventListener("keydown", handleSaveShortcut);
     return () => window.removeEventListener("keydown", handleSaveShortcut);
-  }, [open, pending]);
+  }, [completionInherited, open, pending]);
 
   function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (completionInherited) return;
     const form = new FormData(event.currentTarget);
     const duration = Number(form.get("durationMinutes"));
     const payload = {
@@ -451,7 +454,7 @@ export function TaskDetailSheet({
       <SheetContent className="gap-0 overflow-hidden data-[side=right]:w-full sm:data-[side=right]:max-w-xl">
         <SheetHeader className="shrink-0 border-b pr-12">
           <SheetTitle>작업 상세</SheetTitle>
-          <SheetDescription>프로젝트·상태·일정·태그·반복을 한곳에서 관리합니다.</SheetDescription>
+          <SheetDescription>{completionInherited ? "완료된 프로젝트의 작업을 원래 상태 그대로 확인합니다." : "프로젝트·상태·일정·태그·반복을 한곳에서 관리합니다."}</SheetDescription>
           {onNavigate && (
             <div className="flex items-center gap-2 pt-2">
               <Button type="button" variant="outline" size="sm" onClick={() => previousTask && onNavigate(previousTask)} disabled={!previousTask} aria-label="이전 작업"><ChevronUp />이전</Button>
@@ -466,7 +469,14 @@ export function TaskDetailSheet({
           </div>
         ) : (
           <form ref={formRef} key={`${detail.id}-${String(detail.completedAt)}`} onSubmit={save} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <fieldset disabled={completionInherited} className="contents">
             <div className="flex-1 space-y-4 overflow-y-auto p-4">
+              {completionInherited && (
+                <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100">
+                  <p className="font-medium">프로젝트 완료로 완료 표시 중</p>
+                  <p className="mt-1 text-xs opacity-80">실제 상태는 {STATUS_LABELS[detail.status]}로 보존됩니다. 프로젝트를 다시 진행으로 바꾸면 편집할 수 있습니다.</p>
+                </div>
+              )}
               <div className="space-y-4 rounded-xl border p-4" data-task-editor-section="basics">
                 <div><p className="text-sm font-semibold">기본 정보</p><p className="mt-0.5 text-xs text-muted-foreground">지금 실행하는 데 필요한 핵심 정보입니다.</p></div>
                 <Field label="제목" id={`task-title-${detail.id}`}>
@@ -474,7 +484,7 @@ export function TaskDetailSheet({
                 </Field>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="상태" id={`task-status-${detail.id}`}>
-                    <Select value={status} onValueChange={(value) => setStatus(value as TaskStatus)}>
+                    <Select value={completionInherited ? "done" : status} onValueChange={(value) => setStatus(value as TaskStatus)} disabled={completionInherited}>
                       <SelectTrigger id={`task-status-${detail.id}`} className="w-full"><SelectValue /></SelectTrigger>
                       <SelectContent>{Object.entries(STATUS_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
                     </Select>
@@ -597,7 +607,7 @@ export function TaskDetailSheet({
               </AlertDialog>
               <Button
                 type="submit"
-                disabled={pending}
+                disabled={pending || completionInherited}
                 aria-keyshortcuts="Meta+Enter Control+Enter"
                 title="⌘ Enter 또는 Ctrl Enter로 저장"
               >
@@ -606,6 +616,7 @@ export function TaskDetailSheet({
                 <kbd className="ml-1 text-[10px] font-normal opacity-70">⌘/Ctrl ↵</kbd>
               </Button>
             </SheetFooter>
+            </fieldset>
           </form>
         )}
       </SheetContent>

@@ -92,6 +92,37 @@ afterEach(() => {
 });
 
 describe("TaskDetailSheet", () => {
+  it("shows inherited project completion as read-only while preserving the actual status", async () => {
+    const inheritedTask = { ...task, status: "someday" as const };
+    const inheritedDetail = { ...detail, ...inheritedTask };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === `/api/v1/tasks/${task.id}` && init?.method === "PATCH") {
+        return Response.json({ task: inheritedDetail });
+      }
+      if (String(input) === `/api/v1/tasks/${task.id}/editor`) {
+        return Response.json(taskEditorPayload(inheritedDetail, [inheritedTask]));
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(createElement(TaskDetailSheet, {
+      task: inheritedTask,
+      open: true,
+      completionInherited: true,
+    }));
+
+    expect(await screen.findByText("프로젝트 완료로 완료 표시 중")).toBeInTheDocument();
+    expect(screen.getByText("실제 상태는 언젠가로 보존됩니다. 프로젝트를 다시 진행으로 바꾸면 편집할 수 있습니다."))
+      .toBeInTheDocument();
+    expect(screen.getByLabelText("제목")).toBeDisabled();
+    expect(screen.getByLabelText("상태")).toBeDisabled();
+    expect(screen.getByLabelText("상태")).toHaveTextContent("완료");
+    expect(screen.getByRole("button", { name: "작업 삭제" })).toBeDisabled();
+    expect(screen.getByTitle("⌘ Enter 또는 Ctrl Enter로 저장")).toBeDisabled();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+  });
+
   it("searches relationship options and tags before saving", async () => {
     const fetchMock = vi.fn(async (
       input: RequestInfo | URL,

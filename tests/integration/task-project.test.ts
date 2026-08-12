@@ -226,6 +226,44 @@ describe("task and project persistence", () => {
     expect(await listSchedulableTasks(ownerId, 1)).toHaveLength(1);
   });
 
+  it("completes a someday task directly", async () => {
+    const task = await createTask(ownerId, {
+      title: `언젠가 완료-${randomUUID()}`,
+      status: "someday",
+      priority: 0,
+      tagIds: [],
+    });
+
+    await expect(updateTask(ownerId, task.id, { status: "done" })).resolves.toMatchObject({
+      id: task.id,
+      status: "done",
+      completedAt: expect.any(Date),
+    });
+  });
+
+  it("preserves completion time when the same done status is saved again", async () => {
+    const task = await createTask(ownerId, {
+      title: `완료 시각 보존-${randomUUID()}`,
+      status: "done",
+      priority: 0,
+      tagIds: [],
+    });
+    const completedAt = new Date("2026-08-01T03:04:05.000Z");
+    await getDb()
+      .update(tasks)
+      .set({ completedAt })
+      .where(eq(tasks.id, task.id));
+
+    await expect(updateTask(ownerId, task.id, {
+      title: "완료 시각을 유지할 작업",
+      status: "done",
+    })).resolves.toMatchObject({
+      title: "완료 시각을 유지할 작업",
+      status: "done",
+      completedAt,
+    });
+  });
+
   it("returns task detail relations and real project progress", async () => {
     const project = await createProject(ownerId, {
       name: "통합 테스트 프로젝트",

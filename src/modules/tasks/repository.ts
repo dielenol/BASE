@@ -589,6 +589,7 @@ export async function updateTask(
     };
 
     const { tagIds, restore, ...patch } = input;
+    const statusChanged = patch.status !== undefined && patch.status !== existing.status;
     assertTaskDatesNotInPast(patch, options.minimumDate, existing);
     if (patch.status && existing.status === "skipped") {
       throw new PublicHttpError(
@@ -708,10 +709,10 @@ export async function updateTask(
       hierarchyPatch?.seriesId !== undefined ||
       parentChanged;
     const restoreChanged = restore === true && existing.deletedAt !== null;
-    const activeIds = patch.status !== undefined || classificationChanged
+    const activeIds = statusChanged || classificationChanged
       ? await getActiveDescendantIds()
       : [];
-    const statusDescendantIds = patch.status && activeIds.length > 0
+    const statusDescendantIds = statusChanged && patch.status && activeIds.length > 0
       ? (await tx
           .select({ id: tasks.id, status: tasks.status })
           .from(tasks)
@@ -771,7 +772,7 @@ export async function updateTask(
       );
     }
 
-    const statusPatch = patch.status
+    const statusPatch = statusChanged && patch.status
       ? taskCompletionPatch(patch.status, now)
       : {};
     const [updated] = await tx
@@ -846,7 +847,7 @@ export async function updateTask(
       | { seriesId: string; occurrenceAt: Date }
       | null = null;
 
-    if (patch.status === "done") {
+    if (statusChanged && patch.status === "done") {
       if (
         !existing.parentTaskId &&
         existing.seriesId &&

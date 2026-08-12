@@ -183,6 +183,32 @@ describe("TaskList row actions", () => {
     });
   });
 
+  it("shows project-inherited completion without changing the task", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const somedayTask = { ...task, status: "someday" as const };
+    render(createElement(TaskList, {
+      tasks: [somedayTask],
+      selectable: true,
+      groupBy: "status",
+      completionInherited: true,
+    }));
+
+    expect(document.querySelector('[data-task-group="완료"]')).toBeInTheDocument();
+    expect(screen.getByText(task.title)).toHaveClass("line-through");
+    expect(screen.getByText("프로젝트 완료로 표시"))
+      .toHaveAttribute("title", "실제 상태는 언젠가로 보존됩니다.");
+    expect(screen.queryByRole("checkbox", { name: `${task.title} 일괄 작업 선택` }))
+      .not.toBeInTheDocument();
+
+    const completionButton = screen.getByRole("button", {
+      name: `${task.title} 프로젝트 완료로 완료 표시됨`,
+    });
+    expect(completionButton).toBeDisabled();
+    fireEvent.click(completionButton);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("moves selected tasks to the trash from the bulk toolbar", async () => {
     const fetchMock = vi.fn().mockImplementation(
       async () => Response.json({ deletedIds: [task.id], deletedCount: 1 }),

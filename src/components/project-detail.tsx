@@ -31,7 +31,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { pageGuides } from "@/content/page-guides";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
-import { getProjectNextReviewAt, isProjectReviewDue } from "@/modules/tasks/domain";
+import { getProjectNextReviewAt, getProjectTaskPresentation, isProjectReviewDue } from "@/modules/tasks/domain";
 import type { ProjectIconName } from "@/modules/tasks/project-icons";
 import type { ProjectSummary, TaskSummary } from "@/modules/tasks/types";
 
@@ -53,7 +53,7 @@ export function ProjectDetail({ project, areas, timeZone }: { project: ProjectDe
   const [pending, startTransition] = useTransition();
   const creatingTaskRef = useRef(false);
   const router = useRouter();
-  const progress = project.totalTaskCount > 0 ? project.completedTaskCount / project.totalTaskCount : 0;
+  const taskPresentation = getProjectTaskPresentation(project);
   const nextReviewAt = getProjectNextReviewAt(
     project.lastReviewedAt,
     project.reviewIntervalDays,
@@ -151,16 +151,16 @@ export function ProjectDetail({ project, areas, timeZone }: { project: ProjectDe
       )}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div data-project-metrics className="order-2 grid gap-3 sm:grid-cols-3 xl:order-1 xl:col-span-2">
-          <Metric label="진행률" value={`${Math.round(progress * 100)}%`} note={`${project.completedTaskCount}/${project.totalTaskCount} 완료`} />
-          <Metric label="열린 작업" value={`${project.openTaskCount}개`} note={project.dueOn ? `마감 ${project.dueOn}` : "마감 없음"} />
+          <Metric label="진행률" value={`${Math.round(taskPresentation.progress * 100)}%`} note={`${taskPresentation.completedTaskCount}/${project.totalTaskCount} 완료`} />
+          <Metric label="열린 작업" value={`${taskPresentation.openTaskCount}개`} note={project.dueOn ? `마감 ${project.dueOn}` : "마감 없음"} />
           <Metric label="다음 검토" value={formatDate(nextReviewAt)} note={project.lastReviewedAt ? `마지막 ${formatDate(project.lastReviewedAt)}` : "아직 검토 안 함"} />
         </div>
         <Card data-project-tasks className="order-1 xl:order-2">
-          <CardHeader><CardTitle>프로젝트 작업</CardTitle><CardDescription>실제 완료 작업 수로 진행률을 계산합니다.</CardDescription></CardHeader>
+          <CardHeader><CardTitle>프로젝트 작업</CardTitle><CardDescription>{taskPresentation.completionInherited ? "프로젝트가 완료된 동안 모든 작업을 완료로 표시합니다. 실제 작업 상태는 그대로 보존됩니다." : "실제 완료 작업 수로 진행률을 계산합니다."}</CardDescription></CardHeader>
           <CardContent className="px-5">
             <form aria-label="프로젝트 작업 추가" onSubmit={createTask} className="mb-3 flex gap-2"><Input aria-label="프로젝트 작업 제목" value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="다음 행동 추가" maxLength={240} /><Button type="submit" disabled={pending || !taskTitle.trim()}><Plus />추가</Button></form>
-            <Progress value={progress * 100} className="mb-3" />
-            {project.tasks.length > 0 ? <TaskList tasks={project.tasks} projects={[project]} selectable groupBy="status" timeZone={timeZone} /> : <p className="py-12 text-center text-sm text-muted-foreground">프로젝트의 첫 다음 행동을 추가하세요.</p>}
+            <Progress value={taskPresentation.progress * 100} className="mb-3" />
+            {project.tasks.length > 0 ? <TaskList key={taskPresentation.completionInherited ? "inherited" : "actual"} tasks={project.tasks} projects={[project]} selectable groupBy="status" timeZone={timeZone} completionInherited={taskPresentation.completionInherited} /> : <p className="py-12 text-center text-sm text-muted-foreground">프로젝트의 첫 다음 행동을 추가하세요.</p>}
           </CardContent>
         </Card>
         <Card className="order-3 h-fit">

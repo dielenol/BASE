@@ -52,6 +52,7 @@ type TaskListProps = {
   tasks: TaskSummary[];
   compact?: boolean;
   selectable?: boolean;
+  completionInherited?: boolean;
   projects?: TaskProjectOption[];
   preloadDetails?: boolean;
   groupBy?: "none" | "project" | "status" | "planned" | "completed";
@@ -63,6 +64,7 @@ export function TaskList({
   tasks,
   compact = false,
   selectable = false,
+  completionInherited = false,
   projects = [],
   preloadDetails = false,
   groupBy = "none",
@@ -84,8 +86,9 @@ export function TaskList({
       buildTaskBranches(tasks, sortBy, completedLast),
       groupBy,
       timeZone,
+      completionInherited,
     ),
-    [completedLast, groupBy, sortBy, tasks, timeZone],
+    [completedLast, completionInherited, groupBy, sortBy, tasks, timeZone],
   );
   const navigableTasks = groupedTasks
     .flatMap(([, rows]) => rows.map((row) => row.task))
@@ -95,7 +98,10 @@ export function TaskList({
   const activeTaskIndex = navigableTasks.findIndex((task) => task.id === activeTaskId);
   const activeTask = activeTaskIndex >= 0 ? navigableTasks[activeTaskIndex] : undefined;
   const detailTask = navigableTasks.find((task) => task.id === detailTaskId);
-  const selectableIds = tasks.filter((task) => !task.deletedAt).map((task) => task.id);
+  const selectionEnabled = selectable && !completionInherited;
+  const selectableIds = selectionEnabled
+    ? tasks.filter((task) => !task.deletedAt).map((task) => task.id)
+    : [];
   const bulkBusy = pending || bulkAction !== null;
 
   function resetBulkControls() {
@@ -184,7 +190,7 @@ export function TaskList({
 
   return (
     <div>
-      {selectable && selectableIds.length > 0 && (
+      {selectionEnabled && selectableIds.length > 0 && (
         <div className="border-b py-3">
           <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
             <Checkbox
@@ -245,9 +251,10 @@ export function TaskList({
                 task={task}
                 depth={depth}
                 compact={compact}
-                selectable={selectable}
+                selectable={selectionEnabled}
                 selected={selectedIds.includes(task.id)}
                 timeZone={timeZone}
+                completionInherited={completionInherited}
                 onSelectedChange={(checked) => updateTaskSelection(task.id, checked)}
                 onPreloadDetail={preloadDetails
                   ? () => setDetailTaskId(task.id)
@@ -266,6 +273,7 @@ export function TaskList({
           task={detailTask}
           open={Boolean(activeTask)}
           preload={preloadDetails}
+          completionInherited={completionInherited}
           onOpenChange={(next) => { if (!next) setActiveTaskId(null); }}
           previousTask={activeTask ? navigableTasks[activeTaskIndex - 1] : undefined}
           nextTask={activeTask ? navigableTasks[activeTaskIndex + 1] : undefined}
@@ -286,6 +294,7 @@ function TaskRow({
   selectable,
   selected,
   timeZone,
+  completionInherited,
   onSelectedChange,
   onPreloadDetail,
   onOpenDetail,
@@ -296,6 +305,7 @@ function TaskRow({
   selectable: boolean;
   selected: boolean;
   timeZone?: string;
+  completionInherited: boolean;
   onSelectedChange: (checked: boolean) => void;
   onPreloadDetail?: () => void;
   onOpenDetail: () => void;
@@ -304,8 +314,14 @@ function TaskRow({
   const [optimisticStatus, setOptimisticStatus] = useState(task.status);
   const [pending, startTransition] = useTransition();
   const runHierarchyAction = useTaskHierarchyAction();
-  const done = optimisticStatus === "done";
-  const completionAction = done ? "완료 취소" : "완료 처리";
+  const actuallyDone = optimisticStatus === "done";
+  const inheritedDone = completionInherited && !actuallyDone;
+  const done = completionInherited || actuallyDone;
+  const completionAction = completionInherited
+    ? "프로젝트 완료로 완료 표시됨"
+    : actuallyDone
+      ? "완료 취소"
+      : "완료 처리";
 
   function patch(payload: Record<string, unknown>, message?: string) {
     startTransition(async () => {
@@ -404,7 +420,7 @@ function TaskRow({
   }
 
   function toggleCompletion() {
-    if (done) {
+    if (actuallyDone) {
       updateCompletion("active", "done");
     } else {
       updateCompletion("done", optimisticStatus);
@@ -471,14 +487,23 @@ function TaskRow({
           {task.plannedOn && <span className="inline-flex items-center gap-1"><CalendarClock className="size-3" />{task.plannedOn}</span>}
           {task.dueOn && <Badge variant="outline" className="h-5 px-1.5 text-[10px]">마감 {task.dueOn}</Badge>}
           {task.durationMinutes && <span>{task.durationMinutes}분</span>}
-          {done && task.completedAt && <span>{formatCompletedAt(task.completedAt, timeZone)}</span>}
+          {actuallyDone && task.completedAt && <span>{formatCompletedAt(task.completedAt, timeZone)}</span>}
+          {inheritedDone && (
+            <Badge
+              variant="secondary"
+              className="h-5 px-1.5 text-[10px]"
+              title={`실제 상태는 ${statusLabel(optimisticStatus)}로 보존됩니다.`}
+            >
+              프로젝트 완료로 표시
+            </Badge>
+          )}
           {task.status === "waiting" && <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300"><CircleDashed className="size-3" />{task.waitingFor}</span>}
         </div>
       </div>
       <div className="flex shrink-0 items-start">
         {!task.deletedAt ? (
           <>
-            <Button size="icon-sm" variant="ghost" aria-label={`${task.title} ${completionAction}`} title={completionAction} onClick={toggleCompletion} disabled={pending} className="cursor-pointer">{done ? <RotateCcw /> : <Check />}</Button>
+            <Button size="icon-sm" variant="ghost" aria-label={`${task.title} ${completionAction}`} title={completionAction} onClick={completionInherited ? undefined : toggleCompletion} disabled={pending || completionInherited} className={completionInherited ? "cursor-default" : "cursor-pointer"}>{completionInherited ? <Check /> : done ? <RotateCcw /> : <Check />}</Button>
             <Button variant="ghost" size="icon-sm" aria-label={`${task.title} 상세 열기`} title="상세 열기" onClick={onOpenDetail} className="cursor-pointer"><PanelRightOpen /></Button>
             <Button size="icon-sm" variant="ghost" aria-label={`${task.title} 휴지통으로 이동`} title="휴지통으로 이동" onClick={() => remove()} className="cursor-pointer opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"><Trash2 /></Button>
           </>
@@ -625,6 +650,7 @@ function groupTaskBranches(
   branches: TaskBranch[],
   groupBy: NonNullable<TaskListProps["groupBy"]>,
   timeZone?: string,
+  completionInherited = false,
 ) {
   if (groupBy === "none") {
     return [["all", branches.flatMap((branch) => branch.rows)]] as Array<
@@ -649,16 +675,18 @@ function groupTaskBranches(
       groupBy === "project"
         ? task.projectName ?? "프로젝트 없음"
         : groupBy === "status"
-          ? statusLabel(task.status)
+          ? completionInherited ? "완료" : statusLabel(task.status)
           : groupBy === "planned"
             ? task.plannedOn ?? "계획일 없음"
-            : completedGroupLabel(
-                task.completedAt,
-                resolvedTimeZone,
-                today,
-                yesterday,
-                completedDateFormatter,
-              );
+            : completionInherited
+              ? "프로젝트 완료로 표시"
+              : completedGroupLabel(
+                  task.completedAt,
+                  resolvedTimeZone,
+                  today,
+                  yesterday,
+                  completedDateFormatter,
+                );
     groups.set(key, [...(groups.get(key) ?? []), ...branch.rows]);
   }
   return [...groups.entries()];
