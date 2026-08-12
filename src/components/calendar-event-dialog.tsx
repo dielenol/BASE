@@ -22,7 +22,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   ClientRequestError,
@@ -166,7 +166,7 @@ export function CalendarEventDialog({
             {event && event.syncState !== "synced" && <div className="rounded-lg bg-muted p-3 text-xs">동기화 상태: <b>{event.syncState}</b>{event.timeBlockSyncError ? ` · ${event.timeBlockSyncError}` : ""}</div>}
             {event && <EventAttendanceDetails event={event} hangoutLink={hangoutLink} />}
             <Field label="제목" id={`event-summary-${event?.id ?? "new"}`}><Input id={`event-summary-${event?.id ?? "new"}`} name="summary" required maxLength={1024} autoFocus defaultValue={event?.title} disabled={!canEdit} /></Field>
-            {!event && <Field label="캘린더" id="event-calendar"><Select name="calendarId" defaultValue={family?.id ?? writable[0]?.id}><SelectTrigger id="event-calendar" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{writable.map((calendar) => <SelectItem key={calendar.id} value={calendar.id}>{calendar.kind === "family" ? "👪 " : ""}{calendar.name}</SelectItem>)}</SelectContent></Select></Field>}
+            {!event && <Field label="캘린더" id="event-calendar"><SearchableSelect id="event-calendar" name="calendarId" defaultValue={family?.id ?? writable[0]?.id} searchPlaceholder="캘린더 검색" emptyMessage="검색된 캘린더가 없습니다." options={writable.map((calendar) => ({ value: calendar.id, label: `${calendar.kind === "family" ? "👪 " : ""}${calendar.name}` }))} /></Field>}
             <label className="flex items-center gap-2 text-sm"><Checkbox checked={allDay} onCheckedChange={(checked) => setAllDay(checked === true)} disabled={!canEdit || Boolean(event?.timeBlockId)} />종일 일정</label>
             <div className="grid grid-cols-2 gap-3">
               <Field label="시작" id="event-start"><Input id="event-start" name="startsAt" type={allDay ? "date" : "datetime-local"} required defaultValue={allDay ? defaults.startDate : defaults.startDateTime} disabled={!canEdit} /></Field>

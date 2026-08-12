@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { KnowledgeIcon } from "@/components/knowledge-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   Select,
   SelectContent,
@@ -85,23 +86,21 @@ export function KnowledgeHubToolbar({
       </div>
       <form onSubmit={search} className="grid gap-2 rounded-xl border bg-card p-3 sm:grid-cols-[minmax(0,1fr)_180px_150px_auto]">
         <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="제목과 본문 검색" aria-label="지식 검색" />
-        <Select value={gameId} onValueChange={(value) => { setGameId(value ?? "all"); if (value !== "all") setScope("all"); }}>
-          <SelectTrigger aria-label="게임 필터"><SelectValue placeholder="모든 게임" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">모든 게임</SelectItem>
-            {games.map((game) => (
-              <SelectItem key={game.id} value={game.id}>
-                <KnowledgeIcon
-                  assetId={game.iconAssetId}
-                  text={game.icon}
-                  fallback="🎮"
-                  className="size-4 rounded-sm"
-                />
-                {game.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <SearchableSelect
+          value={gameId}
+          onValueChange={(value) => { setGameId(value); if (value !== "all") setScope("all"); }}
+          ariaLabel="게임 필터"
+          searchPlaceholder="게임 검색"
+          emptyMessage="검색된 게임이 없습니다."
+          options={[
+            { value: "all", label: "모든 게임" },
+            ...games.map((game) => ({
+              value: game.id,
+              label: game.name,
+              icon: <KnowledgeIcon assetId={game.iconAssetId} text={game.icon} fallback="🎮" className="size-4 rounded-sm" />,
+            })),
+          ]}
+        />
         <Select value={scope} onValueChange={(value) => setScope((value ?? "all") as typeof scope)} disabled={gameId !== "all"}>
           <SelectTrigger aria-label="문서 범위"><SelectValue /></SelectTrigger>
           <SelectContent>

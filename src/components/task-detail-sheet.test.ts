@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 
 import { TaskDetailSheet } from "@/components/task-detail-sheet";
-import type { TaskDetail, TaskSummary } from "@/modules/tasks/types";
+import type { TaskDetail, TaskEditorOptions, TaskSummary } from "@/modules/tasks/types";
 
 const { refresh, toastError, toastSuccess } = vi.hoisted(() => ({
   refresh: vi.fn(),
@@ -79,6 +79,10 @@ beforeEach(() => {
     unobserve() {}
     disconnect() {}
   });
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    value: vi.fn(),
+  });
 });
 
 afterEach(() => {
@@ -88,6 +92,69 @@ afterEach(() => {
 });
 
 describe("TaskDetailSheet", () => {
+  it("searches relationship options and tags before saving", async () => {
+    const fetchMock = vi.fn(async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      const url = String(input);
+      if (url === `/api/v1/tasks/${task.id}` && init?.method === "PATCH") {
+        return Response.json({ task: detail });
+      }
+      if (url === `/api/v1/tasks/${task.id}/editor`) {
+        return Response.json(taskEditorPayload(detail, [
+          { id: "parent-1", title: "주간 식단 준비", parentTaskId: null },
+          { id: "parent-2", title: "여행 준비", parentTaskId: null },
+        ], {
+          projects: [
+            { id: "project-1", name: "건강 관리" },
+            { id: "project-2", name: "여름 여행" },
+          ],
+          areas: [
+            { id: "area-1", name: "개인", color: "#7c3aed" },
+            { id: "area-2", name: "업무", color: "#2563eb" },
+          ],
+          tags: [
+            { id: "tag-1", name: "건강", color: "#16a34a" },
+            { id: "tag-2", name: "예산", color: "#d97706" },
+          ],
+        }));
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(TaskDetailSheet, { task, open: true }));
+
+    await screen.findByDisplayValue(task.title);
+
+    fireEvent.click(screen.getByRole("combobox", { name: "프로젝트" }));
+    fireEvent.change(screen.getByPlaceholderText("프로젝트 검색"), { target: { value: "여름" } });
+    fireEvent.click(screen.getByRole("option", { name: "여름 여행" }));
+
+    fireEvent.click(screen.getByRole("combobox", { name: "영역" }));
+    fireEvent.change(screen.getByPlaceholderText("영역 검색"), { target: { value: "업무" } });
+    fireEvent.click(screen.getByRole("option", { name: "업무" }));
+
+    fireEvent.click(screen.getByRole("combobox", { name: "상위 작업" }));
+    fireEvent.change(screen.getByPlaceholderText("상위 작업 검색"), { target: { value: "식단" } });
+    fireEvent.click(screen.getByRole("option", { name: "주간 식단 준비" }));
+
+    fireEvent.change(screen.getByPlaceholderText("태그 검색"), { target: { value: "예산" } });
+    expect(screen.queryByLabelText("건강 태그")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("예산 태그"));
+    fireEvent.click(screen.getByTitle("⌘ Enter 또는 Ctrl Enter로 저장"));
+
+    await waitFor(() => {
+      const saveCall = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH");
+      expect(JSON.parse(String(saveCall?.[1]?.body))).toMatchObject({
+        projectId: "project-2",
+        areaId: "area-2",
+        parentTaskId: "parent-1",
+        tagIds: ["tag-2"],
+      });
+    });
+  });
+
   it("preloads editor data while closed and reuses it on first open", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -505,15 +572,16 @@ function stubTaskDetailRequests(patchResponse: () => Response) {
 
 function taskEditorPayload(
   taskDetail: TaskDetail = detail,
-  parentCandidates: TaskSummary[] = [task],
+  parentCandidates: TaskEditorOptions["parentCandidates"] = [task],
+  options: Partial<Omit<TaskEditorOptions, "parentCandidates">> = {},
 ) {
   return {
     task: taskDetail,
     timeZone: "Asia/Seoul",
     options: {
-      projects: [],
-      areas: [],
-      tags: [],
+      projects: options.projects ?? [],
+      areas: options.areas ?? [],
+      tags: options.tags ?? [],
       parentCandidates,
     },
   };

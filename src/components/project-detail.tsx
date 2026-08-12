@@ -25,6 +25,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { pageGuides } from "@/content/page-guides";
@@ -162,7 +163,7 @@ export function ProjectDetail({ project, areas, timeZone }: { project: ProjectDe
             <form onSubmit={save} className="space-y-4">
               <Field label="이름" id="project-name"><Input id="project-name" name="name" required defaultValue={project.name} /></Field>
               <Field label="완료 기준" id="project-description"><Textarea id="project-description" name="description" defaultValue={project.description ?? ""} /></Field>
-              <Field label="영역" id="project-area"><Select name="areaId" defaultValue={project.areaId ?? "none"}><SelectTrigger id="project-area" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">영역 없음</SelectItem>{areas.map((area) => <SelectItem key={area.id} value={area.id}>{area.name}</SelectItem>)}</SelectContent></Select></Field>
+              <Field label="영역" id="project-area"><SearchableSelect id="project-area" name="areaId" defaultValue={project.areaId ?? "none"} searchPlaceholder="영역 검색" emptyMessage="검색된 영역이 없습니다." options={[{ value: "none", label: "영역 없음" }, ...areas.map((area) => ({ value: area.id, label: area.name }))]} /></Field>
               <div className="grid grid-cols-2 gap-3"><Field label="마감일" id="project-due"><DatePicker id="project-due" name="dueOn" defaultValue={project.dueOn} /></Field><Field label="색상" id="project-color"><Input id="project-color" name="color" type="color" defaultValue={project.color} /></Field></div>
               <Field label="검토 주기(일)" id="project-review"><Input id="project-review" name="reviewIntervalDays" type="number" min="1" max="365" defaultValue={project.reviewIntervalDays} /></Field>
               <Field label="상태" id="project-status"><Select value={status} onValueChange={(value) => setStatus(value as ProjectSummary["status"])}><SelectTrigger id="project-status" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(STATUS_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></Field>

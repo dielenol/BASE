@@ -203,6 +203,7 @@ test("organizes inbox work, traverses task details, and completes project review
   await sheet.getByLabel("상태").click();
   await page.getByRole("option", { name: "진행" }).click();
   await sheet.getByLabel("프로젝트").click();
+  await page.getByPlaceholder("프로젝트 검색").fill(projectName);
   await page.getByRole("option", { name: projectName }).click();
   await sheet.getByLabel("계획일").click();
   const calendar = page.locator("[data-date-picker-calendar]");

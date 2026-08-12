@@ -10,7 +10,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Textarea } from "@/components/ui/textarea";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 
@@ -94,7 +94,7 @@ export function CreateProjectDialog({ areas }: { areas: Array<{ id: string; name
                 <Plus />{showNewArea ? "추가 취소" : "새 영역 추가"}
               </Button>
             </div>
-            <Select value={areaId} onValueChange={(value) => { if (value) setAreaId(value); }} disabled={pending}><SelectTrigger id="project-area" className="w-full"><span className="line-clamp-1">{areaOptions.find((area) => area.id === areaId)?.name ?? "영역 없음"}</span></SelectTrigger><SelectContent><SelectItem value="none">영역 없음</SelectItem>{areaOptions.map((area) => <SelectItem key={area.id} value={area.id}>{area.name}</SelectItem>)}</SelectContent></Select>
+            <SearchableSelect id="project-area" value={areaId} onValueChange={setAreaId} disabled={pending} searchPlaceholder="영역 검색" emptyMessage="검색된 영역이 없습니다." options={[{ value: "none", label: "영역 없음" }, ...areaOptions.map((area) => ({ value: area.id, label: area.name }))]} />
             {showNewArea && (
               <div className="grid grid-cols-[48px_1fr_auto] gap-2 rounded-lg bg-muted p-2">
                 <Input type="color" aria-label="새 영역 색상" value={newAreaColor} onChange={(event) => setNewAreaColor(event.target.value)} />

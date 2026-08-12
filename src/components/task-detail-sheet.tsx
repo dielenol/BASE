@@ -29,6 +29,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MarkdownNoteEditor } from "@/components/markdown-note-editor";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Sheet,
@@ -118,6 +119,7 @@ export function TaskDetailSheet({
   const [tags, setTags] = useState<TagOption[]>([]);
   const [candidateTasks, setCandidateTasks] = useState<TaskEditorOptions["parentCandidates"]>([]);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+  const [tagQuery, setTagQuery] = useState("");
   const [status, setStatus] = useState<TaskStatus>(task.status);
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [timeZone, setTimeZone] = useState("Asia/Seoul");
@@ -132,6 +134,10 @@ export function TaskDetailSheet({
   const prefetchedPayloadRef = useRef<TaskEditorPayload | null>(null);
   const router = useRouter();
   const minimumTaskDate = getDateKey(new Date(), timeZone);
+  const normalizedTagQuery = tagQuery.trim().toLocaleLowerCase("ko-KR");
+  const visibleTags = normalizedTagQuery
+    ? tags.filter((tag) => tag.name.toLocaleLowerCase("ko-KR").includes(normalizedTagQuery))
+    : tags;
 
   function setOpen(next: boolean) {
     if (controlledOpen === undefined) setInternalOpen(next);
@@ -212,6 +218,7 @@ export function TaskDetailSheet({
           setCandidateTasks(nextOptions.parentCandidates);
         }
         setSelectedTagIds(nextDetail.tags.map((tag) => tag.id));
+        setTagQuery("");
         setStatus(nextDetail.status);
         setTimeZone(payload.timeZone || "Asia/Seoul");
       })
@@ -463,15 +470,25 @@ export function TaskDetailSheet({
                 </div>
                 {status === "waiting" && <Field label="기다리는 대상·조건" id={`task-waiting-${detail.id}`}><Input id={`task-waiting-${detail.id}`} name="waitingFor" required defaultValue={detail.waitingFor ?? ""} /></Field>}
                 <Field label="상위 작업" id={`task-parent-${detail.id}`}>
-                  <Select name="parentTaskId" defaultValue={detail.parentTaskId ?? "none"}>
-                    <SelectTrigger id={`task-parent-${detail.id}`} className="w-full"><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectItem value="none">상위 작업 없음</SelectItem>{candidateTasks.filter((candidate) => candidate.id !== detail.id && candidate.parentTaskId !== detail.id).map((candidate) => <SelectItem key={candidate.id} value={candidate.id}>{candidate.title}</SelectItem>)}</SelectContent>
-                  </Select>
+                  <SearchableSelect
+                    id={`task-parent-${detail.id}`}
+                    name="parentTaskId"
+                    defaultValue={detail.parentTaskId ?? "none"}
+                    searchPlaceholder="상위 작업 검색"
+                    emptyMessage="검색된 상위 작업이 없습니다."
+                    options={[
+                      { value: "none", label: "상위 작업 없음" },
+                      ...candidateTasks
+                        .filter((candidate) => candidate.id !== detail.id && candidate.parentTaskId !== detail.id)
+                        .map((candidate) => ({ value: candidate.id, label: candidate.title })),
+                    ]}
+                  />
                 </Field>
                 <div className="space-y-2">
-                  <Label>태그</Label>
+                  <div className="flex items-center justify-between gap-2"><Label htmlFor={`task-tag-search-${detail.id}`}>태그</Label>{selectedTagIds.length > 0 && <span className="text-xs text-muted-foreground">{selectedTagIds.length}개 선택</span>}</div>
+                  {tags.length > 0 && <Input id={`task-tag-search-${detail.id}`} value={tagQuery} onChange={(event) => setTagQuery(event.target.value)} placeholder="태그 검색" />}
                   <div className="flex flex-wrap gap-2">
-                    {tags.length === 0 ? <p className="text-xs text-muted-foreground">등록된 태그가 없습니다.</p> : tags.map((tag) => <label key={tag.id} className="flex min-h-10 items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs"><Checkbox checked={selectedTagIds.includes(tag.id)} aria-label={`${tag.name} 태그`} onCheckedChange={(checked) => setSelectedTagIds((current) => checked === true ? [...new Set([...current, tag.id])] : current.filter((id) => id !== tag.id))} /><span className="size-2 rounded-full" style={{ backgroundColor: tag.color }} />{tag.name}</label>)}
+                    {tags.length === 0 ? <p className="text-xs text-muted-foreground">등록된 태그가 없습니다.</p> : visibleTags.length === 0 ? <p className="text-xs text-muted-foreground">검색된 태그가 없습니다.</p> : visibleTags.map((tag) => <label key={tag.id} className="flex min-h-10 items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs"><Checkbox checked={selectedTagIds.includes(tag.id)} aria-label={`${tag.name} 태그`} onCheckedChange={(checked) => setSelectedTagIds((current) => checked === true ? [...new Set([...current, tag.id])] : current.filter((id) => id !== tag.id))} /><span className="size-2 rounded-full" style={{ backgroundColor: tag.color }} />{tag.name}</label>)}
                   </div>
                 </div>
               </EditorSection>
@@ -1002,7 +1019,7 @@ function dateKeyInTimeZone(value: Date | string, timeZone: string) {
 
 function OptionSelect({ name, label, defaultValue, options }: { name: string; label: string; defaultValue: string | null; options: Array<{ id: string; name: string }> }) {
   const id = `task-${name}`;
-  return <div className="space-y-2"><Label htmlFor={id}>{label}</Label><Select name={name} defaultValue={defaultValue ?? "none"}><SelectTrigger id={id} className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">없음</SelectItem>{options.map((option) => <SelectItem key={option.id} value={option.id}>{option.name}</SelectItem>)}</SelectContent></Select></div>;
+  return <div className="space-y-2"><Label htmlFor={id}>{label}</Label><SearchableSelect id={id} name={name} defaultValue={defaultValue ?? "none"} searchPlaceholder={`${label} 검색`} options={[{ value: "none", label: "없음" }, ...options.map((option) => ({ value: option.id, label: option.name }))]} /></div>;
 }
 
 function Field({ label, id, children }: { label: string; id: string; children: ReactNode }) {

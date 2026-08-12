@@ -36,6 +36,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import { showTaskCompletionToast } from "@/lib/task-completion-toast";
@@ -205,10 +206,18 @@ export function TaskList({
                 <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="keep">상태 유지</SelectItem><SelectItem value="active">진행</SelectItem><SelectItem value="someday">언젠가</SelectItem><SelectItem value="done">완료</SelectItem><SelectItem value="canceled">취소</SelectItem></SelectContent>
               </Select>
-              <Select value={bulkProjectId} onValueChange={setBulkProjectId}>
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectItem value="keep">프로젝트 유지</SelectItem><SelectItem value="none">프로젝트 없음</SelectItem>{projects.map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}</SelectContent>
-              </Select>
+              <SearchableSelect
+                ariaLabel="일괄 프로젝트"
+                value={bulkProjectId}
+                onValueChange={setBulkProjectId}
+                searchPlaceholder="프로젝트 검색"
+                emptyMessage="검색된 프로젝트가 없습니다."
+                options={[
+                  { value: "keep", label: "프로젝트 유지" },
+                  { value: "none", label: "프로젝트 없음" },
+                  ...projects.map((project) => ({ value: project.id, label: project.name })),
+                ]}
+              />
               <DatePicker ariaLabel="일괄 계획일" value={bulkPlannedOn} minValue={minimumTaskDate} onValueChange={setBulkPlannedOn} />
               <div className="flex gap-2">
                 <Button size="sm" onClick={applyBulk} disabled={bulkBusy} className="flex-1">{bulkAction === "apply" && <Loader2 className="animate-spin" />}일괄 적용</Button>

@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
 type TaskFilterBarProps = {
@@ -27,6 +28,10 @@ export function TaskFilterBar(props: TaskFilterBarProps) {
   const filterCount = Number(Boolean(props.projectId))
     + Number(props.group !== "none")
     + Number(props.sort !== "priority");
+  const projectOptions = [
+    { value: "", label: "전체 프로젝트" },
+    ...props.projects.map((project) => ({ value: project.id, label: project.name })),
+  ];
 
   return (
     <div className="mb-4 space-y-2">
@@ -54,10 +59,10 @@ export function TaskFilterBar(props: TaskFilterBarProps) {
             <form className="space-y-4 overflow-y-auto px-4 pb-4">
               <input type="hidden" name="view" value={props.view} />
               {props.query && <input type="hidden" name="q" value={props.query} />}
-              <FilterSelect label="프로젝트" name="projectId" defaultValue={props.projectId ?? ""}>
-                <option value="">전체 프로젝트</option>
-                {props.projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-              </FilterSelect>
+              <div className="space-y-2">
+                <Label htmlFor="mobile-task-projectId">프로젝트</Label>
+                <SearchableSelect id="mobile-task-projectId" name="projectId" defaultValue={props.projectId ?? ""} searchPlaceholder="프로젝트 검색" emptyMessage="검색된 프로젝트가 없습니다." options={projectOptions} />
+              </div>
               {!props.completed && (
                 <>
                   <FilterSelect label="그룹" name="group" defaultValue={props.group}>
@@ -80,7 +85,7 @@ export function TaskFilterBar(props: TaskFilterBarProps) {
       <form className={`hidden gap-2 md:grid ${props.completed ? "md:grid-cols-[minmax(180px,1fr)_180px_auto]" : "md:grid-cols-[minmax(180px,1fr)_180px_140px_140px_auto]"}`}>
         <input type="hidden" name="view" value={props.view} />
         <Input name="q" defaultValue={props.query} placeholder="제목과 메모 검색" aria-label="작업 검색" />
-        <select name="projectId" defaultValue={props.projectId ?? ""} aria-label="프로젝트 필터" className={selectClassName}><option value="">전체 프로젝트</option>{props.projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select>
+        <SearchableSelect name="projectId" defaultValue={props.projectId ?? ""} ariaLabel="프로젝트 필터" searchPlaceholder="프로젝트 검색" emptyMessage="검색된 프로젝트가 없습니다." options={projectOptions} />
         {!props.completed && (
           <>
             <select name="group" defaultValue={props.group} aria-label="그룹" className={selectClassName}><option value="none">그룹 없음</option><option value="project">프로젝트별</option><option value="status">상태별</option><option value="planned">계획일별</option></select>

@@ -1,8 +1,8 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 
 import { CalendarEventDialog } from "@/components/calendar-event-dialog";
@@ -13,6 +13,18 @@ const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh }),
 }));
+
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    value: vi.fn(),
+  });
+});
 
 afterEach(() => {
   cleanup();
@@ -76,11 +88,6 @@ const readOnlyMeeting: CalendarDisplayEvent = {
 
 describe("CalendarEventDialog attendance details", () => {
   it("shows read-only meeting details without edit controls", async () => {
-    vi.stubGlobal("ResizeObserver", class ResizeObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    });
     render(createElement(CalendarEventDialog, {
       event: readOnlyMeeting,
       trigger: createElement("button", { type: "button" }, "회의 열기"),
@@ -99,5 +106,41 @@ describe("CalendarEventDialog attendance details", () => {
       .not.toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "삭제" }))
       .not.toBeInTheDocument();
+  });
+});
+
+describe("CalendarEventDialog calendar selection", () => {
+  it("searches writable calendars and submits the selected calendar id", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({}, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(CalendarEventDialog, {
+      calendars: [
+        { id: "calendar-family", name: "가족", kind: "family", accessRole: "owner" },
+        { id: "calendar-work", name: "회사 일정", kind: "visible", accessRole: "writer" },
+      ],
+      trigger: createElement("button", { type: "button" }, "일정 만들기"),
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: "일정 만들기" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("제목"), {
+      target: { value: "분기 계획" },
+    });
+    fireEvent.click(within(dialog).getByRole("combobox", { name: "캘린더" }));
+    fireEvent.change(screen.getByPlaceholderText("캘린더 검색"), {
+      target: { value: "회사" },
+    });
+    fireEvent.click(screen.getByRole("option", { name: "회사 일정" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Google에 저장" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/calendar/events", expect.objectContaining({
+      method: "POST",
+    }));
+    const payload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(payload).toMatchObject({
+      summary: "분기 계획",
+      calendarId: "calendar-work",
+    });
   });
 });
