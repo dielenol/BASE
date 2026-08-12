@@ -18,6 +18,7 @@ export type TaskSummary = {
   parentTaskId: string | null;
   seriesId: string | null;
   seriesOccurrenceAt: Date | string | null;
+  recurrenceSchedule: string | null;
   carryoverDays: number;
   position: number;
   completedAt: Date | string | null;

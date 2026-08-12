@@ -445,8 +445,13 @@ function TaskRow({
             </Badge>
           )}
           {task.seriesId && (
-            <Badge variant="outline" className="h-5 gap-1 px-1.5 text-[10px]" title="반복 작업">
-              <Repeat2 className="size-3" />반복
+            <Badge
+              variant="outline"
+              className="h-5 gap-1 px-1.5 text-[10px]"
+              title="반복 작업"
+              aria-label={`반복 일정 ${task.recurrenceSchedule ?? "정보 없음"}`}
+            >
+              <Repeat2 className="size-3" />{task.recurrenceSchedule ?? "반복"}
             </Badge>
           )}
           {task.carryoverDays > 0 && (

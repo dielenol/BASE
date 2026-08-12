@@ -943,6 +943,16 @@ describe("rolling recurring routines", () => {
     expect(series.nextOccurrenceAt).toEqual(
       new Date("2026-08-10T00:00:00.000Z"),
     );
+    await expect(listTasks(userId, {
+      view: "all",
+      query: root.title,
+      limit: 10,
+    }, new Date("2026-07-22T03:00:00.000Z"))).resolves.toEqual([
+      expect.objectContaining({
+        id: root.id,
+        recurrenceSchedule: "격주 월",
+      }),
+    ]);
   });
 });
 

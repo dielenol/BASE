@@ -21,7 +21,10 @@ import {
   prepareRecurringOccurrenceReopen,
 } from "@/modules/tasks/recurrence";
 import { ensureRecurringTasksPrepared } from "@/modules/tasks/read-preparation";
-import { getCarryoverDays } from "@/modules/tasks/recurrence-schedule";
+import {
+  formatRecurrenceSchedule,
+  getCarryoverDays,
+} from "@/modules/tasks/recurrence-schedule";
 import {
   HIERARCHY_CONFIRMATION_ERROR_CODE,
   HIERARCHY_CONFIRMATION_KIND,
@@ -80,6 +83,9 @@ const taskSummaryColumns = {
   parentTaskId: tasks.parentTaskId,
   seriesId: tasks.seriesId,
   seriesOccurrenceAt: tasks.seriesOccurrenceAt,
+  seriesRrule: taskSeries.rrule,
+  seriesStartsAt: taskSeries.startsAt,
+  seriesTimeZone: taskSeries.timeZone,
   position: tasks.position,
   completedAt: tasks.completedAt,
   deletedAt: tasks.deletedAt,
@@ -189,12 +195,16 @@ async function listTasksPrepared(
   const rows = await getDb()
     .select(taskSummaryColumns)
     .from(tasks)
+    .leftJoin(taskSeries, and(
+      eq(tasks.seriesId, taskSeries.id),
+      eq(taskSeries.userId, userId),
+    ))
     .leftJoin(projects, eq(tasks.projectId, projects.id))
     .leftJoin(areas, eq(tasks.areaId, areas.id))
     .where(and(...conditions))
     .orderBy(...orderBy)
     .limit(input.limit);
-  return rows.map((task) => withCarryover(task, timeZone));
+  return rows.map((task) => withTaskMetadata(task, timeZone));
 }
 
 export async function listSchedulableTasks(
@@ -207,6 +217,10 @@ export async function listSchedulableTasks(
   const rows = await getDb()
     .select(taskSummaryColumns)
     .from(tasks)
+    .leftJoin(taskSeries, and(
+      eq(tasks.seriesId, taskSeries.id),
+      eq(taskSeries.userId, userId),
+    ))
     .leftJoin(projects, eq(tasks.projectId, projects.id))
     .leftJoin(areas, eq(tasks.areaId, areas.id))
     .where(
@@ -224,7 +238,7 @@ export async function listSchedulableTasks(
       desc(tasks.createdAt),
     )
     .limit(limit);
-  return rows.map((task) => withCarryover(task, timeZone));
+  return rows.map((task) => withTaskMetadata(task, timeZone));
 }
 
 export async function getReviewTaskCounts(userId: string) {
@@ -256,13 +270,17 @@ async function getTaskDetailPrepared(
   const [task] = await getDb()
     .select(taskSummaryColumns)
     .from(tasks)
+    .leftJoin(taskSeries, and(
+      eq(tasks.seriesId, taskSeries.id),
+      eq(taskSeries.userId, userId),
+    ))
     .leftJoin(projects, eq(tasks.projectId, projects.id))
     .leftJoin(areas, eq(tasks.areaId, areas.id))
     .where(and(eq(tasks.userId, userId), eq(tasks.id, taskId)))
     .limit(1);
 
   if (!task) throw new TaskNotFoundError();
-  const summary = withCarryover(task, timeZone);
+  const summary = withTaskMetadata(task, timeZone);
 
   const [tagRows, childTasks, parentRows, seriesRows] = await Promise.all([
     getDb()
@@ -353,6 +371,10 @@ async function listTaskDescendantsPrepared(
   const rows = await getDb()
     .select(taskSummaryColumns)
     .from(tasks)
+    .leftJoin(taskSeries, and(
+      eq(tasks.seriesId, taskSeries.id),
+      eq(taskSeries.userId, userId),
+    ))
     .leftJoin(projects, eq(tasks.projectId, projects.id))
     .leftJoin(areas, eq(tasks.areaId, areas.id))
     .where(and(
@@ -361,7 +383,7 @@ async function listTaskDescendantsPrepared(
       isNull(tasks.deletedAt),
     ))
     .orderBy(asc(tasks.position), asc(tasks.createdAt));
-  return rows.map((task) => withCarryover(task, timeZone));
+  return rows.map((task) => withTaskMetadata(task, timeZone));
 }
 
 export async function getTaskEditorData(
@@ -1499,12 +1521,30 @@ function buildTaskChildren(
     }));
 }
 
-function withCarryover<T extends { seriesOccurrenceAt: Date | null; plannedOn: string | null }>(
+function withTaskMetadata<T extends {
+  seriesOccurrenceAt: Date | null;
+  plannedOn: string | null;
+  seriesRrule: string | null;
+  seriesStartsAt: Date | null;
+  seriesTimeZone: string | null;
+}>(
   task: T,
   timeZone: string,
 ) {
+  const {
+    seriesRrule,
+    seriesStartsAt,
+    seriesTimeZone,
+    ...summary
+  } = task;
   return {
-    ...task,
+    ...summary,
+    recurrenceSchedule: seriesRrule && seriesStartsAt
+      ? formatRecurrenceSchedule(
+          seriesRrule,
+          getDateKey(seriesStartsAt, seriesTimeZone ?? timeZone),
+        )
+      : null,
     carryoverDays: getCarryoverDays({
       seriesOccurrenceAt: task.seriesOccurrenceAt,
       plannedOn: task.plannedOn,

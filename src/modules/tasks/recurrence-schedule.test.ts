@@ -74,6 +74,8 @@ describe("recurrence schedule", () => {
 
     expect(rrule).toContain("FREQ=MONTHLY;INTERVAL=2;UNTIL=");
     expect(endsOnFromRrule(rrule, "Asia/Seoul")).toBe("2026-12-31");
+    expect(formatRecurrenceSchedule(rrule, "2026-08-31"))
+      .toBe("2개월마다 31일");
   });
 
   it("counts carried days from the original occurrence in the series time zone", () => {

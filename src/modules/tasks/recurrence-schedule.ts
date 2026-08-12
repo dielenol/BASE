@@ -97,7 +97,8 @@ export function formatRecurrenceSchedule(rrule: string, startsOn: string) {
     return interval === 1 ? "매일" : `${interval}일마다`;
   }
   if (frequency === "monthly") {
-    return interval === 1 ? "매월" : `${interval}개월마다`;
+    const day = Number(startsOn.slice(8, 10));
+    return interval === 1 ? `매월 ${day}일` : `${interval}개월마다 ${day}일`;
   }
 
   const weekdays = weekdaysFromRrule(rrule);

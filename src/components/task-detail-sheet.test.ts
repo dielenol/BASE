@@ -48,6 +48,7 @@ const task: TaskSummary = {
   parentTaskId: null,
   seriesId: "series-1",
   seriesOccurrenceAt: "2026-07-20T00:00:00.000Z",
+  recurrenceSchedule: "격주 월·수",
   carryoverDays: 0,
   position: 0,
   completedAt: null,

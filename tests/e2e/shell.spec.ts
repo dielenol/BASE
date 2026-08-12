@@ -319,7 +319,8 @@ test("rolls a nested daily routine one occurrence at a time", async ({ page }, t
     await expect(page).toHaveURL(/\/tasks\?view=today/);
     const recurringTodayRow = page.locator(`[data-task-depth="0"]`).filter({ hasText: rootTitle });
     await expect(recurringTodayRow).toHaveCount(1);
-    await expect(recurringTodayRow.getByTitle("반복 작업")).toBeVisible();
+    await expect(recurringTodayRow.getByLabel("반복 일정 매일"))
+      .toHaveText("매일");
 
     await page.goto("/today");
     await expect(page.getByText(rootTitle, { exact: true })).toBeVisible();
