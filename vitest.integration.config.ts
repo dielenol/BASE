@@ -21,6 +21,10 @@ export default defineConfig({
     },
   },
   test: {
+    env: {
+      AUTH_GOOGLE_ID: "calendar-test-client",
+      AUTH_GOOGLE_SECRET: "calendar-test-secret",
+    },
     environment: "node",
     include: ["tests/integration/**/*.test.ts"],
     fileParallelism: false,

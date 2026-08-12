@@ -34,6 +34,13 @@ A task is **simple** only when it is localized, low-risk, and does not meet any 
 4. Re-run every check invalidated by review-driven fixes. Do not spawn a second reviewer unless the user explicitly asks for another pass.
 5. After the fixes and verification pass, automatically create coherent split commits.
 
+### CI Parity Gate
+
+- For every production code or CI/config change, run `pnpm check` before commit. This is the canonical local equivalent of the GitHub `quality` gate through build and integration tests; do not substitute a partial collection of commands.
+- For browser/UI or route changes, also run the relevant Playwright E2E scope, and run the full E2E suite when shared navigation or cross-page flows change.
+- Integration tests must use deterministic test credentials from `vitest.integration.config.ts`; do not rely on developer `.env.local` service credentials.
+- After an authorized push, treat GitHub `quality` and Vercel `Deployment Checks` as deployment truth. Vercel build state `READY` alone is not completion evidence.
+
 ### Automatic Split Commits
 
 - The user has given standing authorization for task-owned local commits in this repository. Do not pause for commit-message or split-strategy confirmation.

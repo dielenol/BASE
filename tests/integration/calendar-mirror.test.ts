@@ -66,7 +66,6 @@ beforeAll(async () => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
 });
 
 afterAll(async () => {
@@ -108,8 +107,6 @@ describe("calendar mirror persistence", () => {
         expiresAt: new Date(Date.now() - 60_000),
         scope: "calendar",
       });
-      vi.stubEnv("AUTH_GOOGLE_ID", "calendar-test-client");
-      vi.stubEnv("AUTH_GOOGLE_SECRET", "calendar-test-secret");
       vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(
         Response.json({ error: "invalid_grant" }, { status: 400 }),
       ));

@@ -48,11 +48,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm drizzle-kit migrate
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm test --coverage
-      - run: pnpm test:integration
-      - run: pnpm build
+      - name: Run shared quality gate
+        run: pnpm check
       - run: pnpm tsx scripts/seed.ts
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
