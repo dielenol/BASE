@@ -63,6 +63,9 @@ describe("CreateProjectDialog area creation", () => {
     fireEvent.change(within(dialog).getByLabelText("이름"), {
       target: { value: "주 3회 운동" },
     });
+    fireEvent.click(within(dialog).getByRole("button", { name: "대표 아이콘: 운동" }));
+    expect(within(dialog).getByRole("button", { name: "대표 아이콘: 운동" }))
+      .toHaveAttribute("aria-pressed", "true");
     fireEvent.click(within(dialog).getByRole("button", { name: "만들기" }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
@@ -74,6 +77,7 @@ describe("CreateProjectDialog area creation", () => {
         areaId: "9fb7c13c-7e55-4bb5-9b4d-2e6df50d53dc",
         dueOn: null,
         color: "#2563eb",
+        icon: "fitness",
         reviewIntervalDays: 7,
       }),
     }));

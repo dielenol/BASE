@@ -64,6 +64,34 @@ test("moves a task to the trash from its detail sheet", async ({ page }, testInf
   }
 });
 
+test("chooses and shows a representative icon for a project", async ({ page }, testInfo) => {
+  const name = `E2E_PROJECT_ICON_${testInfo.project.name}_${Date.now()}`;
+
+  try {
+    await page.goto("/projects");
+    await page.getByRole("button", { name: "프로젝트", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("이름").fill(name);
+    await dialog.getByRole("button", { name: "대표 아이콘: 게임" }).click();
+    await expect(dialog.getByRole("button", { name: "대표 아이콘: 게임" }))
+      .toHaveAttribute("aria-pressed", "true");
+
+    const creationResponse = page.waitForResponse((response) =>
+      response.request().method() === "POST"
+      && response.url().includes("/api/v1/projects"),
+    );
+    await dialog.getByRole("button", { name: "만들기" }).click();
+    expect((await creationResponse).status()).toBe(201);
+    await expect(page.getByText("프로젝트를 만들었습니다.")).toBeVisible();
+
+    const projectCard = page.getByRole("link", { name: new RegExp(name) });
+    await expect(projectCard).toBeVisible();
+    await expect(projectCard.locator('[data-project-icon="game"]')).toBeVisible();
+  } finally {
+    await cleanupProjectsByName(name);
+  }
+});
+
 test("shows a pending inbox row until delayed creation is reflected", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Inbox synchronization flow is viewport-independent");
   const title = `E2E_PENDING_${Date.now()}`;
@@ -489,6 +517,16 @@ async function cleanupTasksByTitle(title: string) {
   await client.connect();
   try {
     await client.query("delete from tasks where title = $1", [title]);
+  } finally {
+    await client.end();
+  }
+}
+
+async function cleanupProjectsByName(name: string) {
+  const client = createTestClient();
+  await client.connect();
+  try {
+    await client.query("delete from projects where name = $1", [name]);
   } finally {
     await client.end();
   }

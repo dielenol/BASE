@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { ProjectIconPicker } from "@/components/project-icon";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -13,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Textarea } from "@/components/ui/textarea";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
+import { DEFAULT_PROJECT_ICON, type ProjectIconName } from "@/modules/tasks/project-icons";
 
 export function CreateProjectDialog({ areas }: { areas: Array<{ id: string; name: string }> }) {
   const router = useRouter();
@@ -27,6 +29,7 @@ export function CreateProjectDialog({ areas }: { areas: Array<{ id: string; name
   const [newAreaColor, setNewAreaColor] = useState("#7c3aed");
   const [dueOn, setDueOn] = useState("");
   const [color, setColor] = useState("#2563eb");
+  const [icon, setIcon] = useState<ProjectIconName>(DEFAULT_PROJECT_ICON);
   const [reviewIntervalDays, setReviewIntervalDays] = useState(7);
   const areaOptions = [
     ...areas,
@@ -63,13 +66,14 @@ export function CreateProjectDialog({ areas }: { areas: Array<{ id: string; name
         await requestJson("/api/v1/projects", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ name, description: description || null, areaId: areaId === "none" ? null : areaId, dueOn: dueOn || null, color, reviewIntervalDays }),
+          body: JSON.stringify({ name, description: description || null, areaId: areaId === "none" ? null : areaId, dueOn: dueOn || null, color, icon, reviewIntervalDays }),
         }, "프로젝트를 만들지 못했습니다.");
         toast.success("프로젝트를 만들었습니다.");
         setOpen(false);
         setName("");
         setDescription("");
         setDueOn("");
+        setIcon(DEFAULT_PROJECT_ICON);
         router.refresh();
       } catch (error) {
         toast.error(getClientRequestMessage(error, "프로젝트를 만들지 못했습니다."));
@@ -87,6 +91,7 @@ export function CreateProjectDialog({ areas }: { areas: Array<{ id: string; name
             <DialogDescription>명확한 완료 상태가 있는 결과물을 프로젝트로 만드세요.</DialogDescription>
           </DialogHeader>
           <div className="space-y-2"><Label htmlFor="project-name">이름</Label><Input id="project-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={160} autoFocus /></div>
+          <ProjectIconPicker value={icon} color={color} onValueChange={setIcon} disabled={pending} />
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-3">
               <Label htmlFor="project-area">영역</Label>

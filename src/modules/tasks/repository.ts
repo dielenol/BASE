@@ -30,6 +30,7 @@ import {
   HIERARCHY_CONFIRMATION_KIND,
   type TaskHierarchyAction,
 } from "@/modules/tasks/hierarchy";
+import type { ProjectIconName } from "@/modules/tasks/project-icons";
 import type {
   CreateTaskInput,
   UpdateProjectInput,
@@ -1281,6 +1282,7 @@ export async function listProjects(userId: string) {
       description: projects.description,
       status: projects.status,
       color: projects.color,
+      icon: projects.icon,
       dueOn: projects.dueOn,
       areaId: projects.areaId,
       areaName: areas.name,
@@ -1315,6 +1317,7 @@ export async function createProject(
     areaId?: string | null;
     dueOn?: string | null;
     color: string;
+    icon?: ProjectIconName;
     reviewIntervalDays: number;
   },
 ) {

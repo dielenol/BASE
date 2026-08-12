@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { dateKeySchema } from "@/lib/validation";
+import { DEFAULT_PROJECT_ICON, PROJECT_ICON_NAMES } from "@/modules/tasks/project-icons";
 import { recurrenceWeekdays } from "@/modules/tasks/recurrence-schedule";
 import { isValidTimeZone } from "@/modules/settings/schemas";
 
@@ -60,11 +61,13 @@ const projectBaseSchema = z.object({
   areaId: z.string().uuid().optional().nullable(),
   dueOn: dateKeySchema.optional().nullable(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  icon: z.enum(PROJECT_ICON_NAMES),
   reviewIntervalDays: z.number().int().min(1).max(365),
 });
 
 export const projectSchema = projectBaseSchema.extend({
   color: projectBaseSchema.shape.color.default("#2563eb"),
+  icon: projectBaseSchema.shape.icon.default(DEFAULT_PROJECT_ICON),
   reviewIntervalDays: projectBaseSchema.shape.reviewIntervalDays.default(7),
 });
 

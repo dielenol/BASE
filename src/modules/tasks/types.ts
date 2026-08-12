@@ -1,3 +1,5 @@
+import type { ProjectIconName } from "@/modules/tasks/project-icons";
+
 export type TaskStatus = "inbox" | "active" | "waiting" | "someday" | "done" | "canceled";
 
 export type TaskSummary = {
@@ -80,6 +82,7 @@ export type ProjectSummary = {
   description: string | null;
   status: "active" | "on_hold" | "completed" | "archived";
   color: string;
+  icon: ProjectIconName;
   dueOn: string | null;
   areaId: string | null;
   areaName: string | null;

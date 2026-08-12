@@ -7,6 +7,7 @@ import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
+import { ProjectIcon, ProjectIconPicker } from "@/components/project-icon";
 import { TaskList } from "@/components/task-list";
 import {
   AlertDialog,
@@ -31,6 +32,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { pageGuides } from "@/content/page-guides";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import { getProjectNextReviewAt, isProjectReviewDue } from "@/modules/tasks/domain";
+import type { ProjectIconName } from "@/modules/tasks/project-icons";
 import type { ProjectSummary, TaskSummary } from "@/modules/tasks/types";
 
 type ProjectDetailValue = ProjectSummary & { tasks: TaskSummary[] };
@@ -45,6 +47,8 @@ const STATUS_LABELS = {
 
 export function ProjectDetail({ project, areas, timeZone }: { project: ProjectDetailValue; areas: Area[]; timeZone: string }) {
   const [status, setStatus] = useState(project.status);
+  const [icon, setIcon] = useState<ProjectIconName>(project.icon);
+  const [color, setColor] = useState(project.color);
   const [taskTitle, setTaskTitle] = useState("");
   const [pending, startTransition] = useTransition();
   const creatingTaskRef = useRef(false);
@@ -81,7 +85,8 @@ export function ProjectDetail({ project, areas, timeZone }: { project: ProjectDe
       description: String(data.get("description") ?? "").trim() || null,
       areaId: nullableSelect(data.get("areaId")),
       dueOn: nullableValue(data.get("dueOn")),
-      color: String(data.get("color")),
+      color,
+      icon,
       reviewIntervalDays: Number(data.get("reviewIntervalDays")),
       status,
     }, "프로젝트를 저장했습니다.");
@@ -133,6 +138,7 @@ export function ProjectDetail({ project, areas, timeZone }: { project: ProjectDe
         eyebrow={project.areaName ?? "Project"}
         title={project.name}
         description={project.description ?? "완료 기준을 설정해 프로젝트의 끝을 명확히 하세요."}
+        leading={<ProjectIcon icon={icon} color={color} size="lg" />}
         guide={pageGuides.projectDetail}
         actions={<Button variant="outline" asChild><Link href="/projects"><ArrowLeft />목록</Link></Button>}
       />
@@ -163,8 +169,9 @@ export function ProjectDetail({ project, areas, timeZone }: { project: ProjectDe
             <form onSubmit={save} className="space-y-4">
               <Field label="이름" id="project-name"><Input id="project-name" name="name" required defaultValue={project.name} /></Field>
               <Field label="완료 기준" id="project-description"><Textarea id="project-description" name="description" defaultValue={project.description ?? ""} /></Field>
+              <ProjectIconPicker value={icon} color={color} onValueChange={setIcon} disabled={pending} />
               <Field label="영역" id="project-area"><SearchableSelect id="project-area" name="areaId" defaultValue={project.areaId ?? "none"} searchPlaceholder="영역 검색" emptyMessage="검색된 영역이 없습니다." options={[{ value: "none", label: "영역 없음" }, ...areas.map((area) => ({ value: area.id, label: area.name }))]} /></Field>
-              <div className="grid grid-cols-2 gap-3"><Field label="마감일" id="project-due"><DatePicker id="project-due" name="dueOn" defaultValue={project.dueOn} /></Field><Field label="색상" id="project-color"><Input id="project-color" name="color" type="color" defaultValue={project.color} /></Field></div>
+              <div className="grid grid-cols-2 gap-3"><Field label="마감일" id="project-due"><DatePicker id="project-due" name="dueOn" defaultValue={project.dueOn} /></Field><Field label="색상" id="project-color"><Input id="project-color" type="color" value={color} onChange={(event) => setColor(event.target.value)} /></Field></div>
               <Field label="검토 주기(일)" id="project-review"><Input id="project-review" name="reviewIntervalDays" type="number" min="1" max="365" defaultValue={project.reviewIntervalDays} /></Field>
               <Field label="상태" id="project-status"><Select value={status} onValueChange={(value) => setStatus(value as ProjectSummary["status"])}><SelectTrigger id="project-status" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(STATUS_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></Field>
               <div className="grid grid-cols-2 gap-2"><Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : <Save />}저장</Button><Button type="button" variant="outline" onClick={() => patchProject({ reviewed: true }, "프로젝트 검토를 완료했습니다.")} disabled={pending}><Check />검토 완료</Button></div>

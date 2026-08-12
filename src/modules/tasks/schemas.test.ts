@@ -18,10 +18,12 @@ describe("project schemas", () => {
     expect(projectSchema.parse({ name: "테스트 프로젝트" })).toEqual({
       name: "테스트 프로젝트",
       color: "#2563eb",
+      icon: "folder",
       reviewIntervalDays: 7,
     });
     expect(updateProjectSchema.parse({ reviewed: true })).toEqual({ reviewed: true });
     expect(updateProjectSchema.parse({ status: "on_hold" })).toEqual({ status: "on_hold" });
+    expect(updateProjectSchema.safeParse({ icon: "unknown" }).success).toBe(false);
   });
 });
 

@@ -15,6 +15,8 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
+import type { ProjectIconName } from "@/modules/tasks/project-icons";
+
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -117,6 +119,7 @@ export const projects = pgTable(
     description: text("description"),
     status: projectStatusEnum("status").default("active").notNull(),
     color: text("color").default("#2563eb").notNull(),
+    icon: text("icon").$type<ProjectIconName>().default("folder").notNull(),
     dueOn: date("due_on"),
     position: integer("position").default(0).notNull(),
     lastReviewedAt: timestamp("last_reviewed_at", { withTimezone: true }),

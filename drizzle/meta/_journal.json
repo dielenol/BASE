@@ -92,6 +92,13 @@
       "when": 1786098547746,
       "tag": "0012_thin_rawhide_kid",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1786520052437,
+      "tag": "0013_sturdy_changeling",
+      "breakpoints": true
     }
   ]
 }

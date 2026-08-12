@@ -28,7 +28,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("ProjectDetail task creation", () => {
+const project = {
+  id: "project-1",
+  name: "테스트 프로젝트",
+  description: null,
+  status: "active" as const,
+  color: "#7c3aed",
+  icon: "code" as const,
+  dueOn: null,
+  areaId: "area-1",
+  areaName: "테스트 영역",
+  lastReviewedAt: null,
+  reviewIntervalDays: 7,
+  createdAt: "2026-07-22T00:00:00.000Z",
+  completedTaskCount: 0,
+  totalTaskCount: 0,
+  openTaskCount: 0,
+  tasks: [],
+};
+
+describe("ProjectDetail", () => {
   it("starts only one request while task creation is already in progress", async () => {
     let resolveFetch!: (response: Response) => void;
     const fetchMock = vi.fn(() => new Promise<Response>((resolve) => {
@@ -36,23 +55,7 @@ describe("ProjectDetail task creation", () => {
     }));
     vi.stubGlobal("fetch", fetchMock);
     render(createElement(ProjectDetail, {
-      project: {
-        id: "project-1",
-        name: "테스트 프로젝트",
-        description: null,
-        status: "active",
-        color: "#7c3aed",
-        dueOn: null,
-        areaId: "area-1",
-        areaName: "테스트 영역",
-        lastReviewedAt: null,
-        reviewIntervalDays: 7,
-        createdAt: "2026-07-22T00:00:00.000Z",
-        completedTaskCount: 0,
-        totalTaskCount: 0,
-        openTaskCount: 0,
-        tasks: [],
-      },
+      project,
       areas: [],
       timeZone: "Asia/Seoul",
     }));
@@ -77,5 +80,33 @@ describe("ProjectDetail task creation", () => {
 
     resolveFetch(new Response("{}", { status: 201 }));
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  });
+
+  it("updates the representative icon and reflects it in the header preview", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(ProjectDetail, {
+      project,
+      areas: [{ id: "area-1", name: "테스트 영역" }],
+      timeZone: "Asia/Seoul",
+    }));
+
+    const header = screen.getByRole("banner");
+    expect(header.querySelector('[data-project-icon="code"]')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "대표 아이콘: 목표" }));
+    expect(screen.getByRole("button", { name: "대표 아이콘: 목표" }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(header.querySelector('[data-project-icon="target"]')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/projects/project-1", expect.objectContaining({
+      method: "PATCH",
+      body: expect.stringContaining('"icon":"target"'),
+    }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("프로젝트를 저장했습니다."));
   });
 });
