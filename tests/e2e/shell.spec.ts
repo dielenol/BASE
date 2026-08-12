@@ -92,6 +92,57 @@ test("chooses and shows a representative icon for a project", async ({ page }, t
   }
 });
 
+test("groups projects by status in a fixed visual order", async ({ page }, testInfo) => {
+  const stamp = `${testInfo.project.name}_${Date.now()}`;
+  const fixtures = [
+    { status: "active", name: `E2E_PROJECT_ACTIVE_${stamp}` },
+    { status: "on_hold", name: `E2E_PROJECT_HOLD_${stamp}` },
+    { status: "completed", name: `E2E_PROJECT_DONE_${stamp}` },
+    { status: "archived", name: `E2E_PROJECT_ARCHIVED_${stamp}` },
+  ] as const;
+
+  try {
+    for (const fixture of fixtures) {
+      const creation = await page.request.post("/api/v1/projects", {
+        data: { name: fixture.name },
+      });
+      expect(creation.status()).toBe(201);
+      const { project } = await creation.json() as { project: { id: string } };
+      if (fixture.status !== "active") {
+        const update = await page.request.patch(`/api/v1/projects/${project.id}`, {
+          data: { status: fixture.status },
+        });
+        expect(update.ok()).toBe(true);
+      }
+    }
+
+    await page.goto("/projects");
+    const groups = page.locator("[data-project-status-group]");
+    await expect(groups).toHaveCount(4);
+    expect(await groups.evaluateAll((elements) =>
+      elements.map((element) => element.getAttribute("data-project-status-group")),
+    )).toEqual(["active", "on_hold", "completed", "archived"]);
+    expect(await groups.getByRole("heading", { level: 2 }).allTextContents())
+      .toEqual(["진행 중", "보류", "완료", "보관"]);
+
+    for (const fixture of fixtures) {
+      const group = page.locator(`[data-project-status-group="${fixture.status}"]`);
+      await expect(group.getByText(fixture.name, { exact: true })).toBeVisible();
+      await expect(group.locator(`[data-project-status-badge="${fixture.status}"]`).first())
+        .toBeVisible();
+    }
+    const badgeColors = await Promise.all(fixtures.map((fixture) =>
+      page.locator(`[data-project-status-badge="${fixture.status}"]`).first()
+        .evaluate((element) => getComputedStyle(element).backgroundColor),
+    ));
+    expect(new Set(badgeColors).size).toBe(4);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      .toBe(true);
+  } finally {
+    await cleanupProjectsByNames(fixtures.map((fixture) => fixture.name));
+  }
+});
+
 test("shows a pending inbox row until delayed creation is reflected", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Inbox synchronization flow is viewport-independent");
   const title = `E2E_PENDING_${Date.now()}`;
@@ -523,10 +574,14 @@ async function cleanupTasksByTitle(title: string) {
 }
 
 async function cleanupProjectsByName(name: string) {
+  await cleanupProjectsByNames([name]);
+}
+
+async function cleanupProjectsByNames(names: readonly string[]) {
   const client = createTestClient();
   await client.connect();
   try {
-    await client.query("delete from projects where name = $1", [name]);
+    await client.query("delete from projects where name = any($1::text[])", [names]);
   } finally {
     await client.end();
   }
