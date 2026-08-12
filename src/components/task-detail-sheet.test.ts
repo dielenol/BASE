@@ -420,6 +420,58 @@ describe("TaskDetailSheet", () => {
     expect(toastSuccess).toHaveBeenCalledWith("하위 작업을 휴지통으로 이동했습니다.");
   });
 
+  it("moves the current task and its descendants to the trash from the footer", async () => {
+    const child = {
+      ...task,
+      id: "subtask-1",
+      title: "함께 이동할 하위 작업",
+      parentTaskId: task.id,
+      children: [],
+    };
+    const currentDetail = { ...detail, children: [child] };
+    const onDeleted = vi.fn();
+    const onOpenChange = vi.fn();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === `/api/v1/tasks/${task.id}?cascade=true` && init?.method === "DELETE") {
+        return Response.json({ task: currentDetail });
+      }
+      if (url === `/api/v1/tasks/${task.id}/editor`) {
+        return Response.json(taskEditorPayload(currentDetail, [task, child]));
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(TaskDetailSheet, {
+      task,
+      open: true,
+      onDeleted,
+      onOpenChange,
+    }));
+
+    await screen.findByDisplayValue(task.title);
+    fireEvent.click(screen.getByRole("button", { name: "작업 삭제" }));
+
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "하위 작업 1개를 함께 휴지통으로 이동합니다.",
+    );
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      "반복 설정은 삭제되지 않습니다.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "휴지통으로 이동" }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/api/v1/tasks/${task.id}?cascade=true`,
+        { method: "DELETE" },
+      );
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(onDeleted).toHaveBeenCalledWith(task.id);
+      expect(toastSuccess).toHaveBeenCalledWith("작업을 휴지통으로 이동했습니다.");
+      expect(refresh).toHaveBeenCalledOnce();
+    });
+  });
+
   it.each([
     [
       "shows the parent-task validation reason and next action",

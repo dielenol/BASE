@@ -22,6 +22,17 @@ import {
   updateTaskSeriesAction,
 } from "@/actions/task-series";
 import { useTaskHierarchyAction } from "@/components/task-hierarchy-action-provider";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -98,6 +109,7 @@ export function TaskDetailSheet({
   previousTask,
   nextTask,
   onNavigate,
+  onDeleted,
   onSubtasksChange,
   preload = false,
 }: {
@@ -108,6 +120,7 @@ export function TaskDetailSheet({
   previousTask?: TaskSummary;
   nextTask?: TaskSummary;
   onNavigate?: (task: TaskSummary) => void;
+  onDeleted?: (taskId: string) => void;
   onSubtasksChange?: (children: TaskDetailChild[]) => void;
   preload?: boolean;
 }) {
@@ -138,6 +151,7 @@ export function TaskDetailSheet({
   const visibleTags = normalizedTagQuery
     ? tags.filter((tag) => tag.name.toLocaleLowerCase("ko-KR").includes(normalizedTagQuery))
     : tags;
+  const descendantCount = detail ? flattenChildren(detail.children).length : 0;
 
   function setOpen(next: boolean) {
     if (controlledOpen === undefined) setInternalOpen(next);
@@ -289,6 +303,28 @@ export function TaskDetailSheet({
         toast.error(TASK_SAVE_ERROR_TITLE, {
           description: getTaskSaveErrorDescription(error),
         });
+      }
+    });
+  }
+
+  function removeTask() {
+    startTransition(async () => {
+      try {
+        const result = await runHierarchyAction((cascade) => {
+          const shouldCascade = cascade || descendantCount > 0;
+          return requestJson(
+            `/api/v1/tasks/${task.id}${shouldCascade ? "?cascade=true" : ""}`,
+            { method: "DELETE" },
+            "작업을 삭제하지 못했습니다.",
+          );
+        });
+        if (!result.confirmed) return;
+        setOpen(false);
+        onDeleted?.(task.id);
+        toast.success("작업을 휴지통으로 이동했습니다.");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "작업을 삭제하지 못했습니다."));
       }
     });
   }
@@ -533,7 +569,32 @@ export function TaskDetailSheet({
                 />
               </EditorSection>
             </div>
-            <SheetFooter className="shrink-0 border-t sm:flex-row sm:justify-end">
+            <SheetFooter className="shrink-0 border-t sm:flex-row sm:justify-between">
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button type="button" variant="destructive" disabled={pending}>
+                    <Trash2 />작업 삭제
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>이 작업을 휴지통으로 이동할까요?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      {descendantCount > 0
+                        ? `“${detail.title}”과 하위 작업 ${descendantCount}개를 함께 휴지통으로 이동합니다.`
+                        : `“${detail.title}”을 휴지통으로 이동합니다.`}
+                      {" "}휴지통에서 다시 복원할 수 있습니다.
+                      {detail.series && " 반복 설정은 삭제되지 않습니다."}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>취소</AlertDialogCancel>
+                    <AlertDialogAction type="button" variant="destructive" onClick={removeTask}>
+                      휴지통으로 이동
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
               <Button
                 type="submit"
                 disabled={pending}

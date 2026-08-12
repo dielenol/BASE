@@ -21,10 +21,12 @@ vi.mock("@/components/task-detail-sheet", () => ({
   TaskDetailSheet: ({
     task,
     open,
+    onDeleted,
     onSubtasksChange,
   }: {
     task: TodayTaskSummary;
     open?: boolean;
+    onDeleted?: (taskId: string) => void;
     onSubtasksChange?: (children: TodayTaskSummary["children"]) => void;
   }) => open ? createElement(
     "div",
@@ -41,6 +43,10 @@ vi.mock("@/components/task-detail-sheet", () => ({
         },
       ]),
     }, "하위 작업 갱신 시뮬레이션"),
+    createElement("button", {
+      type: "button",
+      onClick: () => onDeleted?.(task.id),
+    }, "현재 작업 삭제 시뮬레이션"),
   ) : null,
 }));
 
@@ -171,6 +177,39 @@ describe("TodayPlanner routines", () => {
     expect(screen.queryByRole("button", { name: "상세" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "일반 작업 위로" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "일반 작업 아래로" })).not.toBeInTheDocument();
+  });
+
+  it("removes a task immediately when task detail reports its deletion", () => {
+    const manualTask: TodayTaskSummary = {
+      ...routine,
+      id: "deleted-from-detail",
+      title: "상세에서 삭제할 작업",
+      seriesId: null,
+      seriesOccurrenceAt: null,
+      carryoverDays: 0,
+      children: [],
+    };
+
+    render(createElement(TodayPlanner, {
+      tasks: [manualTask],
+      completedTasks: [],
+      freeSlots: [],
+      busyMinutes: 0,
+      workMinutes: 720,
+      today: "2026-07-22",
+      tomorrow: "2026-07-23",
+      timeZone: "Asia/Seoul",
+    }));
+
+    fireEvent.click(screen.getByRole("button", {
+      name: "상세에서 삭제할 작업 상세 열기",
+    }));
+    fireEvent.click(screen.getByRole("button", {
+      name: "현재 작업 삭제 시뮬레이션",
+    }));
+
+    expect(screen.queryByText("상세에서 삭제할 작업")).not.toBeInTheDocument();
+    expect(screen.queryByText("상세 패널: 상세에서 삭제할 작업")).not.toBeInTheDocument();
   });
 
   it("shows project color and area without replacing Today controls", () => {

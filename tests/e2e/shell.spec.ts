@@ -30,6 +30,40 @@ test("creates an inbox task from the list-level input", async ({ page }, testInf
   await cleanupTasksByTitle(title);
 });
 
+test("moves a task to the trash from its detail sheet", async ({ page }, testInfo) => {
+  const title = `E2E_DETAIL_DELETE_${testInfo.project.name}_${Date.now()}`;
+  const response = await page.request.post("/api/v1/tasks", {
+    data: { title, status: "active" },
+  });
+  expect(response.status()).toBe(201);
+
+  try {
+    await page.goto(`/tasks?view=all&q=${encodeURIComponent(title)}`);
+    await page.getByText(title, { exact: true }).click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet.getByLabel("제목", { exact: true })).toHaveValue(title);
+
+    const deleteButton = sheet.getByRole("button", { name: "작업 삭제" });
+    await deleteButton.scrollIntoViewIfNeeded();
+    await deleteButton.click({ force: testInfo.project.name === "mobile-chromium" });
+    const confirmation = page.getByRole("alertdialog");
+    await expect(confirmation).toContainText(title);
+
+    const deletionResponse = page.waitForResponse((candidate) =>
+      candidate.request().method() === "DELETE"
+      && candidate.url().includes(`/api/v1/tasks/`),
+    );
+    await confirmation.getByRole("button", { name: "휴지통으로 이동" }).click();
+    expect((await deletionResponse).ok()).toBe(true);
+
+    await expect(page.getByText("작업을 휴지통으로 이동했습니다.")).toBeVisible();
+    await expect(sheet).toBeHidden();
+    await expect(page.getByText(title, { exact: true })).toHaveCount(0);
+  } finally {
+    await cleanupTasksByTitle(title);
+  }
+});
+
 test("shows a pending inbox row until delayed creation is reflected", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Inbox synchronization flow is viewport-independent");
   const title = `E2E_PENDING_${Date.now()}`;

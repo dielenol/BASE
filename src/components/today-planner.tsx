@@ -357,6 +357,11 @@ export function TodayPlanner({
               onOpenChange={(open) => {
                 if (!open) setDetailTaskId(null);
               }}
+              onDeleted={(taskId) => {
+                setTasks((current) => current.filter((item) => item.id !== taskId));
+                setCompletedTasks((current) => current.filter((item) => item.id !== taskId));
+                setDetailTaskId(null);
+              }}
               onSubtasksChange={(children) => {
                 setTasks((current) => current.map((item) =>
                   item.id === detailSheetTask.id ? { ...item, children } : item,
