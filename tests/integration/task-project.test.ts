@@ -50,7 +50,7 @@ afterAll(async () => {
 });
 
 describe("task and project persistence", () => {
-  it("inherits project and area when assigning a parent task", async () => {
+  it("inherits project, area, and the default due date when assigning a parent task", async () => {
     const parentArea = await createArea(ownerId, {
       name: `상위 영역-${randomUUID()}`,
       color: "#7c3aed",
@@ -77,6 +77,7 @@ describe("task and project persistence", () => {
       priority: 0,
       areaId: parentArea.id,
       projectId: parentProject.id,
+      dueOn: "2026-08-12",
       tagIds: [],
     });
 
@@ -93,7 +94,18 @@ describe("task and project persistence", () => {
       parentTaskId: parent.id,
       areaId: parentArea.id,
       projectId: parentProject.id,
+      dueOn: "2026-08-12",
     });
+
+    const explicitlyDatedChild = await createTask(ownerId, {
+      title: "별도 마감일을 지정한 하위 작업",
+      status: "active",
+      priority: 0,
+      parentTaskId: parent.id,
+      dueOn: "2026-08-15",
+      tagIds: [],
+    });
+    expect(explicitlyDatedChild.dueOn).toBe("2026-08-15");
 
     const child = await createTask(ownerId, {
       title: "나중에 연결할 작업",

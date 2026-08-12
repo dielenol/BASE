@@ -505,6 +505,7 @@ export async function createTask(
       | {
           areaId: string | null;
           projectId: string | null;
+          dueOn: string | null;
           seriesId: string | null;
           seriesOccurrenceAt: Date | null;
         }
@@ -515,6 +516,7 @@ export async function createTask(
           id: tasks.id,
           areaId: tasks.areaId,
           projectId: tasks.projectId,
+          dueOn: tasks.dueOn,
           seriesId: tasks.seriesId,
           seriesOccurrenceAt: tasks.seriesOccurrenceAt,
         })
@@ -538,7 +540,9 @@ export async function createTask(
         seriesId: parentContext?.seriesId ?? null,
         seriesOccurrenceAt: parentContext?.seriesOccurrenceAt ?? null,
         plannedOn: input.plannedOn ?? null,
-        dueOn: input.dueOn ?? null,
+        dueOn: Object.hasOwn(input, "dueOn")
+          ? input.dueOn ?? null
+          : parentContext?.dueOn ?? null,
         durationMinutes: input.durationMinutes ?? null,
         waitingFor: input.waitingFor ?? null,
         priority: input.priority,
