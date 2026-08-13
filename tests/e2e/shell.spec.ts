@@ -30,6 +30,64 @@ test("creates an inbox task from the list-level input", async ({ page }, testInf
   await cleanupTasksByTitle(title);
 });
 
+test("shows Today inbox subtasks as nested work before cascade completion", async ({ page }, testInfo) => {
+  const stamp = `${testInfo.project.name}_${Date.now()}`;
+  const parentTitle = `E2E_TODAY_PARENT_${stamp}`;
+  const childTitle = `E2E_TODAY_CHILD_${stamp}`;
+  const grandchildTitle = `E2E_TODAY_GRANDCHILD_${stamp}`;
+  const parentResponse = await page.request.post("/api/v1/tasks", {
+    data: { title: parentTitle, status: "inbox", priority: 4 },
+  });
+  expect(parentResponse.status()).toBe(201);
+  const { task: parent } = await parentResponse.json() as {
+    task: { id: string };
+  };
+  const childResponse = await page.request.post("/api/v1/tasks", {
+    data: {
+      title: childTitle,
+      status: "inbox",
+      priority: 3,
+      parentTaskId: parent.id,
+    },
+  });
+  expect(childResponse.status()).toBe(201);
+  const { task: child } = await childResponse.json() as {
+    task: { id: string };
+  };
+  const grandchildResponse = await page.request.post("/api/v1/tasks", {
+    data: {
+      title: grandchildTitle,
+      status: "active",
+      parentTaskId: child.id,
+    },
+  });
+  expect(grandchildResponse.status()).toBe(201);
+
+  try {
+    await page.goto("/today");
+    const parentRow = page.locator('[data-task-depth="0"]').filter({ hasText: parentTitle });
+    const childRow = page.locator('[data-task-depth="1"]').filter({ hasText: childTitle });
+
+    await expect(parentRow).toHaveCount(1);
+    await expect(childRow).toHaveCount(1);
+    await expect(parentRow.locator('[data-task-relationship="subtask"]')).toHaveCount(0);
+    await expect(childRow.locator('[data-task-relationship="subtask"]')).toHaveText("하위 작업");
+    await expect(childRow.getByTitle(`상위 작업: ${parentTitle}`))
+      .toHaveText(`상위: ${parentTitle}`);
+    await expect(parentRow.locator('[data-task-completion-descendant-count="2"]'))
+      .toHaveText("함께 완료할 하위 작업 2개");
+    await expect(childRow.locator('[data-task-completion-descendant-count="1"]'))
+      .toHaveText("함께 완료할 하위 작업 1개");
+
+    await parentRow.getByRole("button", { name: `${parentTitle} 완료 처리` }).click();
+    const confirmation = page.getByRole("alertdialog");
+    await expect(confirmation).toContainText("하위 작업 2개도 완료 처리할까요?");
+    await confirmation.getByRole("button", { name: "취소" }).click();
+  } finally {
+    await cleanupTasksByTitle(parentTitle);
+  }
+});
+
 test("moves a task to the trash from its detail sheet", async ({ page }, testInfo) => {
   const title = `E2E_DETAIL_DELETE_${testInfo.project.name}_${Date.now()}`;
   const response = await page.request.post("/api/v1/tasks", {

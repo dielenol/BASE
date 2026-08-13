@@ -13,6 +13,7 @@ import {
   hardDeleteTask,
   listProjects,
   listSchedulableTasks,
+  listTodayTaskOverview,
   listTasks,
   reorderTasks,
   softDeleteProject,
@@ -194,6 +195,55 @@ describe("task and project persistence", () => {
     }, new Date("2026-07-30T03:00:00.000Z"));
 
     expect(todayTasks.map((task) => task.id)).toEqual([active.id]);
+  });
+
+  it("describes visible Today inbox task hierarchy including hidden descendants", async () => {
+    const marker = `Today 인박스 계층-${randomUUID()}`;
+    const parent = await createTask(ownerId, {
+      title: `${marker}-상위`,
+      status: "inbox",
+      priority: 4,
+      tagIds: [],
+    });
+    const child = await createTask(ownerId, {
+      title: `${marker}-하위`,
+      status: "inbox",
+      priority: 4,
+      parentTaskId: parent.id,
+      tagIds: [],
+    });
+    await createTask(ownerId, {
+      title: `${marker}-숨은 손자`,
+      status: "active",
+      priority: 0,
+      parentTaskId: child.id,
+      tagIds: [],
+    });
+    await createTask(ownerId, {
+      title: `${marker}-이미 완료된 하위`,
+      status: "done",
+      priority: 0,
+      parentTaskId: parent.id,
+      tagIds: [],
+    });
+
+    const overview = await listTodayTaskOverview(
+      ownerId,
+      "2026-08-13",
+      "Asia/Seoul",
+      new Date("2026-08-13T03:00:00.000Z"),
+    );
+
+    expect(overview.inboxTasks.map((task) => task.id))
+      .toEqual(expect.arrayContaining([parent.id, child.id]));
+    expect(overview.inboxTaskHierarchy[parent.id]).toEqual({
+      parentTitle: null,
+      completionDescendantCount: 2,
+    });
+    expect(overview.inboxTaskHierarchy[child.id]).toEqual({
+      parentTitle: parent.title,
+      completionDescendantCount: 1,
+    });
   });
 
   it("returns only open root tasks as calendar scheduling candidates", async () => {

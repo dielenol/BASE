@@ -345,6 +345,87 @@ describe("TaskList row actions", () => {
     expect(screen.getByText("일괄 작업 전체 선택 · 2개 선택")).toBeInTheDocument();
   });
 
+  it("keeps compact task hierarchy depth and marks descendants as subtasks", () => {
+    const child = {
+      ...task,
+      id: "task-child",
+      title: "하위 작업",
+      parentTaskId: task.id,
+      position: 1,
+    };
+    const grandchild = {
+      ...task,
+      id: "task-grandchild",
+      title: "손자 작업",
+      parentTaskId: child.id,
+      position: 2,
+    };
+    render(createElement(TaskList, {
+      tasks: [grandchild, task, child],
+      compact: true,
+      hierarchyContext: {
+        [task.id]: { parentTitle: null, completionDescendantCount: 2 },
+        [child.id]: { parentTitle: task.title, completionDescendantCount: 1 },
+        [grandchild.id]: { parentTitle: child.title, completionDescendantCount: 0 },
+      },
+    }));
+
+    const parentRow = screen.getByRole("button", {
+      name: `${task.title} 상세 화면 열기`,
+    }).closest("[data-task-depth]");
+    const childRow = screen.getByRole("button", {
+      name: `${child.title} 상세 화면 열기`,
+    }).closest("[data-task-depth]");
+    const grandchildRow = screen.getByRole("button", {
+      name: `${grandchild.title} 상세 화면 열기`,
+    }).closest("[data-task-depth]");
+
+    expect(parentRow).toHaveAttribute("data-task-depth", "0");
+    expect(childRow).toHaveAttribute("data-task-depth", "1");
+    expect(grandchildRow).toHaveAttribute("data-task-depth", "2");
+    expect(parentRow?.querySelector('[data-task-relationship="subtask"]'))
+      .not.toBeInTheDocument();
+    expect(childRow?.querySelector('[data-task-relationship="subtask"]'))
+      .toHaveTextContent("하위 작업");
+    expect(grandchildRow?.querySelector('[data-task-relationship="subtask"]'))
+      .toHaveTextContent("하위 작업");
+    expect(parentRow?.querySelector('[data-task-completion-descendant-count="2"]'))
+      .toHaveTextContent("함께 완료할 하위 작업 2개");
+    expect(childRow?.querySelector('[data-task-completion-descendant-count="1"]'))
+      .toHaveTextContent("함께 완료할 하위 작업 1개");
+    expect(childRow).toHaveTextContent(`상위: ${task.title}`);
+    expect(grandchildRow).toHaveTextContent(`상위: ${child.title}`);
+  });
+
+  it("visually indents a compact subtask when its parent is outside the list", () => {
+    const child = {
+      ...task,
+      id: "task-with-hidden-parent",
+      title: "부모가 목록 밖인 하위 작업",
+      parentTaskId: "hidden-parent",
+    };
+    render(createElement(TaskList, {
+      tasks: [child],
+      compact: true,
+      hierarchyContext: {
+        [child.id]: {
+          parentTitle: "목록 밖 상위 작업",
+          completionDescendantCount: 0,
+        },
+      },
+    }));
+
+    const row = screen.getByRole("button", {
+      name: `${child.title} 상세 화면 열기`,
+    }).closest("[data-task-depth]");
+    expect(row).toHaveAttribute("data-task-depth", "0");
+    expect(row).toHaveAttribute("data-task-visual-depth", "1");
+    expect(row).toHaveStyle({ paddingLeft: "1.25rem" });
+    expect(row?.querySelector('[data-task-relationship="subtask"]'))
+      .toHaveTextContent("하위 작업");
+    expect(row).toHaveTextContent("상위: 목록 밖 상위 작업");
+  });
+
   it("releases the pending state after a network failure and allows retry", async () => {
     const fetchMock = vi.fn()
       .mockRejectedValueOnce(new TypeError("Failed to fetch internal-host"))

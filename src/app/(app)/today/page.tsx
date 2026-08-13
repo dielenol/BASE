@@ -341,7 +341,7 @@ async function TodayInbox({
 }: {
   tasksPromise: ReturnType<typeof loadTodayTasks>;
 }) {
-  const { inboxTasks } = await tasksPromise;
+  const { inboxTasks, inboxTaskHierarchy } = await tasksPromise;
   if (inboxTasks.length === 0) return null;
 
   return (
@@ -358,7 +358,13 @@ async function TodayInbox({
         </div>
         <Button variant="ghost" size="sm" asChild><Link href="/inbox">정리하기 <ArrowRight /></Link></Button>
       </CardHeader>
-      <CardContent className="px-5"><TaskList tasks={inboxTasks} compact /></CardContent>
+      <CardContent className="px-5">
+        <TaskList
+          tasks={inboxTasks}
+          compact
+          hierarchyContext={inboxTaskHierarchy}
+        />
+      </CardContent>
     </Card>
   );
 }

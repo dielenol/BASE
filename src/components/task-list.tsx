@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   CircleDashed,
+  CornerDownRight,
   Folder,
   History,
   Loader2,
@@ -51,6 +52,10 @@ type TaskBranch = { root: TaskSummary; rows: TaskTreeRow[] };
 type TaskListProps = {
   tasks: TaskSummary[];
   compact?: boolean;
+  hierarchyContext?: Record<
+    string,
+    { parentTitle: string | null; completionDescendantCount: number }
+  >;
   selectable?: boolean;
   completionInherited?: boolean;
   projects?: TaskProjectOption[];
@@ -63,6 +68,7 @@ type TaskListProps = {
 export function TaskList({
   tasks,
   compact = false,
+  hierarchyContext = {},
   selectable = false,
   completionInherited = false,
   projects = [],
@@ -255,6 +261,7 @@ export function TaskList({
                 selected={selectedIds.includes(task.id)}
                 timeZone={timeZone}
                 completionInherited={completionInherited}
+                hierarchyContext={hierarchyContext[task.id]}
                 onSelectedChange={(checked) => updateTaskSelection(task.id, checked)}
                 onPreloadDetail={preloadDetails
                   ? () => setDetailTaskId(task.id)
@@ -295,6 +302,7 @@ function TaskRow({
   selected,
   timeZone,
   completionInherited,
+  hierarchyContext,
   onSelectedChange,
   onPreloadDetail,
   onOpenDetail,
@@ -306,6 +314,10 @@ function TaskRow({
   selected: boolean;
   timeZone?: string;
   completionInherited: boolean;
+  hierarchyContext?: {
+    parentTitle: string | null;
+    completionDescendantCount: number;
+  };
   onSelectedChange: (checked: boolean) => void;
   onPreloadDetail?: () => void;
   onOpenDetail: () => void;
@@ -322,6 +334,8 @@ function TaskRow({
     : actuallyDone
       ? "완료 취소"
       : "완료 처리";
+  const showSubtaskRelationship = compact && Boolean(task.parentTaskId);
+  const visualDepth = showSubtaskRelationship ? Math.max(depth, 1) : depth;
 
   function patch(payload: Record<string, unknown>, message?: string) {
     startTransition(async () => {
@@ -430,8 +444,11 @@ function TaskRow({
   return (
     <div
       className={cn("group flex gap-2 py-3", compact ? "px-0" : "px-1", pending && "opacity-60")}
-      style={depth > 0 ? { paddingLeft: `${Math.min(depth, 6) * 1.25}rem` } : undefined}
+      style={visualDepth > 0
+        ? { paddingLeft: `${Math.min(visualDepth, 6) * 1.25}rem` }
+        : undefined}
       data-task-depth={depth}
+      data-task-visual-depth={visualDepth}
       onFocus={onPreloadDetail}
     >
       {selectable && !task.deletedAt && <Checkbox className="mt-0.5 cursor-pointer" checked={selected} aria-label={`${task.title} 일괄 작업 선택`} onCheckedChange={(checked) => onSelectedChange(checked === true)} />}
@@ -439,6 +456,7 @@ function TaskRow({
         className={cn(
           "min-w-0 flex-1",
           !task.deletedAt && "cursor-pointer rounded-md transition-colors hover:bg-muted/40",
+          showSubtaskRelationship && "border-l-2 border-muted-foreground/30 pl-2",
         )}
         onClick={task.deletedAt ? undefined : onOpenDetail}
       >
@@ -458,6 +476,32 @@ function TaskRow({
         </div>
         {!compact && task.notes && <ExpandableTaskNote source={task.notes} label={`${task.title} 메모`} />}
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+          {showSubtaskRelationship && (
+            <Badge
+              variant="secondary"
+              className="h-5 gap-1 px-1.5 text-[10px] font-medium"
+              data-task-relationship="subtask"
+            >
+              <CornerDownRight aria-hidden="true" className="size-3" />하위 작업
+            </Badge>
+          )}
+          {showSubtaskRelationship && hierarchyContext?.parentTitle && (
+            <span
+              className="max-w-44 truncate"
+              title={`상위 작업: ${hierarchyContext.parentTitle}`}
+            >
+              상위: {hierarchyContext.parentTitle}
+            </span>
+          )}
+          {compact && Boolean(hierarchyContext?.completionDescendantCount) && (
+            <Badge
+              variant="outline"
+              className="h-5 px-1.5 text-[10px]"
+              data-task-completion-descendant-count={hierarchyContext?.completionDescendantCount}
+            >
+              함께 완료할 하위 작업 {hierarchyContext?.completionDescendantCount}개
+            </Badge>
+          )}
           {task.projectName && <span className="inline-flex items-center gap-1"><Folder className="size-3" style={{ color: task.projectColor ?? undefined }} />{task.projectName}</span>}
           {task.areaName && (
             <Badge

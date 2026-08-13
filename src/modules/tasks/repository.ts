@@ -387,6 +387,62 @@ async function listTaskDescendantsPrepared(
   return rows.map((task) => withTaskMetadata(task, timeZone));
 }
 
+async function getTaskHierarchyContext(
+  userId: string,
+  taskRows: TaskSummary[],
+) {
+  if (taskRows.length === 0) {
+    return {} as Record<
+      string,
+      { parentTitle: string | null; completionDescendantCount: number }
+    >;
+  }
+  const { rows } = await getPool().query<{
+    id: string;
+    parent_title: string | null;
+    completion_descendant_count: number;
+  }>(
+    `with recursive task_descendants(root_id, id, status) as (
+      select selected.id, child.id, child.status
+      from tasks selected
+      inner join tasks child on child.parent_task_id = selected.id
+      where selected.user_id = $1
+        and selected.id = any($2::uuid[])
+        and child.user_id = $1
+        and child.deleted_at is null
+      union
+      select descendants.root_id, child.id, child.status
+      from tasks child
+      inner join task_descendants descendants on child.parent_task_id = descendants.id
+      where child.user_id = $1
+        and child.deleted_at is null
+    )
+    select
+      selected.id,
+      parent.title as parent_title,
+      count(descendants.id) filter (
+        where descendants.status not in ('done', 'skipped')
+      )::int as completion_descendant_count
+    from tasks selected
+    left join tasks parent
+      on parent.id = selected.parent_task_id
+      and parent.user_id = $1
+    left join task_descendants descendants on descendants.root_id = selected.id
+    where selected.user_id = $1
+      and selected.id = any($2::uuid[])
+    group by selected.id, parent.title`,
+    [userId, taskRows.map((task) => task.id)],
+  );
+
+  return Object.fromEntries(rows.map((row) => [
+    row.id,
+    {
+      parentTitle: row.parent_title,
+      completionDescendantCount: Number(row.completion_descendant_count),
+    },
+  ]));
+}
+
 export async function getTaskEditorData(
   userId: string,
   taskId: string,
@@ -450,6 +506,10 @@ export async function listTodayTaskOverview(
   todayTasks: TodayTaskSummary[];
   completedTasks: TaskSummary[];
   inboxTasks: TaskSummary[];
+  inboxTaskHierarchy: Record<
+    string,
+    { parentTitle: string | null; completionDescendantCount: number }
+  >;
 }> {
   await ensureRecurringTasksPrepared(userId, now);
   const prepared = { now, timeZone };
@@ -465,9 +525,12 @@ export async function listTodayTaskOverview(
   const childRootIds = todayTasks
     .filter((task) => task.seriesId)
     .map((task) => task.id);
-  const childrenByTaskId = childRootIds.length > 0
-    ? await listTaskChildrenPrepared(userId, childRootIds, timeZone)
-    : {};
+  const [childrenByTaskId, inboxTaskHierarchy] = await Promise.all([
+    childRootIds.length > 0
+      ? listTaskChildrenPrepared(userId, childRootIds, timeZone)
+      : Promise.resolve({} as Record<string, TaskDetailChild[]>),
+    getTaskHierarchyContext(userId, inboxTasks),
+  ]);
 
   return {
     todayTasks: todayTasks.map((task) => ({
@@ -476,6 +539,7 @@ export async function listTodayTaskOverview(
     })),
     completedTasks,
     inboxTasks,
+    inboxTaskHierarchy,
   };
 }
 
