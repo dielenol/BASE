@@ -54,6 +54,8 @@ export function LedgerCashflowPlanner({
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState(defaultEndDate < today ? today : defaultEndDate);
   const [openingBalance, setOpeningBalance] = useState(state.cashReserve);
+  const savedOpeningBalanceRef = useRef(state.cashReserve);
+  const [savingOpeningBalance, setSavingOpeningBalance] = useState(false);
   const [includeLedger, setIncludeLedger] = useState(true);
   const [includeVariable, setIncludeVariable] = useState(true);
   const [editingItem, setEditingItem] = useState<AvailableItem | null>(null);
@@ -113,6 +115,33 @@ export function LedgerCashflowPlanner({
     persist(nextItems, editingItem ? "예정 항목을 수정했습니다." : "예정 항목을 추가했습니다.");
   }
 
+  async function persistOpeningBalance() {
+    const nextBalance = Math.max(0, Math.round(openingBalance));
+    setOpeningBalance(nextBalance);
+    if (nextBalance === savedOpeningBalanceRef.current || savingOpeningBalance) return;
+
+    setSavingOpeningBalance(true);
+    try {
+      const payload = await requestJson<{ cashReserve?: number }>(
+        "/api/v1/ledger/settings",
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ cashReserve: nextBalance }),
+        },
+        "기초 현금을 저장하지 못했습니다.",
+      );
+      if (typeof payload.cashReserve !== "number") throw new Error("Missing cash reserve");
+      savedOpeningBalanceRef.current = payload.cashReserve;
+      setOpeningBalance(payload.cashReserve);
+      toast.success("기초 현금을 저장했습니다.");
+    } catch (error) {
+      toast.error(getClientRequestMessage(error, "기초 현금을 저장하지 못했습니다."));
+    } finally {
+      setSavingOpeningBalance(false);
+    }
+  }
+
   function removeItem(itemId: string, trigger: HTMLButtonElement) {
     const item = items.find((candidate) => candidate.id === itemId);
     if (item) {
@@ -148,7 +177,7 @@ export function LedgerCashflowPlanner({
         <CardContent className="grid gap-3 pt-0 sm:grid-cols-2 lg:grid-cols-5">
           <Field label="시작일" id="cashflow-start"><DatePicker id="cashflow-start" value={startDate} onValueChange={setStartDate} required /></Field>
           <Field label="종료일" id="cashflow-end"><DatePicker id="cashflow-end" value={endDate} onValueChange={setEndDate} required /></Field>
-          <Field label="기초 현금" id="cashflow-opening"><Input id="cashflow-opening" type="number" step="1" value={openingBalance} onChange={(event) => setOpeningBalance(Number(event.target.value))} /></Field>
+          <Field label="기초 현금" id="cashflow-opening"><Input id="cashflow-opening" type="number" min="0" step="1" value={openingBalance} disabled={savingOpeningBalance} onChange={(event) => setOpeningBalance(Number(event.target.value))} onBlur={() => void persistOpeningBalance()} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></Field>
           <label className="flex items-end gap-2 pb-1 text-sm"><Checkbox checked={includeLedger} onCheckedChange={(value) => setIncludeLedger(value === true)} />원장 일정 포함</label>
           <label className="flex items-end gap-2 pb-1 text-sm"><Checkbox checked={includeVariable} disabled={!includeLedger} onCheckedChange={(value) => setIncludeVariable(value === true)} />1회·변동 포함</label>
         </CardContent>

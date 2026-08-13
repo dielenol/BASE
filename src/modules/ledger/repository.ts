@@ -276,7 +276,7 @@ export async function updateLedgerEntriesBulk(
 export async function saveLedgerSettings(
   userId: string,
   input: {
-    cashReserve: number;
+    cashReserve?: number;
     budgets: Record<Category, number>;
     budgetExcludedCategories: Category[];
     classificationRules: ClassificationRule[];
@@ -295,6 +295,17 @@ export async function saveLedgerSettings(
     }
   });
   return readLedgerState(userId, { includeImportReview: true });
+}
+
+export async function saveLedgerCashReserve(userId: string, cashReserve: number) {
+  await getDb()
+    .insert(ledgerSettings)
+    .values({ userId, key: "cashReserve", value: cashReserve })
+    .onConflictDoUpdate({
+      target: [ledgerSettings.userId, ledgerSettings.key],
+      set: { value: cashReserve, updatedAt: new Date() },
+    });
+  return cashReserve;
 }
 
 export async function findExistingLedgerSourceKeys(userId: string, sourceKeys: string[]) {

@@ -2,7 +2,7 @@
 
 import { Loader2, Pencil, Plus, Settings2, Sparkles, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -68,6 +68,7 @@ const EMPTY_ALIAS: AliasForm = { alias: "", canonical: "", priority: 10 };
 export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
   const [open, setOpen] = useState(false);
   const [cashReserve, setCashReserve] = useState(state.cashReserve);
+  const cashReserveDirtyRef = useRef(false);
   const [budgets, setBudgets] = useState(state.budgets);
   const [excluded, setExcluded] = useState<Category[]>(state.budgetExcludedCategories);
   const [rules, setRules] = useState(state.classificationRules);
@@ -85,6 +86,7 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
     setOpen(nextOpen);
     if (!nextOpen) return;
     setCashReserve(state.cashReserve);
+    cashReserveDirtyRef.current = false;
     setBudgets(state.budgets);
     setExcluded(state.budgetExcludedCategories);
     setRules(state.classificationRules);
@@ -103,7 +105,9 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
 
   function settingsPayload() {
     return {
-      cashReserve: Math.max(0, Math.round(cashReserve)),
+      ...(cashReserveDirtyRef.current
+        ? { cashReserve: Math.max(0, Math.round(cashReserve)) }
+        : {}),
       budgets: Object.fromEntries(
         CATEGORIES.map((category) => [category, Math.max(0, Math.round(budgets[category] ?? 0))]),
       ),
@@ -277,7 +281,7 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
         <Tabs defaultValue="budget">
           <TabsList><TabsTrigger value="budget">예산</TabsTrigger><TabsTrigger value="rules">자동분류</TabsTrigger><TabsTrigger value="aliases">가맹점 별칭</TabsTrigger></TabsList>
           <TabsContent value="budget" className="space-y-4 pt-2">
-            <div className="space-y-2"><Label htmlFor="cash-reserve">기초 현금</Label><Input id="cash-reserve" type="number" min="0" step="1" value={cashReserve} onChange={(event) => setCashReserve(Number(event.target.value))} /></div>
+            <div className="space-y-2"><Label htmlFor="cash-reserve">기초 현금</Label><Input id="cash-reserve" type="number" min="0" step="1" value={cashReserve} onChange={(event) => { setCashReserve(Number(event.target.value)); cashReserveDirtyRef.current = true; }} /></div>
             <div className="grid gap-2 sm:grid-cols-2">
               {CATEGORIES.map((category) => {
                 const isExcluded = excluded.includes(category);

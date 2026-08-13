@@ -74,6 +74,11 @@ export const ledgerSettingsSchema = z.object({
   merchantAliases: z.array(merchantAliasSchema).max(500).default([]),
 });
 
+export const ledgerCashReserveSchema = ledgerSettingsSchema.pick({ cashReserve: true });
+export const ledgerSettingsUpdateSchema = ledgerSettingsSchema.extend({
+  cashReserve: ledgerSettingsSchema.shape.cashReserve.optional(),
+});
+
 export const ledgerClassificationPreviewSchema = z.object({
   includeLegacy: z.boolean().default(false),
 });
