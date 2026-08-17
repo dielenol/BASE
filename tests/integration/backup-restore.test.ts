@@ -14,9 +14,12 @@ import {
   ledgerDuplicateCandidates,
   ledgerEntries,
   ledgerImportTombstones,
+  notificationJobs,
+  notificationPreferences,
   projects,
   pushSubscriptions,
   tasks,
+  timeBlocks,
   users,
 } from "@/db/schema";
 import {
@@ -78,6 +81,30 @@ describe("backup restore", () => {
       p256dh: "key",
       auth: "auth",
     });
+    await getDb().insert(notificationPreferences).values([
+      {
+        userId: ownerId,
+        kind: "today_digest",
+        enabled: true,
+        localTime: "10:05",
+      },
+      {
+        userId: ownerId,
+        kind: "time_block_reminder",
+        enabled: true,
+        leadMinutes: 15,
+      },
+    ]);
+    const [timeBlock] = await getDb()
+      .insert(timeBlocks)
+      .values({
+        userId: ownerId,
+        taskId: task.id,
+        startsAt: new Date(Date.now() + 24 * 60 * 60_000),
+        endsAt: new Date(Date.now() + 25 * 60 * 60_000),
+        timeZone: "Asia/Seoul",
+      })
+      .returning();
     const [emojiAsset] = await getDb()
       .insert(blobAssets)
       .values({
@@ -146,6 +173,15 @@ describe("backup restore", () => {
     await getDb().delete(customEmojis).where(eq(customEmojis.id, customEmoji.id));
     await getDb().delete(blobAssets).where(eq(blobAssets.id, emojiAsset.id));
     await getDb().update(tasks).set({ title: "미리보기 전 변경" }).where(eq(tasks.id, task.id));
+    await getDb()
+      .update(notificationPreferences)
+      .set({ localTime: "11:00" })
+      .where(
+        and(
+          eq(notificationPreferences.userId, ownerId),
+          eq(notificationPreferences.kind, "today_digest"),
+        ),
+      );
     await getDb().update(users).set({ timeZone: "UTC" }).where(eq(users.id, ownerId));
     await getDb().insert(calendarSyncChannels).values({
       userId: ownerId,
@@ -157,6 +193,7 @@ describe("backup restore", () => {
 
     const preview = await previewBackupRestore(ownerId, ciphertext);
     expect(preview.changes.tasks.update).toBe(1);
+    expect(preview.changes.notificationPreferences.update).toBe(1);
     expect(preview.changes.customEmojis.create).toBe(1);
     expect(preview.changes.ledgerDuplicateCandidates.create).toBe(1);
     expect(preview.changes.ledgerImportTombstones.create).toBe(1);
@@ -170,6 +207,24 @@ describe("backup restore", () => {
     expect((await getDb().select().from(users).where(eq(users.id, ownerId)))[0].timeZone).toBe("Asia/Seoul");
     expect(await getDb().select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, ownerId))).toHaveLength(1);
     expect(await getDb().select().from(calendarSyncChannels).where(eq(calendarSyncChannels.userId, ownerId))).toHaveLength(0);
+    expect(
+      await getDb()
+        .select({ kind: notificationPreferences.kind, localTime: notificationPreferences.localTime, leadMinutes: notificationPreferences.leadMinutes })
+        .from(notificationPreferences)
+        .where(eq(notificationPreferences.userId, ownerId)),
+    ).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "today_digest", localTime: "10:05" }),
+      expect.objectContaining({ kind: "time_block_reminder", leadMinutes: 15 }),
+    ]));
+    expect(
+      await getDb()
+        .select({ kind: notificationJobs.kind, sourceId: notificationJobs.sourceId })
+        .from(notificationJobs)
+        .where(eq(notificationJobs.userId, ownerId)),
+    ).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "today_digest" }),
+      expect.objectContaining({ kind: "time_block_reminder", sourceId: timeBlock.id }),
+    ]));
     expect(
       await getDb().select().from(customEmojis).where(eq(customEmojis.id, customEmoji.id)),
     ).toHaveLength(1);
@@ -198,5 +253,41 @@ describe("backup restore", () => {
         .from(externalCalendars)
         .where(and(eq(externalCalendars.userId, ownerId), eq(externalCalendars.name, "백업 캘린더"))),
     ).toHaveLength(1);
+  });
+
+  it("preserves notification preferences when restoring an older version-1 backup", async () => {
+    const envelope = JSON.parse(JSON.stringify(await buildBackupEnvelope(ownerId))) as {
+      data: Record<string, unknown>;
+    };
+    delete envelope.data.notificationPreferences;
+    await getDb()
+      .update(notificationPreferences)
+      .set({ localTime: "12:00" })
+      .where(
+        and(
+          eq(notificationPreferences.userId, ownerId),
+          eq(notificationPreferences.kind, "today_digest"),
+        ),
+      );
+    const ciphertext = encryptSecret(JSON.stringify(envelope), "BACKUP_ENCRYPTION_KEY");
+    const preview = await previewBackupRestore(ownerId, ciphertext);
+
+    expect(preview.changes.notificationPreferences).toMatchObject({
+      create: 0,
+      update: 0,
+      delete: 0,
+    });
+    await restoreEncryptedBackup(ownerId, ciphertext, preview.sha256);
+    expect(
+      await getDb()
+        .select({ localTime: notificationPreferences.localTime })
+        .from(notificationPreferences)
+        .where(
+          and(
+            eq(notificationPreferences.userId, ownerId),
+            eq(notificationPreferences.kind, "today_digest"),
+          ),
+        ),
+    ).toEqual([{ localTime: "12:00" }]);
   });
 });

@@ -14,7 +14,7 @@ import { BackupSettings } from "@/components/backup-settings";
 import { CalendarSettings } from "@/components/calendar-settings";
 import { CustomEmojiSettings } from "@/components/custom-emoji-settings";
 import { PageHeader } from "@/components/page-header";
-import { PushSettings } from "@/components/push-settings";
+import { NotificationSettings } from "@/components/notification-settings";
 import { ThemeSettings } from "@/components/theme-settings";
 import { TimeZoneSettings } from "@/components/time-zone-settings";
 import { Badge } from "@/components/ui/badge";
@@ -50,6 +50,26 @@ export default async function SettingsPage() {
     diagnostics.failedCalendarMutations > 0 ||
     diagnostics.expiringCalendarChannels > 0 ||
     diagnostics.missingCalendarChannels > 0;
+  const notificationHealthy =
+    diagnostics.pushSubscriptions > 0 &&
+    diagnostics.notificationDispatchOwner === "worker" &&
+    diagnostics.notificationWorkerMode === "active" &&
+    diagnostics.notificationWorkerStatus === "healthy" &&
+    diagnostics.overdueNotificationJobs === 0 &&
+    diagnostics.failedNotificationJobs === 0;
+  const notificationStatus = diagnostics.pushSubscriptions === 0
+    ? "꺼짐"
+    : notificationHealthy
+      ? "정상"
+      : diagnostics.notificationDispatchOwner !== "worker"
+        ? "전환 대기"
+        : diagnostics.notificationWorkerMode !== "active"
+          ? "활성화 대기"
+          : diagnostics.failedNotificationJobs > 0
+            ? "실패 확인"
+            : diagnostics.overdueNotificationJobs > 0
+              ? "전송 지연"
+              : "Worker 확인";
   return (
     <>
       <PageHeader eyebrow="Control center" title="설정" description="캘린더·알림·시간대·화면·이모지·백업의 연결 상태와 설정을 관리합니다." guide={pageGuides.settings} />
@@ -63,9 +83,9 @@ export default async function SettingsPage() {
           />
           <StatusCard
             title="알림"
-            status={diagnostics.pushSubscriptions > 0 ? "구독 중" : "꺼짐"}
-            healthy={diagnostics.pushSubscriptions > 0}
-            note={`${diagnostics.pushSubscriptions}개 브라우저 구독${diagnostics.pushLastUsedAt ? ` · 최근 사용 ${formatDate(diagnostics.pushLastUsedAt, user.timeZone)}` : ""}`}
+            status={notificationStatus}
+            healthy={notificationHealthy}
+            note={`${diagnostics.pushSubscriptions}개 브라우저 구독 · Worker ${workerStatusLabel(diagnostics.notificationWorkerStatus, diagnostics.notificationWorkerMode)} · 지연 ${diagnostics.overdueNotificationJobs} · 실패 ${diagnostics.failedNotificationJobs}${diagnostics.pushLastUsedAt ? ` · 최근 사용 ${formatDate(diagnostics.pushLastUsedAt, user.timeZone)}` : ""}`}
           />
           <StatusCard
             title="백업"
@@ -96,7 +116,7 @@ export default async function SettingsPage() {
           />
         </SettingsCard>
         <div className="grid gap-4 lg:grid-cols-2">
-          <SettingsCard icon={Bell} title="알림" description="작업 마감과 시간 블록은 Life OS Web Push로 보냅니다."><PushSettings /></SettingsCard>
+          <SettingsCard icon={Bell} title="알림" description="Today 요약과 시간 블록 리마인더를 Life OS Web Push로 보냅니다."><NotificationSettings timeZone={user.timeZone} /></SettingsCard>
           <SettingsCard icon={Clock3} title="시간대" description="Calendar·Today·날짜 계산의 표시 기준입니다."><TimeZoneSettings currentTimeZone={user.timeZone} /></SettingsCard>
           <SettingsCard icon={Palette} title="화면" description="PWA와 웹에서 같은 테마를 사용합니다."><ThemeSettings /></SettingsCard>
           <SettingsCard icon={SmilePlus} title="커스텀 이모지" description="지식과 게임 문서의 : 이모지 메뉴에 내 이미지를 추가합니다."><CustomEmojiSettings initialEmojis={customEmojis} /></SettingsCard>
@@ -138,4 +158,11 @@ function formatDate(value: Date, timeZone: string) {
 function formatBytes(value: number) {
   if (value < 1024 * 1024) return `${Math.max(1, Math.round(value / 1024))}KB`;
   return `${(value / 1024 / 1024).toFixed(1)}MB`;
+}
+
+function workerStatusLabel(status: string, mode: string | null) {
+  if (mode === "shadow") return "Shadow";
+  if (status === "healthy") return "정상";
+  if (status === "degraded") return "오류";
+  return "연결 전";
 }

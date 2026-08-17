@@ -1,17 +1,23 @@
 import "server-only";
 
 import webPush from "web-push";
-import { and, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import {
   notificationDeliveries,
+  notificationJobs,
   pushSubscriptions,
   tasks,
   timeBlocks,
   users,
 } from "@/db/schema";
 import { getDateKey } from "@/modules/tasks/domain";
+import {
+  ensureNotificationDefaultsAndSchedulesInTransaction,
+  rebuildNotificationSchedulesInTransaction,
+  withLegacyNotificationDispatchLock,
+} from "@/modules/notifications/repository";
 
 type PushMessage = { title: string; body: string; url: string; tag: string };
 
@@ -26,24 +32,33 @@ export async function savePushSubscription(
     p256dh: input.keys.p256dh,
     auth: input.keys.auth,
     userAgent,
-    expiresAt: input.expirationTime ? new Date(input.expirationTime) : null,
+    expiresAt:
+      input.expirationTime === null || input.expirationTime === undefined
+        ? null
+        : new Date(input.expirationTime),
     updatedAt: new Date(),
   };
-  const [subscription] = await getDb()
-    .insert(pushSubscriptions)
-    .values(values)
-    .onConflictDoUpdate({
-      target: [pushSubscriptions.userId, pushSubscriptions.endpoint],
-      set: values,
-    })
-    .returning();
-  return subscription;
+  return getDb().transaction(async (tx) => {
+    const [subscription] = await tx
+      .insert(pushSubscriptions)
+      .values(values)
+      .onConflictDoUpdate({
+        target: [pushSubscriptions.userId, pushSubscriptions.endpoint],
+        set: values,
+      })
+      .returning();
+    await ensureNotificationDefaultsAndSchedulesInTransaction(tx, userId);
+    return subscription;
+  });
 }
 
 export async function removePushSubscription(userId: string, endpoint: string) {
-  await getDb()
-    .delete(pushSubscriptions)
-    .where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.endpoint, endpoint)));
+  await getDb().transaction(async (tx) => {
+    await tx
+      .delete(pushSubscriptions)
+      .where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.endpoint, endpoint)));
+    await rebuildNotificationSchedulesInTransaction(tx, userId);
+  });
 }
 
 export async function sendDueNotifications() {
@@ -53,6 +68,13 @@ export async function sendDueNotifications() {
     process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY,
     process.env.VAPID_PRIVATE_KEY,
   );
+  const dispatch = await withLegacyNotificationDispatchLock(
+    sendDueNotificationsWithLegacyOwnership,
+  );
+  return dispatch.status === "executed" ? dispatch.value : dispatch;
+}
+
+async function sendDueNotificationsWithLegacyOwnership() {
   const userRows = await getDb().select({ id: users.id, timeZone: users.timeZone }).from(users);
   const results = [];
   for (const user of userRows) {
@@ -99,17 +121,60 @@ export async function sendDueNotifications() {
         hour: "2-digit",
         minute: "2-digit",
       }).format(block.startsAt);
-      results.push(
-        await deliverOnce(user.id, `block:${block.id}:${block.startsAt.toISOString()}`, "time_block", {
+      const result = await deliverOnce(
+        user.id,
+        `block:${block.id}:${block.startsAt.toISOString()}`,
+        "time_block",
+        {
           title: `${time} 시간 블록`,
           body: block.title,
           url: "/calendar",
-          tag: `block-${block.id}`,
-        }),
+          tag: `time-block-${block.id}`,
+        },
       );
+      if (result.status === "sent") {
+        await recordLegacyTimeBlockDelivery(user.id, block.id, block.startsAt);
+      }
+      results.push(result);
     }
   }
   return results;
+}
+
+async function recordLegacyTimeBlockDelivery(
+  userId: string,
+  timeBlockId: string,
+  startsAt: Date,
+) {
+  const now = new Date();
+  await getDb()
+    .update(notificationJobs)
+    .set({
+      status: "sent",
+      leaseToken: null,
+      leaseExpiresAt: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      completedAt: now,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(notificationJobs.userId, userId),
+        eq(notificationJobs.scheduleKey, `time-block:${timeBlockId}`),
+        eq(notificationJobs.expiresAt, startsAt),
+        or(
+          inArray(notificationJobs.status, ["pending", "partial", "dead"]),
+          and(
+            eq(notificationJobs.status, "processing"),
+            or(
+              isNull(notificationJobs.leaseExpiresAt),
+              lte(notificationJobs.leaseExpiresAt, now),
+            ),
+          ),
+        ),
+      ),
+    );
 }
 
 async function deliverOnce(userId: string, dedupeKey: string, kind: string, message: PushMessage) {
@@ -133,6 +198,7 @@ async function deliverOnce(userId: string, dedupeKey: string, kind: string, mess
           keys: { p256dh: subscription.p256dh, auth: subscription.auth },
         },
         JSON.stringify(message),
+        { timeout: 10_000 },
       );
       sent += 1;
     } catch (error) {

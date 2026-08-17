@@ -27,6 +27,10 @@ import {
   getOwnedTimeBlock,
 } from "@/modules/calendar/repository";
 import type { CalendarEventInput, GoogleCalendarEvent } from "@/modules/calendar/types";
+import {
+  cancelTimeBlockReminderJobsInTransaction,
+  syncTimeBlockReminderJobInTransaction,
+} from "@/modules/notifications/repository";
 
 type CreateResult =
   | { queued: false; event: typeof externalEvents.$inferSelect }
@@ -50,32 +54,40 @@ async function persistRemoteEvent(
   const normalized = normalizeGoogleEvent(remote, calendar.timeZone);
   if (!normalized) throw new Error("Google returned an event without a valid time range.");
   const db = getDb();
-  const [event] = await db
-    .insert(externalEvents)
-    .values({ userId, externalCalendarId: calendar.id, ...normalized })
-    .onConflictDoUpdate({
-      target: [externalEvents.externalCalendarId, externalEvents.googleEventId],
-      set: normalized,
-    })
-    .returning();
-
-  const timeBlockId = remote.extendedProperties?.private?.lifeOsTimeBlockId;
-  if (timeBlockId) {
-    await db
-      .update(timeBlocks)
-      .set({
-        externalCalendarId: calendar.id,
-        externalEventId: event.id,
-        startsAt: normalized.startsAt,
-        endsAt: normalized.endsAt,
-        timeZone: normalized.timeZone,
-        syncState: "synced",
-        syncError: null,
-        updatedAt: new Date(),
+  return db.transaction(async (tx) => {
+    const [event] = await tx
+      .insert(externalEvents)
+      .values({ userId, externalCalendarId: calendar.id, ...normalized })
+      .onConflictDoUpdate({
+        target: [externalEvents.externalCalendarId, externalEvents.googleEventId],
+        set: normalized,
       })
-      .where(and(eq(timeBlocks.id, timeBlockId), eq(timeBlocks.userId, userId)));
-  }
-  return event;
+      .returning();
+
+    const timeBlockId = remote.extendedProperties?.private?.lifeOsTimeBlockId;
+    if (timeBlockId) {
+      const [block] = await tx
+        .update(timeBlocks)
+        .set({
+          externalCalendarId: calendar.id,
+          externalEventId: event.id,
+          startsAt: normalized.startsAt,
+          endsAt: normalized.endsAt,
+          timeZone: normalized.timeZone,
+          syncState: "synced",
+          syncError: null,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(timeBlocks.id, timeBlockId), eq(timeBlocks.userId, userId)))
+        .returning({
+          id: timeBlocks.id,
+          userId: timeBlocks.userId,
+          startsAt: timeBlocks.startsAt,
+        });
+      if (block) await syncTimeBlockReminderJobInTransaction(tx, block);
+    }
+    return event;
+  });
 }
 
 async function persistPendingEvent(
@@ -362,6 +374,17 @@ export async function deleteCalendarEvent(
 async function markEventDeleted(eventId: string) {
   const db = getDb();
   await db.transaction(async (tx) => {
+    const blockRows = await tx
+      .select({ id: timeBlocks.id, userId: timeBlocks.userId })
+      .from(timeBlocks)
+      .where(eq(timeBlocks.externalEventId, eventId));
+    for (const userId of new Set(blockRows.map((block) => block.userId))) {
+      await cancelTimeBlockReminderJobsInTransaction(
+        tx,
+        userId,
+        blockRows.filter((block) => block.userId === userId).map((block) => block.id),
+      );
+    }
     await tx.delete(timeBlocks).where(eq(timeBlocks.externalEventId, eventId));
     await tx
       .update(externalEvents)
@@ -396,15 +419,25 @@ export async function createTimeBlock(
   }
 
   const timeBlockId = randomUUID();
-  await getDb().insert(timeBlocks).values({
-    id: timeBlockId,
-    userId,
-    taskId: task.id,
-    externalCalendarId: calendar.id,
-    startsAt: input.startsAt,
-    endsAt: input.endsAt,
-    timeZone: input.timeZone,
-    syncState: "pending",
+  await getDb().transaction(async (tx) => {
+    const [block] = await tx
+      .insert(timeBlocks)
+      .values({
+        id: timeBlockId,
+        userId,
+        taskId: task.id,
+        externalCalendarId: calendar.id,
+        startsAt: input.startsAt,
+        endsAt: input.endsAt,
+        timeZone: input.timeZone,
+        syncState: "pending",
+      })
+      .returning({
+        id: timeBlocks.id,
+        userId: timeBlocks.userId,
+        startsAt: timeBlocks.startsAt,
+      });
+    await syncTimeBlockReminderJobInTransaction(tx, block);
   });
 
   try {
@@ -420,7 +453,10 @@ export async function createTimeBlock(
     });
     return { timeBlockId, conflicts, ...result };
   } catch (error) {
-    await getDb().delete(timeBlocks).where(eq(timeBlocks.id, timeBlockId));
+    await getDb().transaction(async (tx) => {
+      await cancelTimeBlockReminderJobsInTransaction(tx, userId, [timeBlockId]);
+      await tx.delete(timeBlocks).where(eq(timeBlocks.id, timeBlockId));
+    });
     throw error;
   }
 }
@@ -460,17 +496,25 @@ export async function updateTimeBlock(
       ...eventInput,
       expectedEtag: block.eventEtag,
     });
-    await getDb()
-      .update(timeBlocks)
-      .set({
-        startsAt: input.startsAt,
-        endsAt: input.endsAt,
-        timeZone: input.timeZone,
-        syncState: result.queued ? "pending" : "synced",
-        syncError: result.queued ? "Google update queued" : null,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(timeBlocks.id, block.id), eq(timeBlocks.userId, userId)));
+    await getDb().transaction(async (tx) => {
+      const [updated] = await tx
+        .update(timeBlocks)
+        .set({
+          startsAt: input.startsAt,
+          endsAt: input.endsAt,
+          timeZone: input.timeZone,
+          syncState: result.queued ? "pending" : "synced",
+          syncError: result.queued ? "Google update queued" : null,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(timeBlocks.id, block.id), eq(timeBlocks.userId, userId)))
+        .returning({
+          id: timeBlocks.id,
+          userId: timeBlocks.userId,
+          startsAt: timeBlocks.startsAt,
+        });
+      if (updated) await syncTimeBlockReminderJobInTransaction(tx, updated);
+    });
     return { ...result, conflicts, timeBlockId: block.id };
   }
 
@@ -537,9 +581,12 @@ export async function deleteTimeBlock(userId: string, timeBlockId: string) {
     }
     return { queued: false as const, canceledPendingCreate: true };
   }
-  await getDb()
-    .delete(timeBlocks)
-    .where(and(eq(timeBlocks.id, block.id), eq(timeBlocks.userId, userId)));
+  await getDb().transaction(async (tx) => {
+    await cancelTimeBlockReminderJobsInTransaction(tx, userId, [block.id]);
+    await tx
+      .delete(timeBlocks)
+      .where(and(eq(timeBlocks.id, block.id), eq(timeBlocks.userId, userId)));
+  });
   return { queued: false as const };
 }
 
@@ -566,6 +613,7 @@ async function cancelPendingTimeBlock(
         "Google 생성 요청이 처리 중입니다. 잠시 후 다시 시도하세요.",
       );
     }
+    await cancelTimeBlockReminderJobsInTransaction(tx, userId, [timeBlockId]);
     await tx.delete(timeBlocks).where(eq(timeBlocks.id, timeBlockId));
     await tx.delete(externalEvents).where(eq(externalEvents.id, externalEventId));
   });
@@ -613,7 +661,7 @@ async function updatePendingTimeBlock(
         updatedAt: new Date(),
       })
       .where(and(eq(externalEvents.id, externalEventId), eq(externalEvents.userId, userId)));
-    await tx
+    const [updatedBlock] = await tx
       .update(timeBlocks)
       .set({
         startsAt: new Date(eventInput.startsAt),
@@ -623,7 +671,15 @@ async function updatePendingTimeBlock(
         syncError: "Google create queued",
         updatedAt: new Date(),
       })
-      .where(and(eq(timeBlocks.id, timeBlockId), eq(timeBlocks.userId, userId)));
+      .where(and(eq(timeBlocks.id, timeBlockId), eq(timeBlocks.userId, userId)))
+      .returning({
+        id: timeBlocks.id,
+        userId: timeBlocks.userId,
+        startsAt: timeBlocks.startsAt,
+      });
+    if (updatedBlock) {
+      await syncTimeBlockReminderJobInTransaction(tx, updatedBlock);
+    }
     return queuedCreate.id;
   });
 }

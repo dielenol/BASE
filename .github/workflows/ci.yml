@@ -4,16 +4,58 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy_worker:
+        description: Deploy the Life OS worker after quality checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  worker-changes:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.changes.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          FORCE_DEPLOY: ${{ inputs.deploy_worker }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "changed=$FORCE_DEPLOY" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            BEFORE_SHA="HEAD^"
+          fi
+          if git diff --quiet "$BEFORE_SHA" HEAD -- \
+            .dockerignore \
+            package.json \
+            pnpm-lock.yaml \
+            pnpm-workspace.yaml \
+            packages/db-schema \
+            packages/notification-core \
+            apps/life-os-worker; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       DATABASE_URL: postgresql://life_os:life_os@127.0.0.1:5432/life_os_e2e
+      TEST_DATABASE_URL: postgresql://life_os:life_os@127.0.0.1:5432/life_os_e2e
       AUTH_SECRET: ci-only-not-a-production-secret-please-change
       AUTH_DEV_BYPASS: "true"
       AUTH_DEV_EMAIL: ci@life-os.local
@@ -53,3 +95,26 @@ jobs:
       - run: pnpm tsx scripts/seed.ts
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
+
+  deploy-worker:
+    name: Deploy life-os-worker
+    needs: [quality, worker-changes]
+    if: needs.worker-changes.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: life-os-worker-deploy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Compute expected worker source revision
+        id: source-revision
+        run: echo "value=$(node apps/life-os-worker/source-revision.mjs)" >> "$GITHUB_OUTPUT"
+      - name: Trigger Dokploy deployment and verify readiness
+        env:
+          DOKPLOY_WEBHOOK_URL: ${{ secrets.DOKPLOY_LIFE_OS_WORKER_WEBHOOK }}
+          WORKER_READY_URL: ${{ secrets.LIFE_OS_WORKER_READY_URL }}
+          WORKER_READY_TOKEN: ${{ secrets.LIFE_OS_WORKER_READY_TOKEN }}
+          EXPECTED_SOURCE_REVISION: ${{ steps.source-revision.outputs.value }}
+        run: bash scripts/deploy-life-os-worker.sh

@@ -6,6 +6,7 @@ import {
   processCalendarMutationQueue,
   retryFailedCalendarMutations,
 } from "@/modules/calendar/mutations";
+import { scheduleWorkerWake } from "@/modules/notifications/wake";
 
 export async function POST(request: Request) {
   try {
@@ -16,6 +17,7 @@ export async function POST(request: Request) {
       after(async () => {
         try {
           await processCalendarMutationQueue(25, user.id);
+          await scheduleWorkerWake();
         } catch {
           // The queue stays pending and the app/cron reconciliation will retry it.
         }

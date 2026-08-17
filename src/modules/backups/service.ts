@@ -25,6 +25,8 @@ import {
   ledgerEntries,
   ledgerImportTombstones,
   ledgerSettings,
+  notificationJobs,
+  notificationPreferences,
   notionImports,
   projects,
   sideProjects,
@@ -38,6 +40,7 @@ import {
 import { decryptSecret, encryptSecret, sha256 } from "@/lib/crypto";
 import { requireEnv } from "@/lib/env";
 import { PublicHttpError } from "@/lib/errors";
+import { ensureNotificationDefaultsAndSchedulesInTransaction } from "@/modules/notifications/repository";
 
 const backupEnvelopeSchema = z.object({
   version: z.literal(1),
@@ -55,6 +58,7 @@ const restoreDatasetNames = [
   "tags",
   "taskTags",
   "timeBlocks",
+  "notificationPreferences",
   "externalCalendars",
   "externalEvents",
   "ledgerEntries",
@@ -89,6 +93,7 @@ export async function buildBackupEnvelope(userId: string) {
     tagRows,
     taskTagRows,
     timeBlockRows,
+    notificationPreferenceRows,
     calendarRows,
     eventRows,
     ledgerEntryRows,
@@ -118,6 +123,7 @@ export async function buildBackupEnvelope(userId: string) {
       .innerJoin(tasks, eq(taskTags.taskId, tasks.id))
       .where(eq(tasks.userId, userId)),
     db.select().from(timeBlocks).where(eq(timeBlocks.userId, userId)),
+    db.select().from(notificationPreferences).where(eq(notificationPreferences.userId, userId)),
     db.select().from(externalCalendars).where(eq(externalCalendars.userId, userId)),
     db.select().from(externalEvents).where(eq(externalEvents.userId, userId)),
     db.select().from(ledgerEntries).where(eq(ledgerEntries.userId, userId)),
@@ -150,6 +156,7 @@ export async function buildBackupEnvelope(userId: string) {
       tags: tagRows,
       taskTags: taskTagRows,
       timeBlocks: timeBlockRows,
+      notificationPreferences: notificationPreferenceRows,
       externalCalendars: calendarRows,
       externalEvents: eventRows,
       ledgerEntries: ledgerEntryRows,
@@ -228,7 +235,13 @@ export async function previewBackupRestore(userId: string, ciphertext: string) {
   const changes = Object.fromEntries(
     restoreDatasetNames.map((name) => [
       name,
-      compareRows(name, current.data[name] ?? [], envelope.data[name] ?? []),
+      compareRows(
+        name,
+        current.data[name] ?? [],
+        name === "notificationPreferences" && !Object.hasOwn(envelope.data, name)
+          ? current.data[name] ?? []
+          : envelope.data[name] ?? [],
+      ),
     ]),
   ) as Record<RestoreDatasetName, { create: number; update: number; delete: number; unchanged: number }>;
   return {
@@ -263,8 +276,16 @@ export async function restoreEncryptedBackup(
     );
   }
   const envelope = parseBackupEnvelope(ciphertext, userId);
+  const restoresNotificationPreferences = Object.hasOwn(
+    envelope.data,
+    "notificationPreferences",
+  );
   const restored = await getDb().transaction(async (tx) => {
     const ownedTasks = await tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.userId, userId));
+    await tx.delete(notificationJobs).where(eq(notificationJobs.userId, userId));
+    if (restoresNotificationPreferences) {
+      await tx.delete(notificationPreferences).where(eq(notificationPreferences.userId, userId));
+    }
     await tx.delete(calendarMutationQueue).where(eq(calendarMutationQueue.userId, userId));
     await tx.delete(calendarSyncChannels).where(eq(calendarSyncChannels.userId, userId));
     await tx.delete(timeBlocks).where(eq(timeBlocks.userId, userId));
@@ -308,6 +329,10 @@ export async function restoreEncryptedBackup(
     }));
     const eventRows = restoreRows<typeof externalEvents.$inferInsert>(envelope, "externalEvents");
     const timeBlockRows = restoreRows<typeof timeBlocks.$inferInsert>(envelope, "timeBlocks");
+    const notificationPreferenceRows = restoreRows<typeof notificationPreferences.$inferInsert>(
+      envelope,
+      "notificationPreferences",
+    );
     const ledgerEntryRows = restoreRows<typeof ledgerEntries.$inferInsert>(envelope, "ledgerEntries");
     const ledgerSettingRows = restoreRows<typeof ledgerSettings.$inferInsert>(envelope, "ledgerSettings");
     const cardSyncRows = restoreRows<typeof cardSyncs.$inferInsert>(envelope, "cardSyncs");
@@ -333,6 +358,9 @@ export async function restoreEncryptedBackup(
     if (calendarRows.length) await tx.insert(externalCalendars).values(calendarRows);
     if (eventRows.length) await tx.insert(externalEvents).values(eventRows);
     if (timeBlockRows.length) await tx.insert(timeBlocks).values(timeBlockRows);
+    if (notificationPreferenceRows.length) {
+      await tx.insert(notificationPreferences).values(notificationPreferenceRows);
+    }
     if (ledgerEntryRows.length) await tx.insert(ledgerEntries).values(ledgerEntryRows);
     if (ledgerSettingRows.length) await tx.insert(ledgerSettings).values(ledgerSettingRows);
     if (cardSyncRows.length) await tx.insert(cardSyncs).values(cardSyncRows);
@@ -352,6 +380,7 @@ export async function restoreEncryptedBackup(
       .update(users)
       .set({ timeZone: envelope.timeZone, updatedAt: new Date() })
       .where(eq(users.id, userId));
+    await ensureNotificationDefaultsAndSchedulesInTransaction(tx, userId);
     return Object.fromEntries(
       restoreDatasetNames.map((name) => [name, (envelope.data[name] ?? []).length]),
     );
@@ -492,6 +521,7 @@ function rowKey(
 ) {
   if (name === "taskTags") return `${record.taskId}:${record.tagId}`;
   if (name === "ledgerSettings") return `${record.userId}:${record.key}`;
+  if (name === "notificationPreferences") return `${record.userId}:${record.kind}`;
   if (typeof record.id === "string") return record.id;
   return `${name}:${index}:${canonicalValue(record)}`;
 }

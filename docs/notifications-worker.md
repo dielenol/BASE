@@ -1,0 +1,123 @@
+# Life OS notification worker 운영 가이드
+
+## 책임과 배포 경계
+
+`life-os-worker`는 Life OS Web Push 예약과 전달만 처리하는 장기 실행 프로세스다. Next.js는 사용자 인증, 설정, 시간 블록 mutation과 durable job 생성을 맡고 worker는 PostgreSQL에서 due job을 claim한다. StarGate worker나 다채봇과는 물리 호스트만 공유하며 컨테이너, 환경변수, DB role, 배포와 롤백을 공유하지 않는다.
+
+- Dokploy Application: `life-os-worker`
+- Docker build context: 저장소 root
+- Dockerfile: `apps/life-os-worker/Dockerfile`
+- replica: `1` (DB lease가 배포 중 start-first overlap을 보호한다)
+- internal port: `3002`; host port는 publish하지 않는다
+- resource: CPU `0.5`, memory reservation `128–256MiB`, limit `512MiB`
+- Docker log rotation: `max-size=10m`, `max-file=5`
+- Traefik에는 전용 HTTPS origin을 연결하고 `/healthz`, `/readyz`, `/internal/wake`만 노출한다
+
+## 환경변수
+
+Dokploy Application에는 아래 값만 주입한다. 값 자체를 build arg, GitHub 로그, readiness 응답에 포함하지 않는다.
+
+```text
+DATABASE_URL=<worker 전용 pooled PostgreSQL URL>
+VAPID_PUBLIC_KEY=<웹과 같은 public key>
+VAPID_PRIVATE_KEY=<웹과 같은 private key>
+VAPID_SUBJECT=mailto:owner@example.com
+LIFE_OS_WORKER_MODE=shadow
+LIFE_OS_WORKER_HOST=0.0.0.0
+LIFE_OS_WORKER_PORT=3002
+LIFE_OS_WORKER_READY_TOKEN=<32바이트 이상 랜덤 값>
+LIFE_OS_WORKER_WAKE_SECRET=<32바이트 이상 랜덤 값>
+HEALTHCHECKS_PING_URL=<선택, Life OS 전용 check URL>
+LIFE_OS_DISCORD_WEBHOOK_URL=<선택, Life OS 전용 운영 채널 webhook>
+```
+
+운영 기본값은 `DATABASE pool max=2`, idle `20s`, recovery scan `10m`, lease `2m`,
+batch `50`, job/Push 동시성 `5`, Push timeout `10s`, 최대 delivery attempt `8`이다.
+조정이 필요할 때만 `LIFE_OS_WORKER_DATABASE_IDLE_TIMEOUT_MS`,
+`LIFE_OS_WORKER_DATABASE_CONNECTION_TIMEOUT_MS`, `LIFE_OS_WORKER_RECOVERY_INTERVAL_MS`,
+`LIFE_OS_WORKER_LEASE_MS`, `LIFE_OS_WORKER_BATCH_SIZE`,
+`LIFE_OS_WORKER_JOB_CONCURRENCY`, `LIFE_OS_WORKER_PUSH_CONCURRENCY`,
+`LIFE_OS_WORKER_PUSH_TIMEOUT_MS`, `LIFE_OS_WORKER_MAX_DELIVERY_ATTEMPTS`를 설정한다.
+
+Next.js/Vercel에는 다음 두 값을 함께 설정한다.
+
+```text
+LIFE_OS_WORKER_URL=https://<worker 전용 origin>
+LIFE_OS_WORKER_WAKE_SECRET=<Dokploy과 동일한 값>
+```
+
+GitHub Environment `life-os-worker-deploy`에는 다음 secrets를 설정한다.
+
+```text
+DOKPLOY_LIFE_OS_WORKER_WEBHOOK
+LIFE_OS_WORKER_READY_URL=https://<worker 전용 origin>/readyz
+LIFE_OS_WORKER_READY_TOKEN
+```
+
+worker에는 `AUTH_SECRET`, Google OAuth/token 암호화 키, Blob·backup 비밀을 주입하지 않는다. Worker용 PostgreSQL role에는 아래 범위만 부여한다.
+
+- `SELECT`: `users`, `tasks`, `time_blocks`, `notification_preferences`, `notification_dispatch_control`
+- `SELECT/UPDATE/DELETE`: `push_subscriptions`
+- `SELECT/INSERT/UPDATE/DELETE`: `notification_jobs`, `notification_job_deliveries`, `worker_heartbeats`
+- migration 및 Auth/Google/backup 테이블 권한 없음
+
+role과 password는 DB 관리 채널에서 생성하고 저장소에 SQL password나 연결 문자열을 남기지 않는다. migration은 계속 Vercel production build 한 곳에서만 실행한다.
+
+## 모니터링
+
+- `GET /healthz`: 프로세스 생존만 확인하며 dependency 장애 때문에 컨테이너 재시작을 반복하지 않는다.
+- `GET /readyz`: `Authorization: Bearer <LIFE_OS_WORKER_READY_TOKEN>`이 필요하며 DB scan freshness, scheduler, VAPID, mode, source revision을 확인한다.
+- `POST /internal/wake`: timestamp와 raw body의 HMAC을 검증한다. payload는 고정된 `{"reason":"jobs_changed"}`이며 사용자 데이터는 없다.
+- Healthchecks.io check는 period 1분, grace 2분으로 설정하고 새 Life OS 전용 Discord 채널에 연결한다.
+- worker는 task title, Push endpoint, key, token을 로그나 운영 알림에 기록하지 않는다.
+
+Settings에서 다음 값도 함께 본다.
+
+- 최근 worker DB scan과 성공 시각
+- pending/overdue/dead/partial job 수
+- active Push subscription 수
+- 최근 실패 오류 코드와 수동 retry 결과
+
+## 최초 배포와 cutover
+
+1. 과거 도구 출력에 노출 정황이 있는 Discord webhook, OAuth client secret, DB credential, `AUTH_SECRET`을 서비스별로 새로 발급한다. 새 값 반영과 재배포를 확인한 뒤 이전 값을 폐기한다. `AUTH_SECRET` 교체는 기존 세션을 로그아웃시킬 수 있으므로 별도 점검 시간에 수행한다.
+2. Vercel을 먼저 배포해 migration과 job 생성 경로를 활성화한다. dispatch owner 기본값은 `legacy`다.
+   이 기간에 legacy가 먼저 보낸 미래 시간 블록은 같은 durable job을 `sent`로 기록해
+   worker 전환 뒤 다시 발송되지 않으며, 양쪽 sender는 같은 notification tag를 사용한다.
+3. Dokploy worker를 `LIFE_OS_WORKER_MODE=shadow`로 배포하고 `/readyz` source revision, Settings의 예약·지연 수, test job 생성까지 확인한다. shadow는 Push를 보내지 않는다.
+4. worker 환경을 `active`로 바꾸어 재배포한다. DB owner가 아직 `legacy`이므로 발송은 시작되지 않는다.
+5. owner를 `paused`로 전환하고 processing job이 사라졌는지 확인한다.
+   이 명령은 진행 중인 legacy sender와 같은 PostgreSQL advisory lock을 사용하므로,
+   이미 시작된 legacy 발송과 worker 전환이 겹치지 않는다.
+
+   ```bash
+   pnpm notifications:owner paused --confirm-production
+   ```
+
+6. owner를 `worker`로 바꾸고 Settings에서 테스트 알림을 보낸다.
+
+   ```bash
+   pnpm notifications:owner worker --confirm-production
+   ```
+
+7. 14일 동안 oldest pending age, overdue/dead/partial, Healthchecks heartbeat와 stale subscription 정리를 관찰한다. 그 뒤 legacy sender와 `notification_deliveries` 제거를 별도 migration으로 진행한다.
+
+운영 DB 명령은 production `DATABASE_URL`이 명시된 제한된 셸에서만 실행한다. 명령 출력에는 owner 전환 결과만 남고 연결 문자열은 출력하지 않는다.
+
+## 롤백
+
+1. owner를 `paused`로 바꾼다.
+2. `/readyz`와 DB diagnostics에서 active processing lease가 없음을 확인한다.
+3. worker를 `shadow`로 내리거나 Dokploy Application을 중지한다.
+4. owner를 `legacy`로 되돌린다.
+5. 올바른 `CRON_SECRET`으로 calendar reconcile을 한 번 수동 실행한다.
+
+   ```bash
+   pnpm notifications:owner legacy --confirm-production
+   ```
+
+Dokploy image rollback은 이미 전송된 Push를 취소하지 않는다. 동일 job의 provider 재전송 가능성은 DB revision/dedupe와 service-worker notification tag로 완화한다.
+
+## 한계
+
+공용 Dokploy 호스트는 단일 failure domain이다. Healthchecks는 장애를 감지하지만 발송을 대신하지 않는다. 알림이 개인 생산성 기능을 넘어 절대 누락 불가 수준이 되면 worker를 별도 호스트 또는 managed queue/scheduler로 이전하고, 네이티브 기상 알람 수준이 필요하면 APNs/FCM 및 기기 로컬 알림을 별도로 설계한다.

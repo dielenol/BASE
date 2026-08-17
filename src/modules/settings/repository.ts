@@ -11,9 +11,13 @@ import {
   pushSubscriptions,
   users,
 } from "@/db/schema";
+import {
+  getNotificationOverview,
+  rescheduleTodayDigestForTimeZoneInTransaction,
+} from "@/modules/notifications/repository";
 
 export async function getSettingsDiagnostics(userId: string) {
-  const [connection, selectedCalendarRows, channelRows, mutationRows, pushRows] = await Promise.all([
+  const [connection, selectedCalendarRows, channelRows, mutationRows, pushRows, notifications] = await Promise.all([
     getDb()
       .select({ userId: googleConnections.userId, expiresAt: googleConnections.expiresAt })
       .from(googleConnections)
@@ -51,6 +55,7 @@ export async function getSettingsDiagnostics(userId: string) {
       .select({ lastUsedAt: pushSubscriptions.lastUsedAt })
       .from(pushSubscriptions)
       .where(eq(pushSubscriptions.userId, userId)),
+    getNotificationOverview(userId),
   ]);
   const now = Date.now();
   const expiringBefore = Date.now() + 24 * 60 * 60_000;
@@ -82,14 +87,34 @@ export async function getSettingsDiagnostics(userId: string) {
           : latest,
       null,
     ),
+    notificationWorkerStatus: notifications.diagnostics.worker?.status ?? "offline",
+    notificationWorkerMode: notifications.diagnostics.worker?.mode ?? null,
+    notificationDispatchOwner: notifications.diagnostics.dispatchOwner,
+    overdueNotificationJobs: notifications.diagnostics.jobs.overdue,
+    failedNotificationJobs:
+      notifications.diagnostics.jobs.dead + notifications.diagnostics.jobs.partial,
   };
 }
 
-export async function updateUserTimeZone(userId: string, timeZone: string) {
-  const [user] = await getDb()
-    .update(users)
-    .set({ timeZone, updatedAt: new Date() })
-    .where(eq(users.id, userId))
-    .returning({ id: users.id, timeZone: users.timeZone });
-  return user;
+export async function updateUserTimeZone(
+  userId: string,
+  timeZone: string,
+  now = new Date(),
+) {
+  return getDb().transaction(async (tx) => {
+    const [user] = await tx
+      .update(users)
+      .set({ timeZone, updatedAt: now })
+      .where(eq(users.id, userId))
+      .returning({ id: users.id, timeZone: users.timeZone });
+    if (user) {
+      await rescheduleTodayDigestForTimeZoneInTransaction(
+        tx,
+        userId,
+        timeZone,
+        now,
+      );
+    }
+    return user;
+  });
 }

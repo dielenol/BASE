@@ -24,6 +24,11 @@ import type {
   GoogleCalendarListResponse,
   GoogleEventsResponse,
 } from "@/modules/calendar/types";
+import {
+  cancelTimeBlockReminderJobsInTransaction,
+  syncTimeBlockReminderJobInTransaction,
+  type NotificationTransaction,
+} from "@/modules/notifications/repository";
 
 export async function discoverCalendars(userId: string) {
   const remoteCalendars: GoogleCalendarListEntry[] = [];
@@ -188,6 +193,11 @@ async function performCalendarSync(
           )
           .returning({ id: externalEvents.id });
         if (localRows.length > 0) {
+          await cancelTimeBlocksForExternalEvents(
+            tx,
+            userId,
+            localRows.map((row) => row.id),
+          );
           await tx.delete(timeBlocks).where(inArray(timeBlocks.externalEventId, localRows.map((row) => row.id)));
           deleted += localRows.length;
         }
@@ -212,10 +222,24 @@ async function performCalendarSync(
 
       const timeBlockId = remote.extendedProperties?.private?.lifeOsTimeBlockId;
       if (timeBlockId) {
-        await tx
+        const [block] = await tx
           .update(timeBlocks)
-          .set({ externalEventId: event.id, syncState: "synced", syncError: null, updatedAt: new Date() })
-          .where(and(eq(timeBlocks.id, timeBlockId), eq(timeBlocks.userId, userId)));
+          .set({
+            externalEventId: event.id,
+            startsAt: normalized.startsAt,
+            endsAt: normalized.endsAt,
+            timeZone: normalized.timeZone,
+            syncState: "synced",
+            syncError: null,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(timeBlocks.id, timeBlockId), eq(timeBlocks.userId, userId)))
+          .returning({
+            id: timeBlocks.id,
+            userId: timeBlocks.userId,
+            startsAt: timeBlocks.startsAt,
+          });
+        if (block) await syncTimeBlockReminderJobInTransaction(tx, block);
       }
     }
 
@@ -249,6 +273,7 @@ async function performCalendarSync(
 
       if (staleRows.length > 0) {
         const staleEventIds = staleRows.map((row) => row.id);
+        await cancelTimeBlocksForExternalEvents(tx, userId, staleEventIds);
         await tx.delete(timeBlocks).where(inArray(timeBlocks.externalEventId, staleEventIds));
         await tx
           .update(externalEvents)
@@ -279,6 +304,28 @@ async function performCalendarSync(
   });
 
   return { calendarId: calendar.id, mode: syncToken ? "incremental" : "full", upserted, deleted };
+}
+
+async function cancelTimeBlocksForExternalEvents(
+  tx: NotificationTransaction,
+  userId: string,
+  externalEventIds: string[],
+) {
+  if (externalEventIds.length === 0) return;
+  const blocks = await tx
+    .select({ id: timeBlocks.id })
+    .from(timeBlocks)
+    .where(
+      and(
+        eq(timeBlocks.userId, userId),
+        inArray(timeBlocks.externalEventId, externalEventIds),
+      ),
+    );
+  await cancelTimeBlockReminderJobsInTransaction(
+    tx,
+    userId,
+    blocks.map((block) => block.id),
+  );
 }
 
 export async function reconcileStaleCalendars(userId: string, staleMinutes = 15) {

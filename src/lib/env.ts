@@ -19,6 +19,14 @@ const serverEnvSchema = z.object({
   CRON_SECRET: z.string().optional(),
   VAPID_PRIVATE_KEY: z.string().optional(),
   VAPID_SUBJECT: z.string().default("mailto:owner@example.com"),
+  LIFE_OS_WORKER_URL: z.preprocess(
+    (value) => value === "" ? undefined : value,
+    z.string().url().optional(),
+  ),
+  LIFE_OS_WORKER_WAKE_SECRET: z.preprocess(
+    (value) => value === "" ? undefined : value,
+    z.string().min(32).optional(),
+  ),
   BLOB_READ_WRITE_TOKEN: z.string().optional(),
   BACKUP_ENCRYPTION_KEY: z.string().optional(),
   // Vercel injects this as a host name (without a URL scheme).

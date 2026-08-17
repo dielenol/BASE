@@ -1,0 +1,366 @@
+import { randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import type { WorkerConfig } from "./config.js";
+import { PostgresNotificationStore } from "./database.js";
+import type { WorkerLogger } from "./logger.js";
+
+const { Pool } = pg;
+const now = new Date("2036-01-01T00:00:00.000Z");
+const startsAt = new Date("2036-01-02T03:00:00.000Z");
+const userId = randomUUID();
+const taskId = randomUUID();
+const blockId = randomUUID();
+const subscriptionId = randomUUID();
+const instanceId = `worker-integration-${randomUUID()}`;
+const databaseUrl = process.env.DATABASE_URL!;
+const admin = new Pool({ connectionString: databaseUrl, max: 1 });
+const silentLogger: WorkerLogger = {
+  info() {},
+  warn() {},
+  error() {},
+};
+
+function makeConfig(): WorkerConfig {
+  return {
+    mode: "active",
+    host: "127.0.0.1",
+    port: 3002,
+    instanceId,
+    databaseUrl,
+    databasePoolMax: 2,
+    databaseIdleTimeoutMs: 20_000,
+    databaseConnectionTimeoutMs: 10_000,
+    vapid: { subject: "mailto:test@example.com", publicKey: "public", privateKey: "private" },
+    readyToken: "r".repeat(32),
+    wakeSecret: "w".repeat(32),
+    wakeReplayWindowMs: 300_000,
+    wakeBodyLimitBytes: 1_024,
+    wakeRateLimitPerMinute: 60,
+    recoveryIntervalMs: 600_000,
+    leaseMs: 120_000,
+    batchSize: 50,
+    jobConcurrency: 5,
+    pushConcurrency: 5,
+    pushTimeoutMs: 10_000,
+    maxDeliveryAttempts: 8,
+    healthchecksPingUrl: null,
+    discordWebhookUrl: null,
+  };
+}
+
+const store = new PostgresNotificationStore(makeConfig(), silentLogger);
+const secondStore = new PostgresNotificationStore(
+  { ...makeConfig(), instanceId: `${instanceId}-second` },
+  silentLogger,
+);
+
+async function insertTestJob(scheduledAt: Date) {
+  const id = randomUUID();
+  await admin.query(
+    `insert into notification_jobs (
+       id, user_id, kind, schedule_key, source_type, source_id,
+       scheduled_at, expires_at, available_at
+     ) values ($1, $2, 'test', $3, 'test', null, $4, $5, $4)`,
+    [id, userId, `test:${id}`, scheduledAt, new Date(scheduledAt.getTime() + 10 * 60_000)],
+  );
+  return id;
+}
+
+beforeAll(async () => {
+  await admin.query(
+    `insert into users (id, email, time_zone) values ($1, $2, 'Asia/Seoul')`,
+    [userId, `worker-${randomUUID()}@life-os.local`],
+  );
+  await admin.query(
+    `insert into tasks (id, user_id, title, status) values ($1, $2, 'worker test', 'active')`,
+    [taskId, userId],
+  );
+  await admin.query(
+    `insert into time_blocks (id, user_id, task_id, starts_at, ends_at, time_zone)
+     values ($1, $2, $3, $4, $5, 'Asia/Seoul')`,
+    [blockId, userId, taskId, startsAt, new Date(startsAt.getTime() + 60 * 60_000)],
+  );
+  await admin.query(
+    `insert into push_subscriptions (id, user_id, endpoint, p256dh, auth)
+     values ($1, $2, $3, 'test-p256dh', 'test-auth')`,
+    [subscriptionId, userId, `https://push.example.invalid/${randomUUID()}`],
+  );
+  await admin.query(
+    `insert into notification_preferences (user_id, kind, enabled, local_time, lead_minutes)
+     values
+       ($1, 'today_digest', true, '10:00', null),
+       ($1, 'time_block_reminder', true, null, 10)`,
+    [userId],
+  );
+  await admin.query(
+    `insert into notification_dispatch_control (id, owner, updated_by)
+     values ('notifications', 'worker', 'worker-integration')
+     on conflict (id) do update set owner = 'worker', updated_by = 'worker-integration'`,
+  );
+  await admin.query(
+    `insert into notification_jobs (
+       user_id, kind, schedule_key, source_type, source_id,
+       scheduled_at, expires_at, available_at
+     ) values (
+       $1, 'today_digest', 'today-digest:2036-01-02', 'today_digest', null,
+       '2036-01-02T01:00:00.000Z', '2036-01-02T05:00:00.000Z',
+       '2036-01-02T01:00:00.000Z'
+     )`,
+    [userId],
+  );
+  await store.connect();
+  await secondStore.connect();
+  await store.initializeHeartbeat({
+    instanceId,
+    mode: "active",
+    sourceRevision: "integration",
+    now,
+  });
+});
+
+afterAll(async () => {
+  await admin.query(`delete from users where id = $1`, [userId]);
+  await admin.query(`delete from worker_heartbeats where instance_id = $1`, [instanceId]);
+  await admin.query(
+    `update notification_dispatch_control
+     set owner = 'legacy', updated_by = 'worker-integration-cleanup'
+     where id = 'notifications'`,
+  );
+  await store.close();
+  await secondStore.close();
+  await admin.end();
+});
+
+describe("PostgresNotificationStore", () => {
+  it("continues the migrated future digest horizon without a cutover-day catch-up", async () => {
+    const first = await store.reconcileSchedules(now);
+    expect(first).toEqual({ digestJobs: 1, timeBlockJobs: 1, canceledJobs: 0 });
+
+    const second = await store.reconcileSchedules(now);
+    expect(second).toEqual({ digestJobs: 0, timeBlockJobs: 0, canceledJobs: 0 });
+    const jobs = await admin.query<{ kind: string; schedule_key: string }>(
+      `select kind, schedule_key from notification_jobs where user_id = $1 order by schedule_key`,
+      [userId],
+    );
+    expect(jobs.rows).toHaveLength(3);
+    expect(jobs.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "time_block_reminder", schedule_key: `time-block:${blockId}` }),
+      expect.objectContaining({ kind: "today_digest", schedule_key: "today-digest:2036-01-02" }),
+      expect.objectContaining({ kind: "today_digest", schedule_key: "today-digest:2036-01-03" }),
+    ]));
+  });
+
+  it("keeps the current digest horizon claimable after it becomes due but before expiry", async () => {
+    const digestDueAt = new Date("2036-01-02T01:00:00.000Z");
+
+    await store.reconcileSchedules(digestDueAt);
+    const claimed = await store.claimDueJobs({
+      now: digestDueAt,
+      limit: 10,
+      leaseToken: randomUUID(),
+      leaseMs: 120_000,
+    });
+    const digest = claimed.find((job) => job.scheduleKey === "today-digest:2036-01-02");
+
+    expect(digest).toMatchObject({ kind: "today_digest", status: "processing" });
+    expect(await store.completeJob(
+      digest!,
+      { status: "pending", availableAt: digestDueAt, completedAt: null },
+      digestDueAt,
+    )).toBe(true);
+  });
+
+  it("lets only one of two stores claim the same due job", async () => {
+    const dueAt = new Date("2036-01-01T02:00:00.000Z");
+    const testJobId = await insertTestJob(dueAt);
+    const [first, second] = await Promise.all([
+      store.claimDueJobs({ now: dueAt, limit: 1, leaseToken: randomUUID(), leaseMs: 120_000 }),
+      secondStore.claimDueJobs({
+        now: dueAt,
+        limit: 1,
+        leaseToken: randomUUID(),
+        leaseMs: 120_000,
+      }),
+    ]);
+    const claimed = [...first, ...second];
+    expect(claimed).toHaveLength(1);
+    expect(claimed[0]).toMatchObject({ id: testJobId, status: "processing", attempts: 1 });
+    expect(await store.completeJob(
+      claimed[0]!,
+      { status: "skipped", errorCode: "TEST", completedAt: dueAt },
+      dueAt,
+    )).toBe(true);
+  });
+
+  it("recovers an expired lease and permits a new claim", async () => {
+    const dueAt = new Date("2036-01-01T03:00:00.000Z");
+    const testJobId = await insertTestJob(dueAt);
+    const [first] = await store.claimDueJobs({
+      now: dueAt,
+      limit: 1,
+      leaseToken: randomUUID(),
+      leaseMs: 30_000,
+    });
+    expect(first?.id).toBe(testJobId);
+    await admin.query(
+      `update notification_jobs set lease_expires_at = now() - interval '1 second' where id = $1`,
+      [testJobId],
+    );
+    expect(await store.verifyClaim(first!)).toBe(false);
+    expect(await store.renewLeases([testJobId], first!.leaseToken, dueAt, 120_000)).toBe(0);
+    expect(await store.completeJob(
+      first!,
+      { status: "sent", completedAt: dueAt },
+      dueAt,
+    )).toBe(false);
+    const recoveredAt = new Date(dueAt.getTime() + 30_001);
+    expect(await secondStore.recoverStaleLeases(recoveredAt)).toBe(1);
+    const [reclaimed] = await secondStore.claimDueJobs({
+      now: recoveredAt,
+      limit: 1,
+      leaseToken: randomUUID(),
+      leaseMs: 120_000,
+    });
+    expect(reclaimed).toMatchObject({ id: testJobId, attempts: 2 });
+    expect(reclaimed?.leaseToken).not.toBe(first?.leaseToken);
+    await secondStore.completeJob(
+      reclaimed!,
+      { status: "skipped", errorCode: "TEST", completedAt: recoveredAt },
+      recoveredAt,
+    );
+  });
+
+  it("rejects verification and completion after a revision race", async () => {
+    const dueAt = new Date("2036-01-01T04:00:00.000Z");
+    const testJobId = await insertTestJob(dueAt);
+    const [claimed] = await store.claimDueJobs({
+      now: dueAt,
+      limit: 1,
+      leaseToken: randomUUID(),
+      leaseMs: 120_000,
+    });
+    expect(claimed?.id).toBe(testJobId);
+    await admin.query(
+      `update notification_jobs set
+         revision = revision + 1,
+         status = 'pending',
+         lease_token = null,
+         lease_expires_at = null,
+         updated_at = $2
+       where id = $1`,
+      [testJobId, dueAt],
+    );
+    expect(await store.verifyClaim(claimed!)).toBe(false);
+    expect(await store.completeJob(
+      claimed!,
+      { status: "sent", completedAt: dueAt },
+      dueAt,
+    )).toBe(false);
+    await admin.query(`delete from notification_jobs where id = $1`, [testJobId]);
+  });
+
+  it("preserves a refreshed subscription and retries a stale 410 delivery", async () => {
+    const dueAt = new Date("2036-01-01T05:00:00.000Z");
+    const testJobId = await insertTestJob(dueAt);
+    const [claimed] = await store.claimDueJobs({
+      now: dueAt,
+      limit: 1,
+      leaseToken: randomUUID(),
+      leaseMs: 120_000,
+    });
+    const [target] = await store.getOrCreateDeliveryTargets(claimed!, dueAt);
+    const refreshedAt = new Date(dueAt.getTime() + 1_000);
+    await admin.query(
+      `update push_subscriptions set
+         p256dh = 'refreshed-p256dh',
+         auth = 'refreshed-auth',
+         updated_at = $2
+       where id = $1`,
+      [subscriptionId, refreshedAt],
+    );
+
+    await store.recordDeliveryGone(target!, dueAt);
+
+    const subscription = await admin.query<{
+      p256dh: string;
+      auth: string;
+      updated_at: Date;
+    }>(
+      `select p256dh, auth, updated_at from push_subscriptions where id = $1`,
+      [subscriptionId],
+    );
+    expect(subscription.rows[0]).toMatchObject({
+      p256dh: "refreshed-p256dh",
+      auth: "refreshed-auth",
+      updated_at: refreshedAt,
+    });
+    const delivery = await admin.query<{
+      status: string;
+      attempts: number;
+      available_at: Date;
+      last_error_code: string;
+    }>(
+      `select status, attempts, available_at, last_error_code
+       from notification_job_deliveries where id = $1`,
+      [target!.deliveryId],
+    );
+    expect(delivery.rows[0]).toMatchObject({
+      status: "retrying",
+      attempts: 1,
+      available_at: dueAt,
+      last_error_code: "SUBSCRIPTION_REFRESHED",
+    });
+    await admin.query(`delete from notification_jobs where id = $1`, [testJobId]);
+  });
+
+  it("deletes a matching stale subscription and marks its 410 delivery gone", async () => {
+    const dueAt = new Date("2036-01-01T06:00:00.000Z");
+    const testJobId = await insertTestJob(dueAt);
+    const [claimed] = await store.claimDueJobs({
+      now: dueAt,
+      limit: 1,
+      leaseToken: randomUUID(),
+      leaseMs: 120_000,
+    });
+    const [target] = await store.getOrCreateDeliveryTargets(claimed!, dueAt);
+
+    await store.recordDeliveryGone(target!, dueAt);
+
+    const subscription = await admin.query(
+      `select 1 from push_subscriptions where id = $1`,
+      [subscriptionId],
+    );
+    expect(subscription.rowCount).toBe(0);
+    const delivery = await admin.query<{
+      status: string;
+      attempts: number;
+      last_error_code: string;
+    }>(
+      `select status, attempts, last_error_code
+       from notification_job_deliveries where id = $1`,
+      [target!.deliveryId],
+    );
+    expect(delivery.rows[0]).toMatchObject({
+      status: "gone",
+      attempts: 1,
+      last_error_code: "SUBSCRIPTION_GONE",
+    });
+    await admin.query(`delete from notification_jobs where id = $1`, [testJobId]);
+  });
+
+  it("cancels outstanding schedules after the final subscription disappears", async () => {
+    await admin.query(`delete from push_subscriptions where user_id = $1`, [userId]);
+    const result = await store.reconcileSchedules(new Date("2036-01-01T02:00:00.000Z"));
+    expect(result.canceledJobs).toBe(3);
+    const active = await admin.query(
+      `select 1 from notification_jobs
+       where user_id = $1
+         and (status in ('pending', 'processing') or (status = 'partial' and completed_at is null))`,
+      [userId],
+    );
+    expect(active.rowCount).toBe(0);
+  });
+});

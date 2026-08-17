@@ -16,6 +16,7 @@ import {
   isGoogleReauthorizationFailureMessage,
 } from "@/modules/auth/errors";
 import { buildCalendarHealth } from "@/modules/calendar/health";
+import { cancelTimeBlockReminderJobsInTransaction } from "@/modules/notifications/repository";
 
 export function listCalendars(userId: string) {
   return getDb()
@@ -208,7 +209,20 @@ export async function findSchedulingConflicts(
 
 export async function releaseTimeBlocksForEvents(eventIds: string[]) {
   if (eventIds.length === 0) return;
-  await getDb().delete(timeBlocks).where(inArray(timeBlocks.externalEventId, eventIds));
+  await getDb().transaction(async (tx) => {
+    const blocks = await tx
+      .select({ id: timeBlocks.id, userId: timeBlocks.userId })
+      .from(timeBlocks)
+      .where(inArray(timeBlocks.externalEventId, eventIds));
+    for (const userId of new Set(blocks.map((block) => block.userId))) {
+      await cancelTimeBlockReminderJobsInTransaction(
+        tx,
+        userId,
+        blocks.filter((block) => block.userId === userId).map((block) => block.id),
+      );
+    }
+    await tx.delete(timeBlocks).where(inArray(timeBlocks.externalEventId, eventIds));
+  });
 }
 
 export async function getOwnedCalendar(userId: string, id: string) {

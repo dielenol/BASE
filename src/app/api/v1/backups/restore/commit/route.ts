@@ -1,9 +1,11 @@
+import { after } from "next/server";
 import { z } from "zod";
 
 import { jsonError, assertSameOrigin } from "@/lib/http";
 import { PublicHttpError } from "@/lib/errors";
 import { requireUser } from "@/modules/auth/session";
 import { restoreEncryptedBackup } from "@/modules/backups/service";
+import { scheduleWorkerWake } from "@/modules/notifications/wake";
 
 const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
 
@@ -19,7 +21,9 @@ export async function POST(request: Request) {
       .regex(/^[a-f0-9]{64}$/)
       .parse(request.headers.get("x-backup-preview-sha256"));
     const ciphertext = await readBackup(request);
-    return Response.json(await restoreEncryptedBackup(user.id, ciphertext, expectedSha256));
+    const restored = await restoreEncryptedBackup(user.id, ciphertext, expectedSha256);
+    after(scheduleWorkerWake);
+    return Response.json(restored);
   } catch (error) {
     return jsonError(error);
   }

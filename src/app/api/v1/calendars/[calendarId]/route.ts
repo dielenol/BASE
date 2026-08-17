@@ -11,6 +11,7 @@ import {
   registerCalendarWatch,
   stopCalendarWatches,
 } from "@/modules/calendar/watch";
+import { scheduleWorkerWake } from "@/modules/notifications/wake";
 
 export async function PATCH(
   request: Request,
@@ -33,6 +34,7 @@ export async function PATCH(
           syncCalendar(user.id, calendar.id),
           registerCalendarWatch(user.id, calendar.id),
         ]);
+        await scheduleWorkerWake();
       });
     } else {
       after(async () => {

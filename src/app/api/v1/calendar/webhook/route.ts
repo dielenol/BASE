@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { jsonError, PublicHttpError } from "@/lib/http";
 import { findActiveChannel, syncCalendar } from "@/modules/calendar/sync";
 import { verifyWebhookToken } from "@/modules/calendar/watch";
+import { scheduleWorkerWake } from "@/modules/notifications/wake";
 
 export async function POST(request: Request) {
   try {
@@ -18,6 +19,7 @@ export async function POST(request: Request) {
     after(async () => {
       try {
         await syncCalendar(channel.userId, channel.externalCalendarId);
+        await scheduleWorkerWake();
       } catch {
         // The calendar remains pending/failed and the reconciliation job will retry it.
       }
