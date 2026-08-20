@@ -393,7 +393,7 @@ describe("TodayPlanner routines", () => {
     });
   });
 
-  it("shows carried state and completes an inline routine item", async () => {
+  it("keeps the routine open after completing its final inline item", async () => {
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ task: {} }));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -423,13 +423,15 @@ describe("TodayPlanner routines", () => {
     await waitFor(() => {
       expect(toast.success).toHaveBeenCalledWith("루틴 항목을 완료했습니다.");
       expect(refresh).toHaveBeenCalledOnce();
+      expect(screen.getByRole("checkbox", {
+        name: "턱걸이 + 딥스 루틴 완료 상태",
+      })).toBeChecked();
     });
-    const completedHistory = document.querySelector("[data-today-completed]");
-    expect(completedHistory).not.toBeNull();
-    expect(within(completedHistory as HTMLElement).getByText("운동 루틴"))
-      .toBeInTheDocument();
-    expect(within(completedHistory as HTMLElement).getByText("반복 회차"))
-      .toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("checkbox", { name: "운동 루틴 완료 상태" }))
+      .not.toBeChecked();
+    expect(screen.getByText("운동 루틴", { exact: true })).toBeInTheDocument();
+    expect(document.querySelector("[data-today-completed]")).toBeNull();
   });
 
   it("confirms and removes only the carried routine from Today", async () => {

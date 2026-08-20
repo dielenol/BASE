@@ -918,83 +918,17 @@ export async function updateTask(
       }
     }
 
-    let recurringCompletion:
-      | { seriesId: string; occurrenceAt: Date }
-      | null = null;
-
-    if (statusChanged && patch.status === "done") {
-      if (
-        !existing.parentTaskId &&
-        existing.seriesId &&
-        existing.seriesOccurrenceAt
-      ) {
-        recurringCompletion = {
+    const recurringCompletion =
+      statusChanged &&
+      patch.status === "done" &&
+      !existing.parentTaskId &&
+      existing.seriesId &&
+      existing.seriesOccurrenceAt
+      ? {
           seriesId: existing.seriesId,
           occurrenceAt: existing.seriesOccurrenceAt,
-        };
-      }
-
-      let parentTaskId = existing.parentTaskId;
-      while (parentTaskId) {
-        const [parent] = await tx
-          .select({
-            id: tasks.id,
-            parentTaskId: tasks.parentTaskId,
-            seriesId: tasks.seriesId,
-            seriesOccurrenceAt: tasks.seriesOccurrenceAt,
-            status: tasks.status,
-          })
-          .from(tasks)
-          .where(
-            and(
-              eq(tasks.id, parentTaskId),
-              eq(tasks.userId, userId),
-              isNull(tasks.deletedAt),
-            ),
-          )
-          .limit(1);
-        if (!parent) break;
-
-        const children = await tx
-          .select({ status: tasks.status })
-          .from(tasks)
-          .where(
-            and(
-              eq(tasks.userId, userId),
-              eq(tasks.parentTaskId, parent.id),
-              isNull(tasks.deletedAt),
-            ),
-          );
-        if (
-          children.length === 0 ||
-          children.some((child) => child.status !== "done")
-        ) {
-          break;
         }
-        if (parent.status !== "done") {
-          await tx
-            .update(tasks)
-            .set({
-              status: "done",
-              completedAt: new Date(),
-              canceledAt: null,
-              updatedAt: new Date(),
-            })
-            .where(and(eq(tasks.id, parent.id), eq(tasks.userId, userId)));
-        }
-        if (
-          !parent.parentTaskId &&
-          parent.seriesId &&
-          parent.seriesOccurrenceAt
-        ) {
-          recurringCompletion = {
-            seriesId: parent.seriesId,
-            occurrenceAt: parent.seriesOccurrenceAt,
-          };
-        }
-        parentTaskId = parent.parentTaskId;
-      }
-    }
+      : null;
 
     return { updated, recurringCompletion };
   });

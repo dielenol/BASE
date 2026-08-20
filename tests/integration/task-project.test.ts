@@ -314,7 +314,7 @@ describe("task and project persistence", () => {
     });
   });
 
-  it("returns task detail relations and real project progress", async () => {
+  it("returns task detail relations and keeps the parent open in project progress", async () => {
     const project = await createProject(ownerId, {
       name: "통합 테스트 프로젝트",
       color: "#7c3aed",
@@ -344,11 +344,12 @@ describe("task and project persistence", () => {
     await updateTask(ownerId, child.id, { status: "done" });
 
     const detail = await getTaskDetail(ownerId, parent.id);
+    expect(detail).toMatchObject({ status: "active" });
     expect(detail.tags).toEqual([expect.objectContaining({ id: tag.id })]);
     expect(detail.children).toEqual([expect.objectContaining({ id: child.id, status: "done" })]);
 
     const summary = (await listProjects(ownerId)).find((item) => item.id === project.id);
-    expect(summary).toMatchObject({ icon: "code", totalTaskCount: 2, completedTaskCount: 2, openTaskCount: 0 });
+    expect(summary).toMatchObject({ icon: "code", totalTaskCount: 2, completedTaskCount: 1, openTaskCount: 1 });
 
     const reviewed = await updateProject(
       ownerId,

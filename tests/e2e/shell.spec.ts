@@ -551,6 +551,34 @@ test("rolls a nested daily routine one occurrence at a time", async ({ page }, t
     expect((await completionResponse).ok()).toBe(true);
     await expect(page.getByText("루틴 항목을 완료했습니다.")).toBeVisible();
 
+    await expect(page.getByText(rootTitle, { exact: true })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: `${rootTitle} 완료 상태` }))
+      .not.toBeChecked();
+    await expect(page.getByRole("checkbox", { name: `${childTitle} 루틴 완료 상태` }))
+      .not.toBeChecked();
+    await expect(page.getByRole("checkbox", { name: `${grandchildTitle} 루틴 완료 상태` }))
+      .toBeChecked();
+
+    const [rootState, childState, grandchildState] = await Promise.all([
+      page.request.get(`/api/v1/tasks/${root.id}`),
+      page.request.get(`/api/v1/tasks/${child.id}`),
+      page.request.get(`/api/v1/tasks/${grandchild.id}`),
+    ]);
+    expect((await rootState.json()).task).toMatchObject({ status: "active" });
+    expect((await childState.json()).task).toMatchObject({ status: "active" });
+    expect((await grandchildState.json()).task).toMatchObject({ status: "done" });
+
+    const parentCompletionResponse = page.waitForResponse((response) =>
+      response.request().method() === "PATCH"
+      && response.url().includes(`/api/v1/tasks/${root.id}`)
+      && response.ok(),
+    );
+    await page.getByRole("checkbox", { name: `${rootTitle} 완료 상태` }).click();
+    const confirmation = page.getByRole("alertdialog");
+    await expect(confirmation).toContainText("하위 작업 1개도 완료 처리할까요?");
+    await confirmation.getByRole("button", { name: "모두 완료" }).click();
+    expect((await parentCompletionResponse).ok()).toBe(true);
+
     await page.goto(`/tasks?view=upcoming&q=${encodeURIComponent(prefix)}`);
     await expect(page.getByText(rootTitle, { exact: true })).toHaveCount(1);
     await expect(page.getByText(childTitle, { exact: true })).toHaveCount(0);

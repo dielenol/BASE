@@ -250,15 +250,9 @@ export function TodayPlanner({
           child.id,
           checked ? "done" : "active",
         );
-        const completed = checked && isRoutineComplete(children);
-        setTasks((current) => current.flatMap((item) =>
-          item.id !== task.id
-            ? [item]
-            : completed
-              ? []
-              : [{ ...item, children }],
+        setTasks((current) => current.map((item) =>
+          item.id === task.id ? { ...item, children } : item,
         ));
-        if (completed) rememberCompletion(task);
         toast.success(checked ? "루틴 항목을 완료했습니다." : "루틴 항목을 다시 열었습니다.");
         router.refresh();
       } catch (error) {
@@ -639,12 +633,6 @@ function updateChildStatus(items: TaskDetailChild[], taskId: string, status: "ac
 
 function setTreeStatus(items: TaskDetailChild[], status: "active" | "done"): TaskDetailChild[] {
   return items.map((item) => ({ ...item, status, children: setTreeStatus(item.children, status) }));
-}
-
-function isRoutineComplete(items: TaskDetailChild[]): boolean {
-  return items.every((item) => item.children.length > 0
-    ? isRoutineComplete(item.children)
-    : item.status === "done");
 }
 
 function CapacityMetric({ label, value, suffix = "분" }: { label: string; value: number | null; suffix?: string }) {

@@ -51,7 +51,7 @@ afterAll(async () => {
 });
 
 describe("rolling recurring routines", () => {
-  it("attaches the source tree and creates exactly one next tree after descendant completion", async () => {
+  it("creates the next tree only after direct parent completion", async () => {
     const [area] = await getDb()
       .insert(areas)
       .values({ userId, name: `운동-${randomUUID()}` })
@@ -111,6 +111,21 @@ describe("rolling recurring routines", () => {
     expect(await openRoots(series.id)).toHaveLength(1);
 
     await updateTask(userId, grandchild.id, { status: "done" });
+
+    const currentTree = await getDb()
+      .select({ id: tasks.id, status: tasks.status })
+      .from(tasks)
+      .where(inArray(tasks.id, [root.id, child.id, grandchild.id]));
+    expect(currentTree).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: root.id, status: "active" }),
+      expect.objectContaining({ id: child.id, status: "active" }),
+      expect.objectContaining({ id: grandchild.id, status: "done" }),
+    ]));
+    expect(await openRoots(series.id)).toEqual([
+      expect.objectContaining({ id: root.id, status: "active" }),
+    ]);
+
+    await updateTask(userId, root.id, { status: "done" });
 
     const occurrenceRoots = await getDb()
       .select()
