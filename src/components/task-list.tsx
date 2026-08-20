@@ -742,7 +742,13 @@ function groupTaskBranches(
                 );
     groups.set(key, [...(groups.get(key) ?? []), ...branch.rows]);
   }
-  return [...groups.entries()];
+  const entries = [...groups.entries()];
+  if (groupBy !== "status") return entries;
+
+  return entries.sort(([left], [right]) => {
+    if (left === "완료") return right === "완료" ? 0 : 1;
+    return right === "완료" ? -1 : 0;
+  });
 }
 
 function completedGroupLabel(

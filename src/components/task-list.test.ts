@@ -209,6 +209,31 @@ describe("TaskList row actions", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("places the completed status group after open status groups", () => {
+    const completed = {
+      ...task,
+      id: "completed-task",
+      title: "완료한 작업",
+      status: "done" as const,
+      completedAt: "2026-07-22T01:00:00.000Z",
+    };
+    const active = {
+      ...task,
+      id: "active-task",
+      title: "진행 중인 작업",
+    };
+
+    render(createElement(TaskList, {
+      tasks: [completed, active],
+      groupBy: "status",
+    }));
+
+    expect(
+      [...document.querySelectorAll("[data-task-group]")]
+        .map((element) => element.getAttribute("data-task-group")),
+    ).toEqual(["진행", "완료"]);
+  });
+
   it("moves selected tasks to the trash from the bulk toolbar", async () => {
     const fetchMock = vi.fn().mockImplementation(
       async () => Response.json({ deletedIds: [task.id], deletedCount: 1 }),
