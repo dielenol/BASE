@@ -88,6 +88,51 @@ test("shows Today inbox subtasks as nested work before cascade completion", asyn
   }
 });
 
+test("reopens only the parent while keeping completed descendants closed", async ({ page }, testInfo) => {
+  const stamp = `${testInfo.project.name}_${Date.now()}`;
+  const parentTitle = `E2E_REOPEN_PARENT_${stamp}`;
+  const childTitle = `E2E_REOPEN_CHILD_${stamp}`;
+  const parentResponse = await page.request.post("/api/v1/tasks", {
+    data: { title: parentTitle, status: "active" },
+  });
+  expect(parentResponse.status()).toBe(201);
+  const { task: parent } = await parentResponse.json() as { task: { id: string } };
+  const childResponse = await page.request.post("/api/v1/tasks", {
+    data: { title: childTitle, status: "active", parentTaskId: parent.id },
+  });
+  expect(childResponse.status()).toBe(201);
+  const { task: child } = await childResponse.json() as { task: { id: string } };
+
+  try {
+    const completionResponse = await page.request.patch(`/api/v1/tasks/${parent.id}`, {
+      data: { status: "done", cascade: true },
+    });
+    expect(completionResponse.ok()).toBe(true);
+
+    await page.goto(`/tasks?view=completed&q=${encodeURIComponent(parentTitle)}`);
+    await page.getByRole("button", { name: `${parentTitle} 완료 취소` }).click();
+    const confirmation = page.getByRole("alertdialog");
+    await expect(confirmation).toContainText("하위 작업 1개도 다시 열기할까요?");
+
+    const reopenResponse = page.waitForResponse((candidate) =>
+      candidate.request().method() === "PATCH"
+      && candidate.url().endsWith(`/api/v1/tasks/${parent.id}`),
+    );
+    await confirmation.getByRole("button", { name: "이 작업만 다시 열기" }).click();
+    expect((await reopenResponse).ok()).toBe(true);
+
+    const [parentState, childState] = await Promise.all([
+      page.request.get(`/api/v1/tasks/${parent.id}`),
+      page.request.get(`/api/v1/tasks/${child.id}`),
+    ]);
+    expect((await parentState.json()).task).toMatchObject({ status: "active" });
+    expect((await childState.json()).task).toMatchObject({ status: "done" });
+  } finally {
+    await page.request.delete(`/api/v1/tasks/${parent.id}?cascade=true`).catch(() => undefined);
+    await page.request.delete(`/api/v1/tasks/${parent.id}?permanent=true&cascade=true`).catch(() => undefined);
+  }
+});
+
 test("moves a task to the trash from its detail sheet", async ({ page }, testInfo) => {
   const title = `E2E_DETAIL_DELETE_${testInfo.project.name}_${Date.now()}`;
   const response = await page.request.post("/api/v1/tasks", {

@@ -295,7 +295,10 @@ export function TaskDetailSheet({
           requestJson(`/api/v1/tasks/${task.id}`, {
             method: "PATCH",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ ...payload, ...(cascade ? { cascade: true } : {}) }),
+            body: JSON.stringify({
+              ...payload,
+              ...(cascade === undefined ? {} : { cascade }),
+            }),
           }, TASK_SAVE_ERROR_TITLE),
         );
         if (!result.confirmed) return;
@@ -376,7 +379,7 @@ export function TaskDetailSheet({
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
               status: checked ? "done" : "active",
-              ...(cascade ? { cascade: true } : {}),
+              ...(cascade === undefined ? {} : { cascade }),
             }),
           }, "하위 작업 상태를 변경하지 못했습니다."),
         );

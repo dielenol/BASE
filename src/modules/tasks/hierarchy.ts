@@ -17,6 +17,7 @@ export type TaskHierarchyConfirmationDetails = {
   subjectTitle: string;
   descendantCount: number;
   nextStatus?: TaskStatus;
+  allowSelfOnly?: true;
 };
 
 export function isTaskHierarchyConfirmationDetails(
@@ -29,7 +30,8 @@ export function isTaskHierarchyConfirmationDetails(
     typeof value.subjectTitle === "string" &&
     Number.isInteger(value.descendantCount) &&
     Number(value.descendantCount) > 0 &&
-    (value.nextStatus === undefined || isTaskStatus(value.nextStatus))
+    (value.nextStatus === undefined || isTaskStatus(value.nextStatus)) &&
+    (value.allowSelfOnly === undefined || value.allowSelfOnly === true)
   );
 }
 

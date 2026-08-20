@@ -51,6 +51,7 @@ type RepositoryTransaction = Parameters<
 type TaskWriteOptions = {
   minimumDate?: string;
   hierarchyConfirmed?: boolean;
+  cascadeDescendants?: boolean;
 };
 
 type ListTasksInput = {
@@ -796,8 +797,17 @@ export async function updateTask(
       ...classificationDescendantIds,
       ...restoreDescendantIds,
     ])];
+    const selfOnlyRequested = options.cascadeDescendants === false;
+    const canReopenSelfOnly = existing.status === "done" &&
+      statusDescendantIds.length > 0 &&
+      !classificationChanged &&
+      !restoreChanged &&
+      patch.status === "active";
 
-    if (cascadeDescendantIds.length > 0 && options.hierarchyConfirmed === false) {
+    if (
+      cascadeDescendantIds.length > 0 &&
+      (options.hierarchyConfirmed === false || (selfOnlyRequested && !canReopenSelfOnly))
+    ) {
       throwHierarchyConfirmation({
         action: restoreChanged
           ? "restore"
@@ -809,6 +819,7 @@ export async function updateTask(
         subjectTitle: existing.title,
         descendantCount: cascadeDescendantIds.length,
         ...(statusDescendantIds.length > 0 ? { nextStatus: patch.status } : {}),
+        ...(canReopenSelfOnly ? { allowSelfOnly: true } : {}),
       });
     }
 
@@ -851,7 +862,7 @@ export async function updateTask(
       .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId)))
       .returning();
 
-    if (cascadeDescendantIds.length > 0) {
+    if (cascadeDescendantIds.length > 0 && !selfOnlyRequested) {
       if (statusDescendantIds.length > 0 && patch.status) {
         await tx
           .update(tasks)
@@ -1660,11 +1671,13 @@ function throwHierarchyConfirmation({
   subjectTitle,
   descendantCount,
   nextStatus,
+  allowSelfOnly,
 }: {
   action: TaskHierarchyAction;
   subjectTitle: string;
   descendantCount: number;
   nextStatus?: UpdateTaskInput["status"];
+  allowSelfOnly?: true;
 }): never {
   throw new PublicHttpError(
     409,
@@ -1676,6 +1689,7 @@ function throwHierarchyConfirmation({
       subjectTitle,
       descendantCount,
       ...(nextStatus ? { nextStatus } : {}),
+      ...(allowSelfOnly ? { allowSelfOnly } : {}),
     },
   );
 }

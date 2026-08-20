@@ -31,26 +31,28 @@ type HierarchyActionResult<T> =
   | { confirmed: true; value: T }
   | { confirmed: false };
 
+type HierarchyActionChoice = "cancel" | "self" | "all";
+
 type ConfirmHierarchyAction = (
   details: TaskHierarchyConfirmationDetails,
-) => Promise<boolean>;
+) => Promise<HierarchyActionChoice>;
 
-const HierarchyActionContext = createContext<ConfirmHierarchyAction>(async () => false);
+const HierarchyActionContext = createContext<ConfirmHierarchyAction>(async () => "cancel");
 
 export function TaskHierarchyActionProvider({ children }: { children: ReactNode }) {
   const [details, setDetails] = useState<TaskHierarchyConfirmationDetails | null>(null);
-  const resolverRef = useRef<((confirmed: boolean) => void) | null>(null);
+  const resolverRef = useRef<((choice: HierarchyActionChoice) => void) | null>(null);
 
   const confirm = useCallback<ConfirmHierarchyAction>((nextDetails) => {
-    resolverRef.current?.(false);
+    resolverRef.current?.("cancel");
     setDetails(nextDetails);
-    return new Promise<boolean>((resolve) => {
+    return new Promise<HierarchyActionChoice>((resolve) => {
       resolverRef.current = resolve;
     });
   }, []);
 
-  function resolve(confirmed: boolean) {
-    resolverRef.current?.(confirmed);
+  function resolve(choice: HierarchyActionChoice) {
+    resolverRef.current?.(choice);
     resolverRef.current = null;
     setDetails(null);
   }
@@ -63,7 +65,7 @@ export function TaskHierarchyActionProvider({ children }: { children: ReactNode 
       <AlertDialog
         open={Boolean(details)}
         onOpenChange={(open) => {
-          if (!open && details) resolve(false);
+          if (!open && details) resolve("cancel");
         }}
       >
         <AlertDialogContent>
@@ -75,10 +77,18 @@ export function TaskHierarchyActionProvider({ children }: { children: ReactNode 
             <AlertDialogDescription>{copy?.description}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => resolve(false)}>취소</AlertDialogCancel>
+            <AlertDialogCancel onClick={() => resolve("cancel")}>취소</AlertDialogCancel>
+            {copy?.selfOnlyLabel && (
+              <AlertDialogAction
+                variant="secondary"
+                onClick={() => resolve("self")}
+              >
+                {copy.selfOnlyLabel}
+              </AlertDialogAction>
+            )}
             <AlertDialogAction
               variant={copy?.destructive ? "destructive" : "default"}
-              onClick={() => resolve(true)}
+              onClick={() => resolve("all")}
             >
               {copy?.confirmLabel}
             </AlertDialogAction>
@@ -93,15 +103,16 @@ export function useTaskHierarchyAction() {
   const confirm = useContext(HierarchyActionContext);
 
   return useCallback(async function runHierarchyAction<T>(
-    request: (cascade: boolean) => Promise<T>,
+    request: (cascade?: boolean) => Promise<T>,
   ): Promise<HierarchyActionResult<T>> {
     try {
-      return { confirmed: true, value: await request(false) };
+      return { confirmed: true, value: await request() };
     } catch (error) {
       const details = getHierarchyConfirmationDetails(error);
       if (!details) throw error;
-      if (!await confirm(details)) return { confirmed: false };
-      return { confirmed: true, value: await request(true) };
+      const choice = await confirm(details);
+      if (choice === "cancel") return { confirmed: false };
+      return { confirmed: true, value: await request(choice === "all") };
     }
   }, [confirm]);
 }
@@ -166,6 +177,7 @@ function hierarchyDialogCopy(details: TaskHierarchyConfirmationDetails) {
     title: `${itemLabel}도 ${status.actionLabel}할까요?`,
     description: `“${details.subjectTitle}” 아래의 모든 작업 상태를 ‘${status.statusLabel}’로 함께 변경합니다.`,
     confirmLabel: status.confirmLabel,
+    selfOnlyLabel: details.allowSelfOnly ? "이 작업만 다시 열기" : undefined,
     destructive: details.nextStatus === "canceled",
   };
 }

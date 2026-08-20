@@ -294,6 +294,57 @@ describe("TaskList row actions", () => {
     });
   });
 
+  it("reopens only the selected task when the hierarchy dialog chooses the self-only action", async () => {
+    const completed = {
+      ...task,
+      status: "done" as const,
+      completedAt: "2026-07-22T01:00:00.000Z",
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({
+        error: HIERARCHY_CONFIRMATION_ERROR_CODE,
+        message: "하위 작업에 함께 적용되는 변경입니다. 영향 범위를 확인해주세요.",
+        details: {
+          kind: HIERARCHY_CONFIRMATION_KIND,
+          action: "status",
+          subjectTitle: completed.title,
+          descendantCount: 2,
+          nextStatus: "active",
+          allowSelfOnly: true,
+        },
+      }, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ task: { id: completed.id } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(createElement(TaskHierarchyActionProvider, null,
+      createElement(TaskList, { tasks: [completed] }),
+    ));
+
+    fireEvent.click(screen.getByRole("button", {
+      name: `${completed.title} 완료 취소`,
+    }));
+
+    const confirmation = await screen.findByRole("alertdialog");
+    expect(confirmation).toHaveTextContent("하위 작업 2개도 다시 열기할까요?");
+    fireEvent.click(within(confirmation).getByRole("button", {
+      name: "이 작업만 다시 열기",
+    }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        `/api/v1/tasks/${completed.id}`,
+        expect.objectContaining({
+          method: "PATCH",
+          body: JSON.stringify({ status: "active", cascade: false }),
+        }),
+      );
+      expect(toast.success)
+        .toHaveBeenCalledWith("작업을 진행 상태로 되돌렸습니다.");
+      expect(refresh).toHaveBeenCalledOnce();
+    });
+  });
+
   it("selects and clears descendants with their parent without selecting ancestors", () => {
     const child = {
       ...task,

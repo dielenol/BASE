@@ -81,6 +81,8 @@ describe("task bulk delete schema", () => {
   it("accepts explicit cascade confirmation for single and bulk mutations", () => {
     expect(updateTaskRequestSchema.parse({ status: "done", cascade: true }))
       .toMatchObject({ status: "done", cascade: true });
+    expect(updateTaskRequestSchema.parse({ status: "active", cascade: false }))
+      .toMatchObject({ status: "active", cascade: false });
     expect(taskBulkUpdateSchema.parse({
       ids: [sourceTaskId],
       cascade: true,

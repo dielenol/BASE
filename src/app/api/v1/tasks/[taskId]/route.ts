@@ -37,7 +37,8 @@ export async function PATCH(
     return Response.json({
       task: await updateTask(user.id, taskId, input, {
         minimumDate: getDateKey(new Date(), user.timeZone),
-        hierarchyConfirmed: cascade === true,
+        hierarchyConfirmed: cascade !== undefined,
+        cascadeDescendants: cascade !== false,
       }),
     });
   } catch (error) {

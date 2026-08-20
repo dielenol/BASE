@@ -140,7 +140,10 @@ export function TodayPlanner({
           requestJson(`/api/v1/tasks/${task.id}`, {
             method: "PATCH",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ ...payload, ...(cascade ? { cascade: true } : {}) }),
+            body: JSON.stringify({
+              ...payload,
+              ...(cascade === undefined ? {} : { cascade }),
+            }),
           }, "작업을 변경하지 못했습니다."),
         );
         if (!result.confirmed) return;
@@ -207,7 +210,10 @@ export function TodayPlanner({
         requestJson(`/api/v1/tasks/${task.id}`, {
           method: "PATCH",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ status: "active", ...(cascade ? { cascade: true } : {}) }),
+          body: JSON.stringify({
+            status: "active",
+            ...(cascade === undefined ? {} : { cascade }),
+          }),
         }, "완료를 취소하지 못했습니다."),
       );
       if (!result.confirmed) return;
@@ -234,7 +240,7 @@ export function TodayPlanner({
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
               status: checked ? "done" : "active",
-              ...(cascade ? { cascade: true } : {}),
+              ...(cascade === undefined ? {} : { cascade }),
             }),
           }, "루틴 항목을 변경하지 못했습니다."),
         );

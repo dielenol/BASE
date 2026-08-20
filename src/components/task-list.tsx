@@ -344,7 +344,10 @@ function TaskRow({
           requestJson(`/api/v1/tasks/${task.id}`, {
             method: "PATCH",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ ...payload, ...(cascade ? { cascade: true } : {}) }),
+            body: JSON.stringify({
+              ...payload,
+              ...(cascade === undefined ? {} : { cascade }),
+            }),
           }, "작업을 변경하지 못했습니다."),
         );
         if (!result.confirmed) return;
@@ -367,7 +370,10 @@ function TaskRow({
           requestJson(`/api/v1/tasks/${task.id}`, {
             method: "PATCH",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ status, ...(cascade ? { cascade: true } : {}) }),
+            body: JSON.stringify({
+              status,
+              ...(cascade === undefined ? {} : { cascade }),
+            }),
           }, "작업을 변경하지 못했습니다."),
         );
         if (!result.confirmed) {
@@ -394,7 +400,10 @@ function TaskRow({
         requestJson(`/api/v1/tasks/${task.id}`, {
           method: "PATCH",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ status: "active", ...(cascade ? { cascade: true } : {}) }),
+          body: JSON.stringify({
+            status: "active",
+            ...(cascade === undefined ? {} : { cascade }),
+          }),
         }, "완료를 취소하지 못했습니다."),
       );
       if (!result.confirmed) {

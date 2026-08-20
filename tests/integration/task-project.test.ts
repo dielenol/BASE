@@ -409,7 +409,7 @@ describe("task and project persistence", () => {
       .resolves.toMatchObject({ id: second.id, deletedAt: expect.any(Date) });
   });
 
-  it("requires confirmation and cascades status, trash, restore, and permanent deletion", async () => {
+  it("requires confirmation, supports reopening only the parent, and cascades destructive actions", async () => {
     const parent = await createTask(ownerId, {
       title: `계층 처리-${randomUUID()}`,
       status: "active",
@@ -440,6 +440,24 @@ describe("task and project persistence", () => {
     await expect(getTaskDetail(ownerId, child.id)).resolves.toMatchObject({ status: "active" });
 
     await updateTask(ownerId, parent.id, { status: "done" }, { hierarchyConfirmed: true });
+    await expect(getTaskDetail(ownerId, child.id)).resolves.toMatchObject({ status: "done" });
+    await expect(getTaskDetail(ownerId, grandchild.id)).resolves.toMatchObject({ status: "done" });
+
+    await expect(updateTask(ownerId, parent.id, { status: "active" }, {
+      hierarchyConfirmed: false,
+    })).rejects.toMatchObject({
+      code: "HIERARCHY_CONFIRMATION_REQUIRED",
+      details: expect.objectContaining({
+        descendantCount: 2,
+        nextStatus: "active",
+        allowSelfOnly: true,
+      }),
+    });
+    await updateTask(ownerId, parent.id, { status: "active" }, {
+      hierarchyConfirmed: true,
+      cascadeDescendants: false,
+    });
+    await expect(getTaskDetail(ownerId, parent.id)).resolves.toMatchObject({ status: "active" });
     await expect(getTaskDetail(ownerId, child.id)).resolves.toMatchObject({ status: "done" });
     await expect(getTaskDetail(ownerId, grandchild.id)).resolves.toMatchObject({ status: "done" });
 
@@ -500,6 +518,32 @@ describe("task and project persistence", () => {
     })).resolves.toEqual({ id: parent.id });
     await expect(getTaskDetail(ownerId, child.id)).rejects.toMatchObject({ status: 404 });
     await expect(getTaskDetail(ownerId, grandchild.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("does not allow a non-completed parent to bypass descendant status changes", async () => {
+    const parent = await createTask(ownerId, {
+      title: `미완료 계층 처리-${randomUUID()}`,
+      status: "inbox",
+      priority: 0,
+      tagIds: [],
+    });
+    const child = await createTask(ownerId, {
+      title: "미완료 계층 처리 하위",
+      status: "inbox",
+      priority: 0,
+      parentTaskId: parent.id,
+      tagIds: [],
+    });
+
+    await expect(updateTask(ownerId, parent.id, { status: "active" }, {
+      hierarchyConfirmed: true,
+      cascadeDescendants: false,
+    })).rejects.toMatchObject({
+      code: "HIERARCHY_CONFIRMATION_REQUIRED",
+      details: expect.not.objectContaining({ allowSelfOnly: true }),
+    });
+    await expect(getTaskDetail(ownerId, parent.id)).resolves.toMatchObject({ status: "inbox" });
+    await expect(getTaskDetail(ownerId, child.id)).resolves.toMatchObject({ status: "inbox" });
   });
 
   it("blocks newly assigned task dates before the configured minimum", async () => {
