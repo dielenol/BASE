@@ -41,6 +41,14 @@ A task is **simple** only when it is localized, low-risk, and does not meet any 
 - Integration tests must use deterministic test credentials from `vitest.integration.config.ts`; do not rely on developer `.env.local` service credentials.
 - After an authorized push, treat GitHub `quality` and Vercel `Deployment Checks` as deployment truth. Vercel build state `READY` alone is not completion evidence.
 
+### Mobile Device Responsive Verification
+
+- Treat general web responsive checks and mobile-device profile checks as separate scopes.
+- When mobile-device responsive verification is required, default to Samsung Galaxy phone profiles. Use Galaxy Z Fold cover-screen (folded) and main-screen (unfolded) viewports as the primary cases.
+- Add at most one representative Galaxy S-series phone viewport when a conventional slab-phone check materially adds coverage.
+- Do not test iPhone, Pixel, tablets, or other device profiles unless the user explicitly requests them or concrete bug evidence requires a device-specific check.
+- Keep the device matrix minimal and avoid duplicate viewport checks that do not add coverage.
+
 ### Automatic Split Commits
 
 - The user has given standing authorization for task-owned local commits in this repository. Do not pause for commit-message or split-strategy confirmation.
