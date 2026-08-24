@@ -83,7 +83,7 @@ afterAll(async () => {
 });
 
 describe("durable notification scheduling", () => {
-  it("preserves an intentionally empty Today digest schedule list", async () => {
+  it("preserves an intentionally empty Today digest schedule list through defaults and master toggles", async () => {
     const [emptyScheduleUser] = await getDb()
       .insert(users)
       .values({
@@ -105,6 +105,26 @@ describe("durable notification scheduling", () => {
       await getDb().transaction((tx) =>
         ensureNotificationDefaultsAndSchedulesInTransaction(tx, emptyScheduleUser.id, now),
       );
+      await updateNotificationPreference(
+        emptyScheduleUser.id,
+        { kind: "today_digest", enabled: false, localTime: "10:00" },
+        now,
+      );
+
+      await expect(updateNotificationPreference(
+        emptyScheduleUser.id,
+        { kind: "today_digest", enabled: false, localTime: "11:00" },
+        now,
+      )).rejects.toMatchObject({
+        status: 409,
+        code: "TODAY_DIGEST_SCHEDULE_REQUIRED",
+      });
+
+      await updateNotificationPreference(
+        emptyScheduleUser.id,
+        { kind: "today_digest", enabled: true },
+        now,
+      );
 
       expect(
         await getDb()
@@ -114,6 +134,87 @@ describe("durable notification scheduling", () => {
       ).toHaveLength(0);
     } finally {
       await getDb().delete(users).where(eq(users.id, emptyScheduleUser.id));
+    }
+  });
+
+  it("invalidates only a matching conditional legacy digest claim on acknowledgement", async () => {
+    const [legacyUser] = await getDb()
+      .insert(users)
+      .values({
+        email: `notification-legacy-ack-${randomUUID()}@life-os.local`,
+        timeZone: "Asia/Seoul",
+      })
+      .returning();
+    const leaseToken = randomUUID();
+    const legacyScheduleKey = "today-digest:2035-01-01";
+
+    try {
+      await getDb().insert(notificationPreferences).values({
+        userId: legacyUser.id,
+        kind: "today_digest",
+        enabled: true,
+        localTime: "10:00",
+      });
+      await getDb().insert(todayDigestSchedules).values([
+        {
+          userId: legacyUser.id,
+          localTime: "10:00",
+          enabled: true,
+          onlyIfUnacknowledged: false,
+        },
+        {
+          userId: legacyUser.id,
+          localTime: "15:00",
+          enabled: true,
+          onlyIfUnacknowledged: true,
+        },
+      ]);
+      const [legacyJob] = await getDb()
+        .insert(notificationJobs)
+        .values({
+          userId: legacyUser.id,
+          kind: "today_digest",
+          scheduleKey: legacyScheduleKey,
+          sourceType: "today_digest",
+          sourceId: null,
+          status: "processing",
+          scheduledAt: new Date("2035-01-01T01:00:00.000Z"),
+          expiresAt: new Date("2035-01-01T05:00:00.000Z"),
+          availableAt: new Date("2035-01-01T01:00:00.000Z"),
+          leaseToken,
+          leaseExpiresAt: new Date("2035-01-01T00:02:00.000Z"),
+        })
+        .returning();
+
+      await acknowledgeTodayDigest(legacyUser.id, {}, now);
+      expect(
+        await getDb()
+          .select({ status: notificationJobs.status, revision: notificationJobs.revision })
+          .from(notificationJobs)
+          .where(eq(notificationJobs.id, legacyJob.id)),
+      ).toEqual([{ status: "processing", revision: 1 }]);
+
+      await getDb()
+        .update(notificationJobs)
+        .set({
+          scheduledAt: new Date("2035-01-01T06:00:00.000Z"),
+          expiresAt: new Date("2035-01-01T10:00:00.000Z"),
+        })
+        .where(eq(notificationJobs.id, legacyJob.id));
+      await acknowledgeTodayDigest(legacyUser.id, {}, now);
+
+      expect(
+        await getDb()
+          .select({
+            status: notificationJobs.status,
+            revision: notificationJobs.revision,
+            leaseToken: notificationJobs.leaseToken,
+          })
+          .from(notificationJobs)
+          .where(eq(notificationJobs.id, legacyJob.id)),
+      ).toEqual([{ status: "canceled", revision: 2, leaseToken: null }]);
+    } finally {
+      await getDb().delete(users).where(eq(users.id, legacyUser.id));
     }
   });
 

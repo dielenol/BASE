@@ -260,15 +260,25 @@ export async function updateNotificationPreference(
       let schedules = await getTodayDigestSchedulesInTransaction(tx, userId);
       const requestedLocalTime = input.localTime;
 
-      if (schedules.length === 0) {
+      if (
+        schedules.length === 0
+        && existingPreference
+        && requestedLocalTime
+        && requestedLocalTime !== existingPreference.localTime
+      ) {
+        throw new PublicHttpError(
+          409,
+          "TODAY_DIGEST_SCHEDULE_REQUIRED",
+          "Today 요약 시각을 먼저 추가해주세요.",
+        );
+      }
+
+      if (schedules.length === 0 && !existingPreference) {
         const [schedule] = await tx
           .insert(todayDigestSchedules)
           .values({
             userId,
-            localTime:
-              requestedLocalTime
-              ?? existingPreference?.localTime
-              ?? DEFAULT_TODAY_DIGEST_LOCAL_TIME,
+            localTime: requestedLocalTime ?? DEFAULT_TODAY_DIGEST_LOCAL_TIME,
             enabled: true,
             onlyIfUnacknowledged: false,
             updatedAt: now,
@@ -276,7 +286,8 @@ export async function updateNotificationPreference(
           .returning();
         schedules = [schedule];
       } else if (
-        requestedLocalTime
+        schedules.length > 0
+        && requestedLocalTime
         && requestedLocalTime !== existingPreference?.localTime
       ) {
         const target = schedules.find((schedule) => schedule.enabled) ?? schedules[0];
@@ -576,6 +587,17 @@ export async function acknowledgeTodayDigest(
         ),
       );
     if (conditionalSchedules.length > 0) {
+      const matchingConditionalLegacySchedule = sql<boolean>`exists (
+        select 1
+        from ${todayDigestSchedules}
+        where ${todayDigestSchedules.userId} = ${notificationJobs.userId}
+          and ${todayDigestSchedules.enabled} = true
+          and ${todayDigestSchedules.onlyIfUnacknowledged} = true
+          and ${todayDigestSchedules.localTime} = to_char(
+            ${notificationJobs.scheduledAt} at time zone ${user.timeZone},
+            'HH24:MI'
+          )
+      )`;
       await tx
         .update(notificationJobs)
         .set({
@@ -590,11 +612,20 @@ export async function acknowledgeTodayDigest(
           and(
             eq(notificationJobs.userId, userId),
             eq(notificationJobs.kind, "today_digest"),
-            inArray(
-              notificationJobs.sourceId,
-              conditionalSchedules.map((schedule) => schedule.id),
+            or(
+              and(
+                inArray(
+                  notificationJobs.sourceId,
+                  conditionalSchedules.map((schedule) => schedule.id),
+                ),
+                like(notificationJobs.scheduleKey, `today-digest:%:${localDate}`),
+              ),
+              and(
+                isNull(notificationJobs.sourceId),
+                eq(notificationJobs.scheduleKey, `today-digest:${localDate}`),
+                matchingConditionalLegacySchedule,
+              ),
             ),
-            like(notificationJobs.scheduleKey, `today-digest:%:${localDate}`),
             inArray(notificationJobs.status, [...RESCHEDULABLE_STATUSES]),
           ),
         );
