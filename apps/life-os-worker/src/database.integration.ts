@@ -135,6 +135,18 @@ afterAll(async () => {
 });
 
 describe("PostgresNotificationStore", () => {
+  it("uses timestamp cutoffs when cleaning expired history", async () => {
+    const cleanup = await store.cleanupHistory(now);
+    const currentHeartbeat = await admin.query(
+      `select 1 from worker_heartbeats where instance_id = $1`,
+      [instanceId],
+    );
+
+    expect(cleanup.jobs).toBe(0);
+    expect(cleanup.heartbeats).toBeGreaterThanOrEqual(0);
+    expect(currentHeartbeat.rowCount).toBe(1);
+  });
+
   it("continues the migrated future digest horizon without a cutover-day catch-up", async () => {
     const first = await store.reconcileSchedules(now);
     expect(first).toEqual({ digestJobs: 1, timeBlockJobs: 1, canceledJobs: 0 });

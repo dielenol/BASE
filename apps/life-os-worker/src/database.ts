@@ -719,7 +719,7 @@ export class PostgresNotificationStore implements NotificationStore {
            ) and greatest(scheduled_at, available_at) < $1
          )::int as overdue,
          count(*) filter (
-           where status = 'dead' and completed_at >= $1 - interval '180 days'
+           where status = 'dead' and completed_at >= $1::timestamptz - interval '180 days'
          )::int as dead,
          min(greatest(scheduled_at, available_at)) filter (
            where (
@@ -1101,15 +1101,16 @@ export class PostgresNotificationStore implements NotificationStore {
       `delete from notification_jobs
        where (
            status in ('sent', 'skipped', 'canceled')
-           and completed_at < $1 - interval '90 days'
+           and completed_at < $1::timestamptz - interval '90 days'
          ) or (
            status in ('partial', 'dead')
-           and completed_at < $1 - interval '180 days'
+           and completed_at < $1::timestamptz - interval '180 days'
          )`,
       [now],
     );
     const heartbeats = await this.#pool.query(
-      `delete from worker_heartbeats where updated_at < $1 - interval '30 days'`,
+      `delete from worker_heartbeats
+       where updated_at < $1::timestamptz - interval '30 days'`,
       [now],
     );
     return { jobs: jobs.rowCount ?? 0, heartbeats: heartbeats.rowCount ?? 0 };
