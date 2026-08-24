@@ -51,6 +51,14 @@ function makeConfig(): WorkerConfig {
   };
 }
 
+function quoteIdentifier(value: string): string {
+  return `"${value.replaceAll('"', '""')}"`;
+}
+
+function quoteLiteral(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`;
+}
+
 const store = new PostgresNotificationStore(makeConfig(), silentLogger);
 const secondStore = new PostgresNotificationStore(
   { ...makeConfig(), instanceId: `${instanceId}-second` },
@@ -183,6 +191,83 @@ describe("PostgresNotificationStore", () => {
       { status: "pending", availableAt: digestDueAt, completedAt: null },
       digestDueAt,
     )).toBe(true);
+  });
+
+  it("claims with SELECT-only access to the dispatch control table", async () => {
+    const dueAt = new Date("2036-01-01T01:30:00.000Z");
+    const testJobId = await insertTestJob(dueAt);
+    const roleName = `life_os_worker_test_${randomUUID().replaceAll("-", "")}`;
+    const rolePassword = randomUUID();
+    const roleIdentifier = quoteIdentifier(roleName);
+    const databaseName = new URL(databaseUrl).pathname.split("/").filter(Boolean).at(-1)!;
+    const restrictedUrl = new URL(databaseUrl);
+    restrictedUrl.username = roleName;
+    restrictedUrl.password = rolePassword;
+    const restrictedStore = new PostgresNotificationStore(
+      { ...makeConfig(), databaseUrl: restrictedUrl.toString() },
+      silentLogger,
+    );
+
+    try {
+      await admin.query(
+        `create role ${roleIdentifier} login password ${quoteLiteral(rolePassword)}`,
+      );
+      await admin.query(
+        `grant connect on database ${quoteIdentifier(databaseName)} to ${roleIdentifier}`,
+      );
+      await admin.query(`grant usage on schema public to ${roleIdentifier}`);
+      await admin.query(
+        `grant select on notification_dispatch_control to ${roleIdentifier}`,
+      );
+      await admin.query(
+        `grant select, update on notification_jobs to ${roleIdentifier}`,
+      );
+      await admin.query(
+        `grant usage on type notification_dispatch_owner, notification_job_status,
+           notification_kind to ${roleIdentifier}`,
+      );
+      await restrictedStore.connect();
+      await admin.query(
+        `update notification_dispatch_control
+         set owner = 'legacy', updated_by = 'worker-integration'
+         where id = 'notifications'`,
+      );
+      expect(await restrictedStore.claimDueJobs({
+        now: dueAt,
+        limit: 1,
+        leaseToken: randomUUID(),
+        leaseMs: 120_000,
+      })).toEqual([]);
+
+      await admin.query(
+        `update notification_dispatch_control
+         set owner = 'worker', updated_by = 'worker-integration'
+         where id = 'notifications'`,
+      );
+      const [claimed] = await restrictedStore.claimDueJobs({
+        now: dueAt,
+        limit: 1,
+        leaseToken: randomUUID(),
+        leaseMs: 120_000,
+      });
+
+      expect(claimed).toMatchObject({ id: testJobId, status: "processing" });
+      expect(await restrictedStore.completeJob(
+        claimed!,
+        { status: "skipped", errorCode: "TEST", completedAt: dueAt },
+        dueAt,
+      )).toBe(true);
+    } finally {
+      await restrictedStore.close().catch(() => undefined);
+      await admin.query(
+        `update notification_dispatch_control
+         set owner = 'worker', updated_by = 'worker-integration'
+         where id = 'notifications'`,
+      );
+      await admin.query(`delete from notification_jobs where id = $1`, [testJobId]);
+      await admin.query(`drop owned by ${roleIdentifier}`).catch(() => undefined);
+      await admin.query(`drop role if exists ${roleIdentifier}`).catch(() => undefined);
+    }
   });
 
   it("lets only one of two stores claim the same due job", async () => {

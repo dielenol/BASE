@@ -7,6 +7,7 @@ import type {
 } from "@life-os/notification-core";
 import {
   NOTIFICATION_DISPATCH_CONTROL_ID,
+  NOTIFICATION_OWNER_LOCK_KEY,
   getDigestSchedule,
   getNextDigestSchedule,
   getTimeBlockReminderSchedule,
@@ -599,11 +600,13 @@ export class PostgresNotificationStore implements NotificationStore {
     const client = await this.#pool.connect();
     try {
       await client.query("begin");
+      await client.query("select pg_advisory_xact_lock_shared(hashtext($1))", [
+        NOTIFICATION_OWNER_LOCK_KEY,
+      ]);
       const control = await client.query<{ owner: NotificationDispatchOwner }>(
         `select owner
          from notification_dispatch_control
-         where id = $1
-         for share`,
+         where id = $1`,
         [NOTIFICATION_DISPATCH_CONTROL_ID],
       );
       if (control.rows[0]?.owner !== "worker") {
