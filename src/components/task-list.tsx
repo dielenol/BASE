@@ -195,7 +195,7 @@ export function TaskList({
   }
 
   return (
-    <div>
+    <div className="@container/task-list">
       {selectionEnabled && selectableIds.length > 0 && (
         <div className="border-b py-3">
           <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
@@ -213,7 +213,7 @@ export function TaskList({
             일괄 작업 전체 선택 · {selectedIds.length}개 선택
           </div>
           {selectedIds.length > 0 && (
-            <div className="grid gap-2 rounded-lg bg-muted p-2 sm:grid-cols-2 lg:grid-cols-[140px_180px_160px_auto]">
+            <div className="grid gap-2 rounded-lg bg-muted p-2 @sm/task-list:grid-cols-2 @3xl/task-list:grid-cols-[140px_180px_160px_auto]">
               <Select value={bulkStatus} onValueChange={(value) => setBulkStatus(value as TaskStatus | "keep")}>
                 <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="keep">상태 유지</SelectItem><SelectItem value="active">진행</SelectItem><SelectItem value="someday">언젠가</SelectItem><SelectItem value="done">완료</SelectItem><SelectItem value="canceled">취소</SelectItem></SelectContent>
