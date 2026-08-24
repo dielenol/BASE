@@ -1,4 +1,4 @@
-const CACHE = "life-os-private-v2";
+const CACHE = "life-os-private-v3";
 const OFFLINE_URL = "/offline";
 
 self.addEventListener("install", (event) => {
@@ -19,6 +19,12 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
   const url = new URL(request.url);
+  const authNavigation = request.mode === "navigate" && (
+    url.pathname === "/sign-in" ||
+    url.pathname === "/api/auth" ||
+    url.pathname.startsWith("/api/auth/")
+  );
+  if (authNavigation) return;
   const cacheableApi =
     url.pathname === "/api/v1/calendar/events" ||
     (url.pathname === "/api/v1/tasks" && url.searchParams.get("view") === "today");
@@ -28,16 +34,22 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then(async (response) => {
-          if (response.ok && (cacheableNavigation || cacheableApi)) {
+          if (
+            response.ok &&
+            !response.redirected &&
+            response.url === request.url &&
+            (cacheableNavigation || cacheableApi)
+          ) {
             const cache = await caches.open(CACHE);
             await cache.put(request, response.clone());
           }
           return response;
         })
         .catch(async () => {
-          const cached = await caches.match(request);
+          const cache = await caches.open(CACHE);
+          const cached = await cache.match(request);
           if (cached) return cached;
-          if (request.mode === "navigate") return caches.match(OFFLINE_URL);
+          if (request.mode === "navigate") return cache.match(OFFLINE_URL);
           return new Response(JSON.stringify({ error: "OFFLINE" }), {
             status: 503,
             headers: { "content-type": "application/json" },

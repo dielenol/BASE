@@ -1,6 +1,20 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { Client } from "pg";
 
+test("recovers an Auth.js callback error on the sign-in page", async ({ page }) => {
+  await page.goto("/sign-in");
+  await page.evaluate(async () => {
+    if ("serviceWorker" in navigator) await navigator.serviceWorker.ready;
+  });
+
+  await page.goto("/api/auth/error?error=Configuration");
+
+  await expect(page).toHaveURL(/\/sign-in\?error=Configuration$/);
+  await expect(page.locator("main").getByRole("alert")).toContainText(
+    "Google 로그인을 완료하지 못했습니다.",
+  );
+});
+
 test("shows a Korean recovery page for an unknown route", async ({ page }) => {
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));

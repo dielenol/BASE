@@ -9,7 +9,12 @@ import { isDevelopmentBypassEnabled } from "@/lib/env";
 
 export const metadata: Metadata = { title: "로그인" };
 
-export default function SignInPage() {
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string | string[] }>;
+}) {
+  const { error } = await searchParams;
   const bypass = isDevelopmentBypassEnabled();
   return (
     <main className="grid min-h-dvh lg:grid-cols-[1.1fr_0.9fr]">
@@ -41,6 +46,14 @@ export default function SignInPage() {
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
             허용된 Google 계정 하나만 접근할 수 있습니다. Calendar 권한은 가족 일정과 시간 블록 동기화에만 사용합니다.
           </p>
+          {error && (
+            <div
+              role="alert"
+              className="mt-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100"
+            >
+              Google 로그인을 완료하지 못했습니다. 잠시 후 다시 시도해주세요.
+            </div>
+          )}
           {bypass ? (
             <Button asChild size="lg" className="mt-8 w-full">
               <Link href="/today">개발 모드로 들어가기</Link>

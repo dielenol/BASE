@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from "vitest";
 type ServiceWorkerListener = (event: {
   data?: { json(): unknown };
   notification?: { close(): void; data?: { url?: string } };
+  request?: { method: string; mode: string; url: string };
+  respondWith?(promise: Promise<unknown>): void;
   waitUntil(promise: Promise<unknown>): void;
 }) => void;
 
@@ -15,6 +17,14 @@ function loadServiceWorker() {
   const navigate = vi.fn(async () => undefined);
   const focus = vi.fn(async () => undefined);
   const openWindow = vi.fn(async () => undefined);
+  const cachePut = vi.fn(async () => undefined);
+  const cacheMatch = vi.fn<(request: unknown) => Promise<unknown>>(async () => undefined);
+  const cacheOpen = vi.fn(async () => ({
+    addAll: vi.fn(async () => undefined),
+    match: cacheMatch,
+    put: cachePut,
+  }));
+  const fetchRequest = vi.fn();
   const self = {
     addEventListener(name: string, listener: ServiceWorkerListener) {
       listeners.set(name, listener);
@@ -31,12 +41,26 @@ function loadServiceWorker() {
   const source = readFileSync(new URL("../../../public/sw.js", import.meta.url), "utf8");
   vm.runInNewContext(source, {
     self,
-    caches: {},
-    fetch: vi.fn(),
+    caches: {
+      delete: vi.fn(async () => true),
+      keys: vi.fn(async () => []),
+      match: vi.fn(async () => undefined),
+      open: cacheOpen,
+    },
+    fetch: fetchRequest,
     URL,
     Response,
   });
-  return { listeners, showNotification, navigate, focus, openWindow };
+  return {
+    listeners,
+    showNotification,
+    navigate,
+    focus,
+    openWindow,
+    cacheMatch,
+    cachePut,
+    fetchRequest,
+  };
 }
 
 describe("service worker notification contract", () => {
@@ -86,5 +110,104 @@ describe("service worker notification contract", () => {
     expect(navigate).toHaveBeenCalledWith("/today");
     expect(focus).toHaveBeenCalledOnce();
     expect(openWindow).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "/sign-in",
+    "/api/auth",
+    "/api/auth/callback/google?code=secret",
+    "/api/auth/error?error=Configuration",
+  ])("leaves the %s navigation to the browser", (pathname) => {
+    const { listeners, fetchRequest } = loadServiceWorker();
+    const respondWith = vi.fn();
+
+    listeners.get("fetch")?.({
+      request: {
+        method: "GET",
+        mode: "navigate",
+        url: `https://life-os.example${pathname}`,
+      },
+      respondWith,
+      waitUntil: vi.fn(),
+    });
+
+    expect(respondWith).not.toHaveBeenCalled();
+    expect(fetchRequest).not.toHaveBeenCalled();
+  });
+
+  it("does not cache a redirected sign-in page under a private navigation", async () => {
+    const { listeners, cachePut, fetchRequest } = loadServiceWorker();
+    const request = {
+      method: "GET",
+      mode: "navigate",
+      url: "https://life-os.example/today",
+    };
+    fetchRequest.mockResolvedValue({
+      ok: true,
+      redirected: true,
+      url: "https://life-os.example/sign-in",
+      clone: vi.fn(),
+    });
+    let response: Promise<unknown> | undefined;
+
+    listeners.get("fetch")?.({
+      request,
+      respondWith: (promise) => { response = promise; },
+      waitUntil: vi.fn(),
+    });
+    await response;
+
+    expect(cachePut).not.toHaveBeenCalled();
+  });
+
+  it("still caches a successful same-path private navigation", async () => {
+    const { listeners, cachePut, fetchRequest } = loadServiceWorker();
+    const request = {
+      method: "GET",
+      mode: "navigate",
+      url: "https://life-os.example/today",
+    };
+    const clone = {};
+    fetchRequest.mockResolvedValue({
+      ok: true,
+      redirected: false,
+      url: request.url,
+      clone: () => clone,
+    });
+    let response: Promise<unknown> | undefined;
+
+    listeners.get("fetch")?.({
+      request,
+      respondWith: (promise) => { response = promise; },
+      waitUntil: vi.fn(),
+    });
+    await response;
+
+    expect(cachePut).toHaveBeenCalledWith(request, clone);
+  });
+
+  it("reads offline fallbacks only from the current private cache", async () => {
+    const { listeners, cacheMatch, fetchRequest } = loadServiceWorker();
+    const request = {
+      method: "GET",
+      mode: "navigate",
+      url: "https://life-os.example/today",
+    };
+    const offlineResponse = { status: 200 };
+    fetchRequest.mockRejectedValue(new Error("offline"));
+    cacheMatch
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(offlineResponse);
+    let response: Promise<unknown> | undefined;
+
+    listeners.get("fetch")?.({
+      request,
+      respondWith: (promise) => { response = promise; },
+      waitUntil: vi.fn(),
+    });
+
+    await expect(response).resolves.toBe(offlineResponse);
+    expect(cacheMatch).toHaveBeenNthCalledWith(1, request);
+    expect(cacheMatch).toHaveBeenNthCalledWith(2, "/offline");
   });
 });

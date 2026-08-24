@@ -2,6 +2,10 @@ import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 
 import { getServerEnv } from "@/lib/env";
+import {
+  reportAuthJsError,
+  runAuthCallbackSideEffect,
+} from "@/modules/auth/callback";
 import { isAllowedGoogleEmail } from "@/modules/auth/policy";
 import { ensureUser, saveGoogleConnection } from "@/modules/auth/repository";
 import { restoreGoogleCalendarAuthorization } from "@/modules/calendar/repository";
@@ -19,7 +23,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   secret: process.env.AUTH_SECRET,
   trustHost: true,
   session: { strategy: "jwt", maxAge: 30 * 24 * 60 * 60 },
-  pages: { signIn: "/sign-in" },
+  pages: { signIn: "/sign-in", error: "/sign-in" },
+  logger: { error: reportAuthJsError },
   providers: [
     Google({
       authorization: {
@@ -51,17 +56,23 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         avatarUrl: user.image,
       });
 
+      token.sub = lifeOsUser.id;
+      token.email = user.email.toLowerCase();
+
       await saveGoogleConnection(lifeOsUser.id, {
         accessToken: account.access_token,
         refreshToken: account.refresh_token,
-        expiresAt: new Date((account.expires_at ?? Math.floor(Date.now() / 1000) + 3600) * 1000),
+        expiresAt: new Date(
+          (account.expires_at ?? Math.floor(Date.now() / 1000) + 3600) * 1000,
+        ),
         scope: account.scope ?? calendarScopes,
         tokenType: account.token_type,
       });
-      await restoreGoogleCalendarAuthorization(lifeOsUser.id);
+      await runAuthCallbackSideEffect(
+        "restore_calendar_authorization",
+        () => restoreGoogleCalendarAuthorization(lifeOsUser.id),
+      );
 
-      token.sub = lifeOsUser.id;
-      token.email = user.email.toLowerCase();
       return token;
     },
     session({ session, token }) {
