@@ -7,6 +7,7 @@ const STORE_NAME = "drafts";
 
 export type KnowledgeDraft = {
   documentId: string;
+  draftId?: string;
   title: string;
   icon: string | null;
   iconAssetId: string | null;
@@ -16,6 +17,8 @@ export type KnowledgeDraft = {
   baseUpdatedAt: string;
   savedAt: string;
 };
+
+type KnowledgeDraftVersion = Pick<KnowledgeDraft, "draftId" | "savedAt">;
 
 function database() {
   return openDB(DATABASE_NAME, 1, {
@@ -35,8 +38,29 @@ export async function saveKnowledgeDraft(draft: KnowledgeDraft) {
   await (await database()).put(STORE_NAME, draft);
 }
 
-export async function deleteKnowledgeDraft(documentId: string) {
-  await (await database()).delete(STORE_NAME, documentId);
+export async function deleteKnowledgeDraft(
+  documentId: string,
+  expectedVersion?: KnowledgeDraftVersion,
+) {
+  const db = await database();
+  if (expectedVersion === undefined) {
+    await db.delete(STORE_NAME, documentId);
+    return true;
+  }
+
+  const transaction = db.transaction(STORE_NAME, "readwrite");
+  const draft = await transaction.store.get(documentId) as KnowledgeDraft | undefined;
+  const versionMatches = expectedVersion.draftId
+    ? draft?.draftId === expectedVersion.draftId
+    : draft?.draftId === undefined && draft?.savedAt === expectedVersion.savedAt;
+  if (!versionMatches) {
+    await transaction.done;
+    return false;
+  }
+
+  await transaction.store.delete(documentId);
+  await transaction.done;
+  return true;
 }
 
 export async function clearKnowledgeDraftsForTests() {

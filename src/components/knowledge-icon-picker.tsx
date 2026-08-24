@@ -79,7 +79,7 @@ export function KnowledgeIconPicker({
                 ref={imageInputRef}
                 type="file"
                 accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
-                className="sr-only"
+                className="hidden"
                 aria-label="페이지 아이콘 이미지 선택"
                 disabled={uploadingImage}
                 onChange={(event) => {

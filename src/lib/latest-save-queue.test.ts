@@ -23,11 +23,49 @@ describe("LatestSaveQueue", () => {
     expect(save).toHaveBeenCalledTimes(2);
   });
 
-  it("reports an error and becomes idle", async () => {
+  it("retains a failed value and retries it explicitly", async () => {
+    let offline = true;
     const onError = vi.fn();
-    const queue = new LatestSaveQueue(async () => { throw new Error("offline"); }, onError);
+    const save = vi.fn(async () => {
+      if (offline) throw new Error("offline");
+    });
+    const queue = new LatestSaveQueue(save, onError);
+
     queue.enqueue("draft");
     await queue.waitForIdle();
+
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: "offline" }));
+
+    offline = false;
+    queue.retry();
+    await queue.waitForIdle();
+
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the newest value queued while paused after an error", async () => {
+    let rejectFirst: ((error: Error) => void) | undefined;
+    const attempted: number[] = [];
+    const queue = new LatestSaveQueue<number>(async (value) => {
+      attempted.push(value);
+      if (value === 1) {
+        await new Promise<void>((_resolve, reject) => {
+          rejectFirst = reject;
+        });
+      }
+    });
+
+    queue.enqueue(1);
+    queue.enqueue(2);
+    rejectFirst?.(new Error("offline"));
+    await queue.waitForIdle();
+    queue.enqueue(3);
+
+    expect(attempted).toEqual([1]);
+
+    queue.retry();
+    await queue.waitForIdle();
+
+    expect(attempted).toEqual([1, 3]);
   });
 });

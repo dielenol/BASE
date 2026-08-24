@@ -243,6 +243,12 @@ body:has([data-slot="sheet-content"][data-state="open"]) [data-quick-add] {
   cursor: text;
 }
 
+.knowledge-editor .bn-container:focus-within {
+  border-radius: 0.375rem;
+  outline: 1px solid color-mix(in oklab, var(--ring) 45%, transparent);
+  outline-offset: 0.375rem;
+}
+
 /* `defaultStyles: false` removes BlockNote's empty-block width safeguard. */
 .knowledge-editor .bn-inline-content {
   min-width: 2px !important;

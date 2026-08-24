@@ -64,8 +64,14 @@ import { knowledgeDocumentHref } from "@/modules/knowledge/paths";
 
 const BLOCK_NOTE_PORTALS = { slashMenu: null } as const;
 
+type SaveState = "saved" | "dirty" | "saving" | "error" | "conflict";
+type LocalDraftState = "none" | "saving" | "saved" | "error";
+
 type SaveSnapshot = {
   revision: number;
+  localDraftId: string;
+  localDraftSavedAt: string;
+  localDraftPersistence?: Promise<boolean>;
   title: string;
   icon: string | null;
   iconAssetId: string | null;
@@ -106,8 +112,10 @@ export function KnowledgeEditor({
   const [coverPosition, setCoverPosition] = useState(document.coverPosition);
   const [repositioningCover, setRepositioningCover] = useState(false);
   const [draggingCover, setDraggingCover] = useState(false);
-  const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving" | "error" | "conflict">("saved");
+  const [saveState, setSaveState] = useState<SaveState>("saved");
+  const [localDraftState, setLocalDraftState] = useState<LocalDraftState>("none");
   const [draft, setDraft] = useState<KnowledgeDraft>();
+  const [discardingDraft, setDiscardingDraft] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [copyingConflict, setCopyingConflict] = useState(false);
   const [uploadingIcon, setUploadingIcon] = useState(false);
@@ -116,6 +124,10 @@ export function KnowledgeEditor({
   const coverInputRef = useRef<HTMLInputElement>(null);
   const editorInputBoundaryRef = useRef<HTMLDivElement>(null);
   const revisionRef = useRef(0);
+  const saveStateRef = useRef<SaveState>("saved");
+  const terminalConflictRef = useRef(false);
+  const mountedRef = useRef(false);
+  const loadedDocumentRef = useRef(document);
   const baseUpdatedAtRef = useRef(document.updatedAt);
   const latestMetadataRef = useRef({
     title: document.title,
@@ -141,9 +153,35 @@ export function KnowledgeEditor({
   const coverPositionBeforeEditRef = useRef(document.coverPosition);
   const queueRef = useRef<LatestSaveQueue<SaveSnapshot> | null>(null);
   const pendingSnapshotRef = useRef<SaveSnapshot | null>(null);
+  const latestLocalDraftPersistenceRef = useRef<Promise<boolean>>(Promise.resolve(true));
   const persistedAssetIdsRef = useRef(
     documentAssetIds(document.body, document.iconAssetId, document.coverAssetId),
   );
+
+  if (loadedDocumentRef.current.id !== document.id) loadedDocumentRef.current = document;
+
+  const updateSaveState = useCallback((nextState: SaveState) => {
+    saveStateRef.current = nextState;
+    setSaveState(nextState);
+  }, []);
+
+  const enqueuePendingSave = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    const snapshot = pendingSnapshotRef.current;
+    const queue = queueRef.current;
+    if (!snapshot || !queue) return;
+    pendingSnapshotRef.current = null;
+    queue.enqueue(snapshot);
+  }, []);
+
+  const retryPendingSave = useCallback(() => {
+    if (terminalConflictRef.current) return;
+    enqueuePendingSave();
+    queueRef.current?.retry();
+  }, [enqueuePendingSave]);
 
   const editor = useCreateBlockNote({
     schema: knowledgeEditorSchema,
@@ -168,8 +206,17 @@ export function KnowledgeEditor({
   }, [customEmojis, editor]);
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    terminalConflictRef.current = false;
     const queue = new LatestSaveQueue<SaveSnapshot>(async (snapshot) => {
-      setSaveState("saving");
+      if (active) updateSaveState("saving");
       let result: { document: { updatedAt: string } };
       try {
         result = await requestJson<{ document: { updatedAt: string } }>(
@@ -214,47 +261,86 @@ export function KnowledgeEditor({
           coverAssetId: snapshot.coverAssetId,
           coverPosition: snapshot.coverPosition,
         };
-        await deleteKnowledgeDraft(document.id);
-        setSaveState("saved");
+        if (active) updateSaveState("saved");
+        void (async () => {
+          const persistedLocally = await (snapshot.localDraftPersistence ?? Promise.resolve(false));
+          if (!persistedLocally) {
+            if (active && snapshot.revision === revisionRef.current) {
+              setLocalDraftState("none");
+            }
+            return;
+          }
+
+          try {
+            const removed = await deleteKnowledgeDraft(document.id, {
+              draftId: snapshot.localDraftId,
+              savedAt: snapshot.localDraftSavedAt,
+            });
+            if (removed && active && snapshot.revision === revisionRef.current) {
+              setLocalDraftState("none");
+            }
+          } catch {
+            if (active && snapshot.revision === revisionRef.current) {
+              setLocalDraftState("error");
+              toast.warning("서버 저장은 완료됐지만 로컬 초안을 정리하지 못했습니다.");
+            }
+          }
+        })();
         if (metadataChanged) router.refresh();
-      } else {
-        setSaveState("dirty");
+      } else if (active) {
+        updateSaveState("dirty");
       }
     }, (error) => {
+      if (!active) return;
       if (error instanceof SaveConflictError) {
-        setSaveState("conflict");
+        terminalConflictRef.current = true;
+        updateSaveState("conflict");
         toast.error("다른 곳에서 수정된 내용이 있어 자동 저장을 멈췄습니다.");
       } else {
-        setSaveState("error");
+        updateSaveState("error");
         toast.error(error instanceof Error ? error.message : "문서를 저장하지 못했습니다.");
       }
     });
     queueRef.current = queue;
     return () => {
+      active = false;
       if (timerRef.current) clearTimeout(timerRef.current);
       const pendingSnapshot = pendingSnapshotRef.current;
       pendingSnapshotRef.current = null;
       if (pendingSnapshot) queue.enqueue(pendingSnapshot);
       queueRef.current = null;
     };
-  }, [document.id, router]);
+  }, [document.id, router, updateSaveState]);
 
   useEffect(() => {
     let active = true;
+    const loadedDocument = loadedDocumentRef.current;
     void getKnowledgeDraft(document.id)
-      .then((savedDraft) => {
+      .then(async (savedDraft) => {
         if (!active || !savedDraft) return;
-        if (new Date(savedDraft.savedAt).getTime() > new Date(document.updatedAt).getTime()) {
-          setDraft(savedDraft);
-        } else {
-          void deleteKnowledgeDraft(document.id);
+        if (knowledgeDraftMatchesDocument(savedDraft, loadedDocument)) {
+          try {
+            const removed = await deleteKnowledgeDraft(document.id, savedDraft);
+            if (removed || !active) return;
+            const currentDraft = await getKnowledgeDraft(document.id);
+            if (!active || !currentDraft) return;
+            setLocalDraftState("saved");
+            setDraft(currentDraft);
+          } catch {
+            if (!active) return;
+            setLocalDraftState("saved");
+            setDraft(savedDraft);
+          }
+          return;
         }
+        setLocalDraftState("saved");
+        setDraft(savedDraft);
       })
       .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, [document.id, document.updatedAt]);
+  }, [document.id]);
 
   useEffect(() => {
     const flushWhenHidden = () => {
@@ -266,7 +352,17 @@ export function KnowledgeEditor({
       window.removeEventListener("pagehide", enqueuePendingSave);
       globalThis.document.removeEventListener("visibilitychange", flushWhenHidden);
     };
-  });
+  }, [enqueuePendingSave]);
+
+  useEffect(() => {
+    const retryWhenOnline = () => {
+      if (saveStateRef.current === "error" && !terminalConflictRef.current) {
+        retryPendingSave();
+      }
+    };
+    window.addEventListener("online", retryWhenOnline);
+    return () => window.removeEventListener("online", retryWhenOnline);
+  }, [retryPendingSave]);
 
   useEffect(() => {
     const boundary = editorInputBoundaryRef.current;
@@ -345,32 +441,43 @@ export function KnowledgeEditor({
     const revision = revisionRef.current;
     const snapshot = createSnapshot(revision, nextMetadata);
     pendingSnapshotRef.current = snapshot;
-    setSaveState("dirty");
-    void saveKnowledgeDraft({
+    if (saveStateRef.current !== "error" && saveStateRef.current !== "conflict") {
+      updateSaveState("dirty");
+    }
+    setLocalDraftState("saving");
+    const localDraftPersistence = saveKnowledgeDraft({
       documentId: document.id,
-      ...snapshot,
+      draftId: snapshot.localDraftId,
+      title: snapshot.title,
+      icon: snapshot.icon,
+      iconAssetId: snapshot.iconAssetId,
+      coverAssetId: snapshot.coverAssetId,
+      coverPosition: snapshot.coverPosition,
+      body: snapshot.body,
       baseUpdatedAt: baseUpdatedAtRef.current,
-      savedAt: new Date().toISOString(),
-    }).catch(() => undefined);
+      savedAt: snapshot.localDraftSavedAt,
+    }).then(() => true).catch(() => {
+      if (mountedRef.current && revision === revisionRef.current) {
+        toast.error("로컬 초안을 저장하지 못했습니다.");
+      }
+      return false;
+    });
+    snapshot.localDraftPersistence = localDraftPersistence;
+    latestLocalDraftPersistenceRef.current = localDraftPersistence;
+    void localDraftPersistence.then((persistedLocally) => {
+      if (mountedRef.current && revision === revisionRef.current) {
+        setLocalDraftState(persistedLocally ? "saved" : "error");
+      }
+    });
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(enqueuePendingSave, 750);
-  }
-
-  function enqueuePendingSave() {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    const snapshot = pendingSnapshotRef.current;
-    const queue = queueRef.current;
-    if (!snapshot || !queue) return;
-    pendingSnapshotRef.current = null;
-    queue.enqueue(snapshot);
   }
 
   function createSnapshot(revision: number, metadata: typeof latestMetadataRef.current): SaveSnapshot {
     return {
       revision,
+      localDraftId: crypto.randomUUID(),
+      localDraftSavedAt: new Date().toISOString(),
       ...metadata,
       body: { version: 1, blocks: editor.document as unknown as KnowledgePageBodyV1["blocks"] },
     };
@@ -460,8 +567,17 @@ export function KnowledgeEditor({
   }
 
   async function discardDraft() {
-    await deleteKnowledgeDraft(document.id);
-    setDraft(undefined);
+    setDiscardingDraft(true);
+    try {
+      await waitForLatestLocalDraftPersistence();
+      await deleteKnowledgeDraft(document.id);
+      setDraft(undefined);
+      setLocalDraftState("none");
+    } catch {
+      toast.error("로컬 초안을 삭제하지 못했습니다.");
+    } finally {
+      setDiscardingDraft(false);
+    }
   }
 
   function updateCoverPosition(value: number) {
@@ -529,7 +645,12 @@ export function KnowledgeEditor({
         { method: "DELETE" },
         "문서를 휴지통으로 옮기지 못했습니다.",
       );
-      await deleteKnowledgeDraft(document.id);
+      try {
+        await waitForLatestLocalDraftPersistence();
+        await deleteKnowledgeDraft(document.id);
+      } catch {
+        toast.warning("문서는 휴지통으로 옮겼지만 로컬 초안을 정리하지 못했습니다.");
+      }
       toast.success("문서를 휴지통으로 옮겼습니다.");
       router.replace(onDeletedHref);
     } catch (error) {
@@ -562,12 +683,26 @@ export function KnowledgeEditor({
         },
         "로컬 사본을 만들지 못했습니다.",
       );
-      await deleteKnowledgeDraft(document.id);
+      try {
+        await waitForLatestLocalDraftPersistence();
+        await deleteKnowledgeDraft(document.id);
+      } catch {
+        toast.warning("사본은 만들었지만 기존 로컬 초안을 정리하지 못했습니다.");
+      }
       toast.success("내 변경 내용을 새 페이지로 보존했습니다.");
       router.push(knowledgeDocumentHref(result.document));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "로컬 사본을 만들지 못했습니다.");
       setCopyingConflict(false);
+    }
+  }
+
+  async function waitForLatestLocalDraftPersistence() {
+    let persistence = latestLocalDraftPersistenceRef.current;
+    while (true) {
+      await persistence;
+      if (persistence === latestLocalDraftPersistenceRef.current) return;
+      persistence = latestLocalDraftPersistenceRef.current;
     }
   }
 
@@ -580,7 +715,7 @@ export function KnowledgeEditor({
           ref={coverInputRef}
           type="file"
           accept="image/*"
-          className="sr-only"
+          className="hidden"
           aria-label="커버 이미지 선택"
           disabled={uploadingCover}
           onChange={(event) => {
@@ -687,7 +822,7 @@ export function KnowledgeEditor({
           </div>
         )}
 
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
           <div className="flex items-center gap-2">
             <KnowledgeIconPicker
               value={icon ?? ""}
@@ -723,9 +858,16 @@ export function KnowledgeEditor({
               </Button>
             )}
           </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
-            <SaveStateIcon state={saveState} />
-            <span>{saveStateLabel(saveState)}</span>
+          <div className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground sm:w-auto">
+            <span className="flex items-center gap-2 whitespace-nowrap" role="status" aria-live="polite">
+              <SaveStateIcon state={saveState} />
+              <span>{saveStateLabel(saveState, localDraftState)}</span>
+            </span>
+            {saveState === "error" && (
+              <Button type="button" variant="outline" size="xs" onClick={retryPendingSave}>
+                <RotateCcw /> 다시 저장
+              </Button>
+            )}
             {saveState === "conflict" && (
               <>
                 <Button
@@ -767,7 +909,7 @@ export function KnowledgeEditor({
           onBlur={() => {
             if (!title.trim()) setTitle("제목 없음");
           }}
-          className="mb-5 h-auto cursor-text rounded-none border-0 bg-transparent px-0 py-2 font-heading text-3xl font-semibold tracking-[-0.04em] caret-foreground shadow-none placeholder:text-muted-foreground/50 focus-visible:ring-0 dark:bg-transparent md:text-4xl"
+          className="mb-5 h-auto cursor-text rounded-none border-0 bg-transparent px-0 py-2 font-heading text-3xl font-semibold tracking-[-0.04em] caret-foreground shadow-none placeholder:text-muted-foreground/50 focus-visible:ring-1 focus-visible:ring-ring/50 dark:bg-transparent md:text-4xl"
           aria-label="문서 제목"
           placeholder="제목 없음"
           maxLength={200}
@@ -792,8 +934,12 @@ export function KnowledgeEditor({
         </div>
       </div>
 
-      <Dialog open={Boolean(draft)} onOpenChange={(open) => { if (!open) void discardDraft(); }}>
-        <DialogContent>
+      <Dialog open={Boolean(draft)}>
+        <DialogContent
+          showCloseButton={false}
+          onEscapeKeyDown={(event) => event.preventDefault()}
+          onInteractOutside={(event) => event.preventDefault()}
+        >
           <DialogHeader>
             <DialogTitle>저장되지 않은 초안이 있습니다</DialogTitle>
             <DialogDescription>
@@ -801,8 +947,16 @@ export function KnowledgeEditor({
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => void discardDraft()}>서버 버전 사용</Button>
-            <Button onClick={recoverDraft}>초안 복구</Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={discardingDraft}
+              onClick={() => void discardDraft()}
+            >
+              {discardingDraft && <Loader2 className="animate-spin" />}
+              초안 삭제하고 서버 버전 사용
+            </Button>
+            <Button type="button" disabled={discardingDraft} onClick={recoverDraft}>초안 복구</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -812,19 +966,22 @@ export function KnowledgeEditor({
 
 class SaveConflictError extends Error {}
 
-function SaveStateIcon({ state }: { state: "saved" | "dirty" | "saving" | "error" | "conflict" }) {
+function SaveStateIcon({ state }: { state: SaveState }) {
   if (state === "saved") return <Check className="size-3.5 text-emerald-600" />;
   if (state === "saving") return <Loader2 className="size-3.5 animate-spin" />;
   if (state === "dirty") return <CloudUpload className="size-3.5" />;
   return <CloudAlert className="size-3.5 text-destructive" />;
 }
 
-function saveStateLabel(state: "saved" | "dirty" | "saving" | "error" | "conflict") {
+function saveStateLabel(state: SaveState, localDraftState: LocalDraftState) {
   if (state === "saved") return "저장됨";
   if (state === "saving") return "저장 중";
   if (state === "dirty") return "변경 사항 있음";
   if (state === "conflict") return "저장 충돌";
-  return "오프라인 초안 보관 중";
+  if (localDraftState === "saved") return "서버 저장 실패 · 로컬 초안 보관됨";
+  if (localDraftState === "saving") return "서버 저장 실패 · 로컬 초안 저장 중";
+  if (localDraftState === "error") return "서버와 로컬 초안 저장 실패";
+  return "서버 저장 실패";
 }
 
 function snapshotAssetIds(snapshot: SaveSnapshot) {
@@ -840,6 +997,18 @@ function documentAssetIds(
   if (iconAssetId) ids.add(iconAssetId);
   if (coverAssetId) ids.add(coverAssetId);
   return ids;
+}
+
+function knowledgeDraftMatchesDocument(
+  draft: KnowledgeDraft,
+  document: KnowledgeEditorProps["document"],
+) {
+  return draft.title === document.title
+    && draft.icon === document.icon
+    && (draft.iconAssetId ?? null) === document.iconAssetId
+    && draft.coverAssetId === document.coverAssetId
+    && (draft.coverPosition ?? document.coverPosition) === document.coverPosition
+    && JSON.stringify(draft.body) === JSON.stringify(document.body);
 }
 
 async function deleteUnusedAssets(assetIds: string[]) {

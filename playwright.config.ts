@@ -28,7 +28,7 @@ export default defineConfig({
   },
   projects: [
     { name: "desktop-chromium", use: { ...devices["Desktop Chrome"], ...localChrome } },
-    { name: "mobile-chromium", use: { ...devices["Pixel 7"], ...localChrome } },
+    { name: "mobile-chromium", use: { ...devices["Galaxy S24"], ...localChrome } },
   ],
   webServer: {
     command: `E2E_DIST_DIR=.next-e2e pnpm exec next dev --hostname 127.0.0.1 --port ${port}`,

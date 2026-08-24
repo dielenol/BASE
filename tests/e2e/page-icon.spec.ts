@@ -57,6 +57,7 @@ test("uploads, persists, displays, and removes a game page image icon", async ({
   try {
     await page.goto(`/games/${game.id}`);
     await page.getByRole("button", { name: "페이지 아이콘 선택" }).click();
+    await expect(page.getByLabel("페이지 아이콘 이미지 선택")).toBeHidden();
     const saved = page.waitForResponse((response) =>
       response.request().method() === "PATCH"
       && response.url().includes(`/api/v1/knowledge/documents/${game.homeDocumentId}`),

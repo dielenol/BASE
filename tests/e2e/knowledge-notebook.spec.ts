@@ -1,4 +1,10 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { devices, expect, test, type Locator, type Page } from "@playwright/test";
+
+const GALAXY_EDITOR_PROFILES = [
+  { name: "Galaxy Z Fold 7 커버 화면", device: devices["Galaxy Z Fold 7 Cover"] },
+  { name: "Galaxy Z Fold 7 메인 화면", device: devices["Galaxy Z Fold 7"] },
+  { name: "Galaxy S24", device: devices["Galaxy S24"] },
+] as const;
 
 test("creates and edits a PALWORLD notebook, adds a child page, and finds it in knowledge", async ({ page }, testInfo) => {
   test.slow();
@@ -43,6 +49,7 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
     await expect(page.locator(".bn-editor")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(page.locator(".bn-editor")).toHaveCSS("cursor", "text");
     await editor.click();
+    await expect(page.locator(".bn-container")).toHaveCSS("outline-width", "1px");
     const emptyTextBlock = page.locator(
       '[data-testid="knowledge-block-editor"] .bn-inline-content:has(> .ProseMirror-trailingBreak:only-child)',
     ).first();
@@ -220,7 +227,9 @@ test("adds, repositions, replaces, and removes a document cover", async ({ page 
       });
     });
 
-    await page.getByLabel("커버 이미지 선택").setInputFiles({
+    const coverInput = page.getByLabel("커버 이미지 선택");
+    await expect(coverInput).toBeHidden();
+    await coverInput.setInputFiles({
       name: "cover.png",
       mimeType: "image/png",
       buffer: Buffer.from("cover fixture"),
@@ -270,7 +279,6 @@ test("archives and restores a game notebook", async ({ page }, testInfo) => {
     await createDialog.getByRole("button", { name: "노트북 만들기" }).click();
     await expect(page).toHaveURL(/\/games\/[^/]+\/pages\/[^/]+/);
     gameId = page.url().match(/\/games\/([^/]+)/)?.[1];
-
     await page.goto("/games");
     await page.getByRole("button", { name: "게임 추가" }).click();
     await page.getByRole("button", { name: `${gameName} 보관` }).click();
@@ -290,6 +298,7 @@ test("archives and restores a game notebook", async ({ page }, testInfo) => {
 test("preserves local edits as a new page after a save conflict", async ({ page }, testInfo) => {
   const gameName = `CONFLICT ${testInfo.project.name}-${Date.now()}`;
   const localText = `로컬-사본-${Date.now()}`;
+  let patchAttempts = 0;
   let gameId: string | undefined;
 
   try {
@@ -300,9 +309,9 @@ test("preserves local edits as a new page after a save conflict", async ({ page 
     await dialog.getByRole("button", { name: "노트북 만들기" }).click();
     await expect(page).toHaveURL(/\/games\/[^/]+\/pages\/[^/]+/);
     gameId = page.url().match(/\/games\/([^/]+)/)?.[1];
-
     await page.route("**/api/v1/knowledge/documents/*", async (route) => {
       if (route.request().method() !== "PATCH") return route.continue();
+      patchAttempts += 1;
       await route.fulfill({
         status: 409,
         contentType: "application/json",
@@ -313,12 +322,261 @@ test("preserves local edits as a new page after a save conflict", async ({ page 
     await editor.click();
     await page.keyboard.type(localText);
     await expect(page.getByText("저장 충돌", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await editor.click();
+    await page.keyboard.type("-추가");
+    await page.waitForTimeout(900);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await page.waitForTimeout(300);
+    await expect(page.getByText("저장 충돌", { exact: true })).toBeVisible();
+    expect(patchAttempts).toBe(1);
+    if (testInfo.project.name === "mobile-chromium") {
+      await expect(page.getByRole("button", { name: "내 변경 사본 만들기" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "서버 버전 열기" })).toBeVisible();
+      const viewportOverflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        viewportWidth: window.innerWidth,
+      }));
+      expect(viewportOverflow.scrollWidth).toBeLessThanOrEqual(viewportOverflow.viewportWidth);
+    }
     await page.getByRole("button", { name: "내 변경 사본 만들기" }).click();
     await expect(page).toHaveURL(/\/games\/[^/]+\/pages\/[^/]+/);
     await expect(page.getByLabel("문서 제목")).toHaveValue(`${gameName} (충돌 사본)`);
     await expect(page.getByText(localText, { exact: false })).toBeVisible();
   } finally {
     if (gameId) await page.request.delete(`/api/v1/knowledge/games/${gameId}`).catch(() => undefined);
+  }
+});
+
+test("keeps save-conflict actions accessible on Galaxy phone and Fold screens", async ({
+  browser,
+  page,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "desktop-chromium",
+    "This test creates its own Samsung Galaxy device contexts",
+  );
+
+  const gameName = `GALAXY CONFLICT ${Date.now()}`;
+  const creation = await page.request.post("/api/v1/knowledge/games", {
+    data: { name: gameName, icon: "📱" },
+  });
+  expect(creation.status()).toBe(201);
+  const { game } = await creation.json() as {
+    game: { id: string; homeDocumentId: string };
+  };
+  const baseURL = testInfo.project.use.baseURL;
+  if (typeof baseURL !== "string") throw new Error("Playwright baseURL is required.");
+
+  try {
+    for (const { name, device } of GALAXY_EDITOR_PROFILES) {
+      const context = await browser.newContext({
+        baseURL,
+        userAgent: device.userAgent,
+        viewport: device.viewport,
+        deviceScaleFactor: device.deviceScaleFactor,
+        isMobile: device.isMobile,
+        hasTouch: device.hasTouch,
+      });
+      try {
+        const devicePage = await context.newPage();
+        await devicePage.route(
+          `**/api/v1/knowledge/documents/${game.homeDocumentId}`,
+          async (route) => {
+            if (route.request().method() !== "PATCH") return route.continue();
+            await route.fulfill({
+              status: 409,
+              contentType: "application/json",
+              body: JSON.stringify({
+                error: "DOCUMENT_CONFLICT",
+                message: "다른 곳에서 수정되었습니다.",
+              }),
+            });
+          },
+        );
+        await devicePage.goto(`/games/${game.id}/pages/${game.homeDocumentId}`);
+        const editor = devicePage.locator(
+          '[data-testid="knowledge-block-editor"] [contenteditable="true"]',
+        );
+        await editor.click();
+        await devicePage.keyboard.type(`충돌-${name}`);
+        await expect(devicePage.getByText("저장 충돌", { exact: true }))
+          .toBeVisible({ timeout: 15_000 });
+
+        const actions = devicePage.getByRole("button", {
+          name: /내 변경 사본 만들기|서버 버전 열기/,
+        });
+        await expect(actions).toHaveCount(2);
+        await expect(actions.first()).toBeVisible();
+        await expect(actions.last()).toBeVisible();
+        expect(await devicePage.evaluate(() => (
+          document.documentElement.scrollWidth <= window.innerWidth
+        )), `${name} 문서 가로 오버플로`).toBe(true);
+        expect(await actions.evaluateAll((elements) => elements.every((element) => {
+          const bounds = element.getBoundingClientRect();
+          return bounds.left >= 0 && bounds.right <= window.innerWidth;
+        })), `${name} 충돌 버튼 경계`).toBe(true);
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    await page.request.delete(`/api/v1/knowledge/games/${game.id}`).catch(() => undefined);
+  }
+});
+
+test("retains the latest editor changes across manual and online save retries", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "desktop-chromium",
+    "The save retry state machine is viewport-independent",
+  );
+
+  const gameName = `SAVE RETRY ${Date.now()}`;
+  const creation = await page.request.post("/api/v1/knowledge/games", {
+    data: { name: gameName, icon: "🛟" },
+  });
+  expect(creation.status()).toBe(201);
+  const { game } = await creation.json() as {
+    game: { id: string; homeDocumentId: string };
+  };
+  const savedPayloads: Array<Record<string, unknown>> = [];
+
+  try {
+    await page.goto(`/games/${game.id}/pages/${game.homeDocumentId}`);
+    await page.route(`**/api/v1/knowledge/documents/${game.homeDocumentId}`, async (route) => {
+      if (route.request().method() !== "PATCH") return route.continue();
+      savedPayloads.push(route.request().postDataJSON() as Record<string, unknown>);
+      if (savedPayloads.length === 1 || savedPayloads.length === 3) {
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "TEMPORARY_FAILURE", message: "임시 저장 실패" }),
+        });
+        return;
+      }
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          document: { updatedAt: new Date(Date.now() + savedPayloads.length * 1_000).toISOString() },
+        }),
+      });
+    });
+
+    const editor = page.locator('[data-testid="knowledge-block-editor"] [contenteditable="true"]');
+    await editor.click();
+    await page.keyboard.type("첫 변경");
+    await expect(page.getByText("서버 저장 실패 · 로컬 초안 보관됨", { exact: true }))
+      .toBeVisible({ timeout: 15_000 });
+
+    await editor.click();
+    await page.keyboard.type("-최신");
+    expect(savedPayloads).toHaveLength(1);
+
+    await page.getByRole("button", { name: "다시 저장" }).click();
+    await expect(page.getByText("저장됨", { exact: true })).toBeVisible({ timeout: 15_000 });
+    expect(savedPayloads).toHaveLength(2);
+    expect(JSON.stringify(savedPayloads[1]?.body)).toContain("첫 변경");
+    expect(JSON.stringify(savedPayloads[1]?.body)).toContain("-최신");
+
+    await editor.click();
+    await page.keyboard.type("-온라인");
+    await expect(page.getByText("서버 저장 실패 · 로컬 초안 보관됨", { exact: true }))
+      .toBeVisible({ timeout: 15_000 });
+    await editor.click();
+    await page.keyboard.type("-복구");
+    expect(savedPayloads).toHaveLength(3);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(page.getByText("저장됨", { exact: true })).toBeVisible({ timeout: 15_000 });
+    expect(savedPayloads).toHaveLength(4);
+    expect(JSON.stringify(savedPayloads[3]?.body)).toContain("첫 변경");
+    expect(JSON.stringify(savedPayloads[3]?.body)).toContain("-최신");
+    expect(JSON.stringify(savedPayloads[3]?.body)).toContain("-온라인");
+    expect(JSON.stringify(savedPayloads[3]?.body)).toContain("-복구");
+  } finally {
+    await page.request.delete(`/api/v1/knowledge/games/${game.id}`).catch(() => undefined);
+  }
+});
+
+test("keeps a local draft until the user explicitly chooses a version", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "desktop-chromium",
+    "The draft recovery decision is viewport-independent",
+  );
+
+  const gameName = `DRAFT RECOVERY ${Date.now()}`;
+  const creation = await page.request.post("/api/v1/knowledge/games", {
+    data: { name: gameName, icon: "📝" },
+  });
+  expect(creation.status()).toBe(201);
+  const { game } = await creation.json() as {
+    game: { id: string; homeDocumentId: string };
+  };
+
+  try {
+    const documentResponse = await page.request.get(
+      `/api/v1/knowledge/documents/${game.homeDocumentId}`,
+    );
+    expect(documentResponse.status()).toBe(200);
+    const { document } = await documentResponse.json() as {
+      document: {
+        title: string;
+        icon: string | null;
+        iconAssetId: string | null;
+        coverAssetId: string | null;
+        coverPosition: number;
+        body: Record<string, unknown>;
+        updatedAt: string;
+      };
+    };
+
+    await page.goto(`/games/${game.id}/pages/${game.homeDocumentId}`);
+    await seedKnowledgeDraft(page, {
+      documentId: game.homeDocumentId,
+      title: document.title,
+      icon: document.icon,
+      iconAssetId: document.iconAssetId,
+      coverAssetId: document.coverAssetId,
+      coverPosition: document.coverPosition,
+      body: document.body,
+      baseUpdatedAt: document.updatedAt,
+      savedAt: "1999-01-01T00:00:00.000Z",
+    });
+    await page.reload();
+    await expect(page.getByRole("dialog", { name: "저장되지 않은 초안이 있습니다" }))
+      .toHaveCount(0);
+    await expect.poll(() => hasKnowledgeDraft(page, game.homeDocumentId)).toBe(false);
+
+    await seedKnowledgeDraft(page, {
+      documentId: game.homeDocumentId,
+      draftId: `draft-${Date.now()}`,
+      title: `${document.title} 로컬 초안`,
+      icon: document.icon,
+      iconAssetId: document.iconAssetId,
+      coverAssetId: document.coverAssetId,
+      coverPosition: document.coverPosition,
+      body: document.body,
+      baseUpdatedAt: document.updatedAt,
+      // Deliberately older than the server clock: presence, not wall-clock order, protects the draft.
+      savedAt: "2000-01-01T00:00:00.000Z",
+    });
+    await page.reload();
+
+    const recoveryDialog = page.getByRole("dialog", { name: "저장되지 않은 초안이 있습니다" });
+    await expect(recoveryDialog).toBeVisible();
+    await expect(recoveryDialog.getByRole("button", { name: "Close" })).toHaveCount(0);
+
+    await page.keyboard.press("Escape");
+    await expect(recoveryDialog).toBeVisible();
+    await page.locator('[data-slot="dialog-overlay"]').click({ position: { x: 4, y: 4 }, force: true });
+    await expect(recoveryDialog).toBeVisible();
+    expect(await hasKnowledgeDraft(page, game.homeDocumentId)).toBe(true);
+
+    await recoveryDialog.getByRole("button", {
+      name: "초안 삭제하고 서버 버전 사용",
+    }).click();
+    await expect(recoveryDialog).toBeHidden();
+    await expect.poll(() => hasKnowledgeDraft(page, game.homeDocumentId)).toBe(false);
+  } finally {
+    await page.request.delete(`/api/v1/knowledge/games/${game.id}`).catch(() => undefined);
   }
 });
 
@@ -363,4 +621,42 @@ async function insertTable(page: Page) {
   await page.keyboard.type("상태");
   await page.keyboard.press("Tab");
   await page.keyboard.type("메모");
+}
+
+async function seedKnowledgeDraft(page: Page, draft: Record<string, unknown>) {
+  await page.evaluate((value) => new Promise<void>((resolve, reject) => {
+    const openRequest = indexedDB.open("life-os-knowledge", 1);
+    openRequest.onupgradeneeded = () => {
+      const database = openRequest.result;
+      if (!database.objectStoreNames.contains("drafts")) {
+        database.createObjectStore("drafts", { keyPath: "documentId" });
+      }
+    };
+    openRequest.onerror = () => reject(openRequest.error);
+    openRequest.onsuccess = () => {
+      const database = openRequest.result;
+      const transaction = database.transaction("drafts", "readwrite");
+      transaction.objectStore("drafts").put(value);
+      transaction.oncomplete = () => {
+        database.close();
+        resolve();
+      };
+      transaction.onerror = () => reject(transaction.error);
+    };
+  }), draft);
+}
+
+async function hasKnowledgeDraft(page: Page, documentId: string) {
+  return page.evaluate((id) => new Promise<boolean>((resolve, reject) => {
+    const openRequest = indexedDB.open("life-os-knowledge", 1);
+    openRequest.onerror = () => reject(openRequest.error);
+    openRequest.onsuccess = () => {
+      const database = openRequest.result;
+      const transaction = database.transaction("drafts", "readonly");
+      const getRequest = transaction.objectStore("drafts").get(id);
+      getRequest.onsuccess = () => resolve(Boolean(getRequest.result));
+      getRequest.onerror = () => reject(getRequest.error);
+      transaction.oncomplete = () => database.close();
+    };
+  }), documentId);
 }

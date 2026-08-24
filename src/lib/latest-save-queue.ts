@@ -1,6 +1,7 @@
 export class LatestSaveQueue<T> {
   private pending: T | undefined;
   private running = false;
+  private pausedAfterError = false;
   private idleResolvers: Array<() => void> = [];
 
   constructor(
@@ -10,16 +11,22 @@ export class LatestSaveQueue<T> {
 
   enqueue(value: T) {
     this.pending = value;
+    if (!this.pausedAfterError) void this.drain();
+  }
+
+  retry() {
+    if (this.pending === undefined) return;
+    this.pausedAfterError = false;
     void this.drain();
   }
 
   waitForIdle() {
-    if (!this.running && this.pending === undefined) return Promise.resolve();
+    if (!this.running) return Promise.resolve();
     return new Promise<void>((resolve) => this.idleResolvers.push(resolve));
   }
 
   private async drain() {
-    if (this.running) return;
+    if (this.running || this.pausedAfterError || this.pending === undefined) return;
     this.running = true;
     try {
       while (this.pending !== undefined) {
@@ -28,8 +35,10 @@ export class LatestSaveQueue<T> {
         try {
           await this.save(value);
         } catch (error) {
+          // Preserve the failed snapshot unless a newer one arrived while it was saving.
+          if (this.pending === undefined) this.pending = value;
+          this.pausedAfterError = true;
           this.onError?.(error);
-          this.pending = undefined;
           break;
         }
       }
