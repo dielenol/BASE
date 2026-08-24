@@ -13,6 +13,7 @@ const startsAt = new Date("2036-01-02T03:00:00.000Z");
 const userId = randomUUID();
 const taskId = randomUUID();
 const blockId = randomUUID();
+const digestScheduleId = randomUUID();
 const subscriptionId = randomUUID();
 const instanceId = `worker-integration-${randomUUID()}`;
 const databaseUrl = process.env.DATABASE_URL!;
@@ -104,6 +105,12 @@ beforeAll(async () => {
     [userId],
   );
   await admin.query(
+    `insert into today_digest_schedules (
+       id, user_id, local_time, enabled, only_if_unacknowledged
+     ) values ($1, $2, '10:00', true, false)`,
+    [digestScheduleId, userId],
+  );
+  await admin.query(
     `insert into notification_dispatch_control (id, owner, updated_by)
      values ('notifications', 'worker', 'worker-integration')
      on conflict (id) do update set owner = 'worker', updated_by = 'worker-integration'`,
@@ -169,7 +176,10 @@ describe("PostgresNotificationStore", () => {
     expect(jobs.rows).toEqual(expect.arrayContaining([
       expect.objectContaining({ kind: "time_block_reminder", schedule_key: `time-block:${blockId}` }),
       expect.objectContaining({ kind: "today_digest", schedule_key: "today-digest:2036-01-02" }),
-      expect.objectContaining({ kind: "today_digest", schedule_key: "today-digest:2036-01-03" }),
+      expect.objectContaining({
+        kind: "today_digest",
+        schedule_key: `today-digest:${digestScheduleId}:2036-01-03`,
+      }),
     ]));
   });
 
@@ -186,11 +196,256 @@ describe("PostgresNotificationStore", () => {
     const digest = claimed.find((job) => job.scheduleKey === "today-digest:2036-01-02");
 
     expect(digest).toMatchObject({ kind: "today_digest", status: "processing" });
+    expect(await store.loadDigestContext(digest!, "2036-01-02")).toMatchObject({
+      enabled: true,
+      scheduleId: digestScheduleId,
+      scheduleEnabled: true,
+      localTime: "10:00",
+      onlyIfUnacknowledged: false,
+      acknowledgedAt: null,
+      timeZone: "Asia/Seoul",
+    });
     expect(await store.completeJob(
       digest!,
       { status: "pending", availableAt: digestDueAt, completedAt: null },
       digestDueAt,
     )).toBe(true);
+  });
+
+  it("cancels an unmatched legacy digest instead of duplicating it", async () => {
+    const orphanId = randomUUID();
+    await admin.query(
+      `insert into notification_jobs (
+         id, user_id, kind, schedule_key, source_type, source_id,
+         scheduled_at, expires_at, available_at
+       ) values (
+         $1, $2, 'today_digest', 'today-digest:2036-01-04', 'today_digest', null,
+         '2036-01-04T02:00:00.000Z', '2036-01-04T06:00:00.000Z',
+         '2036-01-04T02:00:00.000Z'
+       )`,
+      [orphanId, userId],
+    );
+
+    const result = await store.reconcileSchedules(now);
+    const orphan = await admin.query<{ status: string }>(
+      `select status from notification_jobs where id = $1`,
+      [orphanId],
+    );
+
+    expect(result.canceledJobs).toBe(1);
+    expect(orphan.rows[0]?.status).toBe("canceled");
+  });
+
+  it("creates a canonical job when the matching legacy slot was already canceled", async () => {
+    const canceledUserId = randomUUID();
+    const canceledScheduleId = randomUUID();
+    const canonicalKey = `today-digest:${canceledScheduleId}:2036-01-01`;
+    await admin.query(
+      `insert into users (id, email, time_zone) values ($1, $2, 'Asia/Seoul')`,
+      [canceledUserId, `worker-canceled-${randomUUID()}@life-os.local`],
+    );
+
+    try {
+      await admin.query(
+        `insert into push_subscriptions (user_id, endpoint, p256dh, auth)
+         values ($1, $2, 'test-p256dh', 'test-auth')`,
+        [canceledUserId, `https://push.example.invalid/${randomUUID()}`],
+      );
+      await admin.query(
+        `insert into notification_preferences (
+           user_id, kind, enabled, local_time, lead_minutes
+         ) values ($1, 'today_digest', true, '10:00', null)`,
+        [canceledUserId],
+      );
+      await admin.query(
+        `insert into today_digest_schedules (
+           id, user_id, local_time, enabled, only_if_unacknowledged
+         ) values ($1, $2, '10:00', true, false)`,
+        [canceledScheduleId, canceledUserId],
+      );
+      await admin.query(
+        `insert into notification_jobs (
+           user_id, kind, schedule_key, source_type, source_id, status,
+           scheduled_at, expires_at, available_at, completed_at
+         ) values (
+           $1, 'today_digest', 'today-digest:2036-01-01', 'today_digest', null,
+           'canceled', '2036-01-01T01:00:00.000Z', '2036-01-01T05:00:00.000Z',
+           '2036-01-01T01:00:00.000Z', $2
+         )`,
+        [canceledUserId, now],
+      );
+
+      await store.reconcileSchedules(now);
+      const canonical = await admin.query<{
+        source_id: string | null;
+        status: string;
+      }>(
+        `select source_id, status
+         from notification_jobs
+         where user_id = $1 and schedule_key = $2`,
+        [canceledUserId, canonicalKey],
+      );
+
+      expect(canonical.rows[0]).toEqual({
+        source_id: canceledScheduleId,
+        status: "pending",
+      });
+    } finally {
+      await admin.query(`delete from users where id = $1`, [canceledUserId]);
+    }
+  });
+
+  it("preserves a skipped elapsed slot while keeping two future canonical jobs", async () => {
+    const skippedUserId = randomUUID();
+    const skippedScheduleId = randomUUID();
+    await admin.query(
+      `insert into users (id, email, time_zone) values ($1, $2, 'Asia/Seoul')`,
+      [skippedUserId, `worker-skipped-${randomUUID()}@life-os.local`],
+    );
+
+    try {
+      await admin.query(
+        `insert into push_subscriptions (user_id, endpoint, p256dh, auth)
+         values ($1, $2, 'test-p256dh', 'test-auth')`,
+        [skippedUserId, `https://push.example.invalid/${randomUUID()}`],
+      );
+      await admin.query(
+        `insert into notification_preferences (
+           user_id, kind, enabled, local_time, lead_minutes
+         ) values ($1, 'today_digest', true, '08:00', null)`,
+        [skippedUserId],
+      );
+      await admin.query(
+        `insert into today_digest_schedules (
+           id, user_id, local_time, enabled, only_if_unacknowledged
+         ) values ($1, $2, '08:00', true, true)`,
+        [skippedScheduleId, skippedUserId],
+      );
+      await admin.query(
+        `insert into notification_jobs (
+           user_id, kind, schedule_key, source_type, source_id, status,
+           scheduled_at, expires_at, available_at, completed_at,
+           last_error_code
+         ) values
+           (
+             $1, 'today_digest', $2, 'today_digest', $3, 'skipped',
+             '2035-12-31T23:00:00.000Z', '2036-01-01T03:00:00.000Z',
+             '2035-12-31T23:00:00.000Z', $4,
+             'TODAY_ACKNOWLEDGEMENT_CLEARED_AFTER_SCHEDULE'
+           ),
+           (
+             $1, 'today_digest', $5, 'today_digest', $3, 'pending',
+             '2036-01-01T23:00:00.000Z', '2036-01-02T03:00:00.000Z',
+             '2036-01-01T23:00:00.000Z', null, null
+           ),
+           (
+             $1, 'today_digest', $6, 'today_digest', $3, 'pending',
+             '2036-01-02T23:00:00.000Z', '2036-01-03T03:00:00.000Z',
+             '2036-01-02T23:00:00.000Z', null, null
+           )`,
+        [
+          skippedUserId,
+          `today-digest:${skippedScheduleId}:2036-01-01`,
+          skippedScheduleId,
+          now,
+          `today-digest:${skippedScheduleId}:2036-01-02`,
+          `today-digest:${skippedScheduleId}:2036-01-03`,
+        ],
+      );
+
+      await store.reconcileSchedules(now);
+      const jobs = await admin.query<{
+        schedule_key: string;
+        status: string;
+        revision: number;
+      }>(
+        `select schedule_key, status, revision
+         from notification_jobs
+         where user_id = $1 and source_id = $2
+         order by schedule_key`,
+        [skippedUserId, skippedScheduleId],
+      );
+
+      expect(jobs.rows).toEqual([
+        {
+          schedule_key: `today-digest:${skippedScheduleId}:2036-01-01`,
+          status: "skipped",
+          revision: 1,
+        },
+        {
+          schedule_key: `today-digest:${skippedScheduleId}:2036-01-02`,
+          status: "pending",
+          revision: 1,
+        },
+        {
+          schedule_key: `today-digest:${skippedScheduleId}:2036-01-03`,
+          status: "pending",
+          revision: 1,
+        },
+      ]);
+    } finally {
+      await admin.query(`delete from users where id = $1`, [skippedUserId]);
+    }
+  });
+
+  it("cancels and restores only acknowledgement-gated digest slots", async () => {
+    const followUpScheduleId = randomUUID();
+    const localDate = "2036-01-01";
+    const currentKey = `today-digest:${followUpScheduleId}:${localDate}`;
+    await admin.query(
+      `insert into today_digest_schedules (
+         id, user_id, local_time, enabled, only_if_unacknowledged
+       ) values ($1, $2, '15:00', true, true)`,
+      [followUpScheduleId, userId],
+    );
+
+    try {
+      expect((await store.reconcileSchedules(now)).digestJobs).toBe(2);
+      await admin.query(
+        `insert into today_digest_acknowledgements (user_id, local_date, acknowledged_at)
+         values ($1, $2, $3)`,
+        [userId, localDate, now],
+      );
+
+      const acknowledgedResult = await store.reconcileSchedules(now);
+      const acknowledgedJob = await admin.query<{ status: string }>(
+        `select status from notification_jobs
+         where user_id = $1 and schedule_key = $2`,
+        [userId, currentKey],
+      );
+      const unconditionalLegacy = await admin.query<{ status: string }>(
+        `select status from notification_jobs
+         where user_id = $1 and schedule_key = 'today-digest:2036-01-02'`,
+        [userId],
+      );
+      expect(acknowledgedResult.canceledJobs).toBe(1);
+      expect(acknowledgedJob.rows[0]?.status).toBe("canceled");
+      expect(unconditionalLegacy.rows[0]?.status).not.toBe("canceled");
+
+      await admin.query(
+        `delete from today_digest_acknowledgements
+         where user_id = $1 and local_date = $2`,
+        [userId, localDate],
+      );
+      const restoredResult = await store.reconcileSchedules(now);
+      const restoredJob = await admin.query<{ status: string }>(
+        `select status from notification_jobs
+         where user_id = $1 and schedule_key = $2`,
+        [userId, currentKey],
+      );
+      expect(restoredResult.digestJobs).toBe(1);
+      expect(restoredJob.rows[0]?.status).toBe("pending");
+    } finally {
+      await admin.query(
+        `delete from notification_jobs where user_id = $1 and source_id = $2`,
+        [userId, followUpScheduleId],
+      );
+      await admin.query(`delete from today_digest_schedules where id = $1`, [followUpScheduleId]);
+      await admin.query(
+        `delete from today_digest_acknowledgements where user_id = $1 and local_date = $2`,
+        [userId, localDate],
+      );
+    }
   });
 
   it("claims with SELECT-only access to the dispatch control table", async () => {

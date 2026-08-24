@@ -13,6 +13,7 @@ import {
   getTimeBlockReminderSchedule,
   getTodayDigestScheduleKey,
   getTimeBlockScheduleKey,
+  parseTodayDigestScheduleKey,
 } from "@life-os/notification-core";
 import pg, { type PoolClient, type QueryResultRow } from "pg";
 
@@ -54,7 +55,11 @@ export interface DigestTaskSummary {
 
 export interface DigestContext {
   enabled: boolean;
+  scheduleId: string | null;
+  scheduleEnabled: boolean;
   localTime: string | null;
+  onlyIfUnacknowledged: boolean | null;
+  acknowledgedAt: Date | null;
   timeZone: string;
   tasks: DigestTaskSummary[];
   total: number;
@@ -243,104 +248,255 @@ export class PostgresNotificationStore implements NotificationStore {
     now: Date,
   ): Promise<{ upserted: number; canceled: number }> {
     const preferences = await client.query<{
+      scheduleId: string;
       userId: string;
       localTime: string;
       timeZone: string;
+      onlyIfUnacknowledged: boolean;
       existingScheduleKey: string | null;
+      existingStatus: NotificationJobStatus | null;
+      existingScheduledAt: Date | null;
     }>(
       `select
-         preference.user_id as "userId",
-         preference.local_time as "localTime",
+         schedule.id as "scheduleId",
+         schedule.user_id as "userId",
+         schedule.local_time as "localTime",
          life_user.time_zone as "timeZone",
-         (
-           select job.schedule_key
-           from notification_jobs as job
-           where job.user_id = preference.user_id
-             and job.kind = 'today_digest'
-             and job.status <> 'canceled'
-             and job.expires_at > $1
-           order by job.scheduled_at
-           limit 1
-         ) as "existingScheduleKey"
-       from notification_preferences as preference
-       inner join users as life_user on life_user.id = preference.user_id
-       where preference.kind = 'today_digest'
+         schedule.only_if_unacknowledged as "onlyIfUnacknowledged",
+         existing_job.schedule_key as "existingScheduleKey",
+         existing_job.status as "existingStatus",
+         existing_job.scheduled_at as "existingScheduledAt"
+       from today_digest_schedules as schedule
+       inner join users as life_user on life_user.id = schedule.user_id
+       inner join notification_preferences as preference
+         on preference.user_id = schedule.user_id
+        and preference.kind = 'today_digest'
+       left join lateral (
+         select job.schedule_key, job.status, job.scheduled_at
+         from notification_jobs as job
+         where job.user_id = schedule.user_id
+           and job.kind = 'today_digest'
+           and job.source_id = schedule.id
+           and job.expires_at > $1
+         order by job.scheduled_at
+         limit 1
+       ) as existing_job on true
+       where schedule.enabled = true
          and preference.enabled = true
-         and preference.local_time is not null
          and exists (
            select 1 from push_subscriptions as subscription
-           where subscription.user_id = preference.user_id
+           where subscription.user_id = schedule.user_id
              and (subscription.expires_at is null or subscription.expires_at > $1)
-         )`,
+         )
+       order by schedule.user_id, schedule.local_time, schedule.created_at, schedule.id`,
       [now],
     );
 
-    let upserted = 0;
-    const desiredByUser = new Map<string, string[]>();
+    const legacyJobs = await client.query<{
+      id: string;
+      userId: string;
+      scheduleKey: string;
+      scheduledAt: Date;
+    }>(
+      `select
+         id,
+         user_id as "userId",
+         schedule_key as "scheduleKey",
+         scheduled_at as "scheduledAt"
+       from notification_jobs
+       where kind = 'today_digest'
+         and source_id is null
+         and status <> 'canceled'
+         and expires_at > $1
+       order by user_id, scheduled_at, created_at, id`,
+      [now],
+    );
+    type LegacyJob = (typeof legacyJobs.rows)[number];
+    type LegacyMatch = {
+      job: LegacyJob;
+      schedule: ReturnType<typeof getDigestSchedule>;
+    };
+    const legacyByUser = new Map<string, LegacyJob[]>();
+    for (const legacy of legacyJobs.rows) {
+      const userJobs = legacyByUser.get(legacy.userId) ?? [];
+      userJobs.push(legacy);
+      legacyByUser.set(legacy.userId, userJobs);
+    }
+    const claimedLegacyIds = new Set<string>();
+    const legacyMatchesBySchedule = new Map<string, LegacyMatch[]>();
+    for (const preference of preferences.rows) {
+      for (const legacy of legacyByUser.get(preference.userId) ?? []) {
+        if (claimedLegacyIds.has(legacy.id)) continue;
+        const parsed = parseTodayDigestScheduleKey(legacy.scheduleKey);
+        if (!parsed || parsed.scheduleId !== null) continue;
+        let expected: ReturnType<typeof getDigestSchedule>;
+        try {
+          expected = getDigestSchedule({
+            localDate: parsed.localDate,
+            localTime: preference.localTime,
+            timeZone: preference.timeZone,
+          });
+        } catch {
+          continue;
+        }
+        if (expected.scheduledAt.getTime() !== legacy.scheduledAt.getTime()) continue;
+        claimedLegacyIds.add(legacy.id);
+        const scheduleMatches = legacyMatchesBySchedule.get(preference.scheduleId) ?? [];
+        scheduleMatches.push({ job: legacy, schedule: expected });
+        legacyMatchesBySchedule.set(preference.scheduleId, scheduleMatches);
+      }
+    }
+
+    const planned: Array<{
+      scheduleId: string;
+      userId: string;
+      localTime: string;
+      timeZone: string;
+      onlyIfUnacknowledged: boolean;
+      schedule: ReturnType<typeof getDigestSchedule>;
+    }> = [];
+    const preservedSkippedByUser = new Map<string, Set<string>>();
     for (const preference of preferences.rows) {
       let first = getNextDigestSchedule({
         now,
         localTime: preference.localTime,
         timeZone: preference.timeZone,
       });
-      const existingDate = /^today-digest:(\d{4}-\d{2}-\d{2})$/
-        .exec(preference.existingScheduleKey ?? "")?.[1];
-      if (existingDate) {
+      let preservedExisting: ReturnType<typeof getDigestSchedule> | null = null;
+      const existing = parseTodayDigestScheduleKey(preference.existingScheduleKey ?? "");
+      let skippedCurrent = false;
+      if (existing?.scheduleId === preference.scheduleId) {
         const existingSchedule = getDigestSchedule({
-          localDate: existingDate,
+          localDate: existing.localDate,
           localTime: preference.localTime,
           timeZone: preference.timeZone,
         });
-        if (existingSchedule.scheduledAt > now) first = existingSchedule;
+        skippedCurrent = preference.existingStatus === "skipped"
+          && preference.existingScheduledAt !== null
+          && preference.existingScheduledAt <= now
+          && existingSchedule.expiresAt > now;
+        if (skippedCurrent) {
+          const userKeys = preservedSkippedByUser.get(preference.userId) ?? new Set<string>();
+          userKeys.add(preference.existingScheduleKey!);
+          preservedSkippedByUser.set(preference.userId, userKeys);
+          first = getNextDigestSchedule({
+            now: existingSchedule.expiresAt,
+            localTime: preference.localTime,
+            timeZone: preference.timeZone,
+          });
+        } else if (existingSchedule.expiresAt > now) {
+          preservedExisting = existingSchedule;
+        }
+      }
+      if (!skippedCurrent) {
+        const currentLegacy = (legacyMatchesBySchedule.get(preference.scheduleId) ?? [])
+          .map((match) => match.schedule)
+          .filter((schedule) => schedule.expiresAt > now)
+          .sort((left, right) => left.scheduledAt.getTime() - right.scheduledAt.getTime())[0];
+        if (
+          currentLegacy
+          && (!preservedExisting || currentLegacy.scheduledAt < preservedExisting.scheduledAt)
+        ) {
+          preservedExisting = currentLegacy;
+        }
+        if (preservedExisting) first = preservedExisting;
       }
       const second = getNextDigestSchedule({
         now: first.expiresAt,
         localTime: preference.localTime,
         timeZone: preference.timeZone,
       });
-      const schedules = [first, second];
-      desiredByUser.set(
-        preference.userId,
-        schedules.map((schedule) => getTodayDigestScheduleKey(schedule.localDate)),
+      planned.push(
+        { ...preference, schedule: first },
+        { ...preference, schedule: second },
       );
-      for (const schedule of schedules) {
-        const result = await client.query(
-          `insert into notification_jobs (
-             user_id, kind, schedule_key, source_type, source_id, revision, status,
-             scheduled_at, expires_at, available_at, attempts,
-             lease_token, lease_expires_at, last_error_code, last_error_message,
-             completed_at, created_at, updated_at
-           ) values (
-             $1, 'today_digest', $2, 'today_digest', null, 1, 'pending',
-             $3, $4, $5, 0, null, null, null, null, null, $6, $6
-           )
-           on conflict (user_id, schedule_key) do update set
-             revision = notification_jobs.revision + 1,
-             status = 'pending',
-             scheduled_at = excluded.scheduled_at,
-             expires_at = excluded.expires_at,
-             available_at = excluded.available_at,
-             attempts = 0,
-             lease_token = null,
-             lease_expires_at = null,
-             last_error_code = null,
-             last_error_message = null,
-             completed_at = null,
-             updated_at = excluded.updated_at
-           where notification_jobs.scheduled_at <> excluded.scheduled_at
-              or notification_jobs.expires_at <> excluded.expires_at
-              or notification_jobs.status = 'canceled'`,
-          [
-            preference.userId,
-            getTodayDigestScheduleKey(schedule.localDate),
-            schedule.scheduledAt,
-            schedule.expiresAt,
-            schedule.scheduledAt > now ? schedule.scheduledAt : now,
-            now,
-          ],
-        );
-        upserted += result.rowCount ?? 0;
+    }
+
+    const userIds = [...new Set(planned.map((entry) => entry.userId))];
+    const localDates = [...new Set(planned.map((entry) => entry.schedule.localDate))];
+    const acknowledgementRows = userIds.length > 0 && localDates.length > 0
+      ? await client.query<{ userId: string; localDate: string }>(
+          `select user_id as "userId", local_date::text as "localDate"
+           from today_digest_acknowledgements
+           where user_id = any($1::uuid[])
+             and local_date = any($2::date[])`,
+          [userIds, localDates],
+        )
+      : { rows: [] };
+    const acknowledged = new Set(
+      acknowledgementRows.rows.map((row) => `${row.userId}:${row.localDate}`),
+    );
+
+    let upserted = 0;
+    const desiredByUser = new Map(
+      [...preservedSkippedByUser].map(([userId, scheduleKeys]) => [
+        userId,
+        new Set(scheduleKeys),
+      ]),
+    );
+    for (const entry of planned) {
+      const scheduleKey = getTodayDigestScheduleKey(
+        entry.scheduleId,
+        entry.schedule.localDate,
+      );
+      if (
+        entry.onlyIfUnacknowledged
+        && acknowledged.has(`${entry.userId}:${entry.schedule.localDate}`)
+      ) {
+        continue;
       }
+      let desired = desiredByUser.get(entry.userId);
+      if (!desired) {
+        desired = new Set();
+        desiredByUser.set(entry.userId, desired);
+      }
+      const legacy = (legacyMatchesBySchedule.get(entry.scheduleId) ?? []).find((candidate) =>
+        candidate.schedule.localDate === entry.schedule.localDate
+        && candidate.job.scheduledAt.getTime() === entry.schedule.scheduledAt.getTime());
+      if (legacy) {
+        desired.add(legacy.job.scheduleKey);
+        continue;
+      }
+      desired.add(scheduleKey);
+      const result = await client.query(
+        `insert into notification_jobs (
+           user_id, kind, schedule_key, source_type, source_id, revision, status,
+           scheduled_at, expires_at, available_at, attempts,
+           lease_token, lease_expires_at, last_error_code, last_error_message,
+           completed_at, created_at, updated_at
+         ) values (
+           $1, 'today_digest', $2, 'today_digest', $3, 1, 'pending',
+           $4, $5, $6, 0, null, null, null, null, null, $7, $7
+         )
+         on conflict (user_id, schedule_key) do update set
+           source_id = excluded.source_id,
+           revision = notification_jobs.revision + 1,
+           status = 'pending',
+           scheduled_at = excluded.scheduled_at,
+           expires_at = excluded.expires_at,
+           available_at = excluded.available_at,
+           attempts = 0,
+           lease_token = null,
+           lease_expires_at = null,
+           last_error_code = null,
+           last_error_message = null,
+           completed_at = null,
+           updated_at = excluded.updated_at
+         where notification_jobs.scheduled_at <> excluded.scheduled_at
+            or notification_jobs.expires_at <> excluded.expires_at
+            or notification_jobs.source_id is distinct from excluded.source_id
+            or notification_jobs.status = 'canceled'`,
+        [
+          entry.userId,
+          scheduleKey,
+          entry.scheduleId,
+          entry.schedule.scheduledAt,
+          entry.schedule.expiresAt,
+          entry.schedule.scheduledAt > now ? entry.schedule.scheduledAt : now,
+          now,
+        ],
+      );
+      upserted += result.rowCount ?? 0;
     }
 
     let canceled = 0;
@@ -354,7 +510,7 @@ export class PostgresNotificationStore implements NotificationStore {
          )`,
     );
     for (const { userId } of digestUsers.rows) {
-      const desired = desiredByUser.get(userId) ?? [];
+      const desired = [...(desiredByUser.get(userId) ?? [])];
       const result = desired.length > 0
         ? await client.query(
             `update notification_jobs set
@@ -790,24 +946,59 @@ export class PostgresNotificationStore implements NotificationStore {
   async loadDigestContext(job: ClaimedJob, localDate: string): Promise<DigestContext | null> {
     const context = await this.#pool.query<{
       enabled: boolean;
+      scheduleId: string | null;
+      scheduleEnabled: boolean;
       localTime: string | null;
+      onlyIfUnacknowledged: boolean | null;
+      acknowledgedAt: Date | null;
       timeZone: string;
     }>(
       `select
          coalesce(preference.enabled, false) as enabled,
-         preference.local_time as "localTime",
+         schedule.id as "scheduleId",
+         coalesce(schedule.enabled, false) as "scheduleEnabled",
+         schedule.local_time as "localTime",
+         schedule.only_if_unacknowledged as "onlyIfUnacknowledged",
+         acknowledgement.acknowledged_at as "acknowledgedAt",
          life_user.time_zone as "timeZone"
        from notification_jobs as job
        inner join users as life_user on life_user.id = job.user_id
        left join notification_preferences as preference
          on preference.user_id = job.user_id
         and preference.kind = 'today_digest'
+       left join lateral (
+         select candidate.*
+         from today_digest_schedules as candidate
+         where candidate.user_id = job.user_id
+           and (
+             candidate.id = job.source_id
+             or (
+               job.source_id is null
+               and to_char(
+                 job.scheduled_at at time zone life_user.time_zone,
+                 'YYYY-MM-DD'
+               ) = $4
+               and to_char(
+                 job.scheduled_at at time zone life_user.time_zone,
+                 'HH24:MI'
+               ) = candidate.local_time
+             )
+           )
+         order by
+           case when candidate.id = job.source_id then 0 else 1 end,
+           candidate.created_at,
+           candidate.id
+         limit 1
+       ) as schedule on true
+       left join today_digest_acknowledgements as acknowledgement
+         on acknowledgement.user_id = job.user_id
+        and acknowledgement.local_date = $4::date
        where job.id = $1
          and job.revision = $2
          and job.lease_token = $3
          and job.status = 'processing'
          and job.lease_expires_at > now()`,
-      [job.id, job.revision, job.leaseToken],
+      [job.id, job.revision, job.leaseToken, localDate],
     );
     const settings = context.rows[0];
     if (!settings) return null;

@@ -1,3 +1,4 @@
+import { getDigestSchedule, getTodayDigestScheduleKey } from "@life-os/notification-core";
 import { describe, expect, it, vi } from "vitest";
 
 import type { WorkerConfig } from "./config.js";
@@ -295,7 +296,70 @@ describe("NotificationConsumer", () => {
 
     await consumer.runDueBatch(now);
 
+    expect(verification).toBe(2);
     expect(push.send).not.toHaveBeenCalled();
     expect(completeJob).not.toHaveBeenCalled();
+  });
+
+  it("rechecks Today acknowledgement after targets are loaded and before Push", async () => {
+    const scheduleId = "00000000-0000-4000-8000-000000000010";
+    const schedule = getDigestSchedule({
+      localDate: "2026-08-17",
+      localTime: "10:00",
+      timeZone: "Asia/Seoul",
+    });
+    const digestJob: ClaimedJob = {
+      ...job,
+      kind: "today_digest",
+      scheduleKey: getTodayDigestScheduleKey(scheduleId, "2026-08-17"),
+      sourceType: "today_digest",
+      sourceId: scheduleId,
+      scheduledAt: schedule.scheduledAt,
+      expiresAt: schedule.expiresAt,
+    };
+    let contextLoads = 0;
+    let completion: JobCompletion | null = null;
+    const push: PushGateway = { send: vi.fn() };
+    const store = {
+      claimDueJobs: async () => [digestJob],
+      renewLeases: async () => 1,
+      verifyClaim: async () => true,
+      loadDigestContext: async () => {
+        contextLoads += 1;
+        return {
+          enabled: true,
+          scheduleId,
+          scheduleEnabled: true,
+          localTime: "10:00",
+          onlyIfUnacknowledged: true,
+          acknowledgedAt: contextLoads === 1 ? null : now,
+          timeZone: "Asia/Seoul",
+          tasks: [],
+          total: 0,
+          overdue: 0,
+        };
+      },
+      getOrCreateDeliveryTargets: async () => [target],
+      completeJob: async (_job: ClaimedJob, value: JobCompletion) => {
+        completion = value;
+        return true;
+      },
+    } as unknown as NotificationStore;
+    const consumer = new NotificationConsumer(
+      makeConfig(),
+      store,
+      push,
+      silentLogger,
+      () => now,
+    );
+
+    await consumer.runDueBatch(now);
+
+    expect(contextLoads).toBe(2);
+    expect(push.send).not.toHaveBeenCalled();
+    expect(completion).toMatchObject({
+      status: "skipped",
+      errorCode: "TODAY_ALREADY_ACKNOWLEDGED",
+    });
   });
 });

@@ -9,7 +9,7 @@ import type { PushDeliveryTarget } from "./database.js";
 export interface PushMessage {
   title: string;
   body: string;
-  url: "/today" | "/calendar";
+  url: "/today" | "/calendar" | `/today?notificationJobId=${string}`;
   tag: string;
 }
 

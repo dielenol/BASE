@@ -106,6 +106,13 @@
       "when": 1786933950550,
       "tag": "0014_outstanding_arachne",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1787561045915,
+      "tag": "0015_today_digest_schedules",
+      "breakpoints": true
     }
   ]
 }

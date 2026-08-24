@@ -844,6 +844,49 @@ export const notificationPreferences = pgTable(
   ],
 );
 
+export const todayDigestSchedules = pgTable(
+  "today_digest_schedules",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    localTime: text("local_time").notNull(),
+    enabled: boolean("enabled").default(true).notNull(),
+    onlyIfUnacknowledged: boolean("only_if_unacknowledged").default(false).notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("today_digest_schedules_user_time_unique").on(
+      table.userId,
+      table.localTime,
+    ),
+    index("today_digest_schedules_user_enabled_idx").on(
+      table.userId,
+      table.enabled,
+      table.localTime,
+    ),
+    check(
+      "today_digest_schedules_local_time_check",
+      sql`${table.localTime} ~ '^([01][0-9]|2[0-3]):[0-5][05]$'`,
+    ),
+  ],
+);
+
+export const todayDigestAcknowledgements = pgTable(
+  "today_digest_acknowledgements",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    localDate: date("local_date").notNull(),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.localDate] })],
+);
+
 export const notificationJobs = pgTable(
   "notification_jobs",
   {
@@ -892,7 +935,7 @@ export const notificationJobs = pgTable(
       sql`(
         (${table.kind} = 'time_block_reminder' and ${table.sourceType} = 'time_block' and ${table.sourceId} is not null)
         or
-        (${table.kind} = 'today_digest' and ${table.sourceType} = 'today_digest' and ${table.sourceId} is null)
+        (${table.kind} = 'today_digest' and ${table.sourceType} = 'today_digest')
         or
         (${table.kind} = 'test' and ${table.sourceType} = 'test' and ${table.sourceId} is null)
       )`,
@@ -1006,6 +1049,9 @@ export type Project = typeof projects.$inferSelect;
 export type ExternalCalendar = typeof externalCalendars.$inferSelect;
 export type ExternalEvent = typeof externalEvents.$inferSelect;
 export type NotificationPreference = typeof notificationPreferences.$inferSelect;
+export type TodayDigestSchedule = typeof todayDigestSchedules.$inferSelect;
+export type TodayDigestAcknowledgement =
+  typeof todayDigestAcknowledgements.$inferSelect;
 export type NotificationJob = typeof notificationJobs.$inferSelect;
 export type NotificationJobDelivery = typeof notificationJobDeliveries.$inferSelect;
 export type WorkerHeartbeat = typeof workerHeartbeats.$inferSelect;

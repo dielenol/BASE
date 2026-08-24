@@ -20,6 +20,7 @@ import {
   pushSubscriptions,
   tasks,
   timeBlocks,
+  todayDigestSchedules,
   users,
 } from "@/db/schema";
 import {
@@ -51,6 +52,50 @@ afterAll(async () => {
 });
 
 describe("backup restore", () => {
+  it("recreates a digest schedule from an older backup that only has preferences", async () => {
+    const [legacyUser] = await getDb()
+      .insert(users)
+      .values({
+        email: `backup-legacy-${randomUUID()}@life-os.local`,
+        timeZone: "Asia/Seoul",
+      })
+      .returning();
+
+    try {
+      await getDb().insert(notificationPreferences).values([
+        {
+          userId: legacyUser.id,
+          kind: "today_digest",
+          enabled: true,
+          localTime: "11:35",
+        },
+        {
+          userId: legacyUser.id,
+          kind: "time_block_reminder",
+          enabled: true,
+          leadMinutes: 10,
+        },
+      ]);
+      const envelope = JSON.parse(JSON.stringify(await buildBackupEnvelope(legacyUser.id))) as {
+        data: Record<string, unknown>;
+      };
+      delete envelope.data.todayDigestSchedules;
+      const ciphertext = encryptSecret(JSON.stringify(envelope), "BACKUP_ENCRYPTION_KEY");
+      const preview = await previewBackupRestore(legacyUser.id, ciphertext);
+
+      await restoreEncryptedBackup(legacyUser.id, ciphertext, preview.sha256);
+
+      expect(
+        await getDb()
+          .select({ localTime: todayDigestSchedules.localTime })
+          .from(todayDigestSchedules)
+          .where(eq(todayDigestSchedules.userId, legacyUser.id)),
+      ).toEqual([{ localTime: "11:35" }]);
+    } finally {
+      await getDb().delete(users).where(eq(users.id, legacyUser.id));
+    }
+  });
+
   it("previews without writes, rejects another user and restores while resetting operational calendar state", async () => {
     const [area] = await getDb()
       .insert(areas)
@@ -95,6 +140,23 @@ describe("backup restore", () => {
         leadMinutes: 15,
       },
     ]);
+    const digestSchedules = await getDb()
+      .insert(todayDigestSchedules)
+      .values([
+        {
+          userId: ownerId,
+          localTime: "10:05",
+          enabled: true,
+          onlyIfUnacknowledged: false,
+        },
+        {
+          userId: ownerId,
+          localTime: "15:00",
+          enabled: true,
+          onlyIfUnacknowledged: true,
+        },
+      ])
+      .returning();
     const [timeBlock] = await getDb()
       .insert(timeBlocks)
       .values({
@@ -182,6 +244,10 @@ describe("backup restore", () => {
           eq(notificationPreferences.kind, "today_digest"),
         ),
       );
+    await getDb()
+      .update(todayDigestSchedules)
+      .set({ localTime: "16:00" })
+      .where(eq(todayDigestSchedules.id, digestSchedules[1].id));
     await getDb().update(users).set({ timeZone: "UTC" }).where(eq(users.id, ownerId));
     await getDb().insert(calendarSyncChannels).values({
       userId: ownerId,
@@ -194,6 +260,7 @@ describe("backup restore", () => {
     const preview = await previewBackupRestore(ownerId, ciphertext);
     expect(preview.changes.tasks.update).toBe(1);
     expect(preview.changes.notificationPreferences.update).toBe(1);
+    expect(preview.changes.todayDigestSchedules.update).toBe(1);
     expect(preview.changes.customEmojis.create).toBe(1);
     expect(preview.changes.ledgerDuplicateCandidates.create).toBe(1);
     expect(preview.changes.ledgerImportTombstones.create).toBe(1);
@@ -215,6 +282,18 @@ describe("backup restore", () => {
     ).toEqual(expect.arrayContaining([
       expect.objectContaining({ kind: "today_digest", localTime: "10:05" }),
       expect.objectContaining({ kind: "time_block_reminder", leadMinutes: 15 }),
+    ]));
+    expect(
+      await getDb()
+        .select({
+          localTime: todayDigestSchedules.localTime,
+          onlyIfUnacknowledged: todayDigestSchedules.onlyIfUnacknowledged,
+        })
+        .from(todayDigestSchedules)
+        .where(eq(todayDigestSchedules.userId, ownerId)),
+    ).toEqual(expect.arrayContaining([
+      { localTime: "10:05", onlyIfUnacknowledged: false },
+      { localTime: "15:00", onlyIfUnacknowledged: true },
     ]));
     expect(
       await getDb()
@@ -260,6 +339,7 @@ describe("backup restore", () => {
       data: Record<string, unknown>;
     };
     delete envelope.data.notificationPreferences;
+    delete envelope.data.todayDigestSchedules;
     await getDb()
       .update(notificationPreferences)
       .set({ localTime: "12:00" })
@@ -269,10 +349,24 @@ describe("backup restore", () => {
           eq(notificationPreferences.kind, "today_digest"),
         ),
       );
+    await getDb()
+      .update(todayDigestSchedules)
+      .set({ localTime: "12:00" })
+      .where(
+        and(
+          eq(todayDigestSchedules.userId, ownerId),
+          eq(todayDigestSchedules.localTime, "10:05"),
+        ),
+      );
     const ciphertext = encryptSecret(JSON.stringify(envelope), "BACKUP_ENCRYPTION_KEY");
     const preview = await previewBackupRestore(ownerId, ciphertext);
 
     expect(preview.changes.notificationPreferences).toMatchObject({
+      create: 0,
+      update: 0,
+      delete: 0,
+    });
+    expect(preview.changes.todayDigestSchedules).toMatchObject({
       create: 0,
       update: 0,
       delete: 0,
@@ -289,5 +383,17 @@ describe("backup restore", () => {
           ),
         ),
     ).toEqual([{ localTime: "12:00" }]);
+    expect(
+      await getDb()
+        .select({ localTime: todayDigestSchedules.localTime })
+        .from(todayDigestSchedules)
+        .where(
+          and(
+            eq(todayDigestSchedules.userId, ownerId),
+            eq(todayDigestSchedules.enabled, true),
+          ),
+        )
+        .orderBy(todayDigestSchedules.localTime),
+    ).toEqual(expect.arrayContaining([{ localTime: "12:00" }]));
   });
 });

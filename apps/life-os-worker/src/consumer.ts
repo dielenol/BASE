@@ -99,6 +99,24 @@ export class NotificationConsumer implements DueWorkConsumer {
       }
 
       const targets = await this.store.getOrCreateDeliveryTargets(job, now);
+      const eligibilityCheckedAt = this.clock();
+      const eligible = await prepareNotification(this.store, job, eligibilityCheckedAt);
+      if (eligible.status === "stale") {
+        this.logger.warn("notification_claim_changed_before_send", {
+          jobId: job.id,
+          revision: job.revision,
+        });
+        return;
+      }
+      if (eligible.status === "skip") {
+        await this.#complete(job, {
+          status: "skipped",
+          errorCode: eligible.code,
+          errorMessage: "Notification eligibility changed immediately before delivery.",
+          completedAt: eligibilityCheckedAt,
+        }, eligibilityCheckedAt);
+        return;
+      }
       if (!(await this.store.verifyClaim(job))) {
         this.logger.warn("notification_claim_changed_before_send", {
           jobId: job.id,
@@ -106,8 +124,11 @@ export class NotificationConsumer implements DueWorkConsumer {
         });
         return;
       }
-      await mapWithConcurrency(targets, this.config.pushConcurrency, (target) =>
-        this.#deliver(job, target, prepared.message, prepared.urgency));
+      const deliveryAttempts = await mapWithConcurrency(targets, this.config.pushConcurrency, (target) =>
+        this.#deliver(job, target, eligible.message, eligible.urgency));
+      if (deliveryAttempts.length > 0 && deliveryAttempts.every((attempted) => !attempted)) {
+        return;
+      }
       const summary = await this.store.getDeliverySummary(job);
       await this.#settle(job, summary, this.clock());
     } catch (error) {
@@ -152,7 +173,15 @@ export class NotificationConsumer implements DueWorkConsumer {
     target: PushDeliveryTarget,
     message: PushMessage,
     urgency: "normal" | "high",
-  ): Promise<void> {
+  ): Promise<boolean> {
+    if (!(await this.store.verifyClaim(job))) {
+      this.logger.warn("notification_claim_changed_before_delivery", {
+        jobId: job.id,
+        revision: job.revision,
+        deliveryId: target.deliveryId,
+      });
+      return false;
+    }
     const now = this.clock();
     const result = await this.push.send({
       target,
@@ -163,11 +192,11 @@ export class NotificationConsumer implements DueWorkConsumer {
     });
     if (result.status === "sent") {
       await this.store.recordDeliverySuccess(target, this.clock());
-      return;
+      return true;
     }
     if (result.status === "gone") {
       await this.store.recordDeliveryGone(target, this.clock());
-      return;
+      return true;
     }
 
     const attempt = target.attempts + 1;
@@ -191,6 +220,7 @@ export class NotificationConsumer implements DueWorkConsumer {
         : "The push provider request cannot be retried.",
       now: failedAt,
     });
+    return true;
   }
 
   async #settle(job: ClaimedJob, summary: DeliverySummary, now: Date): Promise<void> {
@@ -251,21 +281,22 @@ export class NotificationConsumer implements DueWorkConsumer {
   }
 }
 
-async function mapWithConcurrency<T>(
+async function mapWithConcurrency<T, Result>(
   values: readonly T[],
   limit: number,
-  work: (value: T) => Promise<void>,
-): Promise<void> {
+  work: (value: T) => Promise<Result>,
+): Promise<Result[]> {
   let nextIndex = 0;
+  const results = new Array<Result>(values.length);
   const workers = Array.from({ length: Math.min(limit, values.length) }, async () => {
     while (nextIndex < values.length) {
       const index = nextIndex;
       nextIndex += 1;
-      const value = values[index];
-      if (value !== undefined) await work(value);
+      results[index] = await work(values[index] as T);
     }
   });
   await Promise.all(workers);
+  return results;
 }
 
 export class ConsumerRegistry {

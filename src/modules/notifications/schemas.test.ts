@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { notificationPreferenceUpdateSchema } from "@/modules/notifications/schemas";
+import {
+  notificationPreferenceUpdateSchema,
+  todayDigestAcknowledgementInputSchema,
+  todayDigestScheduleInputSchema,
+} from "@/modules/notifications/schemas";
 
 describe("notification preference input", () => {
   it("accepts supported digest times and reminder leads", () => {
@@ -26,6 +30,40 @@ describe("notification preference input", () => {
       kind: "time_block_reminder",
       enabled: true,
       leadMinutes: 20,
+    })).toThrow();
+  });
+
+  it("accepts master digest toggles without changing a schedule", () => {
+    expect(notificationPreferenceUpdateSchema.parse({
+      kind: "today_digest",
+      enabled: false,
+    })).toEqual({ kind: "today_digest", enabled: false });
+  });
+
+  it("validates independently managed digest schedules", () => {
+    expect(todayDigestScheduleInputSchema.parse({
+      localTime: "14:35",
+      enabled: true,
+      onlyIfUnacknowledged: true,
+    })).toEqual({
+      localTime: "14:35",
+      enabled: true,
+      onlyIfUnacknowledged: true,
+    });
+    expect(() => todayDigestScheduleInputSchema.parse({
+      localTime: "14:32",
+      enabled: true,
+      onlyIfUnacknowledged: true,
+    })).toThrow();
+  });
+
+  it("accepts an optional owned notification job when acknowledging Today", () => {
+    expect(todayDigestAcknowledgementInputSchema.parse({})).toEqual({});
+    expect(todayDigestAcknowledgementInputSchema.parse({
+      notificationJobId: "09c4fa7f-98ef-48b3-a7f9-ae86436b406f",
+    })).toMatchObject({ notificationJobId: expect.any(String) });
+    expect(() => todayDigestAcknowledgementInputSchema.parse({
+      notificationJobId: "not-a-uuid",
     })).toThrow();
   });
 });

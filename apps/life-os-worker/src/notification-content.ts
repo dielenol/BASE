@@ -2,6 +2,7 @@ import {
   getDateKeyInTimeZone,
   getDigestSchedule,
   getTimeBlockReminderSchedule,
+  parseTodayDigestScheduleKey,
 } from "@life-os/notification-core";
 
 import type { ClaimedJob, NotificationStore } from "./database.js";
@@ -93,13 +94,30 @@ export async function prepareNotification(
     };
   }
 
-  const match = /^today-digest:(\d{4}-\d{2}-\d{2})$/.exec(job.scheduleKey);
-  if (!match?.[1]) return { status: "skip", code: "SCHEDULE_KEY_INVALID" };
-  const localDate = match[1];
+  const parsed = parseTodayDigestScheduleKey(job.scheduleKey);
+  if (!parsed || job.sourceType !== "today_digest") {
+    return { status: "skip", code: "SCHEDULE_KEY_INVALID" };
+  }
+  const { localDate } = parsed;
   const context = await store.loadDigestContext(job, localDate);
   if (!context) return { status: "stale" };
   if (!context.enabled) return { status: "skip", code: "PREFERENCE_DISABLED" };
-  if (!context.localTime) return { status: "skip", code: "PREFERENCE_INVALID" };
+  if (!context.scheduleId || !context.localTime || context.onlyIfUnacknowledged === null) {
+    return { status: "skip", code: "SOURCE_MISSING" };
+  }
+  if (!context.scheduleEnabled) return { status: "skip", code: "SOURCE_INACTIVE" };
+  if (
+    (parsed.scheduleId === null && job.sourceId !== null)
+    || (
+      parsed.scheduleId !== null
+      && (job.sourceId !== parsed.scheduleId || context.scheduleId !== parsed.scheduleId)
+    )
+  ) {
+    return { status: "skip", code: "SCHEDULE_STALE" };
+  }
+  if (context.onlyIfUnacknowledged && context.acknowledgedAt) {
+    return { status: "skip", code: "TODAY_ALREADY_ACKNOWLEDGED" };
+  }
 
   let expected;
   try {
@@ -130,8 +148,8 @@ export async function prepareNotification(
     message: {
       title: "오늘의 Life OS",
       body,
-      url: "/today",
-      tag: `today-digest-${localDate}`,
+      url: `/today?notificationJobId=${encodeURIComponent(job.id)}`,
+      tag: `today-digest-${context.scheduleId}-${localDate}`,
     },
     urgency: "normal",
   };

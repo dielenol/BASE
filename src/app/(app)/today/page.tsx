@@ -17,6 +17,7 @@ import { EmptyState } from "@/components/empty-state";
 import { CalendarHealthBanner } from "@/components/calendar-health-banner";
 import { PageHeader } from "@/components/page-header";
 import { TaskList } from "@/components/task-list";
+import { TodayCheckIn } from "@/components/today-check-in";
 import { TodayPlanner } from "@/components/today-planner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -42,11 +43,12 @@ import {
 import { readAvailableItems, readLedgerState } from "@/modules/ledger/repository";
 import { getDateKey } from "@/modules/tasks/domain";
 import { listTodayTaskOverview } from "@/modules/tasks/repository";
+import { getTodayDigestAcknowledgement } from "@/modules/notifications/repository";
 
 export const metadata: Metadata = { title: "Today" };
 
-export default async function TodayPage() {
-  const user = await requirePageUser();
+export default async function TodayPage({ searchParams }: PageProps<"/today">) {
+  const [user, params] = await Promise.all([requirePageUser(), searchParams]);
   const now = new Date();
   const todayKey = getDateKey(now, user.timeZone);
   const tomorrowKey = getDateKey(addDays(now, 1), user.timeZone);
@@ -61,6 +63,12 @@ export default async function TodayPage() {
   const ledgerPromise = measureServerOperation("today.ledger", () =>
     loadTodayLedger(user.id, todayKey),
   );
+  const acknowledgement = await getTodayDigestAcknowledgement(
+    user.id,
+    user.timeZone,
+    now,
+  );
+  const notificationJobId = firstSearchParam(params.notificationJobId);
   const hour = Number(new Intl.DateTimeFormat("ko-KR", {
     hour: "2-digit",
     hour12: false,
@@ -84,9 +92,16 @@ export default async function TodayPage() {
         description="할 일, 가족 일정, 시간 블록과 가계 흐름을 한 화면에서 계획하고 마무리하세요."
         guide={pageGuides.today}
         actions={(
-          <Button variant="outline" asChild>
-            <Link href="/review"><Sparkles />주간 리뷰</Link>
-          </Button>
+          <>
+            <TodayCheckIn
+              initialAcknowledgedAt={acknowledgement.acknowledgedAt?.toISOString() ?? null}
+              notificationJobId={notificationJobId}
+              timeZone={user.timeZone}
+            />
+            <Button variant="outline" asChild>
+              <Link href="/review"><Sparkles />주간 리뷰</Link>
+            </Button>
+          </>
         )}
       />
 
@@ -127,6 +142,10 @@ export default async function TodayPage() {
       </div>
     </>
   );
+}
+
+function firstSearchParam(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
 }
 
 async function loadTodayCalendar(userId: string, dayStart: Date, dayEnd: Date) {

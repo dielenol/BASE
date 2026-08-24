@@ -4,7 +4,7 @@ import {
   NOTIFICATION_DISPATCH_CONTROL_ID,
   NOTIFICATION_OWNER_LOCK_KEY,
 } from "@life-os/notification-core";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
@@ -18,16 +18,23 @@ import {
   pushSubscriptions,
   tasks,
   timeBlocks,
+  todayDigestAcknowledgements,
+  todayDigestSchedules,
   users,
   workerHeartbeats,
 } from "@/db/schema";
 import { releaseTimeBlocksForEvents } from "@/modules/calendar/repository";
 import {
+  acknowledgeTodayDigest,
+  clearTodayDigestAcknowledgement,
+  createTodayDigestSchedule,
+  deleteTodayDigestSchedule,
   ensureNotificationDefaultsAndSchedulesInTransaction,
   getNotificationOverview,
   rebuildNotificationSchedulesInTransaction,
   retryNotificationJob,
   syncTimeBlockReminderJobInTransaction,
+  updateTodayDigestSchedule,
   updateNotificationPreference,
   withLegacyNotificationDispatchLock,
 } from "@/modules/notifications/repository";
@@ -76,6 +83,40 @@ afterAll(async () => {
 });
 
 describe("durable notification scheduling", () => {
+  it("preserves an intentionally empty Today digest schedule list", async () => {
+    const [emptyScheduleUser] = await getDb()
+      .insert(users)
+      .values({
+        email: `notification-empty-${randomUUID()}@life-os.local`,
+        timeZone: "Asia/Seoul",
+      })
+      .returning();
+
+    try {
+      await getDb().transaction((tx) =>
+        ensureNotificationDefaultsAndSchedulesInTransaction(tx, emptyScheduleUser.id, now),
+      );
+      const [defaultSchedule] = await getDb()
+        .select({ id: todayDigestSchedules.id })
+        .from(todayDigestSchedules)
+        .where(eq(todayDigestSchedules.userId, emptyScheduleUser.id));
+
+      await deleteTodayDigestSchedule(emptyScheduleUser.id, defaultSchedule.id, now);
+      await getDb().transaction((tx) =>
+        ensureNotificationDefaultsAndSchedulesInTransaction(tx, emptyScheduleUser.id, now),
+      );
+
+      expect(
+        await getDb()
+          .select()
+          .from(todayDigestSchedules)
+          .where(eq(todayDigestSchedules.userId, emptyScheduleUser.id)),
+      ).toHaveLength(0);
+    } finally {
+      await getDb().delete(users).where(eq(users.id, emptyScheduleUser.id));
+    }
+  });
+
   it("creates defaults but waits for an active Push subscription before scheduling", async () => {
     await getDb().transaction((tx) =>
       ensureNotificationDefaultsAndSchedulesInTransaction(tx, userId, now),
@@ -93,6 +134,12 @@ describe("durable notification scheduling", () => {
         .from(notificationJobs)
         .where(eq(notificationJobs.userId, userId)),
     ).toHaveLength(0);
+    expect(
+      await getDb()
+        .select({ localTime: todayDigestSchedules.localTime })
+        .from(todayDigestSchedules)
+        .where(eq(todayDigestSchedules.userId, userId)),
+    ).toEqual([{ localTime: "10:00" }]);
   });
 
   it("idempotently creates and reschedules digest and time-block jobs", async () => {
@@ -110,11 +157,16 @@ describe("durable notification scheduling", () => {
       .select()
       .from(notificationJobs)
       .where(eq(notificationJobs.userId, userId));
-    expect(initial).toHaveLength(2);
+    const [defaultSchedule] = await getDb()
+      .select({ id: todayDigestSchedules.id })
+      .from(todayDigestSchedules)
+      .where(eq(todayDigestSchedules.userId, userId));
+    expect(initial).toHaveLength(3);
     expect(initial).toEqual(expect.arrayContaining([
       expect.objectContaining({
         kind: "today_digest",
-        scheduleKey: "today-digest:2035-01-01",
+        scheduleKey: `today-digest:${defaultSchedule.id}:2035-01-01`,
+        sourceId: defaultSchedule.id,
         scheduledAt: new Date("2035-01-01T01:00:00.000Z"),
         revision: 1,
         status: "pending",
@@ -132,11 +184,13 @@ describe("durable notification scheduling", () => {
       rebuildNotificationSchedulesInTransaction(tx, userId, now),
     );
     expect(
-      await getDb()
-        .select({ revision: notificationJobs.revision })
-        .from(notificationJobs)
-        .where(eq(notificationJobs.userId, userId)),
-    ).toEqual([{ revision: 1 }, { revision: 1 }]);
+      (
+        await getDb()
+          .select({ revision: notificationJobs.revision })
+          .from(notificationJobs)
+          .where(eq(notificationJobs.userId, userId))
+      ).every((job) => job.revision === 1),
+    ).toBe(true);
 
     await updateNotificationPreference(
       userId,
@@ -157,6 +211,164 @@ describe("durable notification scheduling", () => {
       revision: 2,
       status: "pending",
     });
+  });
+
+  it("adds, edits, acknowledges and removes an independently managed digest schedule", async () => {
+    const created = await createTodayDigestSchedule(userId, {
+      localTime: "08:00",
+      enabled: true,
+      onlyIfUnacknowledged: true,
+    }, now);
+    const createdJobs = await getDb()
+      .select({ status: notificationJobs.status })
+      .from(notificationJobs)
+      .where(eq(notificationJobs.sourceId, created.id));
+    expect(createdJobs).toHaveLength(2);
+    expect(createdJobs.every((job) => job.status === "pending")).toBe(true);
+    await expect(createTodayDigestSchedule(userId, {
+      localTime: "08:00",
+      enabled: true,
+      onlyIfUnacknowledged: false,
+    }, now)).rejects.toMatchObject({
+      status: 409,
+      code: "TODAY_DIGEST_SCHEDULE_DUPLICATE",
+    });
+
+    const updated = await updateTodayDigestSchedule(userId, created.id, {
+      localTime: "08:05",
+      enabled: true,
+      onlyIfUnacknowledged: true,
+    }, now);
+    expect(updated).toMatchObject({ localTime: "08:05", onlyIfUnacknowledged: true });
+    const [currentJob] = await getDb()
+      .select({ id: notificationJobs.id })
+      .from(notificationJobs)
+      .where(
+        and(
+          eq(notificationJobs.sourceId, created.id),
+          eq(notificationJobs.status, "pending"),
+        ),
+      )
+      .orderBy(asc(notificationJobs.scheduledAt))
+      .limit(1);
+
+    const [stranger] = await getDb()
+      .insert(users)
+      .values({
+        email: `notification-stranger-${randomUUID()}@life-os.local`,
+        timeZone: "Asia/Seoul",
+      })
+      .returning();
+    try {
+      await expect(updateTodayDigestSchedule(stranger.id, created.id, {
+        localTime: "08:10",
+        enabled: true,
+        onlyIfUnacknowledged: true,
+      }, now)).rejects.toMatchObject({
+        status: 404,
+        code: "TODAY_DIGEST_SCHEDULE_NOT_FOUND",
+      });
+      await expect(acknowledgeTodayDigest(
+        stranger.id,
+        { notificationJobId: currentJob.id },
+        now,
+      )).rejects.toMatchObject({
+        status: 404,
+        code: "NOTIFICATION_JOB_NOT_FOUND",
+      });
+    } finally {
+      await getDb().delete(users).where(eq(users.id, stranger.id));
+    }
+
+    const acknowledgement = await acknowledgeTodayDigest(
+      userId,
+      { notificationJobId: currentJob.id },
+      now,
+    );
+    expect(acknowledgement).toEqual({ localDate: "2035-01-01", acknowledgedAt: now });
+    expect(
+      await getDb()
+        .select({ localDate: todayDigestAcknowledgements.localDate })
+        .from(todayDigestAcknowledgements)
+        .where(eq(todayDigestAcknowledgements.userId, userId)),
+    ).toEqual([{ localDate: "2035-01-01" }]);
+    expect(
+      await getDb()
+        .select({ status: notificationJobs.status })
+        .from(notificationJobs)
+        .where(eq(notificationJobs.id, currentJob.id)),
+    ).toEqual([{ status: "canceled" }]);
+
+    await updateNotificationPreference(
+      userId,
+      { kind: "today_digest", enabled: false },
+      now,
+    );
+    await clearTodayDigestAcknowledgement(userId, now);
+    await updateNotificationPreference(
+      userId,
+      { kind: "today_digest", enabled: true },
+      now,
+    );
+    expect(
+      await getDb()
+        .select()
+        .from(todayDigestAcknowledgements)
+        .where(eq(todayDigestAcknowledgements.userId, userId)),
+    ).toHaveLength(0);
+    expect(
+      await getDb()
+        .select({
+          status: notificationJobs.status,
+          lastErrorCode: notificationJobs.lastErrorCode,
+        })
+        .from(notificationJobs)
+        .where(eq(notificationJobs.id, currentJob.id)),
+    ).toEqual([{
+      status: "skipped",
+      lastErrorCode: "TODAY_ACKNOWLEDGEMENT_CLEARED_AFTER_SCHEDULE",
+    }]);
+    const futureJobs = await getDb()
+      .select({ scheduledAt: notificationJobs.scheduledAt })
+      .from(notificationJobs)
+      .where(
+        and(
+          eq(notificationJobs.sourceId, created.id),
+          eq(notificationJobs.status, "pending"),
+        ),
+      );
+    expect(futureJobs.length).toBeGreaterThan(0);
+    expect(futureJobs.every((job) => job.scheduledAt > now)).toBe(true);
+
+    const overview = await getNotificationOverview(userId, now);
+    expect(overview.preferences.todayDigest).toMatchObject({
+      todayLocalDate: "2035-01-01",
+      todayAcknowledgedAt: null,
+      schedules: expect.arrayContaining([
+        expect.objectContaining({
+          id: created.id,
+          localTime: "08:05",
+          onlyIfUnacknowledged: true,
+          latestJob: expect.objectContaining({ status: "pending" }),
+        }),
+      ]),
+    });
+
+    await deleteTodayDigestSchedule(userId, created.id, now);
+    expect(
+      await getDb()
+        .select()
+        .from(todayDigestSchedules)
+        .where(eq(todayDigestSchedules.id, created.id)),
+    ).toHaveLength(0);
+    expect(
+      (
+        await getDb()
+          .select({ status: notificationJobs.status })
+          .from(notificationJobs)
+          .where(eq(notificationJobs.sourceId, created.id))
+      ).some((job) => ["pending", "processing", "partial", "dead"].includes(job.status)),
+    ).toBe(false);
   });
 
   it("commits and rolls back a block update together with its notification job", async () => {
@@ -224,7 +436,9 @@ describe("durable notification scheduling", () => {
       .select({ status: notificationJobs.status })
       .from(notificationJobs)
       .where(eq(notificationJobs.userId, userId));
-    expect(jobs).toEqual([{ status: "canceled" }, { status: "canceled" }]);
+    expect(
+      jobs.some((job) => ["pending", "processing", "partial", "dead"].includes(job.status)),
+    ).toBe(false);
   });
 
   it("retries only an owned, unexpired dead or partial job with a new revision", async () => {
@@ -503,10 +717,11 @@ describe("durable notification scheduling", () => {
           eq(notificationJobs.kind, "today_digest"),
           eq(notificationJobs.status, "pending"),
         ),
-      );
+      )
+      .orderBy(asc(notificationJobs.scheduledAt));
 
     expect(digest).toEqual({
-      scheduleKey: "today-digest:2035-01-01",
+      scheduleKey: expect.stringMatching(/^today-digest:[^:]+:2035-01-01$/),
       scheduledAt: new Date("2035-01-01T18:00:00.000Z"),
     });
   });

@@ -2,7 +2,18 @@ import { expect, test } from "@playwright/test";
 
 type PreferencesResponse = {
   preferences: {
-    todayDigest: { enabled: boolean; localTime: string };
+    todayDigest: {
+      enabled: boolean;
+      localTime: string;
+      todayLocalDate: string;
+      todayAcknowledgedAt: string | null;
+      schedules: Array<{
+        id: string;
+        localTime: string;
+        enabled: boolean;
+        onlyIfUnacknowledged: boolean;
+      }>;
+    };
     timeBlockReminder: { enabled: boolean; leadMinutes: number };
   };
   diagnostics: {
@@ -56,4 +67,58 @@ test("rejects unsupported reminder lead times", async ({ page }) => {
   });
 
   expect(response.status()).toBe(400);
+});
+
+test("adds, updates, and deletes multiple Today digest schedules", async ({ page }) => {
+  const initialResponse = await page.request.get("/api/v1/notifications/preferences");
+  expect(initialResponse.ok()).toBe(true);
+  const initial = await initialResponse.json() as PreferencesResponse;
+  const occupied = new Set(initial.preferences.todayDigest.schedules.map(
+    (schedule) => schedule.localTime,
+  ));
+  const candidateTimes = ["14:00", "14:05", "14:10", "14:15"];
+  const addTime = candidateTimes.find((value) => !occupied.has(value));
+  const updateTime = candidateTimes.find(
+    (value) => value !== addTime && !occupied.has(value),
+  );
+  expect(addTime).toBeTruthy();
+  expect(updateTime).toBeTruthy();
+  let createdId: string | undefined;
+
+  try {
+    await page.goto("/settings");
+    await page.getByLabel("추가할 Today 요약 시각").fill(addTime!);
+    await page.getByRole("button", { name: "시각 추가" }).click();
+    await expect(page.getByText(`${addTime} Today 요약을 추가했습니다.`)).toBeVisible();
+
+    let currentResponse = await page.request.get("/api/v1/notifications/preferences");
+    let current = await currentResponse.json() as PreferencesResponse;
+    const created = current.preferences.todayDigest.schedules.find(
+      (schedule) => schedule.localTime === addTime,
+    );
+    expect(created).toBeTruthy();
+    createdId = created!.id;
+    expect(created!.onlyIfUnacknowledged).toBe(true);
+
+    await page.getByLabel(`${addTime} Today 요약 시각`).fill(updateTime!);
+    await page.getByRole("button", { name: `${addTime} 시각 저장` }).click();
+    await expect(page.getByText(`Today 요약을 ${updateTime}에 보내도록 변경했습니다.`)).toBeVisible();
+
+    currentResponse = await page.request.get("/api/v1/notifications/preferences");
+    current = await currentResponse.json() as PreferencesResponse;
+    expect(current.preferences.todayDigest.schedules).toContainEqual(
+      expect.objectContaining({ id: createdId, localTime: updateTime }),
+    );
+
+    await page.getByRole("button", { name: `${updateTime} 알림 삭제` }).click();
+    await expect(page.getByText(`${updateTime} Today 요약을 삭제했습니다.`)).toBeVisible();
+    createdId = undefined;
+  } finally {
+    if (createdId) {
+      const cleanup = await page.request.delete(
+        `/api/v1/notifications/digest-schedules/${createdId}`,
+      );
+      expect(cleanup.ok()).toBe(true);
+    }
+  }
 });

@@ -34,6 +34,7 @@ export type NotificationDispatchOwner = (typeof NOTIFICATION_DISPATCH_OWNERS)[nu
 export type NotificationWorkerMode = (typeof NOTIFICATION_WORKER_MODES)[number];
 
 export const DEFAULT_TODAY_DIGEST_LOCAL_TIME = "10:00";
+export const MAX_TODAY_DIGEST_SCHEDULES = 12;
 export const TIME_BLOCK_REMINDER_LEAD_MINUTES = [5, 10, 15, 30, 60] as const;
 export type TimeBlockReminderLeadMinutes =
   (typeof TIME_BLOCK_REMINDER_LEAD_MINUTES)[number];
@@ -242,9 +243,38 @@ export function getTimeBlockScheduleKey(timeBlockId: string) {
   return `time-block:${assertScheduleKeyPart(timeBlockId)}`;
 }
 
-export function getTodayDigestScheduleKey(localDate: string) {
+export function getTodayDigestScheduleKey(scheduleId: string, localDate: string) {
+  const normalizedScheduleId = assertScheduleKeyPart(scheduleId);
   parseDateKey(localDate);
-  return `today-digest:${localDate}`;
+  return `today-digest:${normalizedScheduleId}:${localDate}`;
+}
+
+export function parseTodayDigestScheduleKey(scheduleKey: string): {
+  scheduleId: string | null;
+  localDate: string;
+} | null {
+  const canonicalMatch = /^today-digest:([^:]+):(\d{4}-\d{2}-\d{2})$/.exec(
+    scheduleKey,
+  );
+  const legacyMatch = /^today-digest:(\d{4}-\d{2}-\d{2})$/.exec(scheduleKey);
+
+  try {
+    if (canonicalMatch) {
+      const scheduleId = assertScheduleKeyPart(canonicalMatch[1]);
+      const localDate = canonicalMatch[2];
+      parseDateKey(localDate);
+      return { scheduleId, localDate };
+    }
+    if (legacyMatch) {
+      const localDate = legacyMatch[1];
+      parseDateKey(localDate);
+      return { scheduleId: null, localDate };
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
 }
 
 export function getTestNotificationScheduleKey(id: string) {

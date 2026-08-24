@@ -1,6 +1,17 @@
 "use client";
 
-import { BellRing, Clock3, Loader2, RefreshCw, RotateCcw, Send } from "lucide-react";
+import {
+  BellRing,
+  CheckCircle2,
+  Clock3,
+  Loader2,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Send,
+  Trash2,
+} from "lucide-react";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 
@@ -22,9 +33,29 @@ import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 
 const leadOptions = [5, 10, 15, 30, 60] as const;
 
+type DigestSchedule = {
+  id: string;
+  localTime: string;
+  enabled: boolean;
+  onlyIfUnacknowledged: boolean;
+  latestJob: {
+    id: string;
+    status: string;
+    scheduledAt: string;
+    completedAt: string | null;
+    lastErrorCode: string | null;
+  } | null;
+};
+
 type NotificationSettingsResponse = {
   preferences: {
-    todayDigest: { enabled: boolean; localTime: string };
+    todayDigest: {
+      enabled: boolean;
+      localTime: string;
+      todayLocalDate: string;
+      todayAcknowledgedAt: string | null;
+      schedules: DigestSchedule[];
+    };
     timeBlockReminder: { enabled: boolean; leadMinutes: number };
   };
   diagnostics: {
@@ -52,7 +83,10 @@ type NotificationSettingsResponse = {
 
 export function NotificationSettings({ timeZone }: { timeZone: string }) {
   const [settings, setSettings] = useState<NotificationSettingsResponse>();
-  const [digestTime, setDigestTime] = useState("10:00");
+  const [digestTimes, setDigestTimes] = useState<Record<string, string>>({});
+  const [newDigestTime, setNewDigestTime] = useState("14:00");
+  const [newDigestOnlyIfUnacknowledged, setNewDigestOnlyIfUnacknowledged] =
+    useState(true);
   const [pendingAction, setPendingAction] = useState<string>();
   const [loading, startLoading] = useTransition();
 
@@ -65,7 +99,12 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
           "알림 설정을 불러오지 못했습니다.",
         );
         setSettings(next);
-        setDigestTime(next.preferences.todayDigest.localTime);
+        setDigestTimes(Object.fromEntries(
+          next.preferences.todayDigest.schedules.map((schedule) => [
+            schedule.id,
+            schedule.localTime,
+          ]),
+        ));
       } catch (error) {
         toast.error(getClientRequestMessage(error, "알림 설정을 불러오지 못했습니다."));
       }
@@ -94,6 +133,95 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
       loadSettings();
     } catch (error) {
       toast.error(getClientRequestMessage(error, "알림 설정을 저장하지 못했습니다."));
+    } finally {
+      setPendingAction(undefined);
+    }
+  }
+
+  async function createDigestSchedule() {
+    if (settings?.preferences.todayDigest.schedules.some(
+      (schedule) => schedule.localTime === newDigestTime,
+    )) {
+      toast.error("이미 같은 시각의 Today 요약이 있습니다.");
+      return;
+    }
+
+    setPendingAction("digest-create");
+    try {
+      await requestJson("/api/v1/notifications/digest-schedules", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          localTime: newDigestTime,
+          enabled: true,
+          onlyIfUnacknowledged: newDigestOnlyIfUnacknowledged,
+        }),
+      }, "Today 요약 시각을 추가하지 못했습니다.");
+      toast.success(`${newDigestTime} Today 요약을 추가했습니다.`);
+      loadSettings();
+    } catch (error) {
+      toast.error(getClientRequestMessage(error, "Today 요약 시각을 추가하지 못했습니다."));
+    } finally {
+      setPendingAction(undefined);
+    }
+  }
+
+  async function updateDigestSchedule(
+    schedule: DigestSchedule,
+    updates: Partial<Pick<DigestSchedule, "localTime" | "enabled" | "onlyIfUnacknowledged">>,
+    successMessage: string,
+  ) {
+    setPendingAction(`digest-update:${schedule.id}`);
+    try {
+      await requestJson(`/api/v1/notifications/digest-schedules/${schedule.id}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          localTime: digestTimes[schedule.id] ?? schedule.localTime,
+          enabled: schedule.enabled,
+          onlyIfUnacknowledged: schedule.onlyIfUnacknowledged,
+          ...updates,
+        }),
+      }, "Today 요약 시각을 저장하지 못했습니다.");
+      toast.success(successMessage);
+      loadSettings();
+    } catch (error) {
+      toast.error(getClientRequestMessage(error, "Today 요약 시각을 저장하지 못했습니다."));
+    } finally {
+      setPendingAction(undefined);
+    }
+  }
+
+  async function deleteDigestSchedule(scheduleId: string, localTime: string) {
+    setPendingAction(`digest-delete:${scheduleId}`);
+    try {
+      await requestJson(`/api/v1/notifications/digest-schedules/${scheduleId}`, {
+        method: "DELETE",
+      }, "Today 요약 시각을 삭제하지 못했습니다.");
+      toast.success(`${localTime} Today 요약을 삭제했습니다.`);
+      loadSettings();
+    } catch (error) {
+      toast.error(getClientRequestMessage(error, "Today 요약 시각을 삭제하지 못했습니다."));
+    } finally {
+      setPendingAction(undefined);
+    }
+  }
+
+  async function updateTodayAcknowledgement(acknowledged: boolean) {
+    setPendingAction("digest-acknowledgement");
+    try {
+      await requestJson("/api/v1/notifications/today/acknowledge", {
+        method: acknowledged ? "POST" : "DELETE",
+        ...(acknowledged
+          ? { headers: { "content-type": "application/json" }, body: "{}" }
+          : {}),
+      }, acknowledged
+        ? "오늘 확인 상태를 저장하지 못했습니다."
+        : "오늘 확인 상태를 되돌리지 못했습니다.");
+      toast.success(acknowledged ? "오늘 확인을 완료했습니다." : "오늘 확인을 취소했습니다.");
+      loadSettings();
+    } catch (error) {
+      toast.error(getClientRequestMessage(error, "Today 확인 상태를 변경하지 못했습니다."));
     } finally {
       setPendingAction(undefined);
     }
@@ -171,35 +299,189 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
                 aria-label="시간 블록 리마인더 사용"
               />
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2"><Clock3 className="size-4" /><p className="text-sm font-medium">Today 요약</p></div>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">오늘 할 일과 연체 작업을 현지 시각 기준으로 한 번 요약합니다.</p>
+            <div className="space-y-4 rounded-xl border p-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2"><Clock3 className="size-4" /><p className="text-sm font-medium">Today 요약</p></div>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    원하는 시각을 여러 개 추가할 수 있습니다. “확인 전만”을 켜면 오늘 확인을 마친 뒤 남은 알림은 보내지 않습니다.
+                  </p>
+                </div>
+                <Switch
+                  checked={settings.preferences.todayDigest.enabled}
+                  onCheckedChange={(enabled) => updatePreference(
+                    "digest-toggle",
+                    {
+                      kind: "today_digest",
+                      enabled,
+                      localTime: settings.preferences.todayDigest.localTime,
+                    },
+                    enabled ? "Today 요약을 켰습니다." : "Today 요약을 껐습니다.",
+                  )}
+                  disabled={Boolean(pendingAction)}
+                  aria-label="Today 요약 사용"
+                />
               </div>
-              <div className="flex items-center gap-2">
-                <Label htmlFor="notification-digest-time" className="sr-only">Today 요약 시각</Label>
-                <Input id="notification-digest-time" className="w-28" type="time" step={300} value={digestTime} onChange={(event) => setDigestTime(event.target.value)} disabled={Boolean(pendingAction)} />
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2">
+                <div className="flex items-center gap-2 text-sm">
+                  <CheckCircle2 className={settings.preferences.todayDigest.todayAcknowledgedAt ? "size-4 text-emerald-600" : "size-4 text-muted-foreground"} />
+                  <span>
+                    {settings.preferences.todayDigest.todayAcknowledgedAt
+                      ? `오늘 확인 완료 · ${formatTime(settings.preferences.todayDigest.todayAcknowledgedAt, timeZone)}`
+                      : "오늘 아직 확인하지 않았습니다."}
+                  </span>
+                </div>
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => updatePreference(
-                    "digest-time",
-                    { kind: "today_digest", enabled: settings.preferences.todayDigest.enabled, localTime: digestTime },
-                    `Today 요약을 ${digestTime}에 보내도록 변경했습니다.`,
+                  onClick={() => updateTodayAcknowledgement(
+                    !settings.preferences.todayDigest.todayAcknowledgedAt,
                   )}
-                  disabled={Boolean(pendingAction) || digestTime === settings.preferences.todayDigest.localTime}
-                >저장</Button>
+                  disabled={Boolean(pendingAction)}
+                >
+                  {pendingAction === "digest-acknowledgement"
+                    ? <Loader2 className="animate-spin" />
+                    : settings.preferences.todayDigest.todayAcknowledgedAt
+                      ? <RotateCcw />
+                      : <CheckCircle2 />}
+                  {settings.preferences.todayDigest.todayAcknowledgedAt ? "확인 취소" : "오늘 확인 완료"}
+                </Button>
               </div>
-              <Switch
-                checked={settings.preferences.todayDigest.enabled}
-                onCheckedChange={(enabled) => updatePreference(
-                  "digest-toggle",
-                  { kind: "today_digest", enabled, localTime: digestTime },
-                  enabled ? "Today 요약을 켰습니다." : "Today 요약을 껐습니다.",
-                )}
-                disabled={Boolean(pendingAction)}
-                aria-label="Today 요약 사용"
-              />
+
+              <div className="space-y-2">
+                {settings.preferences.todayDigest.schedules.length === 0 ? (
+                  <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
+                    등록된 요약 시각이 없습니다. 아래에서 첫 시각을 추가해주세요.
+                  </p>
+                ) : settings.preferences.todayDigest.schedules.map((schedule) => {
+                  const draftTime = digestTimes[schedule.id] ?? schedule.localTime;
+                  const saving = pendingAction === `digest-update:${schedule.id}`;
+                  const deleting = pendingAction === `digest-delete:${schedule.id}`;
+                  return (
+                    <div key={schedule.id} className="space-y-2 rounded-lg border p-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Label htmlFor={`digest-time-${schedule.id}`} className="sr-only">
+                          {schedule.localTime} Today 요약 시각
+                        </Label>
+                        <Input
+                          id={`digest-time-${schedule.id}`}
+                          aria-label={`${schedule.localTime} Today 요약 시각`}
+                          className="w-28"
+                          type="time"
+                          step={300}
+                          value={draftTime}
+                          onChange={(event) => setDigestTimes((current) => ({
+                            ...current,
+                            [schedule.id]: event.target.value,
+                          }))}
+                          disabled={Boolean(pendingAction)}
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => updateDigestSchedule(
+                            schedule,
+                            { localTime: draftTime },
+                            `Today 요약을 ${draftTime}에 보내도록 변경했습니다.`,
+                          )}
+                          disabled={Boolean(pendingAction) || draftTime === schedule.localTime}
+                          aria-label={`${schedule.localTime} 시각 저장`}
+                        >
+                          {saving ? <Loader2 className="animate-spin" /> : <Save />}
+                          저장
+                        </Button>
+                        <div className="ml-auto flex items-center gap-2">
+                          <Label htmlFor={`digest-conditional-${schedule.id}`} className="text-xs text-muted-foreground">확인 전만</Label>
+                          <Switch
+                            id={`digest-conditional-${schedule.id}`}
+                            checked={schedule.onlyIfUnacknowledged}
+                            onCheckedChange={(onlyIfUnacknowledged) => updateDigestSchedule(
+                              schedule,
+                              { onlyIfUnacknowledged },
+                              onlyIfUnacknowledged
+                                ? `${schedule.localTime} 알림은 확인 전까지만 보냅니다.`
+                                : `${schedule.localTime} 알림은 확인 여부와 관계없이 보냅니다.`,
+                            )}
+                            disabled={Boolean(pendingAction)}
+                            aria-label={`${schedule.localTime} 확인 전만 보내기`}
+                          />
+                          <Switch
+                            checked={schedule.enabled}
+                            onCheckedChange={(enabled) => updateDigestSchedule(
+                              schedule,
+                              { enabled },
+                              enabled
+                                ? `${schedule.localTime} 알림을 켰습니다.`
+                                : `${schedule.localTime} 알림을 껐습니다.`,
+                            )}
+                            disabled={Boolean(pendingAction)}
+                            aria-label={`${schedule.localTime} 알림 사용`}
+                          />
+                          <Button
+                            type="button"
+                            size="icon-sm"
+                            variant="ghost"
+                            onClick={() => deleteDigestSchedule(schedule.id, schedule.localTime)}
+                            disabled={Boolean(pendingAction)}
+                            aria-label={`${schedule.localTime} 알림 삭제`}
+                          >
+                            {deleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
+                          </Button>
+                        </div>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {schedule.latestJob
+                          ? `${notificationJobStatusLabel(schedule.latestJob.status)} · ${formatDate(schedule.latestJob.scheduledAt, timeZone)}`
+                          : "예약 이력 없음"}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-end gap-2 rounded-lg border border-dashed p-3">
+                <div className="space-y-1">
+                  <Label htmlFor="notification-new-digest-time" className="text-xs">추가할 Today 요약 시각</Label>
+                  <Input
+                    id="notification-new-digest-time"
+                    className="w-28"
+                    type="time"
+                    step={300}
+                    value={newDigestTime}
+                    onChange={(event) => setNewDigestTime(event.target.value)}
+                    disabled={Boolean(pendingAction)}
+                  />
+                </div>
+                <div className="flex h-9 items-center gap-2 px-1">
+                  <Switch
+                    id="notification-new-digest-conditional"
+                    checked={newDigestOnlyIfUnacknowledged}
+                    onCheckedChange={setNewDigestOnlyIfUnacknowledged}
+                    disabled={Boolean(pendingAction)}
+                    aria-label="새 요약 확인 전만 보내기"
+                  />
+                  <Label htmlFor="notification-new-digest-conditional" className="text-xs text-muted-foreground">확인 전만</Label>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={createDigestSchedule}
+                  disabled={
+                    Boolean(pendingAction)
+                    || !newDigestTime
+                    || settings.preferences.todayDigest.schedules.length >= 12
+                  }
+                >
+                  {pendingAction === "digest-create" ? <Loader2 className="animate-spin" /> : <Plus />}
+                  시각 추가
+                </Button>
+                {settings.preferences.todayDigest.schedules.length >= 12 ? (
+                  <p className="w-full text-xs text-muted-foreground">요약 시각은 최대 12개까지 추가할 수 있습니다.</p>
+                ) : null}
+              </div>
             </div>
           </div>
           <div className="rounded-xl bg-muted/50 p-3">
@@ -254,6 +536,25 @@ function notificationKindLabel(kind: string) {
   return "알림";
 }
 
+function notificationJobStatusLabel(status: string) {
+  if (status === "pending") return "예약 대기";
+  if (status === "processing") return "발송 중";
+  if (status === "sent") return "발송 완료";
+  if (status === "partial") return "일부 실패";
+  if (status === "skipped") return "건너뜀";
+  if (status === "canceled") return "취소됨";
+  if (status === "dead") return "발송 실패";
+  return status;
+}
+
 function formatDate(value: string, timeZone: string) {
   return new Intl.DateTimeFormat("ko-KR", { dateStyle: "short", timeStyle: "short", timeZone }).format(new Date(value));
+}
+
+function formatTime(value: string, timeZone: string) {
+  return new Intl.DateTimeFormat("ko-KR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone,
+  }).format(new Date(value));
 }

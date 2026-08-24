@@ -56,7 +56,7 @@ LIFE_OS_WORKER_READY_TOKEN
 
 worker에는 `AUTH_SECRET`, Google OAuth/token 암호화 키, Blob·backup 비밀을 주입하지 않는다. Worker용 PostgreSQL role에는 아래 범위만 부여한다.
 
-- `SELECT`: `users`, `tasks`, `time_blocks`, `notification_preferences`, `notification_dispatch_control`
+- `SELECT`: `users`, `tasks`, `time_blocks`, `notification_preferences`, `today_digest_schedules`, `today_digest_acknowledgements`, `notification_dispatch_control`
 - `SELECT/UPDATE/DELETE`: `push_subscriptions`
 - `SELECT/INSERT/UPDATE/DELETE`: `notification_jobs`, `notification_job_deliveries`, `worker_heartbeats`
 - migration 및 Auth/Google/backup 테이블 권한 없음
@@ -73,6 +73,8 @@ role과 password는 DB 관리 채널에서 생성하고 저장소에 SQL passwor
 
 Settings에서 다음 값도 함께 본다.
 
+- Today 요약 master toggle, 복수 현지 시각, 시각별 사용 여부와 `확인 전만` 정책
+- 사용자 현지 날짜의 Today 확인 상태와 시각별 최근 job 상태
 - 최근 worker DB scan과 성공 시각
 - pending/overdue/dead/partial job 수
 - active Push subscription 수
@@ -101,6 +103,17 @@ Settings에서 다음 값도 함께 본다.
    ```
 
 7. 14일 동안 oldest pending age, overdue/dead/partial, Healthchecks heartbeat와 stale subscription 정리를 관찰한다. 그 뒤 legacy sender와 `notification_deliveries` 제거를 별도 migration으로 진행한다.
+
+### 다중 Today 요약 기능으로 업그레이드
+
+기존 worker는 `today-digest:{localDate}`만 이해하므로 새 canonical key를 먼저 claim하게 두면 안 된다. 이미 worker owner가 운영 중인 환경에서는 아래 순서로 짧은 발송 중지 구간을 둔다.
+
+1. owner를 `paused`로 전환하고 processing lease가 없는지 확인한다.
+2. Vercel 배포로 `today_digest_schedules`, `today_digest_acknowledgements` migration과 새 API를 적용한다. migration은 기존 Today 설정을 첫 schedule로 백필하고 기존 digest job key/source를 해당 schedule로 원자 변환하며, worker role에 두 테이블의 `SELECT`를 조건부 부여한다.
+3. canonical key와 acknowledgement를 지원하는 새 Dokploy worker를 배포하고 인증된 `/readyz`에서 기대 source revision을 확인한다.
+4. owner를 `worker`로 되돌리고 Wake한 뒤 Settings에서 같은 날짜의 schedule별 job, Today 확인 후 conditional job 취소, 테스트 Push를 확인한다.
+
+migration 이후에도 구 app 인스턴스가 늦게 만든 legacy digest job이 있을 수 있다. 새 worker는 이를 동일 날짜·시각의 backfill schedule로 소진하고 다음 horizon부터 `today-digest:{scheduleId}:{localDate}`를 사용한다. 이미 발송된 legacy 날짜에 canonical job을 다시 만들어 중복 발송하지 않는다.
 
 운영 DB 명령은 production `DATABASE_URL`이 명시된 제한된 셸에서만 실행한다. 명령 출력에는 owner 전환 결과만 남고 연결 문자열은 출력하지 않는다.
 

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { MAX_TODAY_DIGEST_SCHEDULES } from "@life-os/notification-core";
 import { put } from "@vercel/blob";
 import { desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -35,6 +36,7 @@ import {
   taskTags,
   tasks,
   timeBlocks,
+  todayDigestSchedules,
   users,
 } from "@/db/schema";
 import { decryptSecret, encryptSecret, sha256 } from "@/lib/crypto";
@@ -59,6 +61,7 @@ const restoreDatasetNames = [
   "taskTags",
   "timeBlocks",
   "notificationPreferences",
+  "todayDigestSchedules",
   "externalCalendars",
   "externalEvents",
   "ledgerEntries",
@@ -94,6 +97,7 @@ export async function buildBackupEnvelope(userId: string) {
     taskTagRows,
     timeBlockRows,
     notificationPreferenceRows,
+    todayDigestScheduleRows,
     calendarRows,
     eventRows,
     ledgerEntryRows,
@@ -124,6 +128,7 @@ export async function buildBackupEnvelope(userId: string) {
       .where(eq(tasks.userId, userId)),
     db.select().from(timeBlocks).where(eq(timeBlocks.userId, userId)),
     db.select().from(notificationPreferences).where(eq(notificationPreferences.userId, userId)),
+    db.select().from(todayDigestSchedules).where(eq(todayDigestSchedules.userId, userId)),
     db.select().from(externalCalendars).where(eq(externalCalendars.userId, userId)),
     db.select().from(externalEvents).where(eq(externalEvents.userId, userId)),
     db.select().from(ledgerEntries).where(eq(ledgerEntries.userId, userId)),
@@ -157,6 +162,7 @@ export async function buildBackupEnvelope(userId: string) {
       taskTags: taskTagRows,
       timeBlocks: timeBlockRows,
       notificationPreferences: notificationPreferenceRows,
+      todayDigestSchedules: todayDigestScheduleRows,
       externalCalendars: calendarRows,
       externalEvents: eventRows,
       ledgerEntries: ledgerEntryRows,
@@ -238,7 +244,11 @@ export async function previewBackupRestore(userId: string, ciphertext: string) {
       compareRows(
         name,
         current.data[name] ?? [],
-        name === "notificationPreferences" && !Object.hasOwn(envelope.data, name)
+        (
+          (name === "notificationPreferences" || name === "todayDigestSchedules")
+          && !Object.hasOwn(envelope.data, name)
+          && !Object.hasOwn(envelope.data, "notificationPreferences")
+        )
           ? current.data[name] ?? []
           : envelope.data[name] ?? [],
       ),
@@ -280,9 +290,18 @@ export async function restoreEncryptedBackup(
     envelope.data,
     "notificationPreferences",
   );
+  const restoresTodayDigestSchedules = Object.hasOwn(
+    envelope.data,
+    "todayDigestSchedules",
+  );
   const restored = await getDb().transaction(async (tx) => {
     const ownedTasks = await tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.userId, userId));
     await tx.delete(notificationJobs).where(eq(notificationJobs.userId, userId));
+    if (restoresTodayDigestSchedules || restoresNotificationPreferences) {
+      await tx
+        .delete(todayDigestSchedules)
+        .where(eq(todayDigestSchedules.userId, userId));
+    }
     if (restoresNotificationPreferences) {
       await tx.delete(notificationPreferences).where(eq(notificationPreferences.userId, userId));
     }
@@ -333,6 +352,10 @@ export async function restoreEncryptedBackup(
       envelope,
       "notificationPreferences",
     );
+    const todayDigestScheduleRows = restoreRows<typeof todayDigestSchedules.$inferInsert>(
+      envelope,
+      "todayDigestSchedules",
+    );
     const ledgerEntryRows = restoreRows<typeof ledgerEntries.$inferInsert>(envelope, "ledgerEntries");
     const ledgerSettingRows = restoreRows<typeof ledgerSettings.$inferInsert>(envelope, "ledgerSettings");
     const cardSyncRows = restoreRows<typeof cardSyncs.$inferInsert>(envelope, "cardSyncs");
@@ -361,6 +384,9 @@ export async function restoreEncryptedBackup(
     if (notificationPreferenceRows.length) {
       await tx.insert(notificationPreferences).values(notificationPreferenceRows);
     }
+    if (todayDigestScheduleRows.length) {
+      await tx.insert(todayDigestSchedules).values(todayDigestScheduleRows);
+    }
     if (ledgerEntryRows.length) await tx.insert(ledgerEntries).values(ledgerEntryRows);
     if (ledgerSettingRows.length) await tx.insert(ledgerSettings).values(ledgerSettingRows);
     if (cardSyncRows.length) await tx.insert(cardSyncs).values(cardSyncRows);
@@ -380,7 +406,10 @@ export async function restoreEncryptedBackup(
       .update(users)
       .set({ timeZone: envelope.timeZone, updatedAt: new Date() })
       .where(eq(users.id, userId));
-    await ensureNotificationDefaultsAndSchedulesInTransaction(tx, userId);
+    await ensureNotificationDefaultsAndSchedulesInTransaction(tx, userId, new Date(), {
+      createDigestScheduleWhenMissing:
+        restoresNotificationPreferences && !restoresTodayDigestSchedules,
+    });
     return Object.fromEntries(
       restoreDatasetNames.map((name) => [name, (envelope.data[name] ?? []).length]),
     );
@@ -442,6 +471,13 @@ function assertBackupRelations(envelope: BackupEnvelope) {
   ) as Record<RestoreDatasetName, Set<string>>;
   const rows = <T extends RestoreDatasetName>(name: T) =>
     (envelope.data[name] ?? []).map((value) => asRecord(value, name));
+  if (rows("todayDigestSchedules").length > MAX_TODAY_DIGEST_SCHEDULES) {
+    throw new PublicHttpError(
+      400,
+      "INVALID_BACKUP_NOTIFICATION_SCHEDULE_LIMIT",
+      `Today 요약 시각은 최대 ${MAX_TODAY_DIGEST_SCHEDULES}개까지 복원할 수 있습니다.`,
+    );
+  }
   const reference = (
     dataset: RestoreDatasetName,
     record: Record<string, unknown>,

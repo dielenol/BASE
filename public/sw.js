@@ -29,7 +29,9 @@ self.addEventListener("fetch", (event) => {
     url.pathname === "/api/v1/calendar/events" ||
     (url.pathname === "/api/v1/tasks" && url.searchParams.get("view") === "today");
   const cacheableNavigation =
-    request.mode === "navigate" && (url.pathname === "/today" || url.pathname === "/calendar");
+    request.mode === "navigate" &&
+    (url.pathname === "/today" || url.pathname === "/calendar") &&
+    !url.searchParams.has("notificationJobId");
   if (request.mode === "navigate" || cacheableApi) {
     event.respondWith(
       fetch(request)

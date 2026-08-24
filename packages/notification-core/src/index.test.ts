@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_TODAY_DIGEST_LOCAL_TIME,
   DEFAULT_TIME_BLOCK_REMINDER_LEAD_MINUTES,
+  MAX_TODAY_DIGEST_SCHEDULES,
   NOTIFICATION_MAX_ATTEMPTS,
   NOTIFICATION_RETRY_MAX_MS,
   TEST_NOTIFICATION_VALIDITY_MS,
@@ -19,6 +20,7 @@ import {
   getTodayDigestScheduleKey,
   isNotificationExpired,
   isValidDigestLocalTime,
+  parseTodayDigestScheduleKey,
   zonedDateTimeToUtc,
 } from "./index";
 
@@ -171,8 +173,31 @@ describe("retry and expiry policy", () => {
 describe("schedule keys", () => {
   it("creates stable, namespaced keys", () => {
     expect(getTimeBlockScheduleKey("a1")).toBe("time-block:a1");
-    expect(getTodayDigestScheduleKey("2026-08-17")).toBe("today-digest:2026-08-17");
+    expect(getTodayDigestScheduleKey("schedule-1", "2026-08-17")).toBe(
+      "today-digest:schedule-1:2026-08-17",
+    );
     expect(getTestNotificationScheduleKey("b2")).toBe("test:b2");
     expect(() => getTimeBlockScheduleKey("bad:key")).toThrow(RangeError);
+    expect(() => getTodayDigestScheduleKey("bad:key", "2026-08-17")).toThrow(
+      RangeError,
+    );
+    expect(() => getTodayDigestScheduleKey("schedule-1", "2026-02-30")).toThrow(
+      RangeError,
+    );
+    expect(MAX_TODAY_DIGEST_SCHEDULES).toBe(12);
+  });
+
+  it("parses canonical and legacy digest keys without throwing on malformed input", () => {
+    expect(parseTodayDigestScheduleKey("today-digest:schedule-1:2026-08-17")).toEqual({
+      scheduleId: "schedule-1",
+      localDate: "2026-08-17",
+    });
+    expect(parseTodayDigestScheduleKey("today-digest:2026-08-17")).toEqual({
+      scheduleId: null,
+      localDate: "2026-08-17",
+    });
+    expect(parseTodayDigestScheduleKey("today-digest::2026-08-17")).toBeNull();
+    expect(parseTodayDigestScheduleKey("today-digest:schedule-1:2026-02-30")).toBeNull();
+    expect(parseTodayDigestScheduleKey("time-block:schedule-1")).toBeNull();
   });
 });

@@ -15,7 +15,34 @@ vi.mock("sonner", () => ({ toast }));
 
 const settingsPayload = {
   preferences: {
-    todayDigest: { enabled: true, localTime: "10:00" },
+    todayDigest: {
+      enabled: true,
+      localTime: "10:00",
+      todayLocalDate: "2026-08-17",
+      todayAcknowledgedAt: null,
+      schedules: [
+        {
+          id: "11111111-1111-4111-8111-111111111111",
+          localTime: "10:00",
+          enabled: true,
+          onlyIfUnacknowledged: false,
+          latestJob: {
+            id: "33333333-3333-4333-8333-333333333333",
+            status: "pending",
+            scheduledAt: "2026-08-18T01:00:00.000Z",
+            completedAt: null,
+            lastErrorCode: null,
+          },
+        },
+        {
+          id: "22222222-2222-4222-8222-222222222222",
+          localTime: "18:00",
+          enabled: true,
+          onlyIfUnacknowledged: true,
+          latestJob: null,
+        },
+      ],
+    },
     timeBlockReminder: { enabled: true, leadMinutes: 10 },
   },
   diagnostics: {
@@ -56,6 +83,8 @@ describe("NotificationSettings", () => {
     expect(await screen.findByText("알림 실행 상태")).toBeInTheDocument();
     expect(screen.getByText("브라우저 구독 1개 · 대기 2 · 지연 0 · 실패 1 · 부분 실패 0", { exact: false })).toBeInTheDocument();
     expect(screen.getByText("PUSH_UNAVAILABLE", { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "18:00 확인 전만 보내기" })).toBeChecked();
+    expect(screen.getByText("예약 대기", { exact: false })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "테스트 발송" })).toBeEnabled();
   });
 
@@ -117,6 +146,90 @@ describe("NotificationSettings", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       "/api/v1/notifications/jobs/11111111-1111-4111-8111-111111111111/retry",
       expect.objectContaining({ method: "POST" }),
+    ));
+  });
+
+  it("adds, edits, toggles, and deletes digest schedules", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/notifications/digest-schedules") && init?.method) {
+        return Response.json({ schedule: {} });
+      }
+      return Response.json(settingsPayload);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(NotificationSettings, { timeZone: "Asia/Seoul" }));
+
+    const addTime = await screen.findByLabelText("추가할 Today 요약 시각");
+    fireEvent.change(addTime, { target: { value: "14:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "시각 추가" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/notifications/digest-schedules",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          localTime: "14:00",
+          enabled: true,
+          onlyIfUnacknowledged: true,
+        }),
+      }),
+    ));
+
+    fireEvent.change(screen.getByLabelText("10:00 Today 요약 시각"), {
+      target: { value: "10:05" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "10:00 시각 저장" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/notifications/digest-schedules/11111111-1111-4111-8111-111111111111",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({
+          localTime: "10:05",
+          enabled: true,
+          onlyIfUnacknowledged: false,
+        }),
+      }),
+    ));
+
+    fireEvent.click(screen.getByRole("switch", { name: "18:00 확인 전만 보내기" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/notifications/digest-schedules/22222222-2222-4222-8222-222222222222",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({
+          localTime: "18:00",
+          enabled: true,
+          onlyIfUnacknowledged: false,
+        }),
+      }),
+    ));
+
+    fireEvent.click(screen.getByRole("button", { name: "18:00 알림 삭제" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/notifications/digest-schedules/22222222-2222-4222-8222-222222222222",
+      expect.objectContaining({ method: "DELETE" }),
+    ));
+  });
+
+  it("controls today's acknowledgement from settings", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith("/api/v1/notifications/today/acknowledge")) {
+        return Response.json({
+          acknowledgement: {
+            localDate: "2026-08-17",
+            acknowledgedAt: "2026-08-17T02:00:00.000Z",
+          },
+        });
+      }
+      return Response.json(settingsPayload);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(NotificationSettings, { timeZone: "Asia/Seoul" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "오늘 확인 완료" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/notifications/today/acknowledge",
+      expect.objectContaining({ method: "POST", body: "{}" }),
     ));
   });
 });

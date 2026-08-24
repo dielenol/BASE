@@ -99,7 +99,12 @@ describe("service worker notification contract", () => {
     const close = vi.fn();
 
     listeners.get("notificationclick")?.({
-      notification: { close, data: { url: "/today" } },
+      notification: {
+        close,
+        data: {
+          url: "/today?notificationJobId=11111111-1111-4111-8111-111111111111",
+        },
+      },
       waitUntil: (promise) => {
         pending = promise;
       },
@@ -107,7 +112,9 @@ describe("service worker notification contract", () => {
     await pending;
 
     expect(close).toHaveBeenCalledOnce();
-    expect(navigate).toHaveBeenCalledWith("/today");
+    expect(navigate).toHaveBeenCalledWith(
+      "/today?notificationJobId=11111111-1111-4111-8111-111111111111",
+    );
     expect(focus).toHaveBeenCalledOnce();
     expect(openWindow).not.toHaveBeenCalled();
   });
@@ -184,6 +191,31 @@ describe("service worker notification contract", () => {
     await response;
 
     expect(cachePut).toHaveBeenCalledWith(request, clone);
+  });
+
+  it("does not cache a Today notification acknowledgement URL", async () => {
+    const { listeners, cachePut, fetchRequest } = loadServiceWorker();
+    const request = {
+      method: "GET",
+      mode: "navigate",
+      url: "https://life-os.example/today?notificationJobId=11111111-1111-4111-8111-111111111111",
+    };
+    fetchRequest.mockResolvedValue({
+      ok: true,
+      redirected: false,
+      url: request.url,
+      clone: vi.fn(),
+    });
+    let response: Promise<unknown> | undefined;
+
+    listeners.get("fetch")?.({
+      request,
+      respondWith: (promise) => { response = promise; },
+      waitUntil: vi.fn(),
+    });
+    await response;
+
+    expect(cachePut).not.toHaveBeenCalled();
   });
 
   it("reads offline fallbacks only from the current private cache", async () => {

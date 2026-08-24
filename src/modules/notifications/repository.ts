@@ -5,25 +5,29 @@ import { randomUUID } from "node:crypto";
 import {
   DEFAULT_TIME_BLOCK_REMINDER_LEAD_MINUTES,
   DEFAULT_TODAY_DIGEST_LOCAL_TIME,
+  MAX_TODAY_DIGEST_SCHEDULES,
   NOTIFICATION_DISPATCH_CONTROL_ID,
   NOTIFICATION_OWNER_LOCK_KEY,
   NOTIFICATION_RECOVERY_SCAN_INTERVAL_MS,
+  getDateKeyInTimeZone,
   getNextDigestSchedule,
   getTestNotificationSchedule,
   getTimeBlockReminderSchedule,
+  parseTodayDigestScheduleKey,
   todayDigestScheduleKey,
   timeBlockReminderScheduleKey,
   testNotificationScheduleKey,
 } from "@life-os/notification-core";
 import {
   and,
+  asc,
   desc,
   eq,
   gt,
   inArray,
   isNull,
   like,
-  ne,
+  lte,
   notInArray,
   or,
   sql,
@@ -38,11 +42,16 @@ import {
   pushSubscriptions,
   tasks,
   timeBlocks,
+  todayDigestAcknowledgements,
+  todayDigestSchedules,
   users,
   workerHeartbeats,
 } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
-import type { NotificationPreferenceUpdate } from "@/modules/notifications/schemas";
+import type {
+  NotificationPreferenceUpdate,
+  TodayDigestScheduleInput,
+} from "@/modules/notifications/schemas";
 
 export type NotificationTransaction = Parameters<
   Parameters<ReturnType<typeof getDb>["transaction"]>[0]
@@ -58,12 +67,22 @@ const RESCHEDULABLE_STATUSES = ["pending", "processing", "partial", "dead"] as c
 
 export async function getNotificationOverview(userId: string, now = new Date()) {
   const db = getDb();
-  const [preferenceRows, subscriptionRows, jobRows, heartbeatRows, controlRows] =
+  const [userRows, preferenceRows, scheduleRows, subscriptionRows, jobRows, heartbeatRows, controlRows] =
     await Promise.all([
+      db
+        .select({ timeZone: users.timeZone })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1),
       db
         .select()
         .from(notificationPreferences)
         .where(eq(notificationPreferences.userId, userId)),
+      db
+        .select()
+        .from(todayDigestSchedules)
+        .where(eq(todayDigestSchedules.userId, userId))
+        .orderBy(asc(todayDigestSchedules.localTime), asc(todayDigestSchedules.id)),
       db
         .select({ id: pushSubscriptions.id })
         .from(pushSubscriptions)
@@ -77,6 +96,7 @@ export async function getNotificationOverview(userId: string, now = new Date()) 
         .select({
           id: notificationJobs.id,
           kind: notificationJobs.kind,
+          sourceId: notificationJobs.sourceId,
           status: notificationJobs.status,
           scheduledAt: notificationJobs.scheduledAt,
           expiresAt: notificationJobs.expiresAt,
@@ -99,11 +119,42 @@ export async function getNotificationOverview(userId: string, now = new Date()) 
         .limit(1),
     ]);
 
+  const timeZone = userRows[0]?.timeZone ?? "UTC";
+  const todayLocalDate = getDateKeyInTimeZone(now, timeZone);
+  const [acknowledgement] = await db
+    .select({ acknowledgedAt: todayDigestAcknowledgements.acknowledgedAt })
+    .from(todayDigestAcknowledgements)
+    .where(
+      and(
+        eq(todayDigestAcknowledgements.userId, userId),
+        eq(todayDigestAcknowledgements.localDate, todayLocalDate),
+      ),
+    )
+    .limit(1);
   const todayDigest = preferenceRows.find((row) => row.kind === "today_digest");
   const timeBlockReminder = preferenceRows.find(
     (row) => row.kind === "time_block_reminder",
   );
   const heartbeat = heartbeatRows[0] ?? null;
+  const digestJobsBySchedule = new Map<string, (typeof jobRows)[number]>();
+  for (const job of jobRows) {
+    if (job.kind !== "today_digest" || !job.sourceId) continue;
+    const previous = digestJobsBySchedule.get(job.sourceId);
+    const jobIsActive = job.status !== "canceled";
+    const previousIsActive = previous ? previous.status !== "canceled" : false;
+    if (
+      !previous
+      || (jobIsActive && !previousIsActive)
+      || (jobIsActive === previousIsActive && job.scheduledAt > previous.scheduledAt)
+      || (
+        jobIsActive === previousIsActive
+        && job.scheduledAt.getTime() === previous.scheduledAt.getTime()
+        && job.updatedAt > previous.updatedAt
+      )
+    ) {
+      digestJobsBySchedule.set(job.sourceId, job);
+    }
+  }
   const recentFailures = jobRows
     .filter((job) => job.status === "dead" || job.status === "partial")
     .sort((left, right) => right.updatedAt.getTime() - left.updatedAt.getTime())
@@ -121,6 +172,26 @@ export async function getNotificationOverview(userId: string, now = new Date()) 
       todayDigest: {
         enabled: todayDigest?.enabled ?? true,
         localTime: todayDigest?.localTime ?? DEFAULT_TODAY_DIGEST_LOCAL_TIME,
+        schedules: scheduleRows.map((schedule) => {
+          const latestJob = digestJobsBySchedule.get(schedule.id);
+          return {
+            id: schedule.id,
+            localTime: schedule.localTime,
+            enabled: schedule.enabled,
+            onlyIfUnacknowledged: schedule.onlyIfUnacknowledged,
+            latestJob: latestJob
+              ? {
+                  id: latestJob.id,
+                  status: latestJob.status,
+                  scheduledAt: latestJob.scheduledAt,
+                  completedAt: latestJob.completedAt,
+                  lastErrorCode: latestJob.lastErrorCode,
+                }
+              : null,
+          };
+        }),
+        todayAcknowledgedAt: acknowledgement?.acknowledgedAt ?? null,
+        todayLocalDate,
       },
       timeBlockReminder: {
         enabled: timeBlockReminder?.enabled ?? true,
@@ -168,23 +239,96 @@ export async function updateNotificationPreference(
   now = new Date(),
 ) {
   return getDb().transaction(async (tx) => {
-    const values = input.kind === "today_digest"
-      ? {
-          userId,
-          kind: input.kind,
-          enabled: input.enabled,
-          localTime: input.localTime,
-          leadMinutes: null,
-          updatedAt: now,
-        }
-      : {
-          userId,
-          kind: input.kind,
-          enabled: input.enabled,
-          localTime: null,
-          leadMinutes: input.leadMinutes,
-          updatedAt: now,
-        };
+    const user = await lockNotificationUser(tx, userId);
+    const hasActiveSubscription = await hasActivePushSubscriptionInTransaction(
+      tx,
+      userId,
+      now,
+    );
+
+    if (input.kind === "today_digest") {
+      const [existingPreference] = await tx
+        .select()
+        .from(notificationPreferences)
+        .where(
+          and(
+            eq(notificationPreferences.userId, userId),
+            eq(notificationPreferences.kind, "today_digest"),
+          ),
+        )
+        .limit(1);
+      let schedules = await getTodayDigestSchedulesInTransaction(tx, userId);
+      const requestedLocalTime = input.localTime;
+
+      if (schedules.length === 0) {
+        const [schedule] = await tx
+          .insert(todayDigestSchedules)
+          .values({
+            userId,
+            localTime:
+              requestedLocalTime
+              ?? existingPreference?.localTime
+              ?? DEFAULT_TODAY_DIGEST_LOCAL_TIME,
+            enabled: true,
+            onlyIfUnacknowledged: false,
+            updatedAt: now,
+          })
+          .returning();
+        schedules = [schedule];
+      } else if (
+        requestedLocalTime
+        && requestedLocalTime !== existingPreference?.localTime
+      ) {
+        const target = schedules.find((schedule) => schedule.enabled) ?? schedules[0];
+        const duplicate = schedules.find(
+          (schedule) => schedule.id !== target.id && schedule.localTime === requestedLocalTime,
+        );
+        if (duplicate) throw duplicateScheduleTimeError();
+        const [updatedSchedule] = await tx
+          .update(todayDigestSchedules)
+          .set({ localTime: requestedLocalTime, updatedAt: now })
+          .where(eq(todayDigestSchedules.id, target.id))
+          .returning();
+        schedules = schedules.map((schedule) =>
+          schedule.id === target.id ? updatedSchedule : schedule,
+        );
+      }
+
+      const localTime = getDigestProjectionLocalTime(schedules);
+      const values = {
+        userId,
+        kind: "today_digest" as const,
+        enabled: input.enabled,
+        localTime,
+        leadMinutes: null,
+        updatedAt: now,
+      };
+      const [preference] = await tx
+        .insert(notificationPreferences)
+        .values(values)
+        .onConflictDoUpdate({
+          target: [notificationPreferences.userId, notificationPreferences.kind],
+          set: values,
+        })
+        .returning();
+      await syncAllTodayDigestJobsInTransaction(tx, {
+        userId,
+        timeZone: user.timeZone,
+        enabled: input.enabled && hasActiveSubscription,
+        schedules,
+        now,
+      });
+      return preference;
+    }
+
+    const values = {
+      userId,
+      kind: input.kind,
+      enabled: input.enabled,
+      localTime: null,
+      leadMinutes: input.leadMinutes,
+      updatedAt: now,
+    };
     const [preference] = await tx
       .insert(notificationPreferences)
       .values(values)
@@ -193,37 +337,341 @@ export async function updateNotificationPreference(
         set: values,
       })
       .returning();
+    await syncAllTimeBlockReminderJobsInTransaction(tx, {
+      userId,
+      enabled: input.enabled && hasActiveSubscription,
+      leadMinutes: input.leadMinutes,
+      now,
+    });
+    return preference;
+  });
+}
+
+export async function createTodayDigestSchedule(
+  userId: string,
+  input: TodayDigestScheduleInput,
+  now = new Date(),
+) {
+  return getDb().transaction(async (tx) => {
+    const user = await lockNotificationUser(tx, userId);
+    const schedules = await getTodayDigestSchedulesInTransaction(tx, userId);
+    if (schedules.length >= MAX_TODAY_DIGEST_SCHEDULES) {
+      throw new PublicHttpError(
+        409,
+        "TODAY_DIGEST_SCHEDULE_LIMIT",
+        `Today 요약 시각은 최대 ${MAX_TODAY_DIGEST_SCHEDULES}개까지 추가할 수 있습니다.`,
+      );
+    }
+    if (schedules.some((schedule) => schedule.localTime === input.localTime)) {
+      throw duplicateScheduleTimeError();
+    }
+
+    await ensureTodayDigestPreferenceInTransaction(tx, userId, now);
+    const [schedule] = await tx
+      .insert(todayDigestSchedules)
+      .values({ userId, ...input, updatedAt: now })
+      .returning();
+    const allSchedules = [...schedules, schedule];
+    const preference = await syncDigestPreferenceProjectionInTransaction(
+      tx,
+      userId,
+      allSchedules,
+      now,
+    );
     const hasActiveSubscription = await hasActivePushSubscriptionInTransaction(
       tx,
       userId,
       now,
     );
+    await syncAllTodayDigestJobsInTransaction(tx, {
+      userId,
+      timeZone: user.timeZone,
+      enabled: preference.enabled && hasActiveSubscription,
+      schedules: allSchedules,
+      now,
+    });
+    return schedule;
+  });
+}
 
-    if (input.kind === "today_digest") {
-      const [user] = await tx
-        .select({ timeZone: users.timeZone })
-        .from(users)
-        .where(eq(users.id, userId))
-        .limit(1);
-      if (user) {
-        await syncTodayDigestJobInTransaction(tx, {
-          userId,
-          timeZone: user.timeZone,
-          enabled: input.enabled && hasActiveSubscription,
-          localTime: input.localTime,
-          now,
-        });
-      }
-    } else {
-      await syncAllTimeBlockReminderJobsInTransaction(tx, {
-        userId,
-        enabled: input.enabled && hasActiveSubscription,
-        leadMinutes: input.leadMinutes,
-        now,
-      });
+export async function updateTodayDigestSchedule(
+  userId: string,
+  scheduleId: string,
+  input: TodayDigestScheduleInput,
+  now = new Date(),
+) {
+  return getDb().transaction(async (tx) => {
+    const user = await lockNotificationUser(tx, userId);
+    const schedules = await getTodayDigestSchedulesInTransaction(tx, userId);
+    const current = schedules.find((schedule) => schedule.id === scheduleId);
+    if (!current) throw scheduleNotFoundError();
+    if (
+      schedules.some(
+        (schedule) =>
+          schedule.id !== scheduleId && schedule.localTime === input.localTime,
+      )
+    ) {
+      throw duplicateScheduleTimeError();
     }
 
-    return preference;
+    const [schedule] = await tx
+      .update(todayDigestSchedules)
+      .set({ ...input, updatedAt: now })
+      .where(
+        and(
+          eq(todayDigestSchedules.id, scheduleId),
+          eq(todayDigestSchedules.userId, userId),
+        ),
+      )
+      .returning();
+    const allSchedules = schedules.map((candidate) =>
+      candidate.id === schedule.id ? schedule : candidate,
+    );
+    const preference = await syncDigestPreferenceProjectionInTransaction(
+      tx,
+      userId,
+      allSchedules,
+      now,
+    );
+    const hasActiveSubscription = await hasActivePushSubscriptionInTransaction(
+      tx,
+      userId,
+      now,
+    );
+    await syncAllTodayDigestJobsInTransaction(tx, {
+      userId,
+      timeZone: user.timeZone,
+      enabled: preference.enabled && hasActiveSubscription,
+      schedules: allSchedules,
+      now,
+    });
+    return schedule;
+  });
+}
+
+export async function deleteTodayDigestSchedule(
+  userId: string,
+  scheduleId: string,
+  now = new Date(),
+) {
+  return getDb().transaction(async (tx) => {
+    await lockNotificationUser(tx, userId);
+    const schedules = await getTodayDigestSchedulesInTransaction(tx, userId);
+    const schedule = schedules.find((candidate) => candidate.id === scheduleId);
+    if (!schedule) throw scheduleNotFoundError();
+
+    await cancelDigestJobs(tx, userId, now, scheduleId);
+    await tx
+      .delete(todayDigestSchedules)
+      .where(
+        and(
+          eq(todayDigestSchedules.id, scheduleId),
+          eq(todayDigestSchedules.userId, userId),
+        ),
+      );
+    await syncDigestPreferenceProjectionInTransaction(
+      tx,
+      userId,
+      schedules.filter((candidate) => candidate.id !== scheduleId),
+      now,
+    );
+    return schedule;
+  });
+}
+
+export async function getTodayDigestAcknowledgement(
+  userId: string,
+  timeZone: string,
+  now = new Date(),
+) {
+  const localDate = getDateKeyInTimeZone(now, timeZone);
+  const [acknowledgement] = await getDb()
+    .select({ acknowledgedAt: todayDigestAcknowledgements.acknowledgedAt })
+    .from(todayDigestAcknowledgements)
+    .where(
+      and(
+        eq(todayDigestAcknowledgements.userId, userId),
+        eq(todayDigestAcknowledgements.localDate, localDate),
+      ),
+    )
+    .limit(1);
+  return { localDate, acknowledgedAt: acknowledgement?.acknowledgedAt ?? null };
+}
+
+export async function acknowledgeTodayDigest(
+  userId: string,
+  input: { notificationJobId?: string },
+  now = new Date(),
+) {
+  return getDb().transaction(async (tx) => {
+    const user = await lockNotificationUser(tx, userId);
+    const currentLocalDate = getDateKeyInTimeZone(now, user.timeZone);
+    let localDate = currentLocalDate;
+
+    if (input.notificationJobId) {
+      const [job] = await tx
+        .select({
+          kind: notificationJobs.kind,
+          scheduleKey: notificationJobs.scheduleKey,
+          sourceId: notificationJobs.sourceId,
+        })
+        .from(notificationJobs)
+        .where(
+          and(
+            eq(notificationJobs.id, input.notificationJobId),
+            eq(notificationJobs.userId, userId),
+          ),
+        )
+        .limit(1);
+      if (!job) {
+        throw new PublicHttpError(
+          404,
+          "NOTIFICATION_JOB_NOT_FOUND",
+          "알림 작업을 찾을 수 없습니다.",
+        );
+      }
+      const parsed = job.kind === "today_digest"
+        ? parseTodayDigestScheduleKey(job.scheduleKey)
+        : null;
+      if (!parsed || (parsed.scheduleId && parsed.scheduleId !== job.sourceId)) {
+        throw new PublicHttpError(
+          409,
+          "NOTIFICATION_JOB_NOT_TODAY_DIGEST",
+          "Today 요약 알림만 확인 처리할 수 있습니다.",
+        );
+      }
+      if (parsed.localDate !== currentLocalDate) {
+        throw new PublicHttpError(
+          409,
+          "TODAY_DIGEST_NOT_CURRENT",
+          "현재 날짜의 Today 요약만 확인 처리할 수 있습니다.",
+        );
+      }
+      localDate = parsed.localDate;
+    }
+
+    const [acknowledgement] = await tx
+      .insert(todayDigestAcknowledgements)
+      .values({ userId, localDate, acknowledgedAt: now })
+      .onConflictDoUpdate({
+        target: [
+          todayDigestAcknowledgements.userId,
+          todayDigestAcknowledgements.localDate,
+        ],
+        set: { acknowledgedAt: now },
+      })
+      .returning({
+        localDate: todayDigestAcknowledgements.localDate,
+        acknowledgedAt: todayDigestAcknowledgements.acknowledgedAt,
+      });
+
+    const conditionalSchedules = await tx
+      .select({ id: todayDigestSchedules.id })
+      .from(todayDigestSchedules)
+      .where(
+        and(
+          eq(todayDigestSchedules.userId, userId),
+          eq(todayDigestSchedules.enabled, true),
+          eq(todayDigestSchedules.onlyIfUnacknowledged, true),
+        ),
+      );
+    if (conditionalSchedules.length > 0) {
+      await tx
+        .update(notificationJobs)
+        .set({
+          revision: sql`${notificationJobs.revision} + 1`,
+          status: "canceled",
+          leaseToken: null,
+          leaseExpiresAt: null,
+          completedAt: now,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(notificationJobs.userId, userId),
+            eq(notificationJobs.kind, "today_digest"),
+            inArray(
+              notificationJobs.sourceId,
+              conditionalSchedules.map((schedule) => schedule.id),
+            ),
+            like(notificationJobs.scheduleKey, `today-digest:%:${localDate}`),
+            inArray(notificationJobs.status, [...RESCHEDULABLE_STATUSES]),
+          ),
+        );
+    }
+    return acknowledgement;
+  });
+}
+
+export async function clearTodayDigestAcknowledgement(
+  userId: string,
+  now = new Date(),
+) {
+  return getDb().transaction(async (tx) => {
+    const user = await lockNotificationUser(tx, userId);
+    const localDate = getDateKeyInTimeZone(now, user.timeZone);
+    await tx
+      .delete(todayDigestAcknowledgements)
+      .where(
+        and(
+          eq(todayDigestAcknowledgements.userId, userId),
+          eq(todayDigestAcknowledgements.localDate, localDate),
+        ),
+      );
+
+    const [preference] = await tx
+      .select({ enabled: notificationPreferences.enabled })
+      .from(notificationPreferences)
+      .where(
+        and(
+          eq(notificationPreferences.userId, userId),
+          eq(notificationPreferences.kind, "today_digest"),
+        ),
+      )
+      .limit(1);
+    const schedules = await getTodayDigestSchedulesInTransaction(tx, userId);
+    const elapsedConditionalScheduleIds = schedules
+      .filter((schedule) => schedule.onlyIfUnacknowledged)
+      .map((schedule) => schedule.id);
+    if (elapsedConditionalScheduleIds.length > 0) {
+      await tx
+        .update(notificationJobs)
+        .set({
+          revision: sql`${notificationJobs.revision} + 1`,
+          status: "skipped",
+          leaseToken: null,
+          leaseExpiresAt: null,
+          lastErrorCode: "TODAY_ACKNOWLEDGEMENT_CLEARED_AFTER_SCHEDULE",
+          lastErrorMessage: null,
+          completedAt: now,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(notificationJobs.userId, userId),
+            eq(notificationJobs.kind, "today_digest"),
+            eq(notificationJobs.status, "canceled"),
+            inArray(notificationJobs.sourceId, elapsedConditionalScheduleIds),
+            like(notificationJobs.scheduleKey, `today-digest:%:${localDate}`),
+            lte(notificationJobs.scheduledAt, now),
+            gt(notificationJobs.expiresAt, now),
+          ),
+        );
+    }
+    const hasActiveSubscription = await hasActivePushSubscriptionInTransaction(
+      tx,
+      userId,
+      now,
+    );
+    await syncAllTodayDigestJobsInTransaction(tx, {
+      userId,
+      timeZone: user.timeZone,
+      enabled: Boolean(preference?.enabled && hasActiveSubscription),
+      schedules,
+      now,
+      futureOnly: true,
+    });
+    return { localDate };
   });
 }
 
@@ -319,6 +767,56 @@ export async function retryNotificationJob(
         );
       }
     }
+    if (job.kind === "today_digest" && job.sourceId) {
+      const parsed = parseTodayDigestScheduleKey(job.scheduleKey);
+      const [source] = await tx
+        .select({
+          enabled: todayDigestSchedules.enabled,
+          onlyIfUnacknowledged: todayDigestSchedules.onlyIfUnacknowledged,
+          masterEnabled: notificationPreferences.enabled,
+        })
+        .from(todayDigestSchedules)
+        .innerJoin(
+          notificationPreferences,
+          and(
+            eq(notificationPreferences.userId, todayDigestSchedules.userId),
+            eq(notificationPreferences.kind, "today_digest"),
+          ),
+        )
+        .where(
+          and(
+            eq(todayDigestSchedules.id, job.sourceId),
+            eq(todayDigestSchedules.userId, userId),
+          ),
+        )
+        .limit(1);
+      if (!source?.enabled || !source.masterEnabled || !parsed) {
+        throw new PublicHttpError(
+          409,
+          "NOTIFICATION_SOURCE_UNAVAILABLE",
+          "Today 요약 시각이 삭제되었거나 비활성화되었습니다.",
+        );
+      }
+      if (source.onlyIfUnacknowledged) {
+        const [acknowledgement] = await tx
+          .select({ userId: todayDigestAcknowledgements.userId })
+          .from(todayDigestAcknowledgements)
+          .where(
+            and(
+              eq(todayDigestAcknowledgements.userId, userId),
+              eq(todayDigestAcknowledgements.localDate, parsed.localDate),
+            ),
+          )
+          .limit(1);
+        if (acknowledgement) {
+          throw new PublicHttpError(
+            409,
+            "TODAY_DIGEST_ALREADY_ACKNOWLEDGED",
+            "이미 확인한 날짜의 후속 요약은 다시 보낼 수 없습니다.",
+          );
+        }
+      }
+    }
 
     const successfulDeliveries = await tx
       .select({
@@ -376,7 +874,19 @@ export async function ensureNotificationDefaultsAndSchedulesInTransaction(
   tx: NotificationTransaction,
   userId: string,
   now = new Date(),
+  options: { createDigestScheduleWhenMissing?: boolean } = {},
 ) {
+  await lockNotificationUser(tx, userId);
+  const [existingDigestPreference] = await tx
+    .select({ localTime: notificationPreferences.localTime })
+    .from(notificationPreferences)
+    .where(
+      and(
+        eq(notificationPreferences.userId, userId),
+        eq(notificationPreferences.kind, "today_digest"),
+      ),
+    )
+    .limit(1);
   await tx
     .insert(notificationPreferences)
     .values([
@@ -396,6 +906,28 @@ export async function ensureNotificationDefaultsAndSchedulesInTransaction(
       },
     ])
     .onConflictDoNothing();
+
+  let schedules = await getTodayDigestSchedulesInTransaction(tx, userId);
+  if (
+    schedules.length === 0
+    && (!existingDigestPreference || options.createDigestScheduleWhenMissing)
+  ) {
+    const [schedule] = await tx
+      .insert(todayDigestSchedules)
+      .values({
+        userId,
+        localTime: existingDigestPreference?.localTime ?? DEFAULT_TODAY_DIGEST_LOCAL_TIME,
+        enabled: true,
+        onlyIfUnacknowledged: false,
+        updatedAt: now,
+      })
+      .onConflictDoNothing()
+      .returning();
+    schedules = schedule
+      ? [schedule]
+      : await getTodayDigestSchedulesInTransaction(tx, userId);
+  }
+  await syncDigestPreferenceProjectionInTransaction(tx, userId, schedules, now);
 
   await rebuildNotificationSchedulesInTransaction(tx, userId, now);
 }
@@ -423,12 +955,13 @@ export async function rebuildNotificationSchedulesInTransaction(
   const reminder = preferences.find(
     (preference) => preference.kind === "time_block_reminder",
   );
-  if (user[0] && digest?.localTime) {
-    await syncTodayDigestJobInTransaction(tx, {
+  const schedules = await getTodayDigestSchedulesInTransaction(tx, userId);
+  if (user[0] && digest) {
+    await syncAllTodayDigestJobsInTransaction(tx, {
       userId,
       timeZone: user[0].timeZone,
       enabled: digest.enabled && hasActiveSubscription,
-      localTime: digest.localTime,
+      schedules,
       now,
     });
   } else {
@@ -519,7 +1052,6 @@ export async function rescheduleTodayDigestForTimeZoneInTransaction(
   const preferences = await tx
     .select({
       enabled: notificationPreferences.enabled,
-      localTime: notificationPreferences.localTime,
     })
     .from(notificationPreferences)
     .where(
@@ -535,12 +1067,13 @@ export async function rescheduleTodayDigestForTimeZoneInTransaction(
     now,
   );
   const preference = preferences[0];
-  if (!preference?.localTime) return;
-  await syncTodayDigestJobInTransaction(tx, {
+  const schedules = await getTodayDigestSchedulesInTransaction(tx, userId);
+  if (!preference) return;
+  await syncAllTodayDigestJobsInTransaction(tx, {
     userId,
     timeZone,
     enabled: preference.enabled && hasActiveSubscription,
-    localTime: preference.localTime,
+    schedules,
     now,
   });
 }
@@ -715,22 +1248,34 @@ async function syncTimeBlockReminderJobWithPreference(
     });
 }
 
-async function syncTodayDigestJobInTransaction(
+async function syncAllTodayDigestJobsInTransaction(
   tx: NotificationTransaction,
   input: {
     userId: string;
     timeZone: string;
     enabled: boolean;
-    localTime: string;
+    schedules: (typeof todayDigestSchedules.$inferSelect)[];
     now: Date;
+    futureOnly?: boolean;
   },
 ) {
   if (!input.enabled) {
     await cancelDigestJobs(tx, input.userId, input.now);
     return;
   }
-  const schedule = getNextDigestSchedule(input);
-  const scheduleKey = todayDigestScheduleKey(schedule.localDate);
+
+  for (const schedule of input.schedules) {
+    await syncTodayDigestScheduleJobsInTransaction(tx, {
+      userId: input.userId,
+      timeZone: input.timeZone,
+      enabled: input.enabled,
+      schedule,
+      now: input.now,
+      futureOnly: input.futureOnly,
+    });
+  }
+
+  const scheduleIds = input.schedules.map((schedule) => schedule.id);
   await tx
     .update(notificationJobs)
     .set({
@@ -745,56 +1290,137 @@ async function syncTodayDigestJobInTransaction(
       and(
         eq(notificationJobs.userId, input.userId),
         eq(notificationJobs.kind, "today_digest"),
-        ne(notificationJobs.scheduleKey, scheduleKey),
+        scheduleIds.length > 0
+          ? or(
+              isNull(notificationJobs.sourceId),
+              notInArray(notificationJobs.sourceId, scheduleIds),
+            )
+          : undefined,
+        inArray(notificationJobs.status, [...RESCHEDULABLE_STATUSES]),
+      ),
+    );
+}
+
+async function syncTodayDigestScheduleJobsInTransaction(
+  tx: NotificationTransaction,
+  input: {
+    userId: string;
+    timeZone: string;
+    enabled: boolean;
+    schedule: typeof todayDigestSchedules.$inferSelect;
+    now: Date;
+    futureOnly?: boolean;
+  },
+) {
+  if (!input.enabled || !input.schedule.enabled) {
+    await cancelDigestJobs(tx, input.userId, input.now, input.schedule.id);
+    return;
+  }
+
+  const desiredSchedules: ReturnType<typeof getNextDigestSchedule>[] = [];
+  let cursor = input.now;
+  for (let attempt = 0; attempt < 4 && desiredSchedules.length < 2; attempt += 1) {
+    const candidate = getNextDigestSchedule({
+      now: cursor,
+      localTime: input.schedule.localTime,
+      timeZone: input.timeZone,
+    });
+    cursor = candidate.expiresAt;
+    if (input.futureOnly && candidate.scheduledAt <= input.now) continue;
+    if (input.schedule.onlyIfUnacknowledged) {
+      const [acknowledgement] = await tx
+        .select({ userId: todayDigestAcknowledgements.userId })
+        .from(todayDigestAcknowledgements)
+        .where(
+          and(
+            eq(todayDigestAcknowledgements.userId, input.userId),
+            eq(todayDigestAcknowledgements.localDate, candidate.localDate),
+          ),
+        )
+        .limit(1);
+      if (acknowledgement) continue;
+    }
+    desiredSchedules.push(candidate);
+  }
+
+  const scheduleKeys = desiredSchedules.map((schedule) =>
+    todayDigestScheduleKey(input.schedule.id, schedule.localDate),
+  );
+  await tx
+    .update(notificationJobs)
+    .set({
+      revision: sql`${notificationJobs.revision} + 1`,
+      status: "canceled",
+      leaseToken: null,
+      leaseExpiresAt: null,
+      completedAt: input.now,
+      updatedAt: input.now,
+    })
+    .where(
+      and(
+        eq(notificationJobs.userId, input.userId),
+        eq(notificationJobs.kind, "today_digest"),
+        eq(notificationJobs.sourceId, input.schedule.id),
+        scheduleKeys.length > 0
+          ? notInArray(notificationJobs.scheduleKey, scheduleKeys)
+          : undefined,
         inArray(notificationJobs.status, [...RESCHEDULABLE_STATUSES]),
       ),
     );
 
-  const [existing] = await tx
-    .select()
-    .from(notificationJobs)
-    .where(
-      and(
-        eq(notificationJobs.userId, input.userId),
-        eq(notificationJobs.scheduleKey, scheduleKey),
-      ),
-    )
-    .limit(1)
-    .for("update");
-  const unchanged =
-    existing?.scheduledAt.getTime() === schedule.scheduledAt.getTime() &&
-    existing.expiresAt.getTime() === schedule.expiresAt.getTime();
-  if (unchanged && existing && existing.status !== "canceled") return;
+  for (const schedule of desiredSchedules) {
+    const scheduleKey = todayDigestScheduleKey(
+      input.schedule.id,
+      schedule.localDate,
+    );
+    const [existing] = await tx
+      .select()
+      .from(notificationJobs)
+      .where(
+        and(
+          eq(notificationJobs.userId, input.userId),
+          eq(notificationJobs.scheduleKey, scheduleKey),
+        ),
+      )
+      .limit(1)
+      .for("update");
+    const unchanged =
+      existing?.scheduledAt.getTime() === schedule.scheduledAt.getTime()
+      && existing.expiresAt.getTime() === schedule.expiresAt.getTime()
+      && existing.sourceId === input.schedule.id;
+    if (unchanged && existing && existing.status !== "canceled") continue;
 
-  const values = {
-    kind: "today_digest" as const,
-    sourceType: "today_digest",
-    sourceId: null,
-    status: "pending" as const,
-    scheduledAt: schedule.scheduledAt,
-    expiresAt: schedule.expiresAt,
-    availableAt: schedule.scheduledAt,
-    attempts: 0,
-    leaseToken: null,
-    leaseExpiresAt: null,
-    lastErrorCode: null,
-    lastErrorMessage: null,
-    completedAt: null,
-    updatedAt: input.now,
-  };
-  await tx
-    .insert(notificationJobs)
-    .values({ userId: input.userId, scheduleKey, ...values })
-    .onConflictDoUpdate({
-      target: [notificationJobs.userId, notificationJobs.scheduleKey],
-      set: { ...values, revision: sql`${notificationJobs.revision} + 1` },
-    });
+    const values = {
+      kind: "today_digest" as const,
+      sourceType: "today_digest",
+      sourceId: input.schedule.id,
+      status: "pending" as const,
+      scheduledAt: schedule.scheduledAt,
+      expiresAt: schedule.expiresAt,
+      availableAt: schedule.scheduledAt,
+      attempts: 0,
+      leaseToken: null,
+      leaseExpiresAt: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      completedAt: null,
+      updatedAt: input.now,
+    };
+    await tx
+      .insert(notificationJobs)
+      .values({ userId: input.userId, scheduleKey, ...values })
+      .onConflictDoUpdate({
+        target: [notificationJobs.userId, notificationJobs.scheduleKey],
+        set: { ...values, revision: sql`${notificationJobs.revision} + 1` },
+      });
+  }
 }
 
 async function cancelDigestJobs(
   tx: NotificationTransaction,
   userId: string,
   now: Date,
+  scheduleId?: string,
 ) {
   await tx
     .update(notificationJobs)
@@ -809,7 +1435,8 @@ async function cancelDigestJobs(
     .where(
       and(
         eq(notificationJobs.userId, userId),
-        like(notificationJobs.scheduleKey, "today-digest:%"),
+        eq(notificationJobs.kind, "today_digest"),
+        scheduleId ? eq(notificationJobs.sourceId, scheduleId) : undefined,
         inArray(notificationJobs.status, [...RESCHEDULABLE_STATUSES]),
       ),
     );
@@ -838,6 +1465,105 @@ async function cancelJobByScheduleKey(
         inArray(notificationJobs.status, [...RESCHEDULABLE_STATUSES]),
       ),
     );
+}
+
+async function lockNotificationUser(
+  tx: NotificationTransaction,
+  userId: string,
+) {
+  const [user] = await tx
+    .select({ id: users.id, timeZone: users.timeZone })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1)
+    .for("update");
+  if (!user) {
+    throw new PublicHttpError(404, "USER_NOT_FOUND", "사용자를 찾을 수 없습니다.");
+  }
+  return user;
+}
+
+function getTodayDigestSchedulesInTransaction(
+  tx: NotificationTransaction,
+  userId: string,
+) {
+  return tx
+    .select()
+    .from(todayDigestSchedules)
+    .where(eq(todayDigestSchedules.userId, userId))
+    .orderBy(
+      desc(todayDigestSchedules.enabled),
+      asc(todayDigestSchedules.localTime),
+      asc(todayDigestSchedules.id),
+    );
+}
+
+function getDigestProjectionLocalTime(
+  schedules: (typeof todayDigestSchedules.$inferSelect)[],
+) {
+  return [...schedules].sort((left, right) => {
+    if (left.enabled !== right.enabled) return left.enabled ? -1 : 1;
+    return left.localTime.localeCompare(right.localTime);
+  })[0]?.localTime ?? DEFAULT_TODAY_DIGEST_LOCAL_TIME;
+}
+
+async function ensureTodayDigestPreferenceInTransaction(
+  tx: NotificationTransaction,
+  userId: string,
+  now: Date,
+) {
+  await tx
+    .insert(notificationPreferences)
+    .values({
+      userId,
+      kind: "today_digest",
+      enabled: true,
+      localTime: DEFAULT_TODAY_DIGEST_LOCAL_TIME,
+      leadMinutes: null,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
+}
+
+async function syncDigestPreferenceProjectionInTransaction(
+  tx: NotificationTransaction,
+  userId: string,
+  schedules: (typeof todayDigestSchedules.$inferSelect)[],
+  now: Date,
+) {
+  const localTime = getDigestProjectionLocalTime(schedules);
+  const [preference] = await tx
+    .insert(notificationPreferences)
+    .values({
+      userId,
+      kind: "today_digest",
+      enabled: true,
+      localTime,
+      leadMinutes: null,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: [notificationPreferences.userId, notificationPreferences.kind],
+      set: { localTime, updatedAt: now },
+    })
+    .returning();
+  return preference;
+}
+
+function scheduleNotFoundError() {
+  return new PublicHttpError(
+    404,
+    "TODAY_DIGEST_SCHEDULE_NOT_FOUND",
+    "Today 요약 시각을 찾을 수 없습니다.",
+  );
+}
+
+function duplicateScheduleTimeError() {
+  return new PublicHttpError(
+    409,
+    "TODAY_DIGEST_SCHEDULE_DUPLICATE",
+    "같은 시각의 Today 요약이 이미 있습니다.",
+  );
 }
 
 function getWorkerStatus(
