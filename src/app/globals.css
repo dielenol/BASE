@@ -242,3 +242,9 @@ body:has([data-slot="sheet-content"][data-state="open"]) [data-quick-add] {
   caret-color: currentColor;
   cursor: text;
 }
+
+/* `defaultStyles: false` removes BlockNote's empty-block width safeguard. */
+.knowledge-editor .bn-inline-content {
+  min-width: 2px !important;
+  caret-color: var(--foreground);
+}

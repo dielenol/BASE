@@ -150,6 +150,12 @@ export function KnowledgeEditor({
     dictionary: ko,
     initialContent: document.body.blocks as (typeof knowledgeEditorSchema.PartialBlock)[],
     defaultStyles: false,
+    domAttributes: {
+      editor: {
+        "aria-label": "문서 본문",
+        "aria-multiline": "true",
+      },
+    },
     uploadFile,
     links: { HTMLAttributes: { rel: "noopener noreferrer" } },
   });

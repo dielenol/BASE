@@ -43,7 +43,17 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
     await expect(page.locator(".bn-editor")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(page.locator(".bn-editor")).toHaveCSS("cursor", "text");
     await editor.click();
-    expect(await editor.evaluate((element) => getComputedStyle(element).caretColor)).not.toBe("rgba(0, 0, 0, 0)");
+    const emptyTextBlock = page.locator(
+      '[data-testid="knowledge-block-editor"] .bn-inline-content:has(> .ProseMirror-trailingBreak:only-child)',
+    ).first();
+    await expect(emptyTextBlock).toHaveCSS("min-width", "2px");
+    expect(await emptyTextBlock.evaluate((element) => element.getBoundingClientRect().width))
+      .toBeGreaterThanOrEqual(2);
+    expect(await emptyTextBlock.evaluate((element) => getComputedStyle(element).caretColor))
+      .not.toBe("rgba(0, 0, 0, 0)");
+    await expect(editor).toHaveAttribute("aria-label", "문서 본문");
+    await expect(editor).toHaveAttribute("aria-multiline", "true");
+    await expect(editor).toHaveAttribute("role", "textbox");
     if (testInfo.project.name === "desktop-chromium") {
       const initialBlock = page.locator('[data-testid="knowledge-block-editor"] .bn-block-content');
       const addBlockButton = page.getByRole("button", { name: "블록 추가" });
@@ -151,7 +161,7 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
 
     await page.goto(`/knowledge?q=${encodeURIComponent(searchTerm)}`);
     await expect(page.getByRole("heading", { level: 3, name: gameName, exact: true }).first()).toBeVisible();
-    await expect(page.getByText(searchTerm, { exact: false })).toBeVisible();
+    await expect(page.getByText(searchTerm, { exact: false }).first()).toBeVisible();
     expect(browserErrors).toEqual([]);
     expect(deletedRouteNotFoundResponses).toEqual([]);
   } finally {
