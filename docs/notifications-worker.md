@@ -73,7 +73,7 @@ role과 password는 DB 관리 채널에서 생성하고 저장소에 SQL passwor
 
 Settings에서 다음 값도 함께 본다.
 
-- Today 요약 master toggle, 복수 현지 시각, 시각별 사용 여부와 `확인 전만` 정책
+- Today 요약 master toggle, 복수 현지 시각, 시각별 사용 여부와 `오늘 확인 후 건너뛰기` 정책
 - 사용자 현지 날짜의 Today 확인 상태와 시각별 최근 job 상태
 - 최근 worker DB scan과 성공 시각
 - pending/overdue/dead/partial job 수

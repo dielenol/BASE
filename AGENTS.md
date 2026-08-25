@@ -20,6 +20,17 @@ A task is **large** when any of the following applies:
 
 A task is **simple** only when it is localized, low-risk, and does not meet any large-task criterion. If classification is genuinely ambiguous, treat it as large.
 
+### Shared UI Component Gate
+
+Apply this gate to every UI implementation or UI fix before writing feature JSX.
+
+1. Search `src/components/ui/` and existing source usages for an equivalent control or interaction pattern. Reuse the shared component when one exists.
+2. Do not introduce a raw native interactive control when the design system already provides the same interaction.
+3. When a generic control is missing and the interaction is reusable or browser-native presentation conflicts with the product UI, create a typed component under `src/components/ui/`. Keep domain behavior in the feature component and presentation, interaction, accessibility, and form integration in the shared component.
+4. Replace equivalent in-scope raw implementations with the shared component so the new abstraction has real consumers; do not leave parallel one-off variants without a documented reason.
+5. Add a focused shared-component test, update affected consumer tests, and use `rg` to confirm obsolete raw variants are gone from the relevant scope.
+6. For grouped controls, verify visible labels, disabled and focus behavior, responsive wrapping, and horizontal or vertical alignment in the relevant Playwright viewport.
+
 ### Simple Tasks
 
 1. Implement the smallest scoped fix or feature.
