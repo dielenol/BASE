@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, CreditCard, Landmark, Loader2, Pencil, Plus, Trash2, WalletCards } from "lucide-react";
+import { CalendarDays, CreditCard, Landmark, Loader2, Pencil, Plus, Trash2, TrendingUp, WalletCards } from "lucide-react";
 import { useMemo, useRef, useState, useTransition, type MouseEventHandler, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -43,6 +43,8 @@ type LedgerCashflowPlannerProps = {
   today: string;
   defaultEndDate: string;
 };
+
+const CASHFLOW_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
 
 export function LedgerCashflowPlanner({
   state,
@@ -186,11 +188,58 @@ export function LedgerCashflowPlanner({
       <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <SummaryMetric icon={Landmark} label="현금 최종 잔액" value={summary.finalCashBalance} />
         <SummaryMetric icon={WalletCards} label="카드 포함 약정 잔액" value={summary.committedBalance} />
-        <SummaryMetric icon={Plus} label="예정 수입" value={summary.income} />
+        <SummaryMetric icon={TrendingUp} label="예정 수입" value={summary.income} />
         <SummaryMetric icon={CreditCard} label="카드 예정 지출" value={summary.cardExpense} />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_430px]">
+      <div className="space-y-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>잔액 달력</CardTitle>
+            <CardDescription>
+              카드 결제까지 포함한 약정 잔액 · 최대 366일
+              <span className="sm:hidden"> · 좌우로 밀어 전체 요일 확인</span>
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div
+              data-cashflow-calendar-scroll
+              role="region"
+              aria-label="날짜별 약정 잔액 달력"
+              tabIndex={0}
+              className="overflow-x-auto pb-2"
+            >
+              <div className="min-w-[49rem]">
+                <div className="mb-2 grid grid-cols-7 text-center text-xs font-medium text-muted-foreground">
+                  {CASHFLOW_WEEKDAYS.map((day) => <span key={day}>{day}</span>)}
+                </div>
+                <div className="grid grid-cols-7 gap-1.5">
+                  {calendarDays.map((day) => day.isPadding ? (
+                    <div key={day.key} className="min-h-20 rounded-lg bg-muted/30" />
+                  ) : (
+                    <div
+                      key={day.key}
+                      data-cashflow-calendar-cell
+                      className={`min-h-20 rounded-lg border p-2.5 ${day.isToday ? "border-violet-500 bg-violet-50 dark:bg-violet-950/30" : ""}`}
+                    >
+                      <div className="flex justify-between text-xs">
+                        <span className="font-medium">{day.day}</span>
+                        {day.rowCount > 0 && <Badge variant="outline" className="h-5 px-1.5 text-[10px]">{day.rowCount}</Badge>}
+                      </div>
+                      <p
+                        data-cashflow-calendar-balance
+                        aria-label={`${day.key} 약정 잔액 ${formatCurrency(day.balance)}`}
+                        className={`mt-4 whitespace-nowrap text-sm font-medium tabular-nums ${day.balance < 0 ? "text-destructive" : "text-foreground"}`}
+                      >
+                        {formatCurrency(day.balance)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
         <Card>
           <CardHeader><CardTitle>계산표</CardTitle><CardDescription>{rows.length}개 항목 · 현금성 지출 {formatCurrency(summary.cashExpense)}</CardDescription></CardHeader>
           <CardContent>
@@ -198,13 +247,6 @@ export function LedgerCashflowPlanner({
               <TableHeader><TableRow><TableHead>일자</TableHead><TableHead>항목</TableHead><TableHead>출처</TableHead><TableHead>수단</TableHead><TableHead className="text-right">금액</TableHead><TableHead className="text-right">현금 잔액</TableHead><TableHead /></TableRow></TableHeader>
               <TableBody>{rows.length === 0 ? <TableRow><TableCell colSpan={7} className="h-32 text-center text-muted-foreground">계산할 예정 항목이 없습니다.</TableCell></TableRow> : rows.map((row) => <CashflowTableRow key={row.id} row={row} onEdit={() => { const item = items.find((candidate) => candidate.id === row.id); if (item) setEditingItem(item); }} onDelete={(event) => removeItem(row.id, event.currentTarget)} />)}</TableBody>
             </Table>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader><CardTitle>잔액 달력</CardTitle><CardDescription>카드 결제까지 포함한 약정 잔액 · 최대 366일</CardDescription></CardHeader>
-          <CardContent>
-            <div className="mb-2 grid grid-cols-7 text-center text-[10px] text-muted-foreground">{["일", "월", "화", "수", "목", "금", "토"].map((day) => <span key={day}>{day}</span>)}</div>
-            <div className="grid grid-cols-7 gap-1">{calendarDays.map((day) => day.isPadding ? <div key={day.key} className="min-h-16 rounded-md bg-muted/30" /> : <div key={day.key} className={`min-h-16 rounded-md border p-1.5 ${day.isToday ? "border-violet-500 bg-violet-50 dark:bg-violet-950/30" : ""}`}><div className="flex justify-between text-[10px]"><span className="font-medium">{day.day}</span>{day.rowCount > 0 && <Badge variant="outline" className="h-4 px-1 text-[9px]">{day.rowCount}</Badge>}</div><p className={`mt-3 truncate text-[10px] tabular-nums ${day.balance < 0 ? "text-destructive" : "text-muted-foreground"}`}>{formatCurrency(day.balance)}</p></div>)}</div>
           </CardContent>
         </Card>
       </div>
@@ -261,7 +303,7 @@ function CashflowTableRow({ row, onEdit, onDelete }: { row: PlannedCashflowRow; 
 }
 
 function SummaryMetric({ icon: Icon, label, value }: { icon: typeof CalendarDays; label: string; value: number }) {
-  return <Card><CardContent className="flex items-center justify-between p-4"><div><p className="text-xs text-muted-foreground">{label}</p><p className={`mt-1 text-lg font-semibold tabular-nums ${value < 0 ? "text-destructive" : ""}`}>{formatCurrency(value)}</p></div><Icon className="size-5 text-muted-foreground" /></CardContent></Card>;
+  return <Card data-summary-metric={label}><CardContent className="flex items-center justify-between p-4"><div><p className="text-xs text-muted-foreground">{label}</p><p className={`mt-1 text-lg font-semibold tabular-nums ${value < 0 ? "text-destructive" : ""}`}>{formatCurrency(value)}</p></div><Icon className="size-5 text-muted-foreground" /></CardContent></Card>;
 }
 
 function Field({ label, id, children }: { label: string; id: string; children: ReactNode }) {
