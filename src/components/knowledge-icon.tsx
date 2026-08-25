@@ -21,7 +21,7 @@ export function KnowledgeIcon({
       <img
         src={`/api/v1/knowledge/assets/${assetId}`}
         alt={alt}
-        className={cn("inline-block shrink-0 object-cover", className)}
+        className={cn("inline-block shrink-0 object-contain", className)}
         draggable={false}
       />
     );

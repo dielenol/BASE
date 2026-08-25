@@ -70,12 +70,16 @@ test("uploads, persists, displays, and removes a game page image icon", async ({
     expect((await saved).status()).toBe(200);
 
     const iconSelector = `img[src="/api/v1/knowledge/assets/${assetId}"]`;
-    await expect(
-      page.getByRole("button", { name: "페이지 아이콘 선택" }).locator(iconSelector),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("navigation", { name: `${gameName} 페이지` }).locator(iconSelector),
-    ).toBeVisible();
+    const pickerIcon = page
+      .getByRole("button", { name: "페이지 아이콘 선택" })
+      .locator(iconSelector);
+    const treeIcon = page
+      .getByRole("navigation", { name: `${gameName} 페이지` })
+      .locator(iconSelector);
+    await expect(pickerIcon).toBeVisible();
+    await expect(pickerIcon).toHaveCSS("object-fit", "contain");
+    await expect(treeIcon).toBeVisible();
+    await expect(treeIcon).toHaveCSS("object-fit", "contain");
     expect(await readIconAssetIds(game.id, game.homeDocumentId)).toEqual({
       game: assetId,
       document: assetId,
@@ -86,9 +90,12 @@ test("uploads, persists, displays, and removes a game page image icon", async ({
       page.getByRole("button", { name: "페이지 아이콘 선택" }).locator(iconSelector),
     ).toBeVisible();
     await page.goto("/games");
-    await expect(
-      page.locator('[data-slot="card"]', { hasText: gameName }).locator(iconSelector),
-    ).toHaveCount(2);
+    const cardIcons = page
+      .locator('[data-slot="card"]', { hasText: gameName })
+      .locator(iconSelector);
+    await expect(cardIcons).toHaveCount(2);
+    await expect(cardIcons.first()).toHaveCSS("object-fit", "contain");
+    await expect(cardIcons.last()).toHaveCSS("object-fit", "contain");
 
     await page.goto(`/games/${game.id}`);
     await page.getByRole("button", { name: "페이지 아이콘 선택" }).click();
