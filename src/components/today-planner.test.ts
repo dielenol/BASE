@@ -259,6 +259,59 @@ describe("TodayPlanner routines", () => {
     })).not.toBeInTheDocument();
   });
 
+  it("preserves task hierarchy context while closing the day", () => {
+    const parent: TodayTaskSummary = {
+      ...routine,
+      id: "day-close-parent",
+      title: "마감 상위 작업",
+      parentTaskId: null,
+      seriesId: null,
+      seriesOccurrenceAt: null,
+      carryoverDays: 0,
+      position: 2,
+      children: [],
+    };
+    const child: TodayTaskSummary = {
+      ...parent,
+      id: "day-close-child",
+      title: "마감 하위 작업",
+      parentTaskId: parent.id,
+      position: 0,
+    };
+
+    render(createElement(TodayPlanner, {
+      tasks: [child, parent],
+      completedTasks: [],
+      hierarchyContext: {
+        [parent.id]: { parentTitle: null, completionDescendantCount: 1 },
+        [child.id]: { parentTitle: parent.title, completionDescendantCount: 0 },
+      },
+      freeSlots: [],
+      busyMinutes: 0,
+      workMinutes: 720,
+      today: "2026-07-22",
+      tomorrow: "2026-07-23",
+      timeZone: "Asia/Seoul",
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: "하루 마감" }));
+    const dialog = screen.getByRole("dialog", { name: "하루 마감 · 1/3" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "다음" }));
+
+    const parentRow = dialog.querySelector(`[data-day-close-task-id="${parent.id}"]`);
+    const childRow = dialog.querySelector(`[data-day-close-task-id="${child.id}"]`);
+    expect(parentRow).toHaveAttribute("data-day-close-task-depth", "0");
+    expect(parentRow?.nextElementSibling).toBe(childRow);
+    expect(parentRow?.querySelector('[data-today-task-completion-descendant-count="1"]'))
+      .toHaveTextContent("함께 완료할 하위 작업 1개");
+    expect(childRow).toHaveAttribute("data-day-close-task-depth", "1");
+    expect(childRow).toHaveAttribute("data-day-close-task-visual-depth", "1");
+    expect(childRow).toHaveStyle({ paddingLeft: "1.25rem" });
+    expect(childRow?.querySelector('[data-today-task-relationship="subtask"]'))
+      .toHaveTextContent("하위 작업");
+    expect(childRow).toHaveTextContent(`상위: ${parent.title}`);
+  });
+
   it("removes a task immediately when task detail reports its deletion", () => {
     const manualTask: TodayTaskSummary = {
       ...routine,

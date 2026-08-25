@@ -162,11 +162,93 @@ test("shows Today action subtasks as nested work before cascade completion", asy
     expect(childTitleBox).not.toBeNull();
     expect(childTitleBox!.x - parentTitleBox!.x).toBeGreaterThanOrEqual(16);
 
+    await page.getByRole("button", { name: "하루 마감" }).click();
+    const dayCloseDialog = page.getByRole("dialog", { name: /하루 마감/ });
+    await dayCloseDialog.getByRole("button", { name: "다음" }).click();
+    const dayCloseParentRow = dayCloseDialog
+      .locator('[data-day-close-task-depth="0"]')
+      .filter({ hasText: parentTitle });
+    const dayCloseChildRow = dayCloseDialog
+      .locator('[data-day-close-task-depth="1"]')
+      .filter({ hasText: childTitle });
+    await expect(dayCloseParentRow).toHaveCount(1);
+    await expect(dayCloseChildRow).toHaveCount(1);
+    await expect(dayCloseParentRow.locator('[data-today-task-completion-descendant-count="2"]'))
+      .toHaveText("함께 완료할 하위 작업 2개");
+    await expect(dayCloseChildRow.locator('[data-today-task-relationship="subtask"]'))
+      .toHaveText("하위 작업");
+    await expect(dayCloseChildRow.getByTitle(`상위 작업: ${parentTitle}`))
+      .toHaveText(`상위: ${parentTitle}`);
+    const [dayCloseParentBox, dayCloseChildBox] = await Promise.all([
+      dayCloseParentRow.getByText(parentTitle, { exact: true }).boundingBox(),
+      dayCloseChildRow.getByText(childTitle, { exact: true }).boundingBox(),
+    ]);
+    expect(dayCloseParentBox).not.toBeNull();
+    expect(dayCloseChildBox).not.toBeNull();
+    expect(dayCloseChildBox!.x - dayCloseParentBox!.x).toBeGreaterThanOrEqual(16);
+    await page.keyboard.press("Escape");
+    await expect(dayCloseDialog).toBeHidden();
+
     await parentRow.getByRole("checkbox", { name: `${parentTitle} 완료 상태` }).click();
     const confirmation = page.getByRole("alertdialog");
     await expect(confirmation).toContainText("하위 작업 2개도 완료 처리할까요?");
     await confirmation.getByRole("button", { name: "취소" }).click();
   } finally {
+    await cleanupTasksByTitle(parentTitle);
+  }
+});
+
+test("refreshes Today hierarchy after assigning a parent in task detail", async ({ page }, testInfo) => {
+  const stamp = `${testInfo.project.name}_${Date.now()}`;
+  const parentTitle = `E2E_TODAY_REPARENT_PARENT_${stamp}`;
+  const childTitle = `E2E_TODAY_REPARENT_CHILD_${stamp}`;
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const parentResponse = await page.request.post("/api/v1/tasks", {
+    data: { title: parentTitle, status: "active", plannedOn: today },
+  });
+  expect(parentResponse.status()).toBe(201);
+  const childResponse = await page.request.post("/api/v1/tasks", {
+    data: { title: childTitle, status: "active", plannedOn: today },
+  });
+  expect(childResponse.status()).toBe(201);
+
+  try {
+    await page.goto("/today");
+    const initialChildRow = page.locator('[data-today-task-depth="0"]')
+      .filter({ hasText: childTitle });
+    await expect(initialChildRow).toHaveCount(1);
+    const detailButton = initialChildRow
+      .getByRole("button", { name: `${childTitle} 상세 열기` });
+    await detailButton.focus();
+    await detailButton.press("Enter");
+
+    const sheet = page.getByRole("dialog");
+    await expect(sheet.getByLabel("제목", { exact: true })).toHaveValue(childTitle);
+    if (testInfo.project.name === "mobile-chromium") {
+      await sheet.locator('[data-task-editor-section="classification"] summary').click();
+    }
+    await sheet.getByRole("combobox", { name: "상위 작업" }).click();
+    await page.getByPlaceholder("상위 작업 검색").fill(parentTitle);
+    await page.getByRole("option", { name: parentTitle }).click();
+    const saveButton = sheet.getByRole("button", { name: "저장" });
+    await saveButton.scrollIntoViewIfNeeded();
+    await saveButton.click({ force: testInfo.project.name === "mobile-chromium" });
+    await expect(page.getByText("작업 상세를 저장했습니다.")).toBeVisible();
+
+    const nestedChildRow = page.locator('[data-today-task-depth="1"]')
+      .filter({ hasText: childTitle });
+    await expect(nestedChildRow).toHaveCount(1);
+    await expect(nestedChildRow.locator('[data-today-task-relationship="subtask"]'))
+      .toHaveText("하위 작업");
+    await expect(nestedChildRow.getByTitle(`상위 작업: ${parentTitle}`))
+      .toHaveText(`상위: ${parentTitle}`);
+  } finally {
+    await cleanupTasksByTitle(childTitle);
     await cleanupTasksByTitle(parentTitle);
   }
 });

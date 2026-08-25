@@ -250,7 +250,7 @@ async function TodayPlan({
 
   return (
     <TodayPlanner
-      key={`${todayTasks.map((task) => task.id).join(",")}|${completedTasks.map((task) => task.id).join(",")}`}
+      key={`${todayTasks.map((task) => `${task.id}:${task.parentTaskId ?? "root"}`).join(",")}|${completedTasks.map((task) => task.id).join(",")}`}
       tasks={todayTasks}
       completedTasks={completedTasks}
       hierarchyContext={todayTaskHierarchy}
