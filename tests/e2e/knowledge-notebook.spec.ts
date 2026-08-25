@@ -49,7 +49,16 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
     await expect(page.locator(".bn-editor")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(page.locator(".bn-editor")).toHaveCSS("cursor", "text");
     await editor.click();
-    await expect(page.locator(".bn-container")).toHaveCSS("outline-width", "1px");
+    await expect(page.locator(".bn-container")).toHaveCSS("outline-style", "none");
+    const titleInput = page.getByLabel("문서 제목");
+    await titleInput.focus();
+    const visibleTitleShadowLengths = await titleInput.evaluate((element) =>
+      (getComputedStyle(element).boxShadow.match(/-?\d*\.?\d+px/g) ?? [])
+        .map(Number.parseFloat)
+        .filter((value) => value !== 0),
+    );
+    expect(visibleTitleShadowLengths).toEqual([]);
+    await editor.click();
     const emptyTextBlock = page.locator(
       '[data-testid="knowledge-block-editor"] .bn-inline-content:has(> .ProseMirror-trailingBreak:only-child)',
     ).first();

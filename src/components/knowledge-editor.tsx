@@ -909,7 +909,7 @@ export function KnowledgeEditor({
           onBlur={() => {
             if (!title.trim()) setTitle("제목 없음");
           }}
-          className="mb-5 h-auto cursor-text rounded-none border-0 bg-transparent px-0 py-2 font-heading text-3xl font-semibold tracking-[-0.04em] caret-foreground shadow-none placeholder:text-muted-foreground/50 focus-visible:ring-1 focus-visible:ring-ring/50 dark:bg-transparent md:text-4xl"
+          className="mb-5 h-auto cursor-text rounded-none border-0 bg-transparent px-0 py-2 font-heading text-3xl font-semibold tracking-[-0.04em] caret-foreground shadow-none placeholder:text-muted-foreground/50 focus-visible:ring-0 dark:bg-transparent md:text-4xl"
           aria-label="문서 제목"
           placeholder="제목 없음"
           maxLength={200}
