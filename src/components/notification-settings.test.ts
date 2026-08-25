@@ -83,7 +83,8 @@ describe("NotificationSettings", () => {
     expect(await screen.findByText("알림 실행 상태")).toBeInTheDocument();
     expect(screen.getByText("브라우저 구독 1개 · 대기 2 · 지연 0 · 실패 1 · 부분 실패 0", { exact: false })).toBeInTheDocument();
     expect(screen.getByText("PUSH_UNAVAILABLE", { exact: false })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "18:00 확인 전만 보내기" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "18:00 알림 사용" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "18:00 오늘 확인 후 건너뛰기" })).toBeChecked();
     expect(screen.getByText("예약 대기", { exact: false })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "테스트 발송" })).toBeEnabled();
   });
@@ -160,24 +161,22 @@ describe("NotificationSettings", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(createElement(NotificationSettings, { timeZone: "Asia/Seoul" }));
 
-    const addTime = await screen.findByLabelText("추가할 Today 요약 시각");
-    fireEvent.change(addTime, { target: { value: "14:00" } });
+    await screen.findByRole("button", { name: "추가할 Today 요약 시각" });
+    selectTime("추가할 Today 요약 시각", "14:05");
     fireEvent.click(screen.getByRole("button", { name: "시각 추가" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       "/api/v1/notifications/digest-schedules",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
-          localTime: "14:00",
+          localTime: "14:05",
           enabled: true,
           onlyIfUnacknowledged: true,
         }),
       }),
     ));
 
-    fireEvent.change(screen.getByLabelText("10:00 Today 요약 시각"), {
-      target: { value: "10:05" },
-    });
+    selectTime("10:00 Today 요약 시각", "10:05");
     fireEvent.click(screen.getByRole("button", { name: "10:00 시각 저장" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       "/api/v1/notifications/digest-schedules/11111111-1111-4111-8111-111111111111",
@@ -191,7 +190,7 @@ describe("NotificationSettings", () => {
       }),
     ));
 
-    fireEvent.click(screen.getByRole("switch", { name: "18:00 확인 전만 보내기" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "18:00 오늘 확인 후 건너뛰기" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       "/api/v1/notifications/digest-schedules/22222222-2222-4222-8222-222222222222",
       expect.objectContaining({
@@ -233,3 +232,16 @@ describe("NotificationSettings", () => {
     ));
   });
 });
+
+function selectTime(ariaLabel: string, value: string) {
+  const hour = Number(value.slice(0, 2));
+  const hourLabel = `${hour < 12 ? "오전" : "오후"} ${hour % 12 || 12}시`;
+  const minuteLabel = `${value.slice(3, 5)}분`;
+
+  fireEvent.click(screen.getByRole("button", { name: ariaLabel }));
+  fireEvent.click(screen.getByRole("combobox", { name: `${ariaLabel} 시` }));
+  fireEvent.click(screen.getByRole("option", { name: hourLabel }));
+  fireEvent.click(screen.getByRole("combobox", { name: `${ariaLabel} 분` }));
+  fireEvent.click(screen.getByRole("option", { name: minuteLabel }));
+  fireEvent.click(screen.getByRole("button", { name: `${ariaLabel} 적용` }));
+}

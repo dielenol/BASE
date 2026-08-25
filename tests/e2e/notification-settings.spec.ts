@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 type PreferencesResponse = {
   preferences: {
@@ -22,7 +22,7 @@ type PreferencesResponse = {
   };
 };
 
-test("updates notification preferences and renders worker diagnostics", async ({ page }) => {
+test("updates notification preferences and renders worker diagnostics", async ({ page }, testInfo) => {
   await page.goto("/settings");
   await expect(page.getByRole("heading", { name: "설정" })).toBeVisible();
 
@@ -45,6 +45,20 @@ test("updates notification preferences and renders worker diagnostics", async ({
 
     await expect(page.getByText(/브라우저 구독 \d+개 · 대기 \d+ · 지연 \d+ · 실패 \d+/)).toBeVisible();
     await expect(page.getByRole("button", { name: "테스트 발송" })).toBeVisible();
+
+    if (testInfo.project.name === "desktop-chromium") {
+      const controls = [
+        page.getByRole("button", { name: "추가할 Today 요약 시각", exact: true }),
+        page.getByRole("checkbox", { name: "새 요약 오늘 확인 후 건너뛰기" }),
+        page.getByRole("button", { name: "시각 추가" }),
+      ];
+      const centers = await Promise.all(controls.map(async (control) => {
+        const box = await control.boundingBox();
+        expect(box).not.toBeNull();
+        return box!.y + box!.height / 2;
+      }));
+      expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
+    }
   } finally {
     const restore = await page.request.put("/api/v1/notifications/preferences", {
       data: {
@@ -87,9 +101,11 @@ test("adds, updates, and deletes multiple Today digest schedules", async ({ page
 
   try {
     await page.goto("/settings");
-    await page.getByLabel("추가할 Today 요약 시각").fill(addTime!);
+    await selectTime(page, "추가할 Today 요약 시각", addTime!);
     await page.getByRole("button", { name: "시각 추가" }).click();
     await expect(page.getByText(`${addTime} Today 요약을 추가했습니다.`)).toBeVisible();
+    await expect(page.getByRole("switch", { name: `${addTime} 알림 사용` })).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: `${addTime} 오늘 확인 후 건너뛰기` })).toBeChecked();
 
     let currentResponse = await page.request.get("/api/v1/notifications/preferences");
     let current = await currentResponse.json() as PreferencesResponse;
@@ -100,7 +116,7 @@ test("adds, updates, and deletes multiple Today digest schedules", async ({ page
     createdId = created!.id;
     expect(created!.onlyIfUnacknowledged).toBe(true);
 
-    await page.getByLabel(`${addTime} Today 요약 시각`).fill(updateTime!);
+    await selectTime(page, `${addTime} Today 요약 시각`, updateTime!);
     await page.getByRole("button", { name: `${addTime} 시각 저장` }).click();
     await expect(page.getByText(`Today 요약을 ${updateTime}에 보내도록 변경했습니다.`)).toBeVisible();
 
@@ -122,3 +138,15 @@ test("adds, updates, and deletes multiple Today digest schedules", async ({ page
     }
   }
 });
+
+async function selectTime(page: Page, ariaLabel: string, value: string) {
+  const hour = Number(value.slice(0, 2));
+  const hourLabel = `${hour < 12 ? "오전" : "오후"} ${hour % 12 || 12}시`;
+
+  await page.getByRole("button", { name: ariaLabel, exact: true }).click();
+  await page.getByRole("combobox", { name: `${ariaLabel} 시`, exact: true }).click();
+  await page.getByRole("option", { name: hourLabel, exact: true }).click();
+  await page.getByRole("combobox", { name: `${ariaLabel} 분`, exact: true }).click();
+  await page.getByRole("option", { name: `${value.slice(3, 5)}분`, exact: true }).click();
+  await page.getByRole("button", { name: `${ariaLabel} 적용`, exact: true }).click();
+}

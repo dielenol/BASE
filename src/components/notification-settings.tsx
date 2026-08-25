@@ -18,7 +18,7 @@ import { toast } from "sonner";
 import { PushSettings } from "@/components/push-settings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { TimePicker } from "@/components/ui/time-picker";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 
 const leadOptions = [5, 10, 15, 30, 60] as const;
@@ -304,23 +305,29 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2"><Clock3 className="size-4" /><p className="text-sm font-medium">Today 요약</p></div>
                   <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                    원하는 시각을 여러 개 추가할 수 있습니다. “확인 전만”을 켜면 오늘 확인을 마친 뒤 남은 알림은 보내지 않습니다.
+                    원하는 시각을 여러 개 추가하고 각 시각을 따로 켜거나 끌 수 있습니다. “오늘 확인 후 건너뛰기”를 선택한 시각은 오늘 확인을 마친 뒤 발송하지 않습니다.
                   </p>
                 </div>
-                <Switch
-                  checked={settings.preferences.todayDigest.enabled}
-                  onCheckedChange={(enabled) => updatePreference(
-                    "digest-toggle",
-                    {
-                      kind: "today_digest",
-                      enabled,
-                      localTime: settings.preferences.todayDigest.localTime,
-                    },
-                    enabled ? "Today 요약을 켰습니다." : "Today 요약을 껐습니다.",
-                  )}
-                  disabled={Boolean(pendingAction)}
-                  aria-label="Today 요약 사용"
-                />
+                <div className="flex h-11 items-center gap-2 sm:h-8">
+                  <Label htmlFor="notification-today-digest-enabled" className="text-xs text-muted-foreground">
+                    전체 알림
+                  </Label>
+                  <Switch
+                    id="notification-today-digest-enabled"
+                    checked={settings.preferences.todayDigest.enabled}
+                    onCheckedChange={(enabled) => updatePreference(
+                      "digest-toggle",
+                      {
+                        kind: "today_digest",
+                        enabled,
+                        localTime: settings.preferences.todayDigest.localTime,
+                      },
+                      enabled ? "Today 요약을 켰습니다." : "Today 요약을 껐습니다.",
+                    )}
+                    disabled={Boolean(pendingAction)}
+                    aria-label="Today 요약 사용"
+                  />
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2">
@@ -365,22 +372,21 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
                         <Label htmlFor={`digest-time-${schedule.id}`} className="sr-only">
                           {schedule.localTime} Today 요약 시각
                         </Label>
-                        <Input
+                        <TimePicker
                           id={`digest-time-${schedule.id}`}
-                          aria-label={`${schedule.localTime} Today 요약 시각`}
-                          className="w-28"
-                          type="time"
-                          step={300}
+                          ariaLabel={`${schedule.localTime} Today 요약 시각`}
+                          className="w-36"
                           value={draftTime}
-                          onChange={(event) => setDigestTimes((current) => ({
+                          minuteStep={5}
+                          onValueChange={(nextTime) => setDigestTimes((current) => ({
                             ...current,
-                            [schedule.id]: event.target.value,
+                            [schedule.id]: nextTime,
                           }))}
                           disabled={Boolean(pendingAction)}
+                          required
                         />
                         <Button
                           type="button"
-                          size="sm"
                           variant="outline"
                           onClick={() => updateDigestSchedule(
                             schedule,
@@ -393,36 +399,49 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
                           {saving ? <Loader2 className="animate-spin" /> : <Save />}
                           저장
                         </Button>
-                        <div className="ml-auto flex items-center gap-2">
-                          <Label htmlFor={`digest-conditional-${schedule.id}`} className="text-xs text-muted-foreground">확인 전만</Label>
-                          <Switch
-                            id={`digest-conditional-${schedule.id}`}
-                            checked={schedule.onlyIfUnacknowledged}
-                            onCheckedChange={(onlyIfUnacknowledged) => updateDigestSchedule(
-                              schedule,
-                              { onlyIfUnacknowledged },
-                              onlyIfUnacknowledged
-                                ? `${schedule.localTime} 알림은 확인 전까지만 보냅니다.`
-                                : `${schedule.localTime} 알림은 확인 여부와 관계없이 보냅니다.`,
-                            )}
-                            disabled={Boolean(pendingAction)}
-                            aria-label={`${schedule.localTime} 확인 전만 보내기`}
-                          />
-                          <Switch
-                            checked={schedule.enabled}
-                            onCheckedChange={(enabled) => updateDigestSchedule(
-                              schedule,
-                              { enabled },
-                              enabled
-                                ? `${schedule.localTime} 알림을 켰습니다.`
-                                : `${schedule.localTime} 알림을 껐습니다.`,
-                            )}
-                            disabled={Boolean(pendingAction)}
-                            aria-label={`${schedule.localTime} 알림 사용`}
-                          />
+                        <div className="flex min-w-fit flex-1 flex-wrap items-center justify-start gap-x-4 gap-y-2 sm:justify-end">
+                          <div className="flex h-11 items-center gap-2 sm:h-8">
+                            <Label htmlFor={`digest-enabled-${schedule.id}`} className="text-xs text-muted-foreground">
+                              알림 사용
+                            </Label>
+                            <Switch
+                              id={`digest-enabled-${schedule.id}`}
+                              checked={schedule.enabled}
+                              onCheckedChange={(enabled) => updateDigestSchedule(
+                                schedule,
+                                { enabled },
+                                enabled
+                                  ? `${schedule.localTime} 알림을 켰습니다.`
+                                  : `${schedule.localTime} 알림을 껐습니다.`,
+                              )}
+                              disabled={Boolean(pendingAction)}
+                              aria-label={`${schedule.localTime} 알림 사용`}
+                            />
+                          </div>
+                          <div className="flex h-11 items-center gap-2 sm:h-8">
+                            <Checkbox
+                              id={`digest-conditional-${schedule.id}`}
+                              checked={schedule.onlyIfUnacknowledged}
+                              onCheckedChange={(checked) => {
+                                const onlyIfUnacknowledged = checked === true;
+                                void updateDigestSchedule(
+                                  schedule,
+                                  { onlyIfUnacknowledged },
+                                  onlyIfUnacknowledged
+                                    ? `${schedule.localTime} 알림은 오늘 확인 후 건너뜁니다.`
+                                    : `${schedule.localTime} 알림은 오늘 확인 여부와 관계없이 보냅니다.`,
+                                );
+                              }}
+                              disabled={Boolean(pendingAction)}
+                              aria-label={`${schedule.localTime} 오늘 확인 후 건너뛰기`}
+                            />
+                            <Label htmlFor={`digest-conditional-${schedule.id}`} className="text-xs text-muted-foreground">
+                              오늘 확인 후 건너뛰기
+                            </Label>
+                          </div>
                           <Button
                             type="button"
-                            size="icon-sm"
+                            size="icon"
                             variant="ghost"
                             onClick={() => deleteDigestSchedule(schedule.id, schedule.localTime)}
                             disabled={Boolean(pendingAction)}
@@ -442,32 +461,38 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
                 })}
               </div>
 
-              <div className="flex flex-wrap items-end gap-2 rounded-lg border border-dashed p-3">
+              <div className="grid gap-3 rounded-lg border border-dashed p-3 sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:items-end">
                 <div className="space-y-1">
                   <Label htmlFor="notification-new-digest-time" className="text-xs">추가할 Today 요약 시각</Label>
-                  <Input
+                  <TimePicker
                     id="notification-new-digest-time"
-                    className="w-28"
-                    type="time"
-                    step={300}
+                    ariaLabel="추가할 Today 요약 시각"
+                    className="w-full"
                     value={newDigestTime}
-                    onChange={(event) => setNewDigestTime(event.target.value)}
+                    minuteStep={5}
+                    onValueChange={setNewDigestTime}
                     disabled={Boolean(pendingAction)}
+                    required
                   />
                 </div>
-                <div className="flex h-9 items-center gap-2 px-1">
-                  <Switch
-                    id="notification-new-digest-conditional"
-                    checked={newDigestOnlyIfUnacknowledged}
-                    onCheckedChange={setNewDigestOnlyIfUnacknowledged}
-                    disabled={Boolean(pendingAction)}
-                    aria-label="새 요약 확인 전만 보내기"
-                  />
-                  <Label htmlFor="notification-new-digest-conditional" className="text-xs text-muted-foreground">확인 전만</Label>
+                <div className="space-y-1">
+                  <span className="block text-xs font-medium">발송 조건</span>
+                  <div className="flex h-11 items-center gap-2 sm:h-8">
+                    <Checkbox
+                      id="notification-new-digest-conditional"
+                      checked={newDigestOnlyIfUnacknowledged}
+                      onCheckedChange={(checked) => setNewDigestOnlyIfUnacknowledged(checked === true)}
+                      disabled={Boolean(pendingAction)}
+                      aria-label="새 요약 오늘 확인 후 건너뛰기"
+                    />
+                    <Label htmlFor="notification-new-digest-conditional" className="text-xs text-muted-foreground">
+                      오늘 확인 후 건너뛰기
+                    </Label>
+                  </div>
                 </div>
                 <Button
                   type="button"
-                  size="sm"
+                  className="w-full sm:w-auto"
                   onClick={createDigestSchedule}
                   disabled={
                     Boolean(pendingAction)

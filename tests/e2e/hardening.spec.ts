@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { Client } from "pg";
 
 test("recovers an Auth.js callback error on the sign-in page", async ({ page }) => {
@@ -352,7 +352,7 @@ test("places a task by choosing a date and time without dragging", async ({ page
     await expect(placementDialog).toBeVisible();
     await expect(placementDialog.getByRole("button", { name: "이 시간에 배치" })).toBeDisabled();
     await placementDialog.getByRole("button", { name: "45분" }).click();
-    await placementDialog.getByLabel("시작 시간").fill("10:30");
+    await selectTime(page, "시작 시간", "10:30");
     await placementDialog.getByRole("button", { name: "이 시간에 배치" }).click();
 
     await expect(page.getByText("시간 블록을 만들었습니다.")).toBeVisible();
@@ -669,4 +669,16 @@ async function expectMinimumTouchTarget(locator: Locator, minimum = 40) {
   expect(box, "interactive control should have a layout box").not.toBeNull();
   expect(box!.height).toBeGreaterThanOrEqual(minimum);
   expect(box!.width).toBeGreaterThanOrEqual(minimum);
+}
+
+async function selectTime(page: Page, ariaLabel: string, value: string) {
+  const hour = Number(value.slice(0, 2));
+  const hourLabel = `${hour < 12 ? "오전" : "오후"} ${hour % 12 || 12}시`;
+
+  await page.getByRole("button", { name: ariaLabel, exact: true }).click();
+  await page.getByRole("combobox", { name: `${ariaLabel} 시`, exact: true }).click();
+  await page.getByRole("option", { name: hourLabel, exact: true }).click();
+  await page.getByRole("combobox", { name: `${ariaLabel} 분`, exact: true }).click();
+  await page.getByRole("option", { name: `${value.slice(3, 5)}분`, exact: true }).click();
+  await page.getByRole("button", { name: `${ariaLabel} 적용`, exact: true }).click();
 }

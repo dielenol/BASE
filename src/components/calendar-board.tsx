@@ -33,9 +33,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { TimePicker } from "@/components/ui/time-picker";
 import {
   ClientRequestError,
   getClientRequestMessage,
@@ -635,7 +635,16 @@ function TaskPlacementDialog({
               </div>
               <div className="space-y-2">
                 <Label htmlFor="task-placement-time">시작 시간</Label>
-                <Input id="task-placement-time" type="time" min="06:00" max="23:30" step={1800} value={time} onChange={(event) => setTime(event.target.value)} required />
+                <TimePicker
+                  id="task-placement-time"
+                  ariaLabel="시작 시간"
+                  value={time}
+                  minValue="06:00"
+                  maxValue="23:30"
+                  minuteStep={30}
+                  onValueChange={setTime}
+                  required
+                />
               </div>
             </div>
           )}
