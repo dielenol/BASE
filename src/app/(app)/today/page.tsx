@@ -243,7 +243,7 @@ async function TodayPlan({
   tomorrow: string;
   timeZone: string;
 }) {
-  const [{ todayTasks, completedTasks }, { events, health }] = await Promise.all([tasksPromise, calendarPromise]);
+  const [{ todayTasks, completedTasks, todayTaskHierarchy }, { events, health }] = await Promise.all([tasksPromise, calendarPromise]);
   const busyEvents = health.canReadEvents ? events.filter((event) => event.busy) : [];
   const busyMinutes = getBusyMinutes(busyEvents, today, timeZone);
   const freeSlots = buildFreeTimeSlots(busyEvents, today, timeZone);
@@ -253,6 +253,7 @@ async function TodayPlan({
       key={`${todayTasks.map((task) => task.id).join(",")}|${completedTasks.map((task) => task.id).join(",")}`}
       tasks={todayTasks}
       completedTasks={completedTasks}
+      hierarchyContext={todayTaskHierarchy}
       freeSlots={freeSlots}
       busyMinutes={busyMinutes}
       scheduledBlocks={health.canReadEvents

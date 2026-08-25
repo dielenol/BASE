@@ -43,19 +43,20 @@ import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import { showTaskCompletionToast } from "@/lib/task-completion-toast";
 import { cn } from "@/lib/utils";
 import { getDateKey } from "@/modules/tasks/domain";
+import {
+  buildTaskHierarchyBranches,
+  type TaskHierarchyBranch,
+  type TaskHierarchyContext,
+  type TaskHierarchyRow,
+} from "@/modules/tasks/hierarchy";
 import type { TaskProjectOption, TaskStatus, TaskSummary } from "@/modules/tasks/types";
 
 export type TaskListItem = TaskSummary;
-type TaskTreeRow = { task: TaskSummary; depth: number };
-type TaskBranch = { root: TaskSummary; rows: TaskTreeRow[] };
 
 type TaskListProps = {
   tasks: TaskSummary[];
   compact?: boolean;
-  hierarchyContext?: Record<
-    string,
-    { parentTitle: string | null; completionDescendantCount: number }
-  >;
+  hierarchyContext?: TaskHierarchyContext;
   selectable?: boolean;
   completionInherited?: boolean;
   projects?: TaskProjectOption[];
@@ -89,7 +90,10 @@ export function TaskList({
   const completedLast = groupBy === "none" && sortBy === "priority";
   const groupedTasks = useMemo(
     () => groupTaskBranches(
-      buildTaskBranches(tasks, sortBy, completedLast),
+      buildTaskHierarchyBranches(
+        tasks,
+        (left, right) => compareTasks(left, right, sortBy, completedLast),
+      ),
       groupBy,
       timeZone,
       completionInherited,
@@ -603,71 +607,23 @@ function ExpandableTaskNote({ source, label }: { source: string; label: string }
   );
 }
 
-function sortTasks(
-  tasks: TaskSummary[],
-  sortBy: NonNullable<TaskListProps["sortBy"]>,
-  completedLast = false,
-) {
-  return [...tasks].sort((left, right) => {
-    if (completedLast) {
-      const completionOrder =
-        Number(left.status === "done") - Number(right.status === "done");
-      if (completionOrder !== 0) return completionOrder;
-    }
-    if (sortBy === "title") return left.title.localeCompare(right.title, "ko-KR");
-    if (sortBy === "planned") return compareNullable(left.plannedOn, right.plannedOn);
-    if (sortBy === "due") return compareNullable(left.dueOn, right.dueOn);
-    if (sortBy === "created") return String(right.createdAt).localeCompare(String(left.createdAt));
-    if (sortBy === "completed") return compareDateDescending(left.completedAt, right.completedAt);
-    return right.priority - left.priority || compareNullable(left.plannedOn, right.plannedOn);
-  });
-}
-
-function buildTaskBranches(
-  tasks: TaskSummary[],
+function compareTasks(
+  left: TaskSummary,
+  right: TaskSummary,
   sortBy: NonNullable<TaskListProps["sortBy"]>,
   completedLast: boolean,
 ) {
-  const visibleIds = new Set(tasks.map((task) => task.id));
-  const children = new Map<string, TaskSummary[]>();
-  for (const task of tasks) {
-    if (!task.parentTaskId || !visibleIds.has(task.parentTaskId)) continue;
-    children.set(task.parentTaskId, [
-      ...(children.get(task.parentTaskId) ?? []),
-      task,
-    ]);
+  if (completedLast) {
+    const completionOrder =
+      Number(left.status === "done") - Number(right.status === "done");
+    if (completionOrder !== 0) return completionOrder;
   }
-  const roots = sortTasks(
-    tasks.filter(
-      (task) => !task.parentTaskId || !visibleIds.has(task.parentTaskId),
-    ),
-    sortBy,
-    completedLast,
-  );
-  const flatten = (
-    task: TaskSummary,
-    depth: number,
-    visited: Set<string>,
-  ): TaskTreeRow[] => {
-    if (visited.has(task.id)) return [];
-    const nextVisited = new Set(visited).add(task.id);
-    return [
-      { task, depth },
-      ...sortTasks(
-        children.get(task.id) ?? [],
-        sortBy,
-        completedLast,
-      ).flatMap((child) =>
-        flatten(child, depth + 1, nextVisited),
-      ),
-    ];
-  };
-  return roots.map(
-    (root): TaskBranch => ({
-      root,
-      rows: flatten(root, 0, new Set()),
-    }),
-  );
+  if (sortBy === "title") return left.title.localeCompare(right.title, "ko-KR");
+  if (sortBy === "planned") return compareNullable(left.plannedOn, right.plannedOn);
+  if (sortBy === "due") return compareNullable(left.dueOn, right.dueOn);
+  if (sortBy === "created") return String(right.createdAt).localeCompare(String(left.createdAt));
+  if (sortBy === "completed") return compareDateDescending(left.completedAt, right.completedAt);
+  return right.priority - left.priority || compareNullable(left.plannedOn, right.plannedOn);
 }
 
 function getSelectableTaskBranchIds(tasks: TaskSummary[], rootTaskId: string) {
@@ -700,14 +656,14 @@ function getSelectableTaskBranchIds(tasks: TaskSummary[], rootTaskId: string) {
 }
 
 function groupTaskBranches(
-  branches: TaskBranch[],
+  branches: TaskHierarchyBranch<TaskSummary>[],
   groupBy: NonNullable<TaskListProps["groupBy"]>,
   timeZone?: string,
   completionInherited = false,
 ) {
   if (groupBy === "none") {
     return [["all", branches.flatMap((branch) => branch.rows)]] as Array<
-      [string, TaskTreeRow[]]
+      [string, TaskHierarchyRow<TaskSummary>[]]
     >;
   }
   const resolvedTimeZone = timeZone ?? "Asia/Seoul";
@@ -721,7 +677,7 @@ function groupTaskBranches(
     day: "numeric",
     weekday: "short",
   });
-  const groups = new Map<string, TaskTreeRow[]>();
+  const groups = new Map<string, TaskHierarchyRow<TaskSummary>[]>();
   for (const branch of branches) {
     const task = branch.root;
     const key =

@@ -29,6 +29,7 @@ import {
   HIERARCHY_CONFIRMATION_ERROR_CODE,
   HIERARCHY_CONFIRMATION_KIND,
   type TaskHierarchyAction,
+  type TaskHierarchyContext,
 } from "@/modules/tasks/hierarchy";
 import type { ProjectIconName } from "@/modules/tasks/project-icons";
 import type {
@@ -507,10 +508,8 @@ export async function listTodayTaskOverview(
   todayTasks: TodayTaskSummary[];
   completedTasks: TaskSummary[];
   inboxTasks: TaskSummary[];
-  inboxTaskHierarchy: Record<
-    string,
-    { parentTitle: string | null; completionDescendantCount: number }
-  >;
+  todayTaskHierarchy: TaskHierarchyContext;
+  inboxTaskHierarchy: TaskHierarchyContext;
 }> {
   await ensureRecurringTasksPrepared(userId, now);
   const prepared = { now, timeZone };
@@ -526,10 +525,11 @@ export async function listTodayTaskOverview(
   const childRootIds = todayTasks
     .filter((task) => task.seriesId)
     .map((task) => task.id);
-  const [childrenByTaskId, inboxTaskHierarchy] = await Promise.all([
+  const [childrenByTaskId, todayTaskHierarchy, inboxTaskHierarchy] = await Promise.all([
     childRootIds.length > 0
       ? listTaskChildrenPrepared(userId, childRootIds, timeZone)
       : Promise.resolve({} as Record<string, TaskDetailChild[]>),
+    getTaskHierarchyContext(userId, todayTasks),
     getTaskHierarchyContext(userId, inboxTasks),
   ]);
 
@@ -540,6 +540,7 @@ export async function listTodayTaskOverview(
     })),
     completedTasks,
     inboxTasks,
+    todayTaskHierarchy,
     inboxTaskHierarchy,
   };
 }

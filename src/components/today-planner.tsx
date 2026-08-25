@@ -11,16 +11,15 @@ import {
 } from "@dnd-kit/core";
 import {
   SortableContext,
-  arrayMove,
   sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { CalendarClock, Check, CheckCircle2, Folder, GripVertical, History, Inbox, Loader2, MoonStar, Repeat2, RotateCcw, Trash2 } from "lucide-react";
+import { CalendarClock, Check, CheckCircle2, CornerDownRight, Folder, GripVertical, History, Inbox, Loader2, MoonStar, Repeat2, RotateCcw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { TaskDetailSheet } from "@/components/task-detail-sheet";
@@ -38,12 +37,18 @@ import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import { showTaskCompletionToast } from "@/lib/task-completion-toast";
 import { cn } from "@/lib/utils";
 import type { FreeTimeSlot } from "@/modules/calendar/layout";
+import {
+  buildTaskHierarchyBranches,
+  reorderTaskHierarchyBranches,
+  type TaskHierarchyContext,
+} from "@/modules/tasks/hierarchy";
 import type { TaskDetailChild, TaskSummary, TodayTaskSummary } from "@/modules/tasks/types";
 import { summarizeTodayCapacity } from "@/modules/tasks/today";
 
 export function TodayPlanner({
   tasks: initialTasks,
   completedTasks: initialCompletedTasks,
+  hierarchyContext = {},
   freeSlots,
   busyMinutes,
   scheduledBlocks = [],
@@ -56,6 +61,7 @@ export function TodayPlanner({
 }: {
   tasks: TodayTaskSummary[];
   completedTasks: TaskSummary[];
+  hierarchyContext?: TaskHierarchyContext;
   freeSlots: FreeTimeSlot[];
   busyMinutes: number;
   scheduledBlocks?: Array<{ taskId: string; startsAt: string; endsAt: string }>;
@@ -79,6 +85,20 @@ export function TodayPlanner({
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+  const { taskBranches, taskRows } = useMemo(() => {
+    const orderByTaskId = new Map(
+      tasks.map((task, index) => [task.id, index]),
+    );
+    const branches = buildTaskHierarchyBranches(
+      tasks,
+      (left, right) =>
+        (orderByTaskId.get(left.id) ?? 0) - (orderByTaskId.get(right.id) ?? 0),
+    );
+    return {
+      taskBranches: branches,
+      taskRows: branches.flatMap((branch) => branch.rows),
+    };
+  }, [tasks]);
   const detailTask = tasks.find((task) => task.id === detailTaskId);
   const detailSheetTask = detailTask ?? tasks[0];
   const carryoverTasks = tasks.filter(
@@ -112,11 +132,14 @@ export function TodayPlanner({
 
   function handleDragEnd(event: DragEndEvent) {
     if (!event.over || event.active.id === event.over.id) return;
-    const currentIndex = tasks.findIndex((task) => task.id === event.active.id);
-    const targetIndex = tasks.findIndex((task) => task.id === event.over?.id);
-    if (currentIndex < 0 || targetIndex < 0) return;
     const previous = tasks;
-    const next = arrayMove(tasks, currentIndex, targetIndex);
+    const next = reorderTaskHierarchyBranches(
+      taskBranches,
+      String(event.active.id),
+      String(event.over.id),
+    )
+      .flatMap((branch) => branch.rows.map((row) => row.task));
+    if (next.every((task, index) => task.id === taskRows[index]?.task.id)) return;
     setTasks(next);
     startTransition(async () => {
       try {
@@ -326,14 +349,18 @@ export function TodayPlanner({
               onDragEnd={handleDragEnd}
             >
               <SortableContext
-                items={tasks.map((task) => task.id)}
+                items={taskBranches
+                  .filter((branch) => !branch.root.parentTaskId)
+                  .map((branch) => branch.root.id)}
                 strategy={verticalListSortingStrategy}
               >
                 <div className="divide-y">
-                  {tasks.map((task) => (
+                  {taskRows.map(({ task, depth }) => (
                     <SortableTodayTask
                       key={task.id}
                       task={task}
+                      depth={depth}
+                      hierarchyContext={hierarchyContext[task.id]}
                       pending={pending}
                       today={today}
                       tomorrow={tomorrow}
@@ -423,6 +450,8 @@ export function TodayPlanner({
 
 function SortableTodayTask({
   task,
+  depth,
+  hierarchyContext,
   pending,
   today,
   tomorrow,
@@ -435,6 +464,8 @@ function SortableTodayTask({
   scheduledBlock,
 }: {
   task: TodayTaskSummary;
+  depth: number;
+  hierarchyContext?: TaskHierarchyContext[string];
   pending: boolean;
   today: string;
   tomorrow: string;
@@ -446,6 +477,7 @@ function SortableTodayTask({
   onRoutineToggle: (task: TodayTaskSummary, child: TaskDetailChild, checked: boolean) => void;
   scheduledBlock?: { startsAt: string; endsAt: string };
 }) {
+  const showSubtaskRelationship = Boolean(task.parentTaskId);
   const {
     attributes,
     listeners,
@@ -453,12 +485,25 @@ function SortableTodayTask({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: task.id, disabled: pending });
+  } = useSortable({
+    id: task.id,
+    disabled: pending || showSubtaskRelationship,
+  });
+  const visualDepth = showSubtaskRelationship ? Math.max(depth, 1) : depth;
 
   return (
     <div
       ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        ...(visualDepth > 0
+          ? { paddingLeft: `${Math.min(visualDepth, 6) * 1.25}rem` }
+          : {}),
+      }}
+      data-today-task-id={task.id}
+      data-today-task-depth={depth}
+      data-today-task-visual-depth={visualDepth}
       data-today-task-kind={task.seriesId ? "routine" : "task"}
       className={cn(
         "group relative flex items-start gap-2 py-3",
@@ -481,13 +526,42 @@ function SortableTodayTask({
           checked === true ? "작업을 완료했습니다." : "작업을 다시 열었습니다.",
         )}
       />
-      <div className="pointer-events-none relative z-10 min-w-0 flex-1">
+      <div className={cn(
+        "pointer-events-none relative z-10 min-w-0 flex-1",
+        showSubtaskRelationship && "border-l-2 border-muted-foreground/30 pl-2",
+      )}>
         <div className="flex flex-wrap items-center gap-1.5">
           <p className={task.status === "done" ? "text-sm text-muted-foreground line-through" : "text-sm font-medium"}>{task.title}</p>
           {task.seriesId && <Badge variant="outline" className="h-5 gap-1 px-1.5 text-[10px]"><Repeat2 className="size-3" />루틴</Badge>}
           {task.carryoverDays > 0 && <Badge className="h-5 gap-1 bg-amber-100 px-1.5 text-[10px] text-amber-800 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200"><History className="size-3" />{task.carryoverDays}일 이월</Badge>}
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          {showSubtaskRelationship && (
+            <Badge
+              variant="secondary"
+              className="h-5 gap-1 px-1.5 text-[10px] font-medium"
+              data-today-task-relationship="subtask"
+            >
+              <CornerDownRight aria-hidden="true" className="size-3" />하위 작업
+            </Badge>
+          )}
+          {showSubtaskRelationship && hierarchyContext?.parentTitle && (
+            <span
+              className="max-w-44 truncate"
+              title={`상위 작업: ${hierarchyContext.parentTitle}`}
+            >
+              상위: {hierarchyContext.parentTitle}
+            </span>
+          )}
+          {Boolean(hierarchyContext?.completionDescendantCount) && (
+            <Badge
+              variant="outline"
+              className="h-5 px-1.5 text-[10px]"
+              data-today-task-completion-descendant-count={hierarchyContext?.completionDescendantCount}
+            >
+              함께 완료할 하위 작업 {hierarchyContext?.completionDescendantCount}개
+            </Badge>
+          )}
           <TodayTaskClassification task={task} />
           <span>
             {scheduledBlock
@@ -520,19 +594,21 @@ function SortableTodayTask({
           )}
         </div>
       </div>
-      <Button
-        {...attributes}
-        {...listeners}
-        type="button"
-        size="icon-lg"
-        variant="ghost"
-        className="relative z-10 mt-0.5 touch-none cursor-grab text-muted-foreground active:cursor-grabbing"
-        aria-label={`${task.title} 순서 변경`}
-        title="끌어서 순서 변경"
-        disabled={pending}
-      >
-        <GripVertical className="size-5" />
-      </Button>
+      {!showSubtaskRelationship && (
+        <Button
+          {...attributes}
+          {...listeners}
+          type="button"
+          size="icon-lg"
+          variant="ghost"
+          className="relative z-10 mt-0.5 touch-none cursor-grab text-muted-foreground active:cursor-grabbing"
+          aria-label={`${task.title} 순서 변경`}
+          title="끌어서 순서 변경"
+          disabled={pending}
+        >
+          <GripVertical className="size-5" />
+        </Button>
+      )}
     </div>
   );
 }

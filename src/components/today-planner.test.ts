@@ -179,6 +179,86 @@ describe("TodayPlanner routines", () => {
     expect(screen.queryByRole("button", { name: "일반 작업 아래로" })).not.toBeInTheDocument();
   });
 
+  it("groups Today subtasks under their parent and exposes hidden hierarchy context", () => {
+    const parent: TodayTaskSummary = {
+      ...routine,
+      id: "today-parent",
+      title: "Today 상위 작업",
+      parentTaskId: null,
+      seriesId: null,
+      seriesOccurrenceAt: null,
+      carryoverDays: 0,
+      position: 2,
+      children: [],
+    };
+    const child: TodayTaskSummary = {
+      ...parent,
+      id: "today-child",
+      title: "Today 하위 작업",
+      parentTaskId: parent.id,
+      position: 0,
+    };
+    const hiddenParentChild: TodayTaskSummary = {
+      ...parent,
+      id: "today-hidden-parent-child",
+      title: "목록 밖 상위의 하위 작업",
+      parentTaskId: "hidden-parent",
+      position: 1,
+    };
+
+    render(createElement(TodayPlanner, {
+      tasks: [child, hiddenParentChild, parent],
+      completedTasks: [],
+      hierarchyContext: {
+        [parent.id]: { parentTitle: null, completionDescendantCount: 2 },
+        [child.id]: { parentTitle: parent.title, completionDescendantCount: 1 },
+        [hiddenParentChild.id]: {
+          parentTitle: "목록 밖 상위 작업",
+          completionDescendantCount: 0,
+        },
+      },
+      freeSlots: [],
+      busyMinutes: 0,
+      workMinutes: 720,
+      today: "2026-07-22",
+      tomorrow: "2026-07-23",
+      timeZone: "Asia/Seoul",
+    }));
+
+    const parentRow = screen.getByRole("button", { name: `${parent.title} 상세 열기` })
+      .closest("[data-today-task-depth]");
+    const childRow = screen.getByRole("button", { name: `${child.title} 상세 열기` })
+      .closest("[data-today-task-depth]");
+    const hiddenParentChildRow = screen.getByRole("button", {
+      name: `${hiddenParentChild.title} 상세 열기`,
+    }).closest("[data-today-task-depth]");
+
+    expect(parentRow).toHaveAttribute("data-today-task-depth", "0");
+    expect(parentRow?.nextElementSibling).toBe(childRow);
+    expect(within(parentRow as HTMLElement).getByRole("button", {
+      name: `${parent.title} 순서 변경`,
+    })).toBeInTheDocument();
+    expect(parentRow?.querySelector('[data-today-task-completion-descendant-count="2"]'))
+      .toHaveTextContent("함께 완료할 하위 작업 2개");
+    expect(childRow).toHaveAttribute("data-today-task-depth", "1");
+    expect(childRow).toHaveAttribute("data-today-task-visual-depth", "1");
+    expect(childRow).toHaveStyle({ paddingLeft: "1.25rem" });
+    expect(childRow?.querySelector('[data-today-task-relationship="subtask"]'))
+      .toHaveTextContent("하위 작업");
+    expect(childRow).toHaveTextContent(`상위: ${parent.title}`);
+    expect(childRow?.querySelector('[data-today-task-completion-descendant-count="1"]'))
+      .toHaveTextContent("함께 완료할 하위 작업 1개");
+    expect(within(childRow as HTMLElement).queryByRole("button", {
+      name: `${child.title} 순서 변경`,
+    })).not.toBeInTheDocument();
+    expect(hiddenParentChildRow).toHaveAttribute("data-today-task-depth", "0");
+    expect(hiddenParentChildRow).toHaveAttribute("data-today-task-visual-depth", "1");
+    expect(hiddenParentChildRow).toHaveTextContent("상위: 목록 밖 상위 작업");
+    expect(within(hiddenParentChildRow as HTMLElement).queryByRole("button", {
+      name: `${hiddenParentChild.title} 순서 변경`,
+    })).not.toBeInTheDocument();
+  });
+
   it("removes a task immediately when task detail reports its deletion", () => {
     const manualTask: TodayTaskSummary = {
       ...routine,

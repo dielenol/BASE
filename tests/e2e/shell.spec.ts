@@ -74,12 +74,95 @@ test("shows Today inbox subtasks as nested work before cascade completion", asyn
     await expect(childRow.locator('[data-task-relationship="subtask"]')).toHaveText("하위 작업");
     await expect(childRow.getByTitle(`상위 작업: ${parentTitle}`))
       .toHaveText(`상위: ${parentTitle}`);
+    await expect(parentRow.getByRole("button", { name: `${parentTitle} 순서 변경` }))
+      .toBeVisible();
+    await expect(childRow.getByRole("button", { name: `${childTitle} 순서 변경` }))
+      .toHaveCount(0);
     await expect(parentRow.locator('[data-task-completion-descendant-count="2"]'))
       .toHaveText("함께 완료할 하위 작업 2개");
     await expect(childRow.locator('[data-task-completion-descendant-count="1"]'))
       .toHaveText("함께 완료할 하위 작업 1개");
 
     await parentRow.getByRole("button", { name: `${parentTitle} 완료 처리` }).click();
+    const confirmation = page.getByRole("alertdialog");
+    await expect(confirmation).toContainText("하위 작업 2개도 완료 처리할까요?");
+    await confirmation.getByRole("button", { name: "취소" }).click();
+  } finally {
+    await cleanupTasksByTitle(parentTitle);
+  }
+});
+
+test("shows Today action subtasks as nested work before cascade completion", async ({ page }, testInfo) => {
+  const stamp = `${testInfo.project.name}_${Date.now()}`;
+  const parentTitle = `E2E_TODAY_ACTION_PARENT_${stamp}`;
+  const childTitle = `E2E_TODAY_ACTION_CHILD_${stamp}`;
+  const hiddenGrandchildTitle = `E2E_TODAY_ACTION_HIDDEN_${stamp}`;
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const tomorrow = new Date(`${today}T00:00:00+09:00`);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const tomorrowKey = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(tomorrow);
+  const parentResponse = await page.request.post("/api/v1/tasks", {
+    data: { title: parentTitle, status: "active", priority: 4, plannedOn: today },
+  });
+  expect(parentResponse.status()).toBe(201);
+  const { task: parent } = await parentResponse.json() as { task: { id: string } };
+  const childResponse = await page.request.post("/api/v1/tasks", {
+    data: {
+      title: childTitle,
+      status: "active",
+      priority: 3,
+      plannedOn: today,
+      parentTaskId: parent.id,
+    },
+  });
+  expect(childResponse.status()).toBe(201);
+  const { task: child } = await childResponse.json() as { task: { id: string } };
+  const hiddenGrandchildResponse = await page.request.post("/api/v1/tasks", {
+    data: {
+      title: hiddenGrandchildTitle,
+      status: "active",
+      plannedOn: tomorrowKey,
+      parentTaskId: child.id,
+    },
+  });
+  expect(hiddenGrandchildResponse.status()).toBe(201);
+
+  try {
+    await page.goto("/today");
+    const parentRow = page.locator('[data-today-task-depth="0"]').filter({ hasText: parentTitle });
+    const childRow = page.locator('[data-today-task-depth="1"]').filter({ hasText: childTitle });
+
+    await expect(parentRow).toHaveCount(1);
+    await expect(childRow).toHaveCount(1);
+    await expect(parentRow.locator('[data-today-task-relationship="subtask"]')).toHaveCount(0);
+    await expect(childRow.locator('[data-today-task-relationship="subtask"]'))
+      .toHaveText("하위 작업");
+    await expect(childRow.getByTitle(`상위 작업: ${parentTitle}`))
+      .toHaveText(`상위: ${parentTitle}`);
+    await expect(parentRow.locator('[data-today-task-completion-descendant-count="2"]'))
+      .toHaveText("함께 완료할 하위 작업 2개");
+    await expect(childRow.locator('[data-today-task-completion-descendant-count="1"]'))
+      .toHaveText("함께 완료할 하위 작업 1개");
+
+    const [parentTitleBox, childTitleBox] = await Promise.all([
+      parentRow.getByText(parentTitle, { exact: true }).boundingBox(),
+      childRow.getByText(childTitle, { exact: true }).boundingBox(),
+    ]);
+    expect(parentTitleBox).not.toBeNull();
+    expect(childTitleBox).not.toBeNull();
+    expect(childTitleBox!.x - parentTitleBox!.x).toBeGreaterThanOrEqual(16);
+
+    await parentRow.getByRole("checkbox", { name: `${parentTitle} 완료 상태` }).click();
     const confirmation = page.getByRole("alertdialog");
     await expect(confirmation).toContainText("하위 작업 2개도 완료 처리할까요?");
     await confirmation.getByRole("button", { name: "취소" }).click();

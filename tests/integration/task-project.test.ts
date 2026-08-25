@@ -197,7 +197,7 @@ describe("task and project persistence", () => {
     expect(todayTasks.map((task) => task.id)).toEqual([active.id]);
   });
 
-  it("describes visible Today inbox task hierarchy including hidden descendants", async () => {
+  it("describes Today and inbox task hierarchy including hidden descendants", async () => {
     const marker = `Today 인박스 계층-${randomUUID()}`;
     const parent = await createTask(ownerId, {
       title: `${marker}-상위`,
@@ -226,6 +226,29 @@ describe("task and project persistence", () => {
       parentTaskId: parent.id,
       tagIds: [],
     });
+    const todayParent = await createTask(ownerId, {
+      title: `${marker}-Today 상위`,
+      status: "active",
+      priority: 4,
+      plannedOn: "2026-08-13",
+      tagIds: [],
+    });
+    const todayChild = await createTask(ownerId, {
+      title: `${marker}-Today 하위`,
+      status: "active",
+      priority: 4,
+      plannedOn: "2026-08-13",
+      parentTaskId: todayParent.id,
+      tagIds: [],
+    });
+    await createTask(ownerId, {
+      title: `${marker}-Today 목록 밖 손자`,
+      status: "active",
+      priority: 0,
+      plannedOn: "2026-08-14",
+      parentTaskId: todayChild.id,
+      tagIds: [],
+    });
 
     const overview = await listTodayTaskOverview(
       ownerId,
@@ -242,6 +265,16 @@ describe("task and project persistence", () => {
     });
     expect(overview.inboxTaskHierarchy[child.id]).toEqual({
       parentTitle: parent.title,
+      completionDescendantCount: 1,
+    });
+    expect(overview.todayTasks.map((task) => task.id))
+      .toEqual(expect.arrayContaining([todayParent.id, todayChild.id]));
+    expect(overview.todayTaskHierarchy[todayParent.id]).toEqual({
+      parentTitle: null,
+      completionDescendantCount: 2,
+    });
+    expect(overview.todayTaskHierarchy[todayChild.id]).toEqual({
+      parentTitle: todayParent.title,
       completionDescendantCount: 1,
     });
   });
