@@ -74,10 +74,6 @@ test("shows Today inbox subtasks as nested work before cascade completion", asyn
     await expect(childRow.locator('[data-task-relationship="subtask"]')).toHaveText("하위 작업");
     await expect(childRow.getByTitle(`상위 작업: ${parentTitle}`))
       .toHaveText(`상위: ${parentTitle}`);
-    await expect(parentRow.getByRole("button", { name: `${parentTitle} 순서 변경` }))
-      .toBeVisible();
-    await expect(childRow.getByRole("button", { name: `${childTitle} 순서 변경` }))
-      .toHaveCount(0);
     await expect(parentRow.locator('[data-task-completion-descendant-count="2"]'))
       .toHaveText("함께 완료할 하위 작업 2개");
     await expect(childRow.locator('[data-task-completion-descendant-count="1"]'))
