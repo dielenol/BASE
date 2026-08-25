@@ -97,6 +97,40 @@ afterEach(() => {
 });
 
 describe("LedgerRecurringManager recurring entries", () => {
+  it("sorts daily entries first and monthly entries by occurrence day", () => {
+    const firstDayExpense: LedgerEntry = {
+      ...recurringExpense,
+      id: "expense-first-day",
+      title: "첫날 자동이체",
+      date: "2026-01-01",
+      occurrenceDay: 1,
+    };
+    const dailyExpense: LedgerEntry = {
+      ...recurringExpense,
+      id: "expense-daily",
+      title: "매일 생활비",
+      repeat: "daily",
+      occurrenceDay: null,
+    };
+
+    render(createElement(LedgerRecurringManager, {
+      state: {
+        ...EMPTY_LEDGER_STATE,
+        entries: [recurringIncome, recurringExpense, firstDayExpense, dailyExpense],
+      },
+      today: "2026-07-24",
+    }));
+
+    expect(screen.getAllByRole("button", { name: /수정 화면 열기$/ })
+      .map((button) => button.getAttribute("aria-label")))
+      .toEqual([
+        "매일 생활비 수정 화면 열기",
+        "첫날 자동이체 수정 화면 열기",
+        "테스트 구독 수정 화면 열기",
+        "테스트 월급 수정 화면 열기",
+      ]);
+  });
+
   it("distinguishes income and expenses with signed, color-coded amounts", () => {
     render(createElement(LedgerRecurringManager, {
       state: { ...EMPTY_LEDGER_STATE, entries: [recurringIncome, recurringExpense] },

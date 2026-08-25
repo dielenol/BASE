@@ -88,7 +88,9 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
   const [expandedLoanId, setExpandedLoanId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
-  const filtered = recurring.filter((entry) => filter === "all" || entry.kind === filter);
+  const filtered = recurring
+    .filter((entry) => filter === "all" || entry.kind === filter)
+    .sort(compareRecurringEntries);
 
   function toggleActive(entry: LedgerEntry) {
     const active = !entry.endDate || entry.endDate >= today;
@@ -132,7 +134,7 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
                   const active = !entry.endDate || entry.endDate >= today;
                   const isIncome = entry.kind === "income";
                   const kindLabel = isIncome ? "수입" : "지출";
-                  const occurrenceDay = Math.max(1, entry.occurrenceDay ?? Number(entry.date.slice(8, 10)));
+                  const occurrenceDay = getRecurringOccurrenceDay(entry);
                   return (
                     <div key={entry.id} className="flex items-start gap-2 py-3 sm:items-center">
                       <button
@@ -637,6 +639,19 @@ function formatRepaymentRate(rate: number | null) {
 function formatPaymentDate(date: string) {
   const [, month, day] = date.split("-").map(Number);
   return `${month}월 ${day}일`;
+}
+
+function compareRecurringEntries(left: LedgerEntry, right: LedgerEntry) {
+  const dayDifference = getRecurringOccurrenceDay(left) - getRecurringOccurrenceDay(right);
+  if (dayDifference !== 0) return dayDifference;
+
+  const titleDifference = left.title.localeCompare(right.title, "ko");
+  return titleDifference || left.id.localeCompare(right.id);
+}
+
+function getRecurringOccurrenceDay(entry: LedgerEntry) {
+  if (entry.repeat === "daily") return 0;
+  return Math.max(1, entry.occurrenceDay ?? Number(entry.date.slice(8, 10)));
 }
 
 function RecurringMetric({ kind, value }: { kind: "income" | "expense"; value: number }) {
