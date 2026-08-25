@@ -38,7 +38,9 @@ test("inherits project completion visually and restores the original task state"
 
   try {
     await page.goto(`/projects/${project.id}`);
-    await page.getByLabel("상태", { exact: true }).click();
+    const statusSelect = page.getByLabel("상태", { exact: true });
+    await expect(statusSelect).toBeVisible();
+    await statusSelect.click({ force: forceMobile });
     await page.getByRole("option", { name: "완료", exact: true }).click({ force: forceMobile });
     await page.getByRole("button", { name: "저장", exact: true }).click({ force: forceMobile });
 
@@ -82,7 +84,8 @@ test("inherits project completion visually and restores the original task state"
       .toContainText("2/2 · 열린 작업 0");
     await page.goto(`/projects/${project.id}`);
 
-    await page.getByLabel("상태", { exact: true }).click();
+    await expect(statusSelect).toBeVisible();
+    await statusSelect.click({ force: forceMobile });
     await page.getByRole("option", { name: "진행", exact: true }).click({ force: forceMobile });
     await page.getByRole("button", { name: "저장", exact: true }).click({ force: forceMobile });
 
