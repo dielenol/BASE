@@ -243,6 +243,16 @@ body:has([data-slot="sheet-content"][data-state="open"]) [data-quick-add] {
   cursor: text;
 }
 
+.knowledge-editor .bn-block-content[data-content-type="divider"] > hr {
+  border-top-color: var(--border);
+}
+
+.knowledge-editor .bn-block-content[data-content-type="divider"].ProseMirror-selectednode > hr,
+.knowledge-editor .ProseMirror-selectednode > .bn-block-content[data-content-type="divider"] > hr {
+  border-radius: 0;
+  outline: none;
+}
+
 /* `defaultStyles: false` removes BlockNote's empty-block width safeguard. */
 .knowledge-editor .bn-inline-content {
   min-width: 2px !important;

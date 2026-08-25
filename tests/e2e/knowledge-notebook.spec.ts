@@ -80,6 +80,14 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
       await page.waitForTimeout(350);
       await expect(addBlockButton).toBeVisible();
     }
+    await page.keyboard.type("---");
+    const divider = page.locator(
+      '[data-testid="knowledge-block-editor"] .bn-block-content[data-content-type="divider"] > hr',
+    );
+    await expect(divider).toBeVisible();
+    await expect(divider).toHaveCSS("border-top-width", "1px");
+    await expect(divider).toHaveCSS("outline-style", "none");
+    await page.keyboard.press("Enter");
     await page.keyboard.type(`${searchTerm} 서버 스냅샷`);
     await page.keyboard.press("Enter");
     await openSlashMenuFromComposition(page, editor);
