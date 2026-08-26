@@ -113,6 +113,19 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
     await page.keyboard.type("원유 거점 점검");
     await page.keyboard.press("Enter");
     await page.waitForTimeout(75);
+    await insertBlock(page, "글머리 기호 목록", "상위 목록");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("하위 목록");
+    const nestedListItem = page.locator(
+      '[data-testid="knowledge-block-editor"] .bn-block-group .bn-block-group > .bn-block-outer:not([data-prev-depth-changed])',
+    ).last();
+    await expect(nestedListItem).toBeVisible();
+    expect(await nestedListItem.evaluate((element) =>
+      getComputedStyle(element, "::before").borderLeftWidth,
+    )).toBe("0px");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(75);
     await insertBlock(page, "코드 블록", "find /srv -name Level.sav", []);
     await insertTable(page);
 

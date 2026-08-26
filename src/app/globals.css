@@ -253,6 +253,14 @@ body:has([data-slot="sheet-content"][data-state="open"]) [data-quick-add] {
   outline: none;
 }
 
+.knowledge-editor
+  .bn-block-group
+  .bn-block:not(:has(.bn-toggle-wrapper))
+  .bn-block-group
+  .bn-block-outer:not([data-prev-depth-changed])::before {
+  border-left: 0;
+}
+
 /* `defaultStyles: false` removes BlockNote's empty-block width safeguard. */
 .knowledge-editor .bn-inline-content {
   min-width: 2px !important;
