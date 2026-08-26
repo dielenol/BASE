@@ -73,6 +73,10 @@ test("restores autosaved progress, requires three focus items, completes, and ed
     const historyCard = page.locator("[data-review-history-card]").first();
     await expect(historyCard).toContainText("이번 주 자동 저장이 잘 작동했다.");
     await expect(historyCard).toContainText("첫 번째 집중 과제");
+    await expect(historyCard).toContainText("완료 작업 예상시간");
+    await expect(historyCard).toContainText("예상시간 미입력");
+    await expect(historyCard).toContainText("현금흐름");
+    await expect(historyCard).toContainText("전주 동일 기간 지출");
 
     await historyCard.getByRole("button", { name: "회고 문구 수정" }).click();
     const dialog = page.getByRole("dialog", { name: /회고 수정/ });

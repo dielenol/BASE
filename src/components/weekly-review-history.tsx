@@ -123,7 +123,7 @@ export function WeeklyReviewHistory({
                 </div>
               </CardHeader>
               <CardContent className="space-y-4">
-                {review.snapshot && <WeeklyReviewSnapshot snapshot={review.snapshot} compact />}
+                {review.snapshot && <WeeklyReviewSnapshot snapshot={review.snapshot} />}
                 <div className="space-y-2 rounded-xl bg-muted/50 p-4 text-sm">
                   <ReflectionSummary label="잘된 점" value={review.wentWell} />
                   <ReflectionSummary label="막힌 점" value={review.blockers} />

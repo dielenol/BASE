@@ -2,10 +2,8 @@ import type { WeeklyReviewSnapshotV1 } from "@/modules/reviews/types";
 
 export function WeeklyReviewSnapshot({
   snapshot,
-  compact = false,
 }: {
   snapshot: WeeklyReviewSnapshotV1;
-  compact?: boolean;
 }) {
   return (
     <div className="space-y-3" data-review-snapshot>
@@ -16,28 +14,24 @@ export function WeeklyReviewSnapshot({
         <SnapshotSection title="작업">
           <Metric label="생성한 최상위 작업" value={`${snapshot.tasks.createdCount}개`} />
           <Metric label="완료한 최상위 작업" value={`${snapshot.tasks.completedCount}개`} />
-          {!compact && (
-            <>
-              <Metric
-                label="완료 작업 예상시간"
-                value={formatMinutes(snapshot.tasks.completedEstimatedMinutes)}
-              />
-              <Metric
-                label="예상시간 미입력"
-                value={`${snapshot.tasks.completedUnestimatedCount}개`}
-              />
-            </>
-          )}
+          <Metric
+            label="완료 작업 예상시간"
+            value={formatMinutes(snapshot.tasks.completedEstimatedMinutes)}
+          />
+          <Metric
+            label="예상시간 미입력"
+            value={`${snapshot.tasks.completedUnestimatedCount}개`}
+          />
           <Metric label="정리 대기" value={`${snapshot.tasks.outstandingCount}개`} />
         </SnapshotSection>
         <SnapshotSection title="프로젝트">
           <Metric label="작업 완료로 진전" value={`${snapshot.projects.progressedCount}개`} />
           <Metric label="완료" value={`${snapshot.projects.completedCount}개`} />
           <Metric label="다음 행동 없음" value={`${snapshot.projects.noNextActionCount}개`} />
-          {!compact && snapshot.projects.progressedNames.length > 0 && (
+          {snapshot.projects.progressedNames.length > 0 && (
             <NameList label="진전된 프로젝트" names={snapshot.projects.progressedNames} />
           )}
-          {!compact && snapshot.projects.noNextActionNames.length > 0 && (
+          {snapshot.projects.noNextActionNames.length > 0 && (
             <NameList label="다음 행동이 없는 프로젝트" names={snapshot.projects.noNextActionNames} />
           )}
         </SnapshotSection>
@@ -53,7 +47,11 @@ export function WeeklyReviewSnapshot({
         <SnapshotSection title="가계">
           <Metric label="수입" value={formatWon(snapshot.ledger.income)} />
           <Metric label="지출" value={formatWon(snapshot.ledger.expense)} />
-          {!compact && <Metric label="현금흐름" value={formatSignedWon(snapshot.ledger.cashFlow)} />}
+          <Metric label="현금흐름" value={formatSignedWon(snapshot.ledger.cashFlow)} />
+          <Metric
+            label="전주 동일 기간 지출"
+            value={formatWon(snapshot.ledger.previousComparableExpense)}
+          />
           <Metric
             label="전주 동일 기간 대비"
             value={formatExpenseChange(
