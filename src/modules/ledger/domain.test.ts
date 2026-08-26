@@ -15,6 +15,7 @@ import {
   formatCurrency,
   getAccountingMonthKey,
   getEntryAggregationStatus,
+  getEntryCardPaymentDay,
   getEntryPaymentMethod,
   getInstallmentProgress,
   getLoanMonthlyPayment,
@@ -22,6 +23,7 @@ import {
   monthLabel,
   monthPeriodLabel,
   normalizeAggregationStatus,
+  normalizeCardPaymentDay,
   normalizeClassificationRules,
   normalizeMerchantAliases,
   normalizeMerchantKey,
@@ -51,6 +53,10 @@ describe("ledger domain", () => {
     expect(normalizePaymentMethod("credit-card")).toBe("credit-card");
     expect(normalizePaymentMethod("wire")).toBeUndefined();
     expect(normalizePaymentMethod(null)).toBeUndefined();
+    expect(normalizeCardPaymentDay(14)).toBe(14);
+    expect(normalizeCardPaymentDay(0)).toBeUndefined();
+    expect(getEntryCardPaymentDay({})).toBe(14);
+    expect(getEntryCardPaymentDay({ cardPaymentDay: 25 })).toBe(25);
     expect(normalizeAggregationStatus("review")).toBe("review");
     expect(normalizeAggregationStatus("pending")).toBeUndefined();
 

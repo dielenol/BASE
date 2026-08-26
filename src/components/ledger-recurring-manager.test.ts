@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { LedgerRecurringManager } from "@/components/ledger-recurring-manager";
+import { LedgerFixedManager, LedgerLoanManager } from "@/components/ledger-recurring-manager";
 import { EMPTY_LEDGER_STATE, type LedgerEntry } from "@/modules/ledger/domain";
 
 const { refresh, toast } = vi.hoisted(() => ({
@@ -113,7 +113,7 @@ describe("LedgerRecurringManager recurring entries", () => {
       occurrenceDay: null,
     };
 
-    render(createElement(LedgerRecurringManager, {
+    render(createElement(LedgerFixedManager, {
       state: {
         ...EMPTY_LEDGER_STATE,
         entries: [recurringIncome, recurringExpense, firstDayExpense, dailyExpense],
@@ -132,7 +132,7 @@ describe("LedgerRecurringManager recurring entries", () => {
   });
 
   it("distinguishes income and expenses with signed, color-coded amounts", () => {
-    render(createElement(LedgerRecurringManager, {
+    render(createElement(LedgerFixedManager, {
       state: { ...EMPTY_LEDGER_STATE, entries: [recurringIncome, recurringExpense] },
       today: "2026-07-24",
     }));
@@ -145,14 +145,16 @@ describe("LedgerRecurringManager recurring entries", () => {
     expect(expenseAmount).toHaveTextContent("−₩14,900");
     expect(expenseAmount).toHaveClass("text-orange-700");
 
-    expect(screen.getByRole("group", { name: "반복 수입 합계" }))
+    expect(screen.getByRole("group", { name: "고정 수입 합계" }))
       .toHaveTextContent("+₩3,200,000");
-    expect(screen.getByRole("group", { name: "반복 지출 합계" }))
+    expect(screen.getByRole("group", { name: "고정 지출 합계" }))
       .toHaveTextContent("−₩14,900");
+    expect(screen.getByText(/신용카드 · 테스트 카드 · 결제 14일\(기본\)/))
+      .toBeInTheDocument();
   });
 
   it("opens the entry editor from the row body", async () => {
-    render(createElement(LedgerRecurringManager, {
+    render(createElement(LedgerFixedManager, {
       state: { ...EMPTY_LEDGER_STATE, entries: [recurringIncome] },
       today: "2026-07-24",
     }));
@@ -164,19 +166,19 @@ describe("LedgerRecurringManager recurring entries", () => {
 
     fireEvent.click(rowBody);
 
-    const editor = await screen.findByRole("dialog", { name: "원장 항목 수정" });
+    const editor = await screen.findByRole("dialog", { name: "고정 항목 수정" });
     expect(within(editor).getByLabelText("항목명")).toHaveValue(recurringIncome.title);
   });
 });
 
 describe("LedgerRecurringManager loans", () => {
   it("shows the monthly totals, repayment rates, interest rate, and expandable payment detail", async () => {
-    render(createElement(LedgerRecurringManager, {
+    render(createElement(LedgerLoanManager, {
       state: { ...EMPTY_LEDGER_STATE, entries: [loan] },
       today: "2026-07-24",
     }));
 
-    const loansTab = screen.getByRole("tab", { name: "대출" });
+    const loansTab = screen.getByRole("tab", { name: "대출 현황" });
     fireEvent.mouseDown(loansTab, { button: 0, ctrlKey: false });
     await waitFor(() => expect(loansTab).toHaveAttribute("aria-selected", "true"));
 
@@ -204,12 +206,12 @@ describe("LedgerRecurringManager loans", () => {
   });
 
   it("shows the scheduled payment date for an upcoming payment", async () => {
-    render(createElement(LedgerRecurringManager, {
+    render(createElement(LedgerLoanManager, {
       state: { ...EMPTY_LEDGER_STATE, entries: [loan] },
       today: "2026-07-14",
     }));
 
-    const loansTab = screen.getByRole("tab", { name: "대출" });
+    const loansTab = screen.getByRole("tab", { name: "대출 현황" });
     fireEvent.mouseDown(loansTab, { button: 0, ctrlKey: false });
     await waitFor(() => expect(loansTab).toHaveAttribute("aria-selected", "true"));
 
@@ -224,12 +226,12 @@ describe("LedgerRecurringManager loans", () => {
     const confirmMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     vi.stubGlobal("confirm", confirmMock);
-    render(createElement(LedgerRecurringManager, {
+    render(createElement(LedgerLoanManager, {
       state: { ...EMPTY_LEDGER_STATE, entries: [loan] },
       today: "2026-07-24",
     }));
 
-    const loansTab = screen.getByRole("tab", { name: "대출" });
+    const loansTab = screen.getByRole("tab", { name: "대출 현황" });
     fireEvent.mouseDown(loansTab, { button: 0, ctrlKey: false });
     await waitFor(() => expect(loansTab).toHaveAttribute("aria-selected", "true"));
     fireEvent.click(await screen.findByRole("button", { name: "수정" }));

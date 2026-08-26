@@ -62,10 +62,24 @@ describe("LedgerEntryDialog fixed entries", () => {
     expect(within(dialog).getByLabelText("할부 총액")).toBeDisabled();
     expect(within(dialog).getByLabelText("할부 개월")).toBeDisabled();
     expect(within(dialog).getByRole("checkbox", { name: "정산 완료" })).toBeDisabled();
-    expect(within(dialog).getByText("고정 항목의 종료·재개는 반복·대출 화면에서 관리합니다."))
+    expect(within(dialog).getByText("고정 항목의 종료·재개는 고정 항목 화면에서 관리합니다."))
       .toBeInTheDocument();
     expect(within(dialog).getByText("고정 항목은 예정 회차를 만드는 템플릿이므로 정산 완료를 미리 표시하지 않습니다."))
       .toBeInTheDocument();
+  });
+
+  it("keeps the dedicated fixed-item editor recurring and exposes the card payment day", () => {
+    render(createElement(ControlledLedgerEntryDialog, {
+      entry: fixedEntry,
+      fixedMode: true,
+      trigger: null,
+      open: true,
+    }));
+
+    const dialog = screen.getByRole("dialog", { name: "고정 항목 수정" });
+    expect(within(dialog).queryByLabelText("고정/변동")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("checkbox", { name: "정산 완료" })).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText("카드 결제일")).toHaveValue(14);
   });
 
   it("does not submit installment or settlement values for a fixed entry", async () => {
@@ -87,6 +101,8 @@ describe("LedgerEntryDialog fixed entries", () => {
 
     expect(payload).toMatchObject({
       cadence: "fixed",
+      paymentMethod: "credit-card",
+      cardPaymentDay: 14,
       installment: null,
       settled: false,
     });

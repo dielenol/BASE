@@ -52,6 +52,7 @@ test("renders every top-level route without browser errors or horizontal overflo
     "/calendar?view=week",
     "/ledger",
     "/ledger/recurring",
+    "/ledger/loans",
     "/ledger/cashflow",
     "/knowledge",
     "/games",

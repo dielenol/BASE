@@ -32,9 +32,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { pageGuides } from "@/content/page-guides";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import {
+  DEFAULT_CARD_PAYMENT_DAY,
   PAYMENT_METHOD_LABELS,
   buildLoanSummary,
   formatCurrency,
+  getEntryCardPaymentDay,
+  getEntryPaymentMethod,
   getLoanMonthlyPayment,
   type LedgerEntry,
   type LedgerState,
@@ -42,7 +45,7 @@ import {
   type LoanMonthlyPayment,
 } from "@/modules/ledger/domain";
 
-export function LedgerRecurringManager({ state, today }: { state: LedgerState; today: string }) {
+export function LedgerFixedManager({ state, today }: { state: LedgerState; today: string }) {
   const recurring = state.entries.filter((entry) => entry.repeat !== "none" && !entry.loan);
   const activeRecurring = recurring.filter((entry) => !entry.endDate || entry.endDate >= today);
   const recurringIncome = activeRecurring
@@ -51,6 +54,119 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
   const recurringExpense = activeRecurring
     .filter((entry) => entry.kind === "expense")
     .reduce((sum, entry) => sum + entry.amount, 0);
+  const [filter, setFilter] = useState("all");
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
+  const filtered = recurring
+    .filter((entry) => filter === "all" || entry.kind === filter)
+    .sort(compareRecurringEntries);
+
+  function toggleActive(entry: LedgerEntry) {
+    const active = !entry.endDate || entry.endDate >= today;
+    startTransition(async () => {
+      try {
+        await requestJson(`/api/v1/ledger/${entry.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ endDate: active ? today : null }),
+        }, "고정 항목 상태를 변경하지 못했습니다.");
+        toast.success(active ? "오늘 날짜로 고정 항목을 종료했습니다." : "고정 항목을 다시 활성화했습니다.");
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "고정 항목 상태를 변경하지 못했습니다."));
+      }
+    });
+  }
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Fixed income & expenses"
+        title="고정 항목"
+        description="매월 반복되는 수입·지출의 발생일과 현금·카드 반영 방식을 관리합니다."
+        guide={pageGuides.ledgerRecurring}
+        actions={<LedgerEntryDialog fixedMode defaultCadence="fixed" defaultRepeat="monthly" trigger={<Button><Plus />고정 항목</Button>} />}
+      />
+      <Card>
+            <CardHeader><CardTitle role="heading" aria-level={2}>고정 수입·지출</CardTitle><CardDescription>{recurring.length}개 등록됨</CardDescription></CardHeader>
+            <CardContent className="space-y-3">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <RecurringMetric kind="income" value={recurringIncome} />
+                <RecurringMetric kind="expense" value={recurringExpense} />
+              </div>
+              <Select value={filter} onValueChange={setFilter}><SelectTrigger aria-label="고정 항목 필터" className="w-40"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">전체</SelectItem><SelectItem value="income">고정 수입</SelectItem><SelectItem value="expense">고정 지출</SelectItem></SelectContent></Select>
+              <div className="divide-y">
+                {filtered.length === 0 ? <p className="py-12 text-center text-sm text-muted-foreground">고정 항목이 없습니다.</p> : filtered.map((entry) => {
+                  const active = !entry.endDate || entry.endDate >= today;
+                  const isIncome = entry.kind === "income";
+                  const kindLabel = isIncome ? "수입" : "지출";
+                  const occurrenceDay = getRecurringOccurrenceDay(entry);
+                  const paymentMethod = getEntryPaymentMethod(entry);
+                  const cardPaymentDay = getEntryCardPaymentDay(entry);
+                  return (
+                    <div key={entry.id} className="flex items-start gap-2 py-3 sm:items-center">
+                      <button
+                        type="button"
+                        className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-md p-1 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 sm:items-center"
+                        aria-label={`${entry.title} 수정 화면 열기`}
+                        title="고정 항목 수정"
+                        onClick={() => setEditingEntryId(entry.id)}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`grid size-8 shrink-0 place-items-center rounded-lg text-sm font-semibold ${isIncome ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300"}`}
+                        >
+                          {isIncome ? "+" : "−"}
+                        </span>
+                        <span className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center gap-2">
+                              <span className="truncate font-medium">{entry.title}</span>
+                              <Badge variant={active ? "default" : "outline"}>{active ? "활성" : "종료"}</Badge>
+                            </span>
+                            <span className="mt-1 block text-xs text-muted-foreground">
+                              <span className={`font-medium ${isIncome ? "text-emerald-700 dark:text-emerald-300" : "text-orange-700 dark:text-orange-300"}`}>
+                                {kindLabel}
+                              </span>
+                              {` · ${entry.repeat === "monthly" ? `매월 ${occurrenceDay}일` : "매일"} · ${PAYMENT_METHOD_LABELS[paymentMethod]} · ${entry.account}${paymentMethod === "credit-card" ? ` · 결제 ${cardPaymentDay}일${entry.cardPaymentDay ? "" : "(기본)"}` : ""}${entry.endDate ? ` · ${entry.endDate}까지` : ""}`}
+                            </span>
+                          </span>
+                          <span
+                            aria-label={`${kindLabel} ${formatCurrency(entry.amount)}`}
+                            className={`mt-3 block shrink-0 font-semibold tabular-nums sm:mt-0 ${isIncome ? "text-emerald-700 dark:text-emerald-300" : "text-orange-700 dark:text-orange-300"}`}
+                          >
+                            <span aria-hidden="true">{isIncome ? "+" : "−"}</span>
+                            {formatCurrency(entry.amount)}
+                          </span>
+                        </span>
+                      </button>
+                      <div className="flex shrink-0 gap-1 pt-1 sm:pt-0">
+                        <Button variant="ghost" size="icon-sm" aria-label={active ? "고정 항목 종료" : "고정 항목 재개"} onClick={() => toggleActive(entry)} disabled={pending}>{active ? <PowerOff /> : <Power />}</Button>
+                        <Button variant="ghost" size="icon-sm" aria-label={`${entry.title} 수정`} onClick={() => setEditingEntryId(entry.id)}><Pencil /></Button>
+                      </div>
+                      {editingEntryId === entry.id && (
+                        <LedgerEntryDialog
+                          entry={entry}
+                          fixedMode
+                          trigger={null}
+                          open
+                          onOpenChange={(open) => {
+                            if (!open) setEditingEntryId(null);
+                          }}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </CardContent>
+      </Card>
+    </>
+  );
+}
+
+export function LedgerLoanManager({ state, today }: { state: LedgerState; today: string }) {
   const monthKey = today.slice(0, 7);
   const monthName = `${Number(monthKey.slice(5, 7))}월`;
   const loanItems = useMemo(
@@ -83,14 +199,9 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
   );
   const overallRepaymentRate = totalPrincipal > 0 ? totalPaidPrincipal / totalPrincipal : 0;
   const paidThisMonth = monthlyPayments.filter((payment) => payment.isPaid).length;
-  const [filter, setFilter] = useState("all");
-  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [expandedLoanId, setExpandedLoanId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
-  const filtered = recurring
-    .filter((entry) => filter === "all" || entry.kind === filter)
-    .sort(compareRecurringEntries);
 
   function toggleActive(entry: LedgerEntry) {
     const active = !entry.endDate || entry.endDate >= today;
@@ -100,11 +211,11 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
           method: "PATCH",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ endDate: active ? today : null }),
-        }, "반복 상태를 변경하지 못했습니다.");
-        toast.success(active ? "오늘 날짜로 반복을 종료했습니다." : "반복을 다시 활성화했습니다.");
+        }, "대출 상태를 변경하지 못했습니다.");
+        toast.success(active ? "오늘 날짜로 대출 상환을 종료했습니다." : "대출 상환을 다시 활성화했습니다.");
         router.refresh();
       } catch (error) {
-        toast.error(getClientRequestMessage(error, "반복 상태를 변경하지 못했습니다."));
+        toast.error(getClientRequestMessage(error, "대출 상태를 변경하지 못했습니다."));
       }
     });
   }
@@ -112,88 +223,15 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
   return (
     <>
       <PageHeader
-        eyebrow="Recurring & loans"
-        title="반복·대출"
-        description="고정 수입·지출의 발생일과 종료일, 대출 상환 진행을 관리합니다."
-        guide={pageGuides.ledgerRecurring}
-        actions={<><LoanDialog today={today} /><LedgerEntryDialog defaultCadence="fixed" defaultRepeat="monthly" /></>}
+        eyebrow="Loans"
+        title="대출"
+        description="대출별 납입 일정과 원금·이자, 상환 진행률을 별도로 관리합니다."
+        guide={pageGuides.ledgerLoans}
+        actions={<LoanDialog today={today} />}
       />
-      <Tabs defaultValue="recurring">
-        <TabsList><TabsTrigger value="recurring">반복 항목</TabsTrigger><TabsTrigger value="loans">대출</TabsTrigger><TabsTrigger value="calculator">대출 계산기</TabsTrigger></TabsList>
-        <TabsContent value="recurring" className="pt-3">
-          <Card>
-            <CardHeader><CardTitle>반복 수입·지출</CardTitle><CardDescription>{recurring.length}개 등록됨</CardDescription></CardHeader>
-            <CardContent className="space-y-3">
-              <div className="grid gap-2 sm:grid-cols-2">
-                <RecurringMetric kind="income" value={recurringIncome} />
-                <RecurringMetric kind="expense" value={recurringExpense} />
-              </div>
-              <Select value={filter} onValueChange={setFilter}><SelectTrigger className="w-40"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">전체</SelectItem><SelectItem value="income">반복 수입</SelectItem><SelectItem value="expense">반복 지출</SelectItem></SelectContent></Select>
-              <div className="divide-y">
-                {filtered.length === 0 ? <p className="py-12 text-center text-sm text-muted-foreground">반복 항목이 없습니다.</p> : filtered.map((entry) => {
-                  const active = !entry.endDate || entry.endDate >= today;
-                  const isIncome = entry.kind === "income";
-                  const kindLabel = isIncome ? "수입" : "지출";
-                  const occurrenceDay = getRecurringOccurrenceDay(entry);
-                  return (
-                    <div key={entry.id} className="flex items-start gap-2 py-3 sm:items-center">
-                      <button
-                        type="button"
-                        className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-md p-1 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 sm:items-center"
-                        aria-label={`${entry.title} 수정 화면 열기`}
-                        title="반복 항목 수정"
-                        onClick={() => setEditingEntryId(entry.id)}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`grid size-8 shrink-0 place-items-center rounded-lg text-sm font-semibold ${isIncome ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300"}`}
-                        >
-                          {isIncome ? "+" : "−"}
-                        </span>
-                        <span className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
-                          <span className="min-w-0 flex-1">
-                            <span className="flex items-center gap-2">
-                              <span className="truncate font-medium">{entry.title}</span>
-                              <Badge variant={active ? "default" : "outline"}>{active ? "활성" : "종료"}</Badge>
-                            </span>
-                            <span className="mt-1 block text-xs text-muted-foreground">
-                              <span className={`font-medium ${isIncome ? "text-emerald-700 dark:text-emerald-300" : "text-orange-700 dark:text-orange-300"}`}>
-                                {kindLabel}
-                              </span>
-                              {` · ${entry.repeat === "monthly" ? `매월 ${occurrenceDay}일` : "매일"} · ${entry.account}${entry.endDate ? ` · ${entry.endDate}까지` : ""}`}
-                            </span>
-                          </span>
-                          <span
-                            aria-label={`${kindLabel} ${formatCurrency(entry.amount)}`}
-                            className={`mt-3 block shrink-0 font-semibold tabular-nums sm:mt-0 ${isIncome ? "text-emerald-700 dark:text-emerald-300" : "text-orange-700 dark:text-orange-300"}`}
-                          >
-                            <span aria-hidden="true">{isIncome ? "+" : "−"}</span>
-                            {formatCurrency(entry.amount)}
-                          </span>
-                        </span>
-                      </button>
-                      <div className="flex shrink-0 gap-1 pt-1 sm:pt-0">
-                        <Button variant="ghost" size="icon-sm" aria-label={active ? "반복 종료" : "반복 재개"} onClick={() => toggleActive(entry)} disabled={pending}>{active ? <PowerOff /> : <Power />}</Button>
-                        <Button variant="ghost" size="icon-sm" aria-label={`${entry.title} 수정`} onClick={() => setEditingEntryId(entry.id)}><Pencil /></Button>
-                      </div>
-                      {editingEntryId === entry.id && (
-                        <LedgerEntryDialog
-                          entry={entry}
-                          trigger={null}
-                          open
-                          onOpenChange={(open) => {
-                            if (!open) setEditingEntryId(null);
-                          }}
-                        />
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-        <TabsContent value="loans" className="space-y-4 pt-3">
+      <Tabs defaultValue="overview">
+        <TabsList><TabsTrigger value="overview">대출 현황</TabsTrigger><TabsTrigger value="calculator">상환 계산기</TabsTrigger></TabsList>
+        <TabsContent value="overview" className="space-y-4 pt-3">
           {loanItems.length === 0 ? (
             <Card>
               <CardContent className="py-12 text-center text-sm text-muted-foreground">
@@ -256,7 +294,7 @@ export function LedgerRecurringManager({ state, today }: { state: LedgerState; t
                                 {entry.title}
                               </span>
                               <span className="mt-1 block text-sm text-muted-foreground">
-                                {entry.loan?.loanKind === "credit-line" ? "한도대출" : "분할상환"} · {entry.account} · 연 {formatRate(entry.loan?.annualInterestRate ?? 0)}
+                                {entry.loan?.loanKind === "credit-line" ? "한도대출" : "분할상환"} · {PAYMENT_METHOD_LABELS[getEntryPaymentMethod(entry)]} · {entry.account} · 연 {formatRate(entry.loan?.annualInterestRate ?? 0)}
                               </span>
                             </span>
                           </span>
@@ -344,6 +382,9 @@ function LoanDialog({ today, entry, trigger }: { today: string; entry?: LedgerEn
   const [open, setOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [loanKind, setLoanKind] = useState<LoanKind>(entry?.loan?.loanKind ?? "amortized");
+  const [paymentMethod, setPaymentMethod] = useState(
+    entry ? getEntryPaymentMethod(entry) : "bank-account",
+  );
   const [pending, startTransition] = useTransition();
   const router = useRouter();
 
@@ -367,7 +408,11 @@ function LoanDialog({ today, entry, trigger }: { today: string; entry?: LedgerEn
       account: data.get("account"),
       memo: data.get("memo") || null,
       settled: true,
-      paymentMethod: data.get("paymentMethod"),
+      paymentMethod,
+      cardPaymentDay:
+        paymentMethod === "credit-card"
+          ? Number(data.get("cardPaymentDay") || DEFAULT_CARD_PAYMENT_DAY)
+          : null,
       aggregationStatus: "included",
       ...(entry ? {} : { source: "manual" }),
       loan: {
@@ -421,7 +466,10 @@ function LoanDialog({ today, entry, trigger }: { today: string; entry?: LedgerEn
         open={open}
         onOpenChange={(next) => {
           setOpen(next);
-          if (next) setLoanKind(entry?.loan?.loanKind ?? "amortized");
+          if (next) {
+            setLoanKind(entry?.loan?.loanKind ?? "amortized");
+            setPaymentMethod(entry ? getEntryPaymentMethod(entry) : "bank-account");
+          }
           else setDeleteOpen(false);
         }}
       >
@@ -485,7 +533,11 @@ function LoanDialog({ today, entry, trigger }: { today: string; entry?: LedgerEn
                 <Input id="loan-account" name="account" required defaultValue={entry?.account} />
               </Field>
               <Field label="결제수단" id="loan-payment">
-                <Select name="paymentMethod" defaultValue={entry?.paymentMethod ?? "bank-account"}>
+                <Select
+                  name="paymentMethod"
+                  value={paymentMethod}
+                  onValueChange={(value) => setPaymentMethod(value as typeof paymentMethod)}
+                >
                   <SelectTrigger id="loan-payment" className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {Object.entries(PAYMENT_METHOD_LABELS).map(([value, label]) => (
@@ -495,6 +547,19 @@ function LoanDialog({ today, entry, trigger }: { today: string; entry?: LedgerEn
                 </Select>
               </Field>
             </div>
+            {paymentMethod === "credit-card" && (
+              <Field label="카드 결제일" id="loan-card-payment-day">
+                <Input
+                  id="loan-card-payment-day"
+                  name="cardPaymentDay"
+                  type="number"
+                  min="1"
+                  max="31"
+                  required
+                  defaultValue={entry?.cardPaymentDay ?? DEFAULT_CARD_PAYMENT_DAY}
+                />
+              </Field>
+            )}
             <Field label="메모" id="loan-memo">
               <Textarea id="loan-memo" name="memo" defaultValue={entry?.memo ?? undefined} />
             </Field>
@@ -656,7 +721,7 @@ function getRecurringOccurrenceDay(entry: LedgerEntry) {
 
 function RecurringMetric({ kind, value }: { kind: "income" | "expense"; value: number }) {
   const isIncome = kind === "income";
-  const label = `반복 ${isIncome ? "수입" : "지출"}`;
+  const label = `고정 ${isIncome ? "수입" : "지출"}`;
   return (
     <div role="group" aria-label={`${label} 합계`} className="rounded-lg bg-muted p-3">
       <p className="text-xs text-muted-foreground">{label}</p>

@@ -1,7 +1,10 @@
 import {
+  DEFAULT_CARD_PAYMENT_DAY,
   getEntryAggregationStatus,
+  getEntryCardPaymentDay,
   getEntryPaymentMethod,
   getOccurrences,
+  normalizeCardPaymentDay,
   type EntryPaymentMethod,
   type LedgerState,
 } from "@/modules/ledger/domain";
@@ -13,18 +16,31 @@ export type AvailableItem = {
   amount: number;
   kind: "income" | "expense";
   paymentMethod: EntryPaymentMethod;
+  cardPaymentDay?: number | null;
   memo?: string;
 };
 
+export type CashflowEventType = "transaction" | "card-charge" | "card-payment";
+
 export type CashflowRow = AvailableItem & {
+  sourceId: string;
+  occurrenceDate: string;
   source: "ledger" | "manual";
   sourceLabel: string;
   detail: string;
-  committedImpact: number;
+  eventType: CashflowEventType;
+  eventLabel: string;
+  displayImpact: number;
   cashImpact: number;
+  cardOutstandingImpact: number;
+  availableImpact: number;
 };
 
-export type PlannedCashflowRow = CashflowRow & { runningCashBalance: number };
+export type PlannedCashflowRow = CashflowRow & {
+  runningCashBalance: number;
+  runningCardOutstanding: number;
+  runningAvailableBalance: number;
+};
 
 export type CashflowCalendarDay = {
   key: string;
@@ -33,14 +49,23 @@ export type CashflowCalendarDay = {
   isPadding: boolean;
   isToday: boolean;
   rowCount: number;
-  balance: number;
+  cashBalance: number;
+  availableBalance: number;
+  cardOutstanding: number;
 };
 
 export type CashflowProjection = {
   startDate: string;
   endDate: string;
+  openingCardOutstanding: number;
   rows: PlannedCashflowRow[];
   summary: ReturnType<typeof summarizeCashflow>;
+};
+
+type CashflowSourceItem = AvailableItem & {
+  source: CashflowRow["source"];
+  sourceLabel: string;
+  detail: string;
 };
 
 export function normalizeAvailableItems(
@@ -51,6 +76,7 @@ export function normalizeAvailableItems(
     amount: number;
     kind: string | null;
     paymentMethod: string | null;
+    cardPaymentDay?: number | null;
     memo: string | null;
   }>,
   fallbackDate: string,
@@ -65,71 +91,9 @@ export function normalizeAvailableItems(
       item.paymentMethod === "bank-account" || item.paymentMethod === "credit-card"
         ? item.paymentMethod
         : "cash",
+    cardPaymentDay: normalizeCardPaymentDay(item.cardPaymentDay) ?? null,
     ...(item.memo ? { memo: item.memo } : {}),
   }));
-}
-
-export function buildLedgerCashflowRows(
-  state: LedgerState,
-  startDate: string,
-  endDate: string,
-  includeVariableEntries: boolean,
-): CashflowRow[] {
-  return getOccurrences(state.entries, startDate, endDate)
-    .filter((entry) => getEntryAggregationStatus(entry) === "included")
-    .filter(
-      (entry) =>
-        includeVariableEntries ||
-        entry.cadence === "fixed" ||
-        entry.repeat !== "none" ||
-        Boolean(entry.loan),
-    )
-    .map((entry) => {
-      const paymentMethod = getEntryPaymentMethod(entry);
-      const kind = entry.kind === "income" ? "income" : "expense";
-      const amount = Math.max(0, Math.round(entry.amount));
-      return {
-        id: `ledger-${entry.sourceId}-${entry.occurrenceDate}`,
-        date: entry.occurrenceDate,
-        name: entry.title,
-        amount,
-        kind,
-        paymentMethod,
-        source: "ledger" as const,
-        sourceLabel: entry.loan || entry.category === "대출" ? "대출" : entry.repeat !== "none" || entry.cadence === "fixed" ? "고정" : "원장",
-        detail: `${entry.category} · ${entry.account}`,
-        committedImpact: kind === "income" ? amount : -amount,
-        cashImpact: getCashImpact(kind, amount, paymentMethod),
-      };
-    });
-}
-
-export function buildAvailableCashflowRows(items: AvailableItem[]): CashflowRow[] {
-  return items.map((item) => ({
-    ...item,
-    source: "manual",
-    sourceLabel: "수동",
-    detail: item.memo || "직접 입력",
-    committedImpact: item.kind === "income" ? item.amount : -item.amount,
-    cashImpact: getCashImpact(item.kind, item.amount, item.paymentMethod),
-  }));
-}
-
-export function buildPlannedCashflowRows(
-  rows: CashflowRow[],
-  openingBalance: number,
-): PlannedCashflowRow[] {
-  let runningCashBalance = openingBalance;
-  return [...rows]
-    .sort(
-      (left, right) =>
-        left.date.localeCompare(right.date) ||
-        (left.source === right.source ? left.name.localeCompare(right.name, "ko-KR") : left.source === "ledger" ? -1 : 1),
-    )
-    .map((row) => {
-      runningCashBalance += row.cashImpact;
-      return { ...row, runningCashBalance };
-    });
 }
 
 export function buildCashflowProjection({
@@ -151,45 +115,98 @@ export function buildCashflowProjection({
 }): CashflowProjection {
   const normalizedStart = startDate <= endDate ? startDate : endDate;
   const normalizedEnd = startDate <= endDate ? endDate : startDate;
-  const manualRows = buildAvailableCashflowRows(
-    items.filter((item) => item.date >= normalizedStart && item.date <= normalizedEnd),
+  const sourceItems = [
+    ...(includeLedger
+      ? buildLedgerSourceItems(
+          state,
+          addDays(normalizedStart, -31),
+          normalizedEnd,
+          includeVariableEntries,
+        )
+      : []),
+    ...items.map(toManualSourceItem),
+  ];
+  const { rows: cashflowRows, openingCardOutstanding } = buildCashflowEvents(
+    sourceItems,
+    normalizedStart,
+    normalizedEnd,
   );
-  const ledgerRows = includeLedger
-    ? buildLedgerCashflowRows(
-        state,
-        normalizedStart,
-        normalizedEnd,
-        includeVariableEntries,
-      )
-    : [];
   const rows = buildPlannedCashflowRows(
-    [...ledgerRows, ...manualRows],
+    cashflowRows,
     openingBalance,
+    openingCardOutstanding,
   );
 
   return {
     startDate: normalizedStart,
     endDate: normalizedEnd,
+    openingCardOutstanding,
     rows,
-    summary: summarizeCashflow(rows, openingBalance),
+    summary: summarizeCashflow(rows, openingBalance, openingCardOutstanding),
   };
 }
 
-export function summarizeCashflow(rows: PlannedCashflowRow[], openingBalance: number) {
-  const income = rows.filter((row) => row.kind === "income").reduce((sum, row) => sum + row.amount, 0);
+export function buildPlannedCashflowRows(
+  rows: CashflowRow[],
+  openingBalance: number,
+  openingCardOutstanding = 0,
+): PlannedCashflowRow[] {
+  let runningCashBalance = openingBalance;
+  let runningCardOutstanding = openingCardOutstanding;
+  return [...rows]
+    .sort(compareCashflowRows)
+    .map((row) => {
+      runningCashBalance += row.cashImpact;
+      runningCardOutstanding = Math.max(
+        0,
+        runningCardOutstanding + row.cardOutstandingImpact,
+      );
+      return {
+        ...row,
+        runningCashBalance,
+        runningCardOutstanding,
+        runningAvailableBalance: runningCashBalance - runningCardOutstanding,
+      };
+    });
+}
+
+export function summarizeCashflow(
+  rows: PlannedCashflowRow[],
+  openingBalance: number,
+  openingCardOutstanding = 0,
+) {
+  const income = rows
+    .filter((row) => row.eventType === "transaction" && row.kind === "income")
+    .reduce((sum, row) => sum + row.amount, 0);
   const cashExpense = rows
-    .filter((row) => row.kind === "expense" && row.paymentMethod !== "credit-card")
+    .filter((row) => row.eventType === "transaction" && row.kind === "expense")
     .reduce((sum, row) => sum + row.amount, 0);
   const cardExpense = rows
-    .filter((row) => row.kind === "expense" && row.paymentMethod === "credit-card")
+    .filter((row) => row.eventType === "card-charge")
     .reduce((sum, row) => sum + row.amount, 0);
+  const cardPayment = rows
+    .filter((row) => row.eventType === "card-payment")
+    .reduce((sum, row) => sum + row.amount, 0);
+  const finalCashBalance = rows.at(-1)?.runningCashBalance ?? openingBalance;
+  const finalCardOutstanding = rows.at(-1)?.runningCardOutstanding ?? openingCardOutstanding;
+  const dailyCashBalances = getDailyClosingCashBalances(rows, openingBalance);
+  const minimum = dailyCashBalances.reduce(
+    (current, candidate) => candidate.balance < current.balance ? candidate : current,
+    { date: null as string | null, balance: openingBalance },
+  );
+
   return {
     openingBalance,
+    openingCardOutstanding,
     income,
     cashExpense,
     cardExpense,
-    committedBalance: openingBalance + rows.reduce((sum, row) => sum + row.committedImpact, 0),
-    finalCashBalance: rows.at(-1)?.runningCashBalance ?? openingBalance,
+    cardPayment,
+    finalCashBalance,
+    finalCardOutstanding,
+    finalAvailableBalance: finalCashBalance - finalCardOutstanding,
+    minimumCashBalance: minimum.balance,
+    minimumCashDate: minimum.date,
   };
 }
 
@@ -198,6 +215,7 @@ export function buildCashflowCalendarDays(
   startDate: string,
   endDate: string,
   openingBalance: number,
+  openingCardOutstanding: number,
   today: string,
 ): CashflowCalendarDay[] {
   const rowsByDate = new Map<string, PlannedCashflowRow[]>();
@@ -212,11 +230,16 @@ export function buildCashflowCalendarDays(
     days.push(paddingDay(`start-${index}`));
   }
 
-  let balance = openingBalance;
+  let cashBalance = openingBalance;
+  let cardOutstanding = openingCardOutstanding;
   let date = normalizedStart;
   for (let count = 0; date <= normalizedEnd && count < 366; count += 1) {
     const dateRows = rowsByDate.get(date) ?? [];
-    balance += dateRows.reduce((sum, row) => sum + row.committedImpact, 0);
+    cashBalance += dateRows.reduce((sum, row) => sum + row.cashImpact, 0);
+    cardOutstanding = Math.max(
+      0,
+      cardOutstanding + dateRows.reduce((sum, row) => sum + row.cardOutstandingImpact, 0),
+    );
     days.push({
       key: date,
       date,
@@ -224,7 +247,9 @@ export function buildCashflowCalendarDays(
       isPadding: false,
       isToday: date === today,
       rowCount: dateRows.length,
-      balance,
+      cashBalance,
+      availableBalance: cashBalance - cardOutstanding,
+      cardOutstanding,
     });
     date = addDays(date, 1);
   }
@@ -234,17 +259,181 @@ export function buildCashflowCalendarDays(
   return days;
 }
 
-function getCashImpact(
-  kind: "income" | "expense",
-  amount: number,
-  paymentMethod: EntryPaymentMethod,
+export function getCardPaymentDate(
+  occurrenceDate: string,
+  paymentDay = DEFAULT_CARD_PAYMENT_DAY,
 ) {
-  if (kind === "income") return amount;
-  return paymentMethod === "credit-card" ? 0 : -amount;
+  const normalizedDay = normalizeCardPaymentDay(paymentDay) ?? DEFAULT_CARD_PAYMENT_DAY;
+  const monthKey = occurrenceDate.slice(0, 7);
+  const currentMonthPaymentDate = getClampedMonthDate(monthKey, normalizedDay);
+  return occurrenceDate < currentMonthPaymentDate
+    ? currentMonthPaymentDate
+    : getClampedMonthDate(addMonths(monthKey, 1), normalizedDay);
+}
+
+function buildLedgerSourceItems(
+  state: LedgerState,
+  startDate: string,
+  endDate: string,
+  includeVariableEntries: boolean,
+): CashflowSourceItem[] {
+  return getOccurrences(state.entries, startDate, endDate)
+    .filter((entry) => getEntryAggregationStatus(entry) === "included")
+    .filter(
+      (entry) =>
+        includeVariableEntries ||
+        entry.cadence === "fixed" ||
+        entry.repeat !== "none" ||
+        Boolean(entry.loan),
+    )
+    .map((entry) => ({
+      id: `ledger-${entry.sourceId}-${entry.occurrenceDate}`,
+      date: entry.occurrenceDate,
+      name: entry.title,
+      amount: Math.max(0, Math.round(entry.amount)),
+      kind: entry.kind === "income" ? "income" : "expense",
+      paymentMethod: getEntryPaymentMethod(entry),
+      cardPaymentDay: getEntryCardPaymentDay(entry),
+      ...(entry.memo ? { memo: entry.memo } : {}),
+      source: "ledger" as const,
+      sourceLabel:
+        entry.loan || entry.category === "대출"
+          ? "대출"
+          : entry.repeat !== "none" || entry.cadence === "fixed"
+            ? "고정"
+            : "원장",
+      detail: `${entry.category} · ${entry.account}`,
+    }));
+}
+
+function toManualSourceItem(item: AvailableItem): CashflowSourceItem {
+  return {
+    ...item,
+    source: "manual",
+    sourceLabel: "수동",
+    detail: item.memo || "직접 입력",
+  };
+}
+
+function buildCashflowEvents(
+  items: CashflowSourceItem[],
+  startDate: string,
+  endDate: string,
+) {
+  const rows: CashflowRow[] = [];
+  let openingCardOutstanding = 0;
+
+  for (const item of items) {
+    const signedAmount = item.kind === "income" ? item.amount : -item.amount;
+    const isCardExpense = item.kind === "expense" && item.paymentMethod === "credit-card";
+    if (!isCardExpense) {
+      if (between(item.date, startDate, endDate)) {
+        rows.push({
+          ...item,
+          sourceId: item.id,
+          occurrenceDate: item.date,
+          eventType: "transaction",
+          eventLabel: item.kind === "income" ? "현금 유입" : "현금 지출",
+          displayImpact: signedAmount,
+          cashImpact: signedAmount,
+          cardOutstandingImpact: 0,
+          availableImpact: signedAmount,
+        });
+      }
+      continue;
+    }
+
+    const cardPaymentDay = normalizeCardPaymentDay(item.cardPaymentDay) ?? DEFAULT_CARD_PAYMENT_DAY;
+    const paymentDate = getCardPaymentDate(item.date, cardPaymentDay);
+    if (item.date < startDate && paymentDate >= startDate) {
+      openingCardOutstanding += item.amount;
+    }
+    if (between(item.date, startDate, endDate)) {
+      rows.push({
+        ...item,
+        id: `${item.id}-charge`,
+        sourceId: item.id,
+        occurrenceDate: item.date,
+        cardPaymentDay,
+        eventType: "card-charge",
+        eventLabel: "카드 사용",
+        displayImpact: -item.amount,
+        cashImpact: 0,
+        cardOutstandingImpact: item.amount,
+        availableImpact: -item.amount,
+      });
+    }
+    if (between(paymentDate, startDate, endDate)) {
+      rows.push({
+        ...item,
+        id: `${item.id}-payment`,
+        sourceId: item.id,
+        date: paymentDate,
+        occurrenceDate: item.date,
+        cardPaymentDay,
+        eventType: "card-payment",
+        eventLabel: "카드 결제",
+        displayImpact: -item.amount,
+        cashImpact: -item.amount,
+        cardOutstandingImpact: -item.amount,
+        availableImpact: 0,
+        detail: `${item.date} 사용 · ${item.detail}`,
+      });
+    }
+  }
+
+  return { rows, openingCardOutstanding };
+}
+
+function compareCashflowRows(left: CashflowRow, right: CashflowRow) {
+  return left.date.localeCompare(right.date) ||
+    getEventOrder(left.eventType) - getEventOrder(right.eventType) ||
+    left.name.localeCompare(right.name, "ko-KR") ||
+    left.id.localeCompare(right.id);
+}
+
+function getEventOrder(eventType: CashflowEventType) {
+  if (eventType === "card-payment") return 0;
+  if (eventType === "transaction") return 1;
+  return 2;
+}
+
+function getDailyClosingCashBalances(rows: PlannedCashflowRow[], openingBalance: number) {
+  const impacts = new Map<string, number>();
+  for (const row of rows) impacts.set(row.date, (impacts.get(row.date) ?? 0) + row.cashImpact);
+  let balance = openingBalance;
+  return [...impacts.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([date, impact]) => {
+      balance += impact;
+      return { date, balance };
+    });
 }
 
 function paddingDay(key: string): CashflowCalendarDay {
-  return { key, date: "", day: 0, isPadding: true, isToday: false, rowCount: 0, balance: 0 };
+  return {
+    key,
+    date: "",
+    day: 0,
+    isPadding: true,
+    isToday: false,
+    rowCount: 0,
+    cashBalance: 0,
+    availableBalance: 0,
+    cardOutstanding: 0,
+  };
+}
+
+function getClampedMonthDate(monthKey: string, day: number) {
+  const [year, month] = parseMonthKey(monthKey);
+  const lastDay = new Date(year, month, 0).getDate();
+  return `${monthKey}-${String(Math.min(day, lastDay)).padStart(2, "0")}`;
+}
+
+function addMonths(monthKey: string, amount: number) {
+  const [year, month] = parseMonthKey(monthKey);
+  const result = new Date(year, month - 1 + amount, 1);
+  return `${result.getFullYear()}-${String(result.getMonth() + 1).padStart(2, "0")}`;
 }
 
 function addDays(date: string, amount: number) {
@@ -256,4 +445,13 @@ function addDays(date: string, amount: number) {
 function dateKeyToDate(date: string) {
   const [year, month, day] = date.split("-").map(Number);
   return new Date(year, month - 1, day);
+}
+
+function parseMonthKey(monthKey: string): [number, number] {
+  const [year, month] = monthKey.split("-").map(Number);
+  return [year, month];
+}
+
+function between(value: string, start: string, end: string) {
+  return value >= start && value <= end;
 }

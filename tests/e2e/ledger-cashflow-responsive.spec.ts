@@ -33,9 +33,13 @@ test("keeps the available-cash calendar and header actions readable across respo
         await expect(headerActions).toBeVisible();
       }
 
-      const plannedIncome = page.locator('[data-summary-metric="예정 수입"]');
-      await expect(plannedIncome.locator(".lucide-trending-up")).toHaveCount(1);
-      await expect(plannedIncome.locator(".lucide-plus")).toHaveCount(0);
+      const minimumCash = page.locator('[data-summary-metric="최저 보유현금"]');
+      await expect(minimumCash.locator(".lucide-trending-up")).toHaveCount(1);
+      await expect(minimumCash.locator(".lucide-plus")).toHaveCount(0);
+
+      const ledgerNavigation = page.getByRole("navigation", { name: "가계부 메뉴" });
+      await expect(ledgerNavigation.getByRole("link", { name: "고정 항목" })).toBeVisible();
+      await expect(ledgerNavigation.getByRole("link", { name: "대출", exact: true })).toBeVisible();
 
       const calendar = page.locator("[data-cashflow-calendar-scroll]");
       const firstBalance = calendar.locator("[data-cashflow-calendar-balance]").first();
@@ -71,3 +75,96 @@ test("keeps the available-cash calendar and header actions readable across respo
     });
   }
 });
+
+test("separates fixed items and loans into independent ledger routes", async ({ page }) => {
+  await page.goto("/ledger/recurring");
+
+  await expect(page.getByRole("heading", { name: "고정 항목" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "고정 수입·지출" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "대출 현황" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "고정 항목" })).toHaveAttribute("aria-current", "page");
+
+  await page.getByRole("navigation", { name: "가계부 메뉴" })
+    .getByRole("link", { name: "대출", exact: true })
+    .click();
+
+  await expect(page).toHaveURL(/\/ledger\/loans$/);
+  await expect(page.getByRole("heading", { name: "대출", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "대출 현황" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "고정 수입·지출" })).toHaveCount(0);
+});
+
+test("persists a fixed card payment day and projects use and payment separately", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "The persistence flow only needs one browser project.");
+
+  const title = `E2E_CARD_CASHFLOW_${Date.now()}`;
+  const amount = 12_345;
+  const today = getSeoulDateKey();
+  const occurrenceDate = addDateKeyDays(today, 1);
+  const paymentDate = addDateKeyDays(occurrenceDate, 7);
+  const paymentDay = Number(paymentDate.slice(8, 10));
+  let entryId: string | undefined;
+
+  try {
+    await page.goto("/ledger/recurring");
+    await page.getByRole("button", { name: "고정 항목", exact: true }).click();
+
+    const dialog = page.getByRole("dialog", { name: "고정 항목 추가" });
+    await dialog.getByLabel("항목명").fill(title);
+    await dialog.getByLabel("금액").fill(String(amount));
+    await dialog.getByLabel("시작/거래일").click();
+    await page.locator(`[data-calendar-date="${occurrenceDate}"]`).click();
+    await dialog.getByLabel("매월 발생일").fill(String(Number(occurrenceDate.slice(8, 10))));
+    await dialog.getByLabel("계좌/수단").fill("E2E 테스트 카드");
+    await dialog.getByLabel("카드 결제일").fill(String(paymentDay));
+    await dialog.getByRole("button", { name: "저장" }).click();
+
+    await expect(page.getByText("고정 항목을 추가했습니다.")).toBeVisible();
+    const ledgerResponse = await page.request.get("/api/v1/ledger");
+    expect(ledgerResponse.status()).toBe(200);
+    const ledgerPayload = await ledgerResponse.json() as {
+      state: { entries: Array<{ id: string; title: string; cardPaymentDay?: number | null }> };
+    };
+    const savedEntry = ledgerPayload.state.entries.find((entry) => entry.title === title);
+    expect(savedEntry).toMatchObject({ cardPaymentDay: paymentDay });
+    entryId = savedEntry?.id;
+
+    await page.reload();
+    await expect(page.getByRole("button", { name: `${title} 수정 화면 열기` }))
+      .toContainText(`결제 ${paymentDay}일`);
+
+    await page.getByRole("navigation", { name: "가계부 메뉴" })
+      .getByRole("link", { name: "가용현금" })
+      .click();
+    await page.getByLabel("종료일").click();
+    await page.locator(`[data-calendar-date="${paymentDate}"]`).click();
+
+    const matchingRows = page.locator("tbody tr").filter({ hasText: title });
+    await expect(matchingRows).toHaveCount(2);
+    const chargeRow = matchingRows.filter({ hasText: "카드 사용" });
+    const paymentRow = matchingRows.filter({ hasText: "카드 결제" });
+    await expect(chargeRow).toContainText(occurrenceDate);
+    await expect(paymentRow).toContainText(paymentDate);
+
+    const heldCash = parseCurrency(await chargeRow.locator("td").nth(5).innerText());
+    const availableCash = parseCurrency(await chargeRow.locator("td").nth(6).innerText());
+    expect(heldCash - availableCash).toBeGreaterThanOrEqual(amount);
+  } finally {
+    if (entryId) await page.request.delete(`/api/v1/ledger/${entryId}`).catch(() => undefined);
+  }
+});
+
+function getSeoulDateKey() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
+}
+
+function addDateKeyDays(dateKey: string, days: number) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + days));
+  return date.toISOString().slice(0, 10);
+}
+
+function parseCurrency(value: string) {
+  const amount = Number(value.replace(/[^\d-]/g, ""));
+  return value.includes("−") ? -amount : amount;
+}

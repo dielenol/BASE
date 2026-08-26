@@ -32,6 +32,7 @@ export type ReconciliationStatus = "matched" | "pending";
 export type LoanKind = "amortized" | "credit-line";
 
 export const PAYMENT_METHODS = ["cash", "bank-account", "credit-card"] as const;
+export const DEFAULT_CARD_PAYMENT_DAY = 14;
 export const PAYMENT_METHOD_LABELS: Record<EntryPaymentMethod, string> = {
   cash: "현금",
   "bank-account": "계좌",
@@ -108,6 +109,7 @@ export type LedgerEntry = {
   memo?: string | null;
   settled: boolean;
   paymentMethod?: EntryPaymentMethod | null;
+  cardPaymentDay?: number | null;
   aggregationStatus?: EntryAggregationStatus | null;
   source?: EntrySource | null;
   sourceKey?: string | null;
@@ -299,6 +301,16 @@ export function normalizePaymentMethod(value: unknown): EntryPaymentMethod | und
   return typeof value === "string" && PAYMENT_METHODS.includes(value as EntryPaymentMethod)
     ? (value as EntryPaymentMethod)
     : undefined;
+}
+
+export function normalizeCardPaymentDay(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 31
+    ? value
+    : undefined;
+}
+
+export function getEntryCardPaymentDay(entry: { cardPaymentDay?: unknown }) {
+  return normalizeCardPaymentDay(entry.cardPaymentDay) ?? DEFAULT_CARD_PAYMENT_DAY;
 }
 
 export function normalizeAggregationStatus(

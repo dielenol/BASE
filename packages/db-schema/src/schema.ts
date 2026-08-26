@@ -448,6 +448,7 @@ export const ledgerEntries = pgTable(
     memo: text("memo"),
     settled: boolean("settled").default(false).notNull(),
     paymentMethod: text("payment_method"),
+    cardPaymentDay: integer("card_payment_day"),
     aggregationStatus: text("aggregation_status"),
     source: text("source"),
     sourceKey: text("source_key"),
@@ -473,6 +474,10 @@ export const ledgerEntries = pgTable(
     index("ledger_entries_user_fingerprint_idx").on(table.userId, table.fingerprint),
     index("ledger_entries_user_duplicate_key_idx").on(table.userId, table.duplicateKey),
     index("ledger_entries_user_merchant_key_idx").on(table.userId, table.merchantKey),
+    check(
+      "ledger_entries_card_payment_day_check",
+      sql`${table.cardPaymentDay} is null or ${table.cardPaymentDay} between 1 and 31`,
+    ),
   ],
 );
 
@@ -611,6 +616,7 @@ export const availableItems = pgTable(
     amount: integer("amount").notNull(),
     kind: text("kind"),
     paymentMethod: text("payment_method"),
+    cardPaymentDay: integer("card_payment_day"),
     memo: text("memo"),
     position: integer("position").default(0).notNull(),
     ...timestamps,
@@ -618,6 +624,10 @@ export const availableItems = pgTable(
   (table) => [
     primaryKey({ columns: [table.userId, table.id] }),
     index("available_items_user_position_idx").on(table.userId, table.position),
+    check(
+      "available_items_card_payment_day_check",
+      sql`${table.cardPaymentDay} is null or ${table.cardPaymentDay} between 1 and 31`,
+    ),
   ],
 );
 

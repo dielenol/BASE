@@ -222,9 +222,9 @@ async function TodayStats({
       />
       <StatCard
         icon={Landmark}
-        label="회계월 말 예상 현금"
+        label="회계월 말 보유현금"
         value={formatCurrency(summary.finalCashBalance)}
-        note={`카드 포함 약정 ${formatCurrency(summary.committedBalance)} · ${endDate} 기준`}
+        note={`카드 반영 가용 ${formatCurrency(summary.finalAvailableBalance)} · ${endDate} 기준`}
       />
     </div>
   );

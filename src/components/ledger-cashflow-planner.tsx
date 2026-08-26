@@ -35,7 +35,12 @@ import {
   type PlannedCashflowRow,
   normalizeAvailableItems,
 } from "@/modules/ledger/cashflow";
-import { formatCurrency, PAYMENT_METHOD_LABELS, type LedgerState } from "@/modules/ledger/domain";
+import {
+  DEFAULT_CARD_PAYMENT_DAY,
+  formatCurrency,
+  PAYMENT_METHOD_LABELS,
+  type LedgerState,
+} from "@/modules/ledger/domain";
 
 type LedgerCashflowPlannerProps = {
   state: LedgerState;
@@ -77,10 +82,23 @@ export function LedgerCashflowPlanner({
     }),
     [endDate, includeLedger, includeVariable, items, openingBalance, startDate, state],
   );
-  const { rows, summary, startDate: normalizedStart, endDate: normalizedEnd } = projection;
+  const {
+    rows,
+    summary,
+    startDate: normalizedStart,
+    endDate: normalizedEnd,
+    openingCardOutstanding,
+  } = projection;
   const calendarDays = useMemo(
-    () => buildCashflowCalendarDays(rows, normalizedStart, normalizedEnd, openingBalance, today),
-    [normalizedEnd, normalizedStart, openingBalance, rows, today],
+    () => buildCashflowCalendarDays(
+      rows,
+      normalizedStart,
+      normalizedEnd,
+      openingBalance,
+      openingCardOutstanding,
+      today,
+    ),
+    [normalizedEnd, normalizedStart, openingBalance, openingCardOutstanding, rows, today],
   );
 
   function persist(nextItems: AvailableItem[], successMessage: string, onSuccess?: () => void) {
@@ -93,6 +111,7 @@ export function LedgerCashflowPlanner({
           amount: number;
           kind: string | null;
           paymentMethod: string | null;
+          cardPaymentDay: number | null;
           memo: string | null;
         }> }>("/api/v1/ledger/available", {
           method: "PUT",
@@ -171,7 +190,7 @@ export function LedgerCashflowPlanner({
       <PageHeader
         eyebrow="Available cash"
         title="가용현금"
-        description="원장 예정 항목과 수기 계획을 합쳐 날짜별 실제 현금 잔액과 카드 포함 약정 잔액을 계산합니다."
+        description="현금성 항목은 발생일에, 카드 항목은 결제일에 반영해 날짜별 보유현금과 가용현금을 계산합니다."
         guide={pageGuides.ledgerCashflow}
         actions={<AvailableItemDialog today={today} onSave={saveItem} pending={pending} />}
       />
@@ -186,10 +205,10 @@ export function LedgerCashflowPlanner({
       </Card>
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryMetric icon={Landmark} label="현금 최종 잔액" value={summary.finalCashBalance} />
-        <SummaryMetric icon={WalletCards} label="카드 포함 약정 잔액" value={summary.committedBalance} />
-        <SummaryMetric icon={TrendingUp} label="예정 수입" value={summary.income} />
-        <SummaryMetric icon={CreditCard} label="카드 예정 지출" value={summary.cardExpense} />
+        <SummaryMetric icon={Landmark} label="최종 보유현금" value={summary.finalCashBalance} />
+        <SummaryMetric icon={WalletCards} label="최종 가용현금" value={summary.finalAvailableBalance} detail={`미결제 카드 ${formatCurrency(summary.finalCardOutstanding)}`} />
+        <SummaryMetric icon={TrendingUp} label="최저 보유현금" value={summary.minimumCashBalance} detail={summary.minimumCashDate ?? "기간 시작"} />
+        <SummaryMetric icon={CreditCard} label="카드 결제 예정" value={summary.cardPayment} />
       </div>
 
       <div className="space-y-4">
@@ -197,7 +216,7 @@ export function LedgerCashflowPlanner({
           <CardHeader>
             <CardTitle>잔액 달력</CardTitle>
             <CardDescription>
-              카드 결제까지 포함한 약정 잔액 · 최대 366일
+              보유현금은 카드 결제일에 감소하고, 가용현금은 카드 사용일부터 미리 확보할 금액을 반영합니다. · 최대 366일
               <span className="sm:hidden"> · 좌우로 밀어 전체 요일 확인</span>
             </CardDescription>
           </CardHeader>
@@ -205,7 +224,7 @@ export function LedgerCashflowPlanner({
             <div
               data-cashflow-calendar-scroll
               role="region"
-              aria-label="날짜별 약정 잔액 달력"
+              aria-label="날짜별 보유현금과 가용현금 달력"
               tabIndex={0}
               className="overflow-x-auto pb-2"
             >
@@ -226,13 +245,23 @@ export function LedgerCashflowPlanner({
                         <span className="font-medium">{day.day}</span>
                         {day.rowCount > 0 && <Badge variant="outline" className="h-5 px-1.5 text-[10px]">{day.rowCount}</Badge>}
                       </div>
-                      <p
-                        data-cashflow-calendar-balance
-                        aria-label={`${day.key} 약정 잔액 ${formatCurrency(day.balance)}`}
-                        className={`mt-4 whitespace-nowrap text-sm font-medium tabular-nums ${day.balance < 0 ? "text-destructive" : "text-foreground"}`}
-                      >
-                        {formatCurrency(day.balance)}
-                      </p>
+                      <div className="mt-3 space-y-1">
+                        <p
+                          data-cashflow-calendar-balance
+                          aria-label={`${day.key} 보유현금 ${formatCurrency(day.cashBalance)}`}
+                          className={`flex items-baseline justify-between gap-1 whitespace-nowrap text-sm font-medium tabular-nums ${day.cashBalance < 0 ? "text-destructive" : "text-foreground"}`}
+                        >
+                          <span className="text-[10px] font-normal text-muted-foreground">보유</span>
+                          <span>{formatCurrency(day.cashBalance)}</span>
+                        </p>
+                        <p
+                          aria-label={`${day.key} 가용현금 ${formatCurrency(day.availableBalance)}`}
+                          className={`flex items-baseline justify-between gap-1 whitespace-nowrap text-xs tabular-nums ${day.availableBalance < 0 ? "text-destructive" : "text-muted-foreground"}`}
+                        >
+                          <span className="text-[10px]">가용</span>
+                          <span>{formatCurrency(day.availableBalance)}</span>
+                        </p>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -241,11 +270,11 @@ export function LedgerCashflowPlanner({
           </CardContent>
         </Card>
         <Card>
-          <CardHeader><CardTitle>계산표</CardTitle><CardDescription>{rows.length}개 항목 · 현금성 지출 {formatCurrency(summary.cashExpense)}</CardDescription></CardHeader>
+          <CardHeader><CardTitle>계산표</CardTitle><CardDescription>{rows.length}개 현금 흐름 · 현금성 지출 {formatCurrency(summary.cashExpense)} · 카드 사용 {formatCurrency(summary.cardExpense)}</CardDescription></CardHeader>
           <CardContent>
             <Table>
-              <TableHeader><TableRow><TableHead>일자</TableHead><TableHead>항목</TableHead><TableHead>출처</TableHead><TableHead>수단</TableHead><TableHead className="text-right">금액</TableHead><TableHead className="text-right">현금 잔액</TableHead><TableHead /></TableRow></TableHeader>
-              <TableBody>{rows.length === 0 ? <TableRow><TableCell colSpan={7} className="h-32 text-center text-muted-foreground">계산할 예정 항목이 없습니다.</TableCell></TableRow> : rows.map((row) => <CashflowTableRow key={row.id} row={row} onEdit={() => { const item = items.find((candidate) => candidate.id === row.id); if (item) setEditingItem(item); }} onDelete={(event) => removeItem(row.id, event.currentTarget)} />)}</TableBody>
+              <TableHeader><TableRow><TableHead>반영일</TableHead><TableHead>항목</TableHead><TableHead>구분</TableHead><TableHead>수단</TableHead><TableHead className="text-right">금액</TableHead><TableHead className="text-right">보유현금</TableHead><TableHead className="text-right">가용현금</TableHead><TableHead /></TableRow></TableHeader>
+              <TableBody>{rows.length === 0 ? <TableRow><TableCell colSpan={8} className="h-32 text-center text-muted-foreground">계산할 예정 항목이 없습니다.</TableCell></TableRow> : rows.map((row) => <CashflowTableRow key={row.id} row={row} onEdit={() => { const item = items.find((candidate) => candidate.id === row.sourceId); if (item) setEditingItem(item); }} onDelete={(event) => removeItem(row.sourceId, event.currentTarget)} />)}</TableBody>
             </Table>
           </CardContent>
         </Card>
@@ -281,29 +310,108 @@ export function LedgerCashflowPlanner({
 
 function AvailableItemDialog({ today, item, trigger, open, onOpenChange, onSave, onDelete, pending }: { today: string; item?: AvailableItem; trigger?: ReactNode; open?: boolean; onOpenChange?: (open: boolean) => void; onSave: (item: AvailableItem) => void; onDelete?: MouseEventHandler<HTMLButtonElement>; pending: boolean }) {
   const [internalOpen, setInternalOpen] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<AvailableItem["paymentMethod"]>(
+    item?.paymentMethod ?? "cash",
+  );
   const controlled = open !== undefined;
   const actualOpen = controlled ? open : internalOpen;
-  function setOpen(next: boolean) { if (!controlled) setInternalOpen(next); onOpenChange?.(next); }
+  function setOpen(next: boolean) {
+    if (!controlled) setInternalOpen(next);
+    if (next) setPaymentMethod(item?.paymentMethod ?? "cash");
+    onOpenChange?.(next);
+  }
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const rawPaymentMethod = data.get("paymentMethod");
-    const paymentMethod =
-      rawPaymentMethod === "bank-account" || rawPaymentMethod === "credit-card"
-        ? rawPaymentMethod
-        : "cash";
-    onSave({ id: item?.id ?? `available-${crypto.randomUUID()}`, date: String(data.get("date")), name: String(data.get("name")).trim(), amount: Math.round(Number(data.get("amount"))), kind: data.get("kind") === "income" ? "income" : "expense", paymentMethod, memo: String(data.get("memo") || "").trim() || undefined });
+    onSave({
+      id: item?.id ?? `available-${crypto.randomUUID()}`,
+      date: String(data.get("date")),
+      name: String(data.get("name")).trim(),
+      amount: Math.round(Number(data.get("amount"))),
+      kind: data.get("kind") === "income" ? "income" : "expense",
+      paymentMethod,
+      cardPaymentDay:
+        paymentMethod === "credit-card"
+          ? Number(data.get("cardPaymentDay") || DEFAULT_CARD_PAYMENT_DAY)
+          : null,
+      memo: String(data.get("memo") || "").trim() || undefined,
+    });
     if (!controlled) setInternalOpen(false);
   }
-  return <Dialog open={actualOpen} onOpenChange={setOpen}>{!controlled && <DialogTrigger asChild>{trigger ?? <Button><Plus />예정 항목</Button>}</DialogTrigger>}<DialogContent><form onSubmit={submit} className="space-y-4"><DialogHeader><DialogTitle>{item ? "예정 항목 수정" : "예정 항목 추가"}</DialogTitle><DialogDescription>신용카드 지출은 현금 잔액에는 즉시 차감하지 않고 약정 잔액에 반영합니다.</DialogDescription></DialogHeader><div className="grid grid-cols-2 gap-3"><Field label="구분" id="available-kind"><Select name="kind" defaultValue={item?.kind ?? "expense"}><SelectTrigger id="available-kind" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="expense">지출</SelectItem><SelectItem value="income">수입</SelectItem></SelectContent></Select></Field><Field label="날짜" id="available-date"><DatePicker id="available-date" name="date" required defaultValue={item?.date ?? today} /></Field></div><Field label="항목명" id="available-name"><Input id="available-name" name="name" required maxLength={100} defaultValue={item?.name} /></Field><div className="grid grid-cols-2 gap-3"><Field label="금액" id="available-amount"><Input id="available-amount" name="amount" type="number" min="0" step="1" required defaultValue={item?.amount} /></Field><Field label="수단" id="available-payment"><Select name="paymentMethod" defaultValue={item?.paymentMethod ?? "cash"}><SelectTrigger id="available-payment" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(PAYMENT_METHOD_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></Field></div><Field label="메모" id="available-memo"><Textarea id="available-memo" name="memo" maxLength={200} defaultValue={item?.memo} /></Field><DialogFooter className="sm:justify-between">{item && onDelete ? <Button type="button" variant="destructive" onClick={onDelete}><Trash2 />삭제</Button> : <span />}<Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : item ? <Pencil /> : <Plus />}{item ? "수정" : "추가"}</Button></DialogFooter></form></DialogContent></Dialog>;
+  return (
+    <Dialog open={actualOpen} onOpenChange={setOpen}>
+      {!controlled && (
+        <DialogTrigger asChild>{trigger ?? <Button><Plus />예정 항목</Button>}</DialogTrigger>
+      )}
+      <DialogContent>
+        <form onSubmit={submit} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>{item ? "예정 항목 수정" : "예정 항목 추가"}</DialogTitle>
+            <DialogDescription>
+              현금·계좌는 발생일에, 신용카드는 지정한 결제일에 보유현금에서 반영됩니다.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="구분" id="available-kind">
+              <Select name="kind" defaultValue={item?.kind ?? "expense"}>
+                <SelectTrigger id="available-kind" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="expense">지출</SelectItem><SelectItem value="income">수입</SelectItem></SelectContent>
+              </Select>
+            </Field>
+            <Field label="발생일" id="available-date">
+              <DatePicker id="available-date" name="date" required defaultValue={item?.date ?? today} />
+            </Field>
+          </div>
+          <Field label="항목명" id="available-name">
+            <Input id="available-name" name="name" required maxLength={100} defaultValue={item?.name} />
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="금액" id="available-amount">
+              <Input id="available-amount" name="amount" type="number" min="0" step="1" required defaultValue={item?.amount} />
+            </Field>
+            <Field label="수단" id="available-payment">
+              <Select
+                name="paymentMethod"
+                value={paymentMethod}
+                onValueChange={(value) => setPaymentMethod(value as AvailableItem["paymentMethod"])}
+              >
+                <SelectTrigger id="available-payment" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>{Object.entries(PAYMENT_METHOD_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+              </Select>
+            </Field>
+          </div>
+          {paymentMethod === "credit-card" && (
+            <Field label="카드 결제일" id="available-card-payment-day">
+              <Input
+                id="available-card-payment-day"
+                name="cardPaymentDay"
+                type="number"
+                min="1"
+                max="31"
+                required
+                defaultValue={item?.cardPaymentDay ?? DEFAULT_CARD_PAYMENT_DAY}
+              />
+            </Field>
+          )}
+          <Field label="메모" id="available-memo">
+            <Textarea id="available-memo" name="memo" maxLength={200} defaultValue={item?.memo} />
+          </Field>
+          <DialogFooter className="sm:justify-between">
+            {item && onDelete ? <Button type="button" variant="destructive" onClick={onDelete}><Trash2 />삭제</Button> : <span />}
+            <Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : item ? <Pencil /> : <Plus />}{item ? "수정" : "추가"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function CashflowTableRow({ row, onEdit, onDelete }: { row: PlannedCashflowRow; onEdit: () => void; onDelete: MouseEventHandler<HTMLButtonElement> }) {
-  return <TableRow><TableCell>{row.date}</TableCell><TableCell><p className="max-w-52 truncate font-medium">{row.name}</p><p className="max-w-52 truncate text-xs text-muted-foreground">{row.detail}</p></TableCell><TableCell><Badge variant="outline">{row.sourceLabel}</Badge></TableCell><TableCell>{PAYMENT_METHOD_LABELS[row.paymentMethod]}</TableCell><TableCell className={`text-right tabular-nums ${row.committedImpact < 0 ? "text-destructive" : "text-emerald-600"}`}>{row.committedImpact > 0 ? "+" : ""}{formatCurrency(row.committedImpact)}</TableCell><TableCell className={`text-right font-medium tabular-nums ${row.runningCashBalance < 0 ? "text-destructive" : ""}`}>{formatCurrency(row.runningCashBalance)}</TableCell><TableCell>{row.source === "manual" && <div className="flex"><Button variant="ghost" size="icon-sm" aria-label={`${row.name} 수정`} onClick={onEdit}><Pencil /></Button><Button variant="ghost" size="icon-sm" aria-label={`${row.name} 삭제`} onClick={onDelete}><Trash2 /></Button></div>}</TableCell></TableRow>;
+  return <TableRow><TableCell>{row.date}</TableCell><TableCell><p className="max-w-52 truncate font-medium">{row.name}</p><p className="max-w-52 truncate text-xs text-muted-foreground">{row.detail}</p></TableCell><TableCell><div className="flex flex-wrap gap-1"><Badge variant="outline">{row.sourceLabel}</Badge><Badge variant="secondary">{row.eventLabel}</Badge></div></TableCell><TableCell>{PAYMENT_METHOD_LABELS[row.paymentMethod]}{row.paymentMethod === "credit-card" ? ` · ${row.cardPaymentDay ?? DEFAULT_CARD_PAYMENT_DAY}일` : ""}</TableCell><TableCell className={`text-right tabular-nums ${row.displayImpact < 0 ? "text-destructive" : "text-emerald-600"}`}>{row.displayImpact > 0 ? "+" : ""}{formatCurrency(row.displayImpact)}</TableCell><TableCell className={`text-right font-medium tabular-nums ${row.runningCashBalance < 0 ? "text-destructive" : ""}`}>{formatCurrency(row.runningCashBalance)}</TableCell><TableCell className={`text-right font-medium tabular-nums ${row.runningAvailableBalance < 0 ? "text-destructive" : ""}`}>{formatCurrency(row.runningAvailableBalance)}</TableCell><TableCell>{row.source === "manual" && <div className="flex"><Button variant="ghost" size="icon-sm" aria-label={`${row.name} 수정`} onClick={onEdit}><Pencil /></Button><Button variant="ghost" size="icon-sm" aria-label={`${row.name} 삭제`} onClick={onDelete}><Trash2 /></Button></div>}</TableCell></TableRow>;
 }
 
-function SummaryMetric({ icon: Icon, label, value }: { icon: typeof CalendarDays; label: string; value: number }) {
-  return <Card data-summary-metric={label}><CardContent className="flex items-center justify-between p-4"><div><p className="text-xs text-muted-foreground">{label}</p><p className={`mt-1 text-lg font-semibold tabular-nums ${value < 0 ? "text-destructive" : ""}`}>{formatCurrency(value)}</p></div><Icon className="size-5 text-muted-foreground" /></CardContent></Card>;
+function SummaryMetric({ icon: Icon, label, value, detail }: { icon: typeof CalendarDays; label: string; value: number; detail?: string }) {
+  return <Card data-summary-metric={label}><CardContent className="flex items-center justify-between p-4"><div><p className="text-xs text-muted-foreground">{label}</p><p className={`mt-1 text-lg font-semibold tabular-nums ${value < 0 ? "text-destructive" : ""}`}>{formatCurrency(value)}</p>{detail ? <p className="mt-1 text-[11px] text-muted-foreground">{detail}</p> : null}</div><Icon className="size-5 text-muted-foreground" /></CardContent></Card>;
 }
 
 function Field({ label, id, children }: { label: string; id: string; children: ReactNode }) {

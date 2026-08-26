@@ -36,6 +36,7 @@ import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import {
   AGGREGATION_STATUS_LABELS,
   CATEGORIES,
+  DEFAULT_CARD_PAYMENT_DAY,
   PAYMENT_METHOD_LABELS,
   getEntryAggregationStatus,
   getEntryPaymentMethod,
@@ -49,6 +50,7 @@ type LedgerEntryDialogProps = {
   onOpenChange?: (open: boolean) => void;
   defaultCadence?: LedgerEntry["cadence"];
   defaultRepeat?: LedgerEntry["repeat"];
+  fixedMode?: boolean;
 };
 
 export function LedgerEntryDialog({
@@ -58,21 +60,27 @@ export function LedgerEntryDialog({
   onOpenChange,
   defaultCadence = "variable",
   defaultRepeat = "none",
+  fixedMode = false,
 }: LedgerEntryDialogProps = {}) {
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
-  const [cadence, setCadence] = useState<LedgerEntry["cadence"]>(entry?.cadence ?? defaultCadence);
-  const [repeat, setRepeat] = useState<LedgerEntry["repeat"]>(entry?.repeat ?? defaultRepeat);
+  const [cadence, setCadence] = useState<LedgerEntry["cadence"]>(fixedMode ? "fixed" : entry?.cadence ?? defaultCadence);
+  const [repeat, setRepeat] = useState<LedgerEntry["repeat"]>(fixedMode ? entry?.repeat ?? "monthly" : entry?.repeat ?? defaultRepeat);
+  const [paymentMethod, setPaymentMethod] = useState(
+    entry ? getEntryPaymentMethod(entry) : "credit-card",
+  );
   const [settled, setSettled] = useState(entry?.settled ?? false);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
-  const isFixed = cadence === "fixed";
+  const isFixed = fixedMode || cadence === "fixed";
+  const entityLabel = fixedMode ? "고정 항목" : "원장 항목";
 
   function handleOpenChange(nextOpen: boolean) {
     if (controlledOpen === undefined) setInternalOpen(nextOpen);
     if (nextOpen) {
-      setCadence(entry?.cadence ?? defaultCadence);
-      setRepeat(entry?.repeat ?? defaultRepeat);
+      setCadence(fixedMode ? "fixed" : entry?.cadence ?? defaultCadence);
+      setRepeat(fixedMode ? entry?.repeat ?? "monthly" : entry?.repeat ?? defaultRepeat);
+      setPaymentMethod(entry ? getEntryPaymentMethod(entry) : "credit-card");
       setSettled(entry?.settled ?? false);
     }
     onOpenChange?.(nextOpen);
@@ -89,7 +97,7 @@ export function LedgerEntryDialog({
       title: data.get("title"),
       amount: Number(data.get("amount")),
       kind: data.get("kind"),
-      cadence,
+      cadence: fixedMode ? "fixed" : cadence,
       category: data.get("category"),
       date: data.get("date"),
       repeat,
@@ -100,7 +108,11 @@ export function LedgerEntryDialog({
       account: data.get("account"),
       memo: data.get("memo") || null,
       settled: isFixed ? false : settled,
-      paymentMethod: data.get("paymentMethod"),
+      paymentMethod,
+      cardPaymentDay:
+        paymentMethod === "credit-card"
+          ? Number(data.get("cardPaymentDay") || DEFAULT_CARD_PAYMENT_DAY)
+          : null,
       aggregationStatus: data.get("aggregationStatus"),
       ...(entry
         ? {}
@@ -114,14 +126,14 @@ export function LedgerEntryDialog({
     };
 
     startTransition(async () => {
-      const errorMessage = entry ? "원장 항목을 수정하지 못했습니다." : "원장 항목을 추가하지 못했습니다.";
+      const errorMessage = entry ? `${entityLabel}을 수정하지 못했습니다.` : `${entityLabel}을 추가하지 못했습니다.`;
       try {
         await requestJson(entry ? `/api/v1/ledger/${entry.id}` : "/api/v1/ledger", {
           method: entry ? "PATCH" : "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(payload),
         }, errorMessage);
-        toast.success(entry ? "원장 항목을 수정했습니다." : "원장에 반영했습니다.");
+        toast.success(entry ? `${entityLabel}을 수정했습니다.` : `${entityLabel}을 추가했습니다.`);
         if (!entry) form.reset();
         handleOpenChange(false);
         router.refresh();
@@ -138,13 +150,13 @@ export function LedgerEntryDialog({
         await requestJson(
           `/api/v1/ledger/${entry.id}`,
           { method: "DELETE" },
-          "원장 항목을 삭제하지 못했습니다.",
+          `${entityLabel}을 삭제하지 못했습니다.`,
         );
-        toast.success("원장 항목을 삭제했습니다.");
+        toast.success(`${entityLabel}을 삭제했습니다.`);
         handleOpenChange(false);
         router.refresh();
       } catch (error) {
-        toast.error(getClientRequestMessage(error, "원장 항목을 삭제하지 못했습니다."));
+        toast.error(getClientRequestMessage(error, `${entityLabel}을 삭제하지 못했습니다.`));
       }
     });
   }
@@ -155,7 +167,7 @@ export function LedgerEntryDialog({
         <DialogTrigger asChild>
           {trigger ?? (
             <Button>
-              <Plus />원장 항목
+              <Plus />{entityLabel}
             </Button>
           )}
         </DialogTrigger>
@@ -163,9 +175,11 @@ export function LedgerEntryDialog({
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
-            <DialogTitle>{entry ? "원장 항목 수정" : "원장 항목 추가"}</DialogTitle>
+            <DialogTitle>{entry ? `${entityLabel} 수정` : `${entityLabel} 추가`}</DialogTitle>
             <DialogDescription>
-              반복·집계·할부 정보를 포함해 원 단위로 저장합니다.
+              {fixedMode
+                ? "매월 반복되는 수입·지출과 실제 현금 반영 방식을 저장합니다."
+                : "반복·집계·할부 정보를 포함해 원 단위로 저장합니다."}
             </DialogDescription>
           </DialogHeader>
 
@@ -176,7 +190,7 @@ export function LedgerEntryDialog({
                 <SelectContent><SelectItem value="expense">지출</SelectItem><SelectItem value="income">수입</SelectItem></SelectContent>
               </Select>
             </Field>
-            <Field label="고정/변동" id="entry-cadence">
+            {!fixedMode && <Field label="고정/변동" id="entry-cadence">
               <Select
                 name="cadence"
                 value={cadence}
@@ -185,7 +199,7 @@ export function LedgerEntryDialog({
                 <SelectTrigger id="entry-cadence" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="variable">변동</SelectItem><SelectItem value="fixed">고정</SelectItem></SelectContent>
               </Select>
-            </Field>
+            </Field>}
           </div>
           <Field label="항목명" id="entry-title">
             <Input id="entry-title" name="title" required maxLength={200} autoFocus defaultValue={entry?.title} />
@@ -216,33 +230,50 @@ export function LedgerEntryDialog({
                 onValueChange={(value) => setRepeat(value as LedgerEntry["repeat"])}
               >
                 <SelectTrigger id="entry-repeat" className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectItem value="none">없음</SelectItem><SelectItem value="monthly">매월</SelectItem><SelectItem value="daily">매일</SelectItem></SelectContent>
+                <SelectContent>{!fixedMode && <SelectItem value="none">없음</SelectItem>}<SelectItem value="monthly">매월</SelectItem><SelectItem value="daily">매일</SelectItem></SelectContent>
               </Select>
             </Field>
             <Field label="매월 발생일" id="entry-occurrence-day"><Input id="entry-occurrence-day" name="occurrenceDay" type="number" min="1" max="31" defaultValue={entry?.occurrenceDay ?? undefined} /></Field>
             <Field label="반복 종료일" id="entry-end-date">
               <DatePicker id="entry-end-date" name="endDate" defaultValue={entry?.endDate} disabled={isFixed} />
-              {isFixed && <p className="text-xs leading-5 text-muted-foreground">고정 항목의 종료·재개는 반복·대출 화면에서 관리합니다.</p>}
+              {isFixed && <p className="text-xs leading-5 text-muted-foreground">고정 항목의 종료·재개는 고정 항목 화면에서 관리합니다.</p>}
             </Field>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="결제수단" id="entry-payment">
-              <Select name="paymentMethod" defaultValue={entry ? getEntryPaymentMethod(entry) : "credit-card"}>
+              <Select
+                name="paymentMethod"
+                value={paymentMethod}
+                onValueChange={(value) => setPaymentMethod(value as typeof paymentMethod)}
+              >
                 <SelectTrigger id="entry-payment" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>{Object.entries(PAYMENT_METHOD_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
               </Select>
             </Field>
             <Field label="계좌/수단" id="entry-account"><Input id="entry-account" name="account" required defaultValue={entry?.account} /></Field>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          {paymentMethod === "credit-card" && (
+            <Field label="카드 결제일" id="entry-card-payment-day">
+              <Input
+                id="entry-card-payment-day"
+                name="cardPaymentDay"
+                type="number"
+                min="1"
+                max="31"
+                required
+                defaultValue={entry?.cardPaymentDay ?? DEFAULT_CARD_PAYMENT_DAY}
+              />
+            </Field>
+          )}
+          {!fixedMode && (<div className="grid gap-3 sm:grid-cols-2">
             <Field label="할부 총액" id="entry-installment-total">
               <Input id="entry-installment-total" name="installmentTotalAmount" type="number" min="0" step="1" defaultValue={entry?.installment?.totalAmount} disabled={isFixed} />
               {isFixed && <p className="text-xs leading-5 text-muted-foreground">할부 정보는 변동 지출에만 적용할 수 있습니다.</p>}
             </Field>
             <Field label="할부 개월" id="entry-installment-months"><Input id="entry-installment-months" name="installmentTotalMonths" type="number" min="2" step="1" defaultValue={entry?.installment?.totalMonths} disabled={isFixed} /></Field>
-          </div>
+          </div>)}
           <Field label="메모" id="entry-memo"><Textarea id="entry-memo" name="memo" maxLength={2000} defaultValue={entry?.memo ?? undefined} /></Field>
-          <div className="rounded-lg border bg-muted/30 p-3">
+          {!fixedMode && <div className="rounded-lg border bg-muted/30 p-3">
             <label htmlFor="entry-settled" className="flex items-center gap-2 text-sm font-medium">
               <Checkbox
                 id="entry-settled"
@@ -258,14 +289,14 @@ export function LedgerEntryDialog({
                 ? "고정 항목은 예정 회차를 만드는 템플릿이므로 정산 완료를 미리 표시하지 않습니다."
                 : "계좌·카드에서 실제 입출금이 확인된 거래만 체크합니다. 집계 포함 여부와는 별개입니다."}
             </p>
-          </div>
+          </div>}
 
           <DialogFooter className="items-center sm:justify-between">
             {entry ? (
               <AlertDialog>
                 <AlertDialogTrigger asChild><Button type="button" variant="destructive"><Trash2 />삭제</Button></AlertDialogTrigger>
                 <AlertDialogContent>
-                  <AlertDialogHeader><AlertDialogTitle>원장 항목을 삭제할까요?</AlertDialogTitle><AlertDialogDescription>반복 항목이면 과거와 미래 발생 내역이 모두 사라집니다.</AlertDialogDescription></AlertDialogHeader>
+                  <AlertDialogHeader><AlertDialogTitle>{entityLabel}을 삭제할까요?</AlertDialogTitle><AlertDialogDescription>반복 항목이면 과거와 미래 발생 내역이 모두 사라집니다.</AlertDialogDescription></AlertDialogHeader>
                   <AlertDialogFooter><AlertDialogCancel>취소</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={deleteEntry}>삭제</AlertDialogAction></AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>

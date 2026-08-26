@@ -1006,6 +1006,7 @@ export async function replaceAvailableItems(
     amount: number;
     kind: string;
     paymentMethod: string;
+    cardPaymentDay?: number | null;
     memo?: string | null;
   }>,
 ) {
@@ -1071,6 +1072,7 @@ function toDomainEntry(row: typeof ledgerEntries.$inferSelect): LedgerEntry {
     category: row.category as Category,
     repeat: row.repeat as EntryRepeat,
     paymentMethod: row.paymentMethod as EntryPaymentMethod | null,
+    cardPaymentDay: row.cardPaymentDay,
     aggregationStatus: row.aggregationStatus as EntryAggregationStatus | null,
     source: row.source as EntrySource | null,
     classificationSource: row.classificationSource as EntryClassificationSource,
@@ -1121,6 +1123,7 @@ function toStorageEntry(input: Partial<LedgerEntry>) {
     ...(input.memo !== undefined ? { memo: input.memo } : {}),
     ...(input.settled !== undefined ? { settled: input.settled } : {}),
     ...(input.paymentMethod !== undefined ? { paymentMethod: input.paymentMethod } : {}),
+    ...(input.cardPaymentDay !== undefined ? { cardPaymentDay: input.cardPaymentDay } : {}),
     ...(input.aggregationStatus !== undefined ? { aggregationStatus: input.aggregationStatus } : {}),
     ...(input.source !== undefined ? { source: input.source } : {}),
     ...(input.sourceKey !== undefined ? { sourceKey: input.sourceKey } : {}),
@@ -1157,6 +1160,7 @@ function toInsertEntry(userId: string, input: LedgerEntry) {
     memo: input.memo,
     settled: input.settled,
     paymentMethod: input.paymentMethod,
+    cardPaymentDay: input.cardPaymentDay,
     aggregationStatus: input.aggregationStatus,
     source: input.source,
     sourceKey: input.sourceKey,

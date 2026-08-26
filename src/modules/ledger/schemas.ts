@@ -43,6 +43,7 @@ export const ledgerEntrySchema = z.object({
   memo: z.string().trim().max(2_000).optional().nullable(),
   settled: z.boolean().default(false),
   paymentMethod: z.enum(PAYMENT_METHODS).optional().nullable(),
+  cardPaymentDay: z.number().int().min(1).max(31).optional().nullable(),
   aggregationStatus: z.enum(["included", "excluded", "review"]).default("included"),
   source: z.enum(["manual", "hyundai-card", "kb-bank"]).default("manual"),
   sourceKey: z.string().max(500).optional().nullable(),
@@ -108,5 +109,6 @@ export const availableItemSchema = z.object({
   amount: z.number().int().nonnegative(),
   kind: z.enum(["income", "expense"]),
   paymentMethod: z.enum(["cash", "bank-account", "credit-card"]),
+  cardPaymentDay: z.number().int().min(1).max(31).optional().nullable(),
   memo: z.string().trim().max(200).optional().nullable(),
 });

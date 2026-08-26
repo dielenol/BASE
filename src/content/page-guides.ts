@@ -44,6 +44,7 @@ export const pageGuideKeys = [
   "calendar",
   "ledger",
   "ledgerRecurring",
+  "ledgerLoans",
   "ledgerCashflow",
   "knowledge",
   "games",
@@ -297,22 +298,40 @@ export const pageGuides = {
     note: "파일 가져오기는 preview를 확인하기 전까지 DB를 변경하지 않습니다.",
   },
   ledgerRecurring: {
-    summary: "반복 수입·지출과 대출 정보를 등록하고 종료·상환 상태를 관리합니다.",
+    summary: "고정 수입·지출의 발생일과 결제수단을 관리합니다.",
     steps: [
       {
-        title: "기능 탭 선택",
-        description: "반복, 대출, 계산기 중 현재 관리하거나 확인할 탭을 선택하세요.",
+        title: "고정 항목 등록",
+        description: "매월 반복되는 수입·지출의 금액과 발생일을 등록하세요.",
       },
       {
-        title: "항목 등록과 수정",
-        description: "반복 내역 또는 대출 정보를 등록하고 조건이 바뀌면 기존 항목을 수정하세요.",
+        title: "현금·카드 구분",
+        description: "결제수단을 선택하고 신용카드라면 실제 현금이 빠지는 카드 결제일을 지정하세요.",
       },
       {
-        title: "상태와 결과 확인",
-        description: "반복 항목을 종료·재개하거나 대출 계산기와 상환 진행 결과를 확인하세요.",
+        title: "상태 관리",
+        description: "더 이상 발생하지 않는 항목은 종료하고 필요할 때 다시 활성화하세요.",
       },
     ],
-    note: "종료한 반복 항목은 언제든 다시 활성화할 수 있습니다.",
+    note: "결제일을 입력하지 않은 기존 카드 항목은 기본 14일로 계산됩니다.",
+  },
+  ledgerLoans: {
+    summary: "대출 납입 일정과 상환 진행을 고정 수입·지출과 분리해 관리합니다.",
+    steps: [
+      {
+        title: "대출 등록",
+        description: "대출 종류와 원금, 이율, 월 납입액, 납입일을 입력하세요.",
+      },
+      {
+        title: "납입 계획 확인",
+        description: "이번 달 원금·이자와 납입 완료 여부, 전체 상환율을 확인하세요.",
+      },
+      {
+        title: "상환액 계산",
+        description: "상환 계산기에서 방식별 첫 납입액과 총 이자를 비교하세요.",
+      },
+    ],
+    note: "대출 납입은 선택한 현금·계좌·카드 수단에 따라 가용현금에 반영됩니다.",
   },
   ledgerCashflow: {
     summary: "예정된 거래와 수기 계획을 합쳐 날짜별 가용 현금을 미리 확인합니다.",
@@ -327,10 +346,10 @@ export const pageGuides = {
       },
       {
         title: "잔액 흐름 확인",
-        description: "계산표와 잔액 달력을 보며 현금 잔액과 약정 잔액의 변화를 점검하세요.",
+        description: "계산표와 달력에서 실제 보유현금과 카드 미결제액을 뺀 가용현금을 함께 점검하세요.",
       },
     ],
-    note: "신용카드 지출은 현금 잔액이 아니라 약정 잔액에 먼저 반영됩니다.",
+    note: "신용카드 지출은 사용일에 가용현금을 줄이고 결제일에 보유현금을 줄입니다.",
   },
   knowledge: {
     summary: "일반 메모와 모든 게임 페이지를 한곳에서 만들고 검색합니다.",

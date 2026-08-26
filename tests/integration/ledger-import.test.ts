@@ -22,7 +22,9 @@ import {
   findExistingLedgerSourceKeys,
   previewLedgerClassificationRules,
   previewLedgerImport,
+  readAvailableItems,
   readLedgerState,
+  replaceAvailableItems,
   resolveLedgerDuplicateCandidate,
   restoreLedgerImportTombstone,
   saveLedgerSettings,
@@ -518,6 +520,53 @@ describe("ledger import transaction", () => {
     await resolveLedgerDuplicateCandidate(userId, candidate!.id, "keep");
     expect((await entriesForUser()).find((entry) => entry.id === candidateId)?.aggregationStatus)
       .toBe("included");
+  });
+
+  it("persists card payment days for ledger and manual cashflow items", async () => {
+    const entryId = `card-payment-day-${randomUUID()}`;
+    await createLedgerEntry(userId, {
+      id: entryId,
+      title: "카드 결제일 저장 테스트",
+      amount: 32_000,
+      kind: "expense",
+      cadence: "fixed",
+      category: "개인 고정지출",
+      date: "2026-08-05",
+      repeat: "monthly",
+      occurrenceDay: 5,
+      account: "테스트 카드",
+      settled: false,
+      paymentMethod: "credit-card",
+      cardPaymentDay: 25,
+      aggregationStatus: "included",
+      source: "manual",
+    });
+
+    expect((await readLedgerState(userId)).entries.find((entry) => entry.id === entryId))
+      .toMatchObject({ paymentMethod: "credit-card", cardPaymentDay: 25 });
+
+    await updateLedgerEntry(userId, entryId, { cardPaymentDay: 27 });
+    expect((await readLedgerState(userId)).entries.find((entry) => entry.id === entryId))
+      .toMatchObject({ paymentMethod: "credit-card", cardPaymentDay: 27 });
+
+    const availableItemId = `available-card-${randomUUID()}`;
+    await replaceAvailableItems(userId, [{
+      id: availableItemId,
+      date: "2026-08-09",
+      name: "수동 카드 지출",
+      amount: 18_000,
+      kind: "expense",
+      paymentMethod: "credit-card",
+      cardPaymentDay: 22,
+    }]);
+
+    expect(await readAvailableItems(userId)).toEqual([
+      expect.objectContaining({
+        id: availableItemId,
+        paymentMethod: "credit-card",
+        cardPaymentDay: 22,
+      }),
+    ]);
   });
 });
 
