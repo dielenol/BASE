@@ -105,6 +105,8 @@ describe("TodayCheckIn", () => {
       "/api/v1/notifications/today/acknowledge",
       expect.objectContaining({ method: "DELETE" }),
     ));
-    expect(await screen.findByRole("button", { name: "오늘 확인 완료" })).toBeEnabled();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "오늘 확인 완료" })).toBeEnabled();
+    });
   });
 });
