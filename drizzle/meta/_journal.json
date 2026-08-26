@@ -120,6 +120,13 @@
       "when": 1787734017639,
       "tag": "0016_common_marten_broadcloak",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1787738480854,
+      "tag": "0017_fixed_jigsaw",
+      "breakpoints": true
     }
   ]
 }

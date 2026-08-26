@@ -17,6 +17,10 @@ import {
 } from "drizzle-orm/pg-core";
 
 import type { ProjectIconName } from "./project-icons.js";
+import type {
+  WeeklyReviewFocusItems,
+  WeeklyReviewSnapshotV1,
+} from "./review-types.js";
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -227,6 +231,42 @@ export const tasks = pgTable(
     uniqueIndex("tasks_series_occurrence_unique")
       .on(table.seriesId, table.seriesOccurrenceAt)
       .where(sql`${table.seriesId} is not null and ${table.parentTaskId} is null`),
+  ],
+);
+
+export const weeklyReviews = pgTable(
+  "weekly_reviews",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    weekStart: date("week_start").notNull(),
+    currentStep: integer("current_step").default(0).notNull(),
+    wentWell: text("went_well").default("").notNull(),
+    blockers: text("blockers").default("").notNull(),
+    focusItems: jsonb("focus_items")
+      .$type<WeeklyReviewFocusItems>()
+      .default(["", "", ""])
+      .notNull(),
+    snapshot: jsonb("snapshot").$type<WeeklyReviewSnapshotV1>(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("weekly_reviews_user_week_unique").on(table.userId, table.weekStart),
+    uniqueIndex("weekly_reviews_user_open_unique")
+      .on(table.userId)
+      .where(sql`${table.completedAt} is null`),
+    index("weekly_reviews_user_completed_idx").on(table.userId, table.completedAt),
+    check(
+      "weekly_reviews_current_step_check",
+      sql`${table.currentStep} between 0 and 5`,
+    ),
+    check(
+      "weekly_reviews_completion_snapshot_check",
+      sql`(${table.completedAt} is null and ${table.snapshot} is null) or (${table.completedAt} is not null and ${table.snapshot} is not null)`,
+    ),
   ],
 );
 
@@ -1056,6 +1096,7 @@ export const sideProjects = pgTable(
 export type User = typeof users.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type Project = typeof projects.$inferSelect;
+export type WeeklyReview = typeof weeklyReviews.$inferSelect;
 export type ExternalCalendar = typeof externalCalendars.$inferSelect;
 export type ExternalEvent = typeof externalEvents.$inferSelect;
 export type NotificationPreference = typeof notificationPreferences.$inferSelect;

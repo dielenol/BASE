@@ -38,6 +38,7 @@ import {
   timeBlocks,
   todayDigestSchedules,
   users,
+  weeklyReviews,
 } from "@/db/schema";
 import { decryptSecret, encryptSecret, sha256 } from "@/lib/crypto";
 import { requireEnv } from "@/lib/env";
@@ -56,6 +57,7 @@ const restoreDatasetNames = [
   "areas",
   "projects",
   "tasks",
+  "weeklyReviews",
   "taskSeries",
   "tags",
   "taskTags",
@@ -92,6 +94,7 @@ export async function buildBackupEnvelope(userId: string) {
     areaRows,
     projectRows,
     taskRows,
+    weeklyReviewRows,
     seriesRows,
     tagRows,
     taskTagRows,
@@ -119,6 +122,7 @@ export async function buildBackupEnvelope(userId: string) {
     db.select().from(areas).where(eq(areas.userId, userId)),
     db.select().from(projects).where(eq(projects.userId, userId)),
     db.select().from(tasks).where(eq(tasks.userId, userId)),
+    db.select().from(weeklyReviews).where(eq(weeklyReviews.userId, userId)),
     db.select().from(taskSeries).where(eq(taskSeries.userId, userId)),
     db.select().from(tags).where(eq(tags.userId, userId)),
     db
@@ -157,6 +161,7 @@ export async function buildBackupEnvelope(userId: string) {
       areas: areaRows,
       projects: projectRows,
       tasks: taskRows,
+      weeklyReviews: weeklyReviewRows,
       taskSeries: seriesRows,
       tags: tagRows,
       taskTags: taskTagRows,
@@ -244,11 +249,7 @@ export async function previewBackupRestore(userId: string, ciphertext: string) {
       compareRows(
         name,
         current.data[name] ?? [],
-        (
-          (name === "notificationPreferences" || name === "todayDigestSchedules")
-          && !Object.hasOwn(envelope.data, name)
-          && !Object.hasOwn(envelope.data, "notificationPreferences")
-        )
+        shouldPreserveCurrentDataset(name, envelope)
           ? current.data[name] ?? []
           : envelope.data[name] ?? [],
       ),
@@ -270,6 +271,20 @@ export async function previewBackupRestore(userId: string, ciphertext: string) {
       { create: 0, update: 0, delete: 0, unchanged: 0 },
     ),
   };
+}
+
+function shouldPreserveCurrentDataset(
+  name: RestoreDatasetName,
+  envelope: BackupEnvelope,
+) {
+  if (name === "weeklyReviews") {
+    return !Object.hasOwn(envelope.data, name);
+  }
+  return (
+    (name === "notificationPreferences" || name === "todayDigestSchedules")
+    && !Object.hasOwn(envelope.data, name)
+    && !Object.hasOwn(envelope.data, "notificationPreferences")
+  );
 }
 
 export async function restoreEncryptedBackup(
@@ -294,6 +309,7 @@ export async function restoreEncryptedBackup(
     envelope.data,
     "todayDigestSchedules",
   );
+  const restoresWeeklyReviews = Object.hasOwn(envelope.data, "weeklyReviews");
   const restored = await getDb().transaction(async (tx) => {
     const ownedTasks = await tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.userId, userId));
     await tx.delete(notificationJobs).where(eq(notificationJobs.userId, userId));
@@ -314,6 +330,9 @@ export async function restoreEncryptedBackup(
       await tx.delete(taskTags).where(inArray(taskTags.taskId, ownedTasks.map((task) => task.id)));
     }
     await tx.delete(tasks).where(eq(tasks.userId, userId));
+    if (restoresWeeklyReviews) {
+      await tx.delete(weeklyReviews).where(eq(weeklyReviews.userId, userId));
+    }
     await tx.delete(projects).where(eq(projects.userId, userId));
     await tx.delete(taskSeries).where(eq(taskSeries.userId, userId));
     await tx.delete(tags).where(eq(tags.userId, userId));
@@ -338,6 +357,10 @@ export async function restoreEncryptedBackup(
     const projectRows = restoreRows<typeof projects.$inferInsert>(envelope, "projects");
     const seriesRows = restoreRows<typeof taskSeries.$inferInsert>(envelope, "taskSeries");
     const taskRows = restoreRows<typeof tasks.$inferInsert>(envelope, "tasks");
+    const weeklyReviewRows = restoreRows<typeof weeklyReviews.$inferInsert>(
+      envelope,
+      "weeklyReviews",
+    );
     const tagRows = restoreRows<typeof tags.$inferInsert>(envelope, "tags");
     const taskTagRows = restoreRows<typeof taskTags.$inferInsert>(envelope, "taskTags");
     const calendarRows = restoreRows<typeof externalCalendars.$inferInsert>(envelope, "externalCalendars").map((calendar) => ({
@@ -376,6 +399,9 @@ export async function restoreEncryptedBackup(
     if (projectRows.length) await tx.insert(projects).values(projectRows);
     if (seriesRows.length) await tx.insert(taskSeries).values(seriesRows);
     if (taskRows.length) await tx.insert(tasks).values(taskRows);
+    if (restoresWeeklyReviews && weeklyReviewRows.length) {
+      await tx.insert(weeklyReviews).values(weeklyReviewRows);
+    }
     if (tagRows.length) await tx.insert(tags).values(tagRows);
     if (taskTagRows.length) await tx.insert(taskTags).values(taskTagRows);
     if (calendarRows.length) await tx.insert(externalCalendars).values(calendarRows);

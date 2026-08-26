@@ -18,8 +18,16 @@ import {
 import { buildCalendarHealth } from "@/modules/calendar/health";
 import { cancelTimeBlockReminderJobsInTransaction } from "@/modules/notifications/repository";
 
-export function listCalendars(userId: string) {
-  return getDb()
+type CalendarRepositoryTransaction = Parameters<
+  Parameters<ReturnType<typeof getDb>["transaction"]>[0]
+>[0];
+type CalendarReadDatabase = ReturnType<typeof getDb> | CalendarRepositoryTransaction;
+
+export function listCalendars(
+  userId: string,
+  database: CalendarReadDatabase = getDb(),
+) {
+  return database
     .select({
       id: externalCalendars.id,
       name: externalCalendars.name,
@@ -84,26 +92,37 @@ type CalendarRows = Awaited<ReturnType<typeof listCalendars>>;
 
 export async function getCalendarHealth(
   userId: string,
-  calendarsInput: PromiseLike<CalendarRows> = listCalendars(userId),
+  calendarsInput?: PromiseLike<CalendarRows>,
+  database: CalendarReadDatabase = getDb(),
+  serializeReads = false,
 ) {
-  const [connections, calendars, failedMutations] = await Promise.all([
-    getDb()
-      .select({ userId: googleConnections.userId })
-      .from(googleConnections)
-      .where(eq(googleConnections.userId, userId))
-      .limit(1),
-    calendarsInput,
-    getDb()
-      .select({ id: calendarMutationQueue.id })
-      .from(calendarMutationQueue)
-      .where(
-        and(
-          eq(calendarMutationQueue.userId, userId),
-          eq(calendarMutationQueue.status, "failed"),
-        ),
-      )
-      .limit(1),
-  ]);
+  const calendarsPromise = calendarsInput ?? listCalendars(userId, database);
+  const connectionsPromise = database
+    .select({ userId: googleConnections.userId })
+    .from(googleConnections)
+    .where(eq(googleConnections.userId, userId))
+    .limit(1);
+  const failedMutationsPromise = database
+    .select({ id: calendarMutationQueue.id })
+    .from(calendarMutationQueue)
+    .where(
+      and(
+        eq(calendarMutationQueue.userId, userId),
+        eq(calendarMutationQueue.status, "failed"),
+      ),
+    )
+    .limit(1);
+  const [connections, calendars, failedMutations] = serializeReads
+    ? [
+        await connectionsPromise,
+        await calendarsPromise,
+        await failedMutationsPromise,
+      ]
+    : await Promise.all([
+        connectionsPromise,
+        calendarsPromise,
+        failedMutationsPromise,
+      ]);
 
   return buildCalendarHealth({
     googleConnected: connections.length > 0,
@@ -116,8 +135,9 @@ export async function listCalendarEvents(
   userId: string,
   startsAt: Date,
   endsAt: Date,
+  database: CalendarReadDatabase = getDb(),
 ) {
-  const rows = await getDb()
+  const rows = await database
     .select({
       id: externalEvents.id,
       googleEventId: externalEvents.googleEventId,

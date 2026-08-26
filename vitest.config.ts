@@ -34,6 +34,8 @@ export default defineConfig({
         "src/modules/ledger/cashflow.ts",
         "src/modules/ledger/domain.ts",
         "src/modules/ledger/imports.ts",
+        "src/modules/reviews/domain.ts",
+        "src/modules/reviews/schemas.ts",
         "src/modules/settings/schemas.ts",
         "src/modules/tasks/domain.ts",
         "src/modules/tasks/read-preparation.ts",

@@ -59,51 +59,84 @@ type ReadLedgerStateOptions = {
   includeClassificationSuggestions?: boolean;
 };
 
+type LedgerRepositoryTransaction = Parameters<
+  Parameters<ReturnType<typeof getDb>["transaction"]>[0]
+>[0];
+type LedgerReadDatabase = ReturnType<typeof getDb> | LedgerRepositoryTransaction;
+
 export async function readLedgerState(
   userId: string,
   options: ReadLedgerStateOptions = {},
+  db: LedgerReadDatabase = getDb(),
+  serializeReads = false,
 ) {
-  const db = getDb();
   const includeClassificationSuggestions = options.includeClassificationSuggestions ?? true;
-  const [entryRows, settingRows, syncRows, candidateRows, tombstoneRows, historyRows] = await Promise.all([
-    db.select().from(ledgerEntries).where(eq(ledgerEntries.userId, userId)).orderBy(desc(ledgerEntries.date)),
-    db.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
-    db.select().from(cardSyncs).where(eq(cardSyncs.userId, userId)).orderBy(desc(cardSyncs.syncedAt)),
-    options.includeImportReview
-      ? db
-          .select()
-          .from(ledgerDuplicateCandidates)
-          .where(
-            and(
-              eq(ledgerDuplicateCandidates.userId, userId),
-              eq(ledgerDuplicateCandidates.status, "pending"),
-            ),
-          )
-          .orderBy(desc(ledgerDuplicateCandidates.createdAt))
-          .limit(100)
-      : Promise.resolve([]),
-    options.includeImportReview
-      ? db
-          .select()
-          .from(ledgerImportTombstones)
-          .where(eq(ledgerImportTombstones.userId, userId))
-          .orderBy(desc(ledgerImportTombstones.createdAt))
-          .limit(50)
-      : Promise.resolve([]),
-    includeClassificationSuggestions
-      ? db
-          .select()
-          .from(ledgerClassificationHistory)
-          .where(
-            and(
-              eq(ledgerClassificationHistory.userId, userId),
-              eq(ledgerClassificationHistory.reason, "manual"),
-            ),
-          )
-          .orderBy(desc(ledgerClassificationHistory.createdAt))
-          .limit(1_000)
-      : Promise.resolve([]),
-  ]);
+  const entryRowsPromise = db
+    .select()
+    .from(ledgerEntries)
+    .where(eq(ledgerEntries.userId, userId))
+    .orderBy(desc(ledgerEntries.date));
+  const settingRowsPromise = db
+    .select()
+    .from(ledgerSettings)
+    .where(eq(ledgerSettings.userId, userId));
+  const syncRowsPromise = db
+    .select()
+    .from(cardSyncs)
+    .where(eq(cardSyncs.userId, userId))
+    .orderBy(desc(cardSyncs.syncedAt));
+  const candidateRowsPromise = options.includeImportReview
+    ? db
+        .select()
+        .from(ledgerDuplicateCandidates)
+        .where(
+          and(
+            eq(ledgerDuplicateCandidates.userId, userId),
+            eq(ledgerDuplicateCandidates.status, "pending"),
+          ),
+        )
+        .orderBy(desc(ledgerDuplicateCandidates.createdAt))
+        .limit(100)
+    : Promise.resolve([]);
+  const tombstoneRowsPromise = options.includeImportReview
+    ? db
+        .select()
+        .from(ledgerImportTombstones)
+        .where(eq(ledgerImportTombstones.userId, userId))
+        .orderBy(desc(ledgerImportTombstones.createdAt))
+        .limit(50)
+    : Promise.resolve([]);
+  const historyRowsPromise = includeClassificationSuggestions
+    ? db
+        .select()
+        .from(ledgerClassificationHistory)
+        .where(
+          and(
+            eq(ledgerClassificationHistory.userId, userId),
+            eq(ledgerClassificationHistory.reason, "manual"),
+          ),
+        )
+        .orderBy(desc(ledgerClassificationHistory.createdAt))
+        .limit(1_000)
+    : Promise.resolve([]);
+  const [entryRows, settingRows, syncRows, candidateRows, tombstoneRows, historyRows] =
+    serializeReads
+      ? [
+          await entryRowsPromise,
+          await settingRowsPromise,
+          await syncRowsPromise,
+          await candidateRowsPromise,
+          await tombstoneRowsPromise,
+          await historyRowsPromise,
+        ]
+      : await Promise.all([
+          entryRowsPromise,
+          settingRowsPromise,
+          syncRowsPromise,
+          candidateRowsPromise,
+          tombstoneRowsPromise,
+          historyRowsPromise,
+        ]);
   const settings = Object.fromEntries(settingRows.map((row) => [row.key, row.value]));
   const entries = entryRows.map(toDomainEntry);
   const entriesById = new Map(entries.map((entry) => [entry.id, entry]));

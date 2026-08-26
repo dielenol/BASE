@@ -47,6 +47,7 @@ const allTables = [
   "tasks",
   "time_blocks",
   "users",
+  "weekly_reviews",
 ] as const;
 
 const cloneTables = [
@@ -74,6 +75,7 @@ const cloneTables = [
   "collection_records",
   "task_tags",
   "time_blocks",
+  "weekly_reviews",
 ] as const;
 
 const excludedTables = [

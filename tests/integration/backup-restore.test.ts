@@ -22,6 +22,7 @@ import {
   timeBlocks,
   todayDigestSchedules,
   users,
+  weeklyReviews,
 } from "@/db/schema";
 import {
   buildBackupEnvelope,
@@ -225,6 +226,15 @@ describe("backup restore", () => {
       afterValue: { category: "개인 생활비" },
       reason: "manual",
     }).returning();
+    const [weeklyReview] = await getDb().insert(weeklyReviews).values({
+      userId: ownerId,
+      weekStart: "2026-07-27",
+      currentStep: 5,
+      wentWell: "백업 시점 회고",
+      focusItems: ["집중 1", "집중 2", "집중 3"],
+      snapshot: backupReviewSnapshot("2026-07-27"),
+      completedAt: new Date("2026-08-02T12:00:00.000Z"),
+    }).returning();
     const envelope = await buildBackupEnvelope(ownerId);
     const ciphertext = encryptSecret(JSON.stringify(envelope), "BACKUP_ENCRYPTION_KEY");
 
@@ -235,6 +245,7 @@ describe("backup restore", () => {
     await getDb().delete(customEmojis).where(eq(customEmojis.id, customEmoji.id));
     await getDb().delete(blobAssets).where(eq(blobAssets.id, emojiAsset.id));
     await getDb().update(tasks).set({ title: "미리보기 전 변경" }).where(eq(tasks.id, task.id));
+    await getDb().update(weeklyReviews).set({ wentWell: "미리보기 전 변경" }).where(eq(weeklyReviews.id, weeklyReview.id));
     await getDb()
       .update(notificationPreferences)
       .set({ localTime: "11:00" })
@@ -259,6 +270,7 @@ describe("backup restore", () => {
 
     const preview = await previewBackupRestore(ownerId, ciphertext);
     expect(preview.changes.tasks.update).toBe(1);
+    expect(preview.changes.weeklyReviews.update).toBe(1);
     expect(preview.changes.notificationPreferences.update).toBe(1);
     expect(preview.changes.todayDigestSchedules.update).toBe(1);
     expect(preview.changes.customEmojis.create).toBe(1);
@@ -271,6 +283,7 @@ describe("backup restore", () => {
 
     await restoreEncryptedBackup(ownerId, ciphertext, preview.sha256);
     expect((await getDb().select().from(tasks).where(eq(tasks.id, task.id)))[0].title).toBe("백업 시점 제목");
+    expect((await getDb().select().from(weeklyReviews).where(eq(weeklyReviews.id, weeklyReview.id)))[0].wentWell).toBe("백업 시점 회고");
     expect((await getDb().select().from(users).where(eq(users.id, ownerId)))[0].timeZone).toBe("Asia/Seoul");
     expect(await getDb().select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, ownerId))).toHaveLength(1);
     expect(await getDb().select().from(calendarSyncChannels).where(eq(calendarSyncChannels.userId, ownerId))).toHaveLength(0);
@@ -327,6 +340,9 @@ describe("backup restore", () => {
       title: currentTask.title,
     });
     expect(
+      await getDb().select().from(weeklyReviews).where(eq(weeklyReviews.userId, ownerId)),
+    ).toEqual([expect.objectContaining({ wentWell: "백업 시점 회고" })]);
+    expect(
       await getDb()
         .select()
         .from(externalCalendars)
@@ -340,6 +356,7 @@ describe("backup restore", () => {
     };
     delete envelope.data.notificationPreferences;
     delete envelope.data.todayDigestSchedules;
+    delete envelope.data.weeklyReviews;
     await getDb()
       .update(notificationPreferences)
       .set({ localTime: "12:00" })
@@ -358,6 +375,10 @@ describe("backup restore", () => {
           eq(todayDigestSchedules.localTime, "10:05"),
         ),
       );
+    await getDb()
+      .update(weeklyReviews)
+      .set({ wentWell: "구버전 백업에서도 보존" })
+      .where(eq(weeklyReviews.userId, ownerId));
     const ciphertext = encryptSecret(JSON.stringify(envelope), "BACKUP_ENCRYPTION_KEY");
     const preview = await previewBackupRestore(ownerId, ciphertext);
 
@@ -367,6 +388,11 @@ describe("backup restore", () => {
       delete: 0,
     });
     expect(preview.changes.todayDigestSchedules).toMatchObject({
+      create: 0,
+      update: 0,
+      delete: 0,
+    });
+    expect(preview.changes.weeklyReviews).toMatchObject({
       create: 0,
       update: 0,
       delete: 0,
@@ -395,5 +421,46 @@ describe("backup restore", () => {
         )
         .orderBy(todayDigestSchedules.localTime),
     ).toEqual(expect.arrayContaining([{ localTime: "12:00" }]));
+    expect(
+      await getDb()
+        .select({ wentWell: weeklyReviews.wentWell })
+        .from(weeklyReviews)
+        .where(eq(weeklyReviews.userId, ownerId)),
+    ).toEqual([{ wentWell: "구버전 백업에서도 보존" }]);
   });
 });
+
+function backupReviewSnapshot(weekStart: string) {
+  return {
+    version: 1 as const,
+    period: {
+      weekStart,
+      periodEnd: "2026-08-02",
+      timeZone: "Asia/Seoul",
+      capturedAt: "2026-08-02T12:00:00.000Z",
+    },
+    tasks: {
+      createdCount: 0,
+      completedCount: 0,
+      completedEstimatedMinutes: 0,
+      completedUnestimatedCount: 0,
+      outstandingCount: 0,
+    },
+    projects: {
+      progressedCount: 0,
+      progressedNames: [],
+      completedCount: 0,
+      noNextActionCount: 0,
+      noNextActionNames: [],
+    },
+    calendar: { status: "unavailable" as const, busyMinutes: null, taskBlockMinutes: 0 },
+    ledger: {
+      income: 0,
+      expense: 0,
+      cashFlow: 0,
+      previousComparableExpense: 0,
+      expenseDelta: 0,
+      expenseChangeRate: null,
+    },
+  };
+}
