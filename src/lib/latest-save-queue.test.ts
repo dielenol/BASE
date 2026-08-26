@@ -68,4 +68,29 @@ describe("LatestSaveQueue", () => {
 
     expect(attempted).toEqual([1, 3]);
   });
+
+  it("can discard a failed pending value without retrying it", async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error("offline"));
+    const queue = new LatestSaveQueue(save);
+
+    queue.enqueue("discard me");
+    await queue.waitForIdle();
+    queue.clear();
+    queue.retry();
+    await queue.waitForIdle();
+
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("flushes an explicit latest value before resolving", async () => {
+    const saved: string[] = [];
+    const queue = new LatestSaveQueue<string>(async (value) => {
+      await Promise.resolve();
+      saved.push(value);
+    });
+
+    await queue.flush("blur value");
+
+    expect(saved).toEqual(["blur value"]);
+  });
 });

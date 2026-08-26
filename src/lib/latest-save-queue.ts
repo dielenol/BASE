@@ -20,9 +20,19 @@ export class LatestSaveQueue<T> {
     void this.drain();
   }
 
+  clear() {
+    this.pending = undefined;
+    this.pausedAfterError = false;
+  }
+
   waitForIdle() {
     if (!this.running) return Promise.resolve();
     return new Promise<void>((resolve) => this.idleResolvers.push(resolve));
+  }
+
+  flush(value?: T) {
+    if (value !== undefined) this.enqueue(value);
+    return this.waitForIdle();
   }
 
   private async drain() {
