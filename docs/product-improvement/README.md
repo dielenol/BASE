@@ -67,4 +67,5 @@ Life OS의 현재 데이터 모델과 화면을 유지하면서, 화면에 연�
 - [Knowledge](./knowledge.md)
 - [Tools](./tools.md)
 - [Review](./review.md)
+- [주간 리뷰 2.0](./review-v2.md)
 - [Settings](./settings.md)
