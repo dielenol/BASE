@@ -51,6 +51,31 @@ describe("calendar layout", () => {
     ).toBe(60);
   });
 
+  it("uses local 08:00~20:00 boundaries across DST transitions", () => {
+    expect(
+      getBusyMinutes(
+        [{
+          id: "spring-morning",
+          startsAt: "2026-03-08T12:00:00.000Z",
+          endsAt: "2026-03-08T13:00:00.000Z",
+        }],
+        "2026-03-08",
+        "America/New_York",
+      ),
+    ).toBe(60);
+    expect(
+      getBusyMinutes(
+        [{
+          id: "fall-evening",
+          startsAt: "2026-11-02T00:30:00.000Z",
+          endsAt: "2026-11-02T01:30:00.000Z",
+        }],
+        "2026-11-01",
+        "America/New_York",
+      ),
+    ).toBe(30);
+  });
+
   it("uses Google's exclusive date boundaries for all-day events", () => {
     expect(
       eventOccursOnDay(

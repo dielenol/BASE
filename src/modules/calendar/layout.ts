@@ -78,7 +78,21 @@ export function getBusyMinutes(
   startMinute = 8 * 60,
   endMinute = 20 * 60,
 ) {
-  return mergeIntervals(getDayIntervals(events, day, timeZone, startMinute, endMinute)).reduce(
+  const rangeStart = minuteToDate(day, startMinute, timeZone).getTime() / 60_000;
+  const rangeEnd = minuteToDate(day, endMinute, timeZone).getTime() / 60_000;
+  const intervals = events
+    .filter((event) => !event.allDay)
+    .flatMap((event) => {
+      const eventStart = new Date(event.startsAt).getTime() / 60_000;
+      const eventEnd = new Date(event.endsAt).getTime() / 60_000;
+      const clampedStart = Math.max(rangeStart, eventStart);
+      const clampedEnd = Math.min(rangeEnd, eventEnd);
+      return clampedEnd > clampedStart
+        ? [{ startMinute: clampedStart, endMinute: clampedEnd }]
+        : [];
+    })
+    .sort((left, right) => left.startMinute - right.startMinute || left.endMinute - right.endMinute);
+  return mergeIntervals(intervals).reduce(
     (sum, interval) => sum + interval.endMinute - interval.startMinute,
     0,
   );
@@ -161,6 +175,10 @@ function mergeIntervals<T extends { startMinute: number; endMinute: number }>(in
 }
 
 function minuteToIso(day: string, minute: number, timeZone: string) {
+  return minuteToDate(day, minute, timeZone).toISOString();
+}
+
+function minuteToDate(day: string, minute: number, timeZone: string) {
   const hour = Math.floor(minute / 60);
   const remainder = minute % 60;
   if (hour < 24) {
@@ -168,8 +186,8 @@ function minuteToIso(day: string, minute: number, timeZone: string) {
       day,
       `${String(hour).padStart(2, "0")}:${String(remainder).padStart(2, "0")}:00`,
       timeZone,
-    ).toISOString();
+    );
   }
   const nextDay = format(addDays(parseISO(day), 1), "yyyy-MM-dd");
-  return zonedDateTimeToUtc(nextDay, "00:00:00", timeZone).toISOString();
+  return zonedDateTimeToUtc(nextDay, "00:00:00", timeZone);
 }
