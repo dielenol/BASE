@@ -46,7 +46,9 @@ import {
 } from "@/modules/ledger/domain";
 
 export function LedgerFixedManager({ state, today }: { state: LedgerState; today: string }) {
-  const recurring = state.entries.filter((entry) => entry.repeat !== "none" && !entry.loan);
+  const recurring = state.entries.filter(
+    (entry) => entry.cadence === "fixed" && entry.repeat !== "none" && !entry.loan,
+  );
   const activeRecurring = recurring.filter((entry) => !entry.endDate || entry.endDate >= today);
   const recurringIncome = activeRecurring
     .filter((entry) => entry.kind === "income")

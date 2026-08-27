@@ -117,8 +117,17 @@ test("persists a fixed card payment day and projects use and payment separately"
     await dialog.getByLabel("매월 발생일").fill(String(Number(occurrenceDate.slice(8, 10))));
     await dialog.getByLabel("계좌/수단").fill("E2E 테스트 카드");
     await dialog.getByLabel("카드 결제일").fill(String(paymentDay));
+    const creationResponsePromise = page.waitForResponse((response) => (
+      new URL(response.url()).pathname === "/api/v1/ledger" &&
+      response.request().method() === "POST"
+    ));
     await dialog.getByRole("button", { name: "저장" }).click();
 
+    const creationResponse = await creationResponsePromise;
+    const creationPayload = await creationResponse.json() as { entry?: { id?: string } };
+    entryId = creationPayload.entry?.id;
+    expect(creationResponse.status()).toBe(201);
+    expect(entryId).toBeTruthy();
     await expect(page.getByText("고정 항목을 추가했습니다.")).toBeVisible();
     const ledgerResponse = await page.request.get("/api/v1/ledger");
     expect(ledgerResponse.status()).toBe(200);
@@ -127,7 +136,6 @@ test("persists a fixed card payment day and projects use and payment separately"
     };
     const savedEntry = ledgerPayload.state.entries.find((entry) => entry.title === title);
     expect(savedEntry).toMatchObject({ cardPaymentDay: paymentDay });
-    entryId = savedEntry?.id;
 
     await page.reload();
     await expect(page.getByRole("button", { name: `${title} 수정 화면 열기` }))
@@ -150,7 +158,19 @@ test("persists a fixed card payment day and projects use and payment separately"
     const availableCash = parseCurrency(await chargeRow.locator("td").nth(6).innerText());
     expect(heldCash - availableCash).toBeGreaterThanOrEqual(amount);
   } finally {
-    if (entryId) await page.request.delete(`/api/v1/ledger/${entryId}`).catch(() => undefined);
+    if (!entryId) {
+      const ledgerResponse = await page.request.get("/api/v1/ledger");
+      if (ledgerResponse.ok()) {
+        const ledgerPayload = await ledgerResponse.json() as {
+          state: { entries: Array<{ id: string; title: string }> };
+        };
+        entryId = ledgerPayload.state.entries.find((entry) => entry.title === title)?.id;
+      }
+    }
+    if (entryId) {
+      const cleanupResponse = await page.request.delete(`/api/v1/ledger/${entryId}`);
+      expect(cleanupResponse.status()).toBe(200);
+    }
   }
 });
 

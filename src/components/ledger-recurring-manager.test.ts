@@ -97,6 +97,29 @@ afterEach(() => {
 });
 
 describe("LedgerRecurringManager recurring entries", () => {
+  it("keeps variable recurring entries out of the fixed-item editor", () => {
+    const endedVariableRecurring: LedgerEntry = {
+      ...recurringExpense,
+      id: "variable-recurring",
+      title: "종료된 변동 반복 지출",
+      cadence: "variable",
+      endDate: "2026-06-30",
+    };
+
+    render(createElement(LedgerFixedManager, {
+      state: {
+        ...EMPTY_LEDGER_STATE,
+        entries: [recurringExpense, endedVariableRecurring],
+      },
+      today: "2026-07-24",
+    }));
+
+    expect(screen.getByRole("button", { name: "테스트 구독 수정 화면 열기" }))
+      .toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "종료된 변동 반복 지출 수정 화면 열기" }))
+      .not.toBeInTheDocument();
+  });
+
   it("sorts daily entries first and monthly entries by occurrence day", () => {
     const firstDayExpense: LedgerEntry = {
       ...recurringExpense,
