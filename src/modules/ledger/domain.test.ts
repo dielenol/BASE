@@ -57,6 +57,10 @@ describe("ledger domain", () => {
     expect(normalizeCardPaymentDay(0)).toBeUndefined();
     expect(getEntryCardPaymentDay({})).toBe(14);
     expect(getEntryCardPaymentDay({ cardPaymentDay: 25 })).toBe(25);
+    expect(getEntryCardPaymentDay(
+      { creditCardId: "card-1", cardPaymentDay: 25 },
+      [{ id: "card-1", name: "생활비 카드", statementClosingDay: 20, paymentDay: 12 }],
+    )).toBe(12);
     expect(normalizeAggregationStatus("review")).toBe("review");
     expect(normalizeAggregationStatus("pending")).toBeUndefined();
 

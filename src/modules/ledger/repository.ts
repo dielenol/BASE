@@ -2,12 +2,13 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import {
   availableItems,
   cardSyncs,
+  creditCards,
   ledgerClassificationHistory,
   ledgerDuplicateCandidates,
   ledgerEntries,
@@ -32,6 +33,7 @@ import {
   type CardSyncRecord,
   type ClassificationHistorySample,
   type ClassificationRule,
+  type CreditCard,
   type EntryAggregationStatus,
   type EntryCadence,
   type EntryClassificationSource,
@@ -80,6 +82,11 @@ export async function readLedgerState(
     .select()
     .from(ledgerSettings)
     .where(eq(ledgerSettings.userId, userId));
+  const creditCardRowsPromise = db
+    .select()
+    .from(creditCards)
+    .where(eq(creditCards.userId, userId))
+    .orderBy(asc(creditCards.name), asc(creditCards.id));
   const syncRowsPromise = db
     .select()
     .from(cardSyncs)
@@ -119,11 +126,12 @@ export async function readLedgerState(
         .orderBy(desc(ledgerClassificationHistory.createdAt))
         .limit(1_000)
     : Promise.resolve([]);
-  const [entryRows, settingRows, syncRows, candidateRows, tombstoneRows, historyRows] =
+  const [entryRows, settingRows, creditCardRows, syncRows, candidateRows, tombstoneRows, historyRows] =
     serializeReads
       ? [
           await entryRowsPromise,
           await settingRowsPromise,
+          await creditCardRowsPromise,
           await syncRowsPromise,
           await candidateRowsPromise,
           await tombstoneRowsPromise,
@@ -132,6 +140,7 @@ export async function readLedgerState(
       : await Promise.all([
           entryRowsPromise,
           settingRowsPromise,
+          creditCardRowsPromise,
           syncRowsPromise,
           candidateRowsPromise,
           tombstoneRowsPromise,
@@ -143,6 +152,7 @@ export async function readLedgerState(
 
   return {
     entries,
+    creditCards: creditCardRows.map(toDomainCreditCard),
     cashReserve: typeof settings.cashReserve === "number" ? settings.cashReserve : 0,
     budgets: { ...DEFAULT_BUDGETS, ...objectValue(settings.budgets) } as Record<Category, number>,
     budgetExcludedCategories: Array.isArray(settings.budgetExcludedCategories)
@@ -175,18 +185,22 @@ export async function readLedgerState(
 
 export async function createLedgerEntry(userId: string, input: LedgerEntry) {
   const identity = buildLedgerIdentityFromEntry(input);
-  const [entry] = await getDb()
-    .insert(ledgerEntries)
-    .values(toInsertEntry(userId, {
-      ...input,
-      merchantKey: input.merchantKey ?? identity.merchantKey,
-      canonicalMerchant: input.canonicalMerchant ?? input.title,
-      duplicateKey: input.duplicateKey ?? identity.duplicateKey,
-      classificationSource: input.classificationSource ?? "manual",
-      classificationConfidence: input.classificationConfidence ?? 100,
-    }))
-    .returning();
-  return toDomainEntry(entry);
+  return getDb().transaction(async (tx) => {
+    await assertCreditCardAssignment(tx, userId, input.creditCardId, input.paymentMethod);
+    const [entry] = await tx
+      .insert(ledgerEntries)
+      .values(toInsertEntry(userId, {
+        ...input,
+        ...(input.creditCardId ? { cardPaymentDay: null } : {}),
+        merchantKey: input.merchantKey ?? identity.merchantKey,
+        canonicalMerchant: input.canonicalMerchant ?? input.title,
+        duplicateKey: input.duplicateKey ?? identity.duplicateKey,
+        classificationSource: input.classificationSource ?? "manual",
+        classificationConfidence: input.classificationConfidence ?? 100,
+      }))
+      .returning();
+    return toDomainEntry(entry);
+  });
 }
 
 export async function updateLedgerEntry(
@@ -201,6 +215,14 @@ export async function updateLedgerEntry(
       .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entryId)))
       .limit(1);
     if (!before) return null;
+
+    const resolvedPaymentMethod = input.paymentMethod ?? before.paymentMethod;
+    const resolvedCreditCardId = input.paymentMethod !== undefined && input.paymentMethod !== "credit-card"
+      ? null
+      : input.creditCardId === undefined
+        ? before.creditCardId
+        : input.creditCardId;
+    await assertCreditCardAssignment(tx, userId, resolvedCreditCardId, resolvedPaymentMethod);
 
     const beforeEntry = toDomainEntry(before);
     const classificationEdited = hasClassificationChange(beforeEntry, input);
@@ -218,6 +240,13 @@ export async function updateLedgerEntry(
       : null;
     const patch = {
       ...toStorageEntry(input),
+      ...(resolvedCreditCardId
+        ? { creditCardId: resolvedCreditCardId, cardPaymentDay: null }
+        : input.paymentMethod !== undefined && input.paymentMethod !== "credit-card"
+          ? { creditCardId: null, cardPaymentDay: null }
+          : resolvedCreditCardId !== before.creditCardId
+            ? { creditCardId: resolvedCreditCardId }
+            : {}),
       ...(input.title !== undefined
         ? {
             merchantKey: normalizeMerchantKey(input.title),
@@ -290,6 +319,9 @@ export async function updateLedgerEntriesBulk(
       .update(ledgerEntries)
       .set({
         ...toStorageEntry(patch),
+        ...(patch.paymentMethod !== undefined && patch.paymentMethod !== "credit-card"
+          ? { creditCardId: null, cardPaymentDay: null }
+          : {}),
         classificationSource: "manual",
         classificationRuleId: null,
         classificationConfidence: 100,
@@ -986,6 +1018,9 @@ export async function applyLedgerClassificationRules(
           category: after.category,
           aggregationStatus: after.aggregationStatus,
           paymentMethod: after.paymentMethod,
+          ...(after.paymentMethod !== "credit-card"
+            ? { creditCardId: null, cardPaymentDay: null }
+            : {}),
           merchantKey: after.merchantKey,
           canonicalMerchant: after.canonicalMerchant,
           duplicateKey: after.duplicateKey,
@@ -1030,6 +1065,98 @@ export function readAvailableItems(userId: string) {
     .orderBy(asc(availableItems.position));
 }
 
+export function readCreditCards(userId: string) {
+  return getDb()
+    .select()
+    .from(creditCards)
+    .where(eq(creditCards.userId, userId))
+    .orderBy(asc(creditCards.name), asc(creditCards.id))
+    .then((rows) => rows.map(toDomainCreditCard));
+}
+
+export async function createCreditCard(
+  userId: string,
+  input: Omit<CreditCard, "id">,
+) {
+  return getDb().transaction(async (tx) => {
+    await assertUniqueCreditCardName(tx, userId, input.name);
+    const [card] = await tx
+      .insert(creditCards)
+      .values({ userId, ...input })
+      .returning();
+    return toDomainCreditCard(card);
+  });
+}
+
+export async function updateCreditCard(
+  userId: string,
+  creditCardId: string,
+  input: Partial<Omit<CreditCard, "id">>,
+) {
+  return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(creditCards)
+      .where(and(eq(creditCards.userId, userId), eq(creditCards.id, creditCardId)))
+      .limit(1);
+    if (!existing) return null;
+    if (input.name !== undefined) {
+      await assertUniqueCreditCardName(tx, userId, input.name, creditCardId);
+    }
+    const [card] = await tx
+      .update(creditCards)
+      .set({ ...input, updatedAt: new Date() })
+      .where(and(eq(creditCards.userId, userId), eq(creditCards.id, creditCardId)))
+      .returning();
+    return card ? toDomainCreditCard(card) : null;
+  });
+}
+
+export async function deleteCreditCard(userId: string, creditCardId: string) {
+  try {
+    return await getDb().transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: creditCards.id })
+        .from(creditCards)
+        .where(and(eq(creditCards.userId, userId), eq(creditCards.id, creditCardId)))
+        .limit(1);
+      if (!existing) return null;
+      const [linkedEntry, linkedAvailableItem] = await Promise.all([
+        tx
+          .select({ id: ledgerEntries.id })
+          .from(ledgerEntries)
+          .where(
+            and(
+              eq(ledgerEntries.userId, userId),
+              eq(ledgerEntries.creditCardId, creditCardId),
+            ),
+          )
+          .limit(1),
+        tx
+          .select({ id: availableItems.id })
+          .from(availableItems)
+          .where(
+            and(
+              eq(availableItems.userId, userId),
+              eq(availableItems.creditCardId, creditCardId),
+            ),
+          )
+          .limit(1),
+      ]);
+      if (linkedEntry.length > 0 || linkedAvailableItem.length > 0) {
+        throw creditCardInUseError();
+      }
+      await tx
+        .delete(creditCards)
+        .where(and(eq(creditCards.userId, userId), eq(creditCards.id, creditCardId)));
+      return { id: creditCardId };
+    });
+  } catch (error) {
+    if (hasDatabaseCode(error, "23503")) throw creditCardInUseError();
+    throw error;
+  }
+}
+
 export async function replaceAvailableItems(
   userId: string,
   items: Array<{
@@ -1040,10 +1167,12 @@ export async function replaceAvailableItems(
     kind: string;
     paymentMethod: string;
     cardPaymentDay?: number | null;
+    creditCardId?: string | null;
     memo?: string | null;
   }>,
 ) {
   await getDb().transaction(async (tx) => {
+    await assertAvailableCreditCardAssignments(tx, userId, items);
     await tx.delete(availableItems).where(eq(availableItems.userId, userId));
     if (items.length > 0) {
       await tx.insert(availableItems).values(
@@ -1051,6 +1180,7 @@ export async function replaceAvailableItems(
           id: item.id ?? `available-${crypto.randomUUID()}`,
           userId,
           ...item,
+          ...(item.creditCardId ? { cardPaymentDay: null } : {}),
           position,
         })),
       );
@@ -1106,11 +1236,21 @@ function toDomainEntry(row: typeof ledgerEntries.$inferSelect): LedgerEntry {
     repeat: row.repeat as EntryRepeat,
     paymentMethod: row.paymentMethod as EntryPaymentMethod | null,
     cardPaymentDay: row.cardPaymentDay,
+    creditCardId: row.creditCardId,
     aggregationStatus: row.aggregationStatus as EntryAggregationStatus | null,
     source: row.source as EntrySource | null,
     classificationSource: row.classificationSource as EntryClassificationSource,
     installment: row.installment as LedgerEntry["installment"],
     loan: row.loan as LedgerEntry["loan"],
+  };
+}
+
+function toDomainCreditCard(row: typeof creditCards.$inferSelect): CreditCard {
+  return {
+    id: row.id,
+    name: row.name,
+    statementClosingDay: row.statementClosingDay,
+    paymentDay: row.paymentDay,
   };
 }
 
@@ -1157,6 +1297,7 @@ function toStorageEntry(input: Partial<LedgerEntry>) {
     ...(input.settled !== undefined ? { settled: input.settled } : {}),
     ...(input.paymentMethod !== undefined ? { paymentMethod: input.paymentMethod } : {}),
     ...(input.cardPaymentDay !== undefined ? { cardPaymentDay: input.cardPaymentDay } : {}),
+    ...(input.creditCardId !== undefined ? { creditCardId: input.creditCardId } : {}),
     ...(input.aggregationStatus !== undefined ? { aggregationStatus: input.aggregationStatus } : {}),
     ...(input.source !== undefined ? { source: input.source } : {}),
     ...(input.sourceKey !== undefined ? { sourceKey: input.sourceKey } : {}),
@@ -1194,6 +1335,7 @@ function toInsertEntry(userId: string, input: LedgerEntry) {
     settled: input.settled,
     paymentMethod: input.paymentMethod,
     cardPaymentDay: input.cardPaymentDay,
+    creditCardId: input.creditCardId,
     aggregationStatus: input.aggregationStatus,
     source: input.source,
     sourceKey: input.sourceKey,
@@ -1213,6 +1355,88 @@ function toInsertEntry(userId: string, input: LedgerEntry) {
     installment: input.installment as Record<string, unknown> | null | undefined,
     loan: input.loan as Record<string, unknown> | null | undefined,
   };
+}
+
+async function assertCreditCardAssignment(
+  db: LedgerReadDatabase,
+  userId: string,
+  creditCardId: string | null | undefined,
+  paymentMethod: string | null | undefined,
+) {
+  if (!creditCardId) return;
+  if (paymentMethod !== "credit-card") {
+    throw new PublicHttpError(
+      400,
+      "CREDIT_CARD_PAYMENT_METHOD_REQUIRED",
+      "등록 카드는 신용카드 결제수단에만 연결할 수 있습니다.",
+    );
+  }
+  const [card] = await db
+    .select({ id: creditCards.id })
+    .from(creditCards)
+    .where(and(eq(creditCards.userId, userId), eq(creditCards.id, creditCardId)))
+    .limit(1);
+  if (!card) {
+    throw new PublicHttpError(400, "CREDIT_CARD_NOT_FOUND", "등록된 신용카드를 찾을 수 없습니다.");
+  }
+}
+
+async function assertAvailableCreditCardAssignments(
+  db: LedgerReadDatabase,
+  userId: string,
+  items: Array<{ paymentMethod: string; creditCardId?: string | null }>,
+) {
+  const ids = [...new Set(items.flatMap((item) => item.creditCardId ? [item.creditCardId] : []))];
+  if (ids.length === 0) return;
+  if (items.some((item) => item.creditCardId && item.paymentMethod !== "credit-card")) {
+    throw new PublicHttpError(
+      400,
+      "CREDIT_CARD_PAYMENT_METHOD_REQUIRED",
+      "등록 카드는 신용카드 결제수단에만 연결할 수 있습니다.",
+    );
+  }
+  const ownedCards = await db
+    .select({ id: creditCards.id })
+    .from(creditCards)
+    .where(and(eq(creditCards.userId, userId), inArray(creditCards.id, ids)));
+  if (ownedCards.length !== ids.length) {
+    throw new PublicHttpError(400, "CREDIT_CARD_NOT_FOUND", "등록된 신용카드를 찾을 수 없습니다.");
+  }
+}
+
+async function assertUniqueCreditCardName(
+  db: LedgerReadDatabase,
+  userId: string,
+  name: string,
+  exceptId?: string,
+) {
+  const condition = and(
+    eq(creditCards.userId, userId),
+    eq(creditCards.name, name),
+    ...(exceptId ? [ne(creditCards.id, exceptId)] : []),
+  );
+  const [existing] = await db
+    .select({ id: creditCards.id })
+    .from(creditCards)
+    .where(condition)
+    .limit(1);
+  if (existing) {
+    throw new PublicHttpError(409, "CREDIT_CARD_NAME_CONFLICT", "같은 이름의 신용카드가 이미 있습니다.");
+  }
+}
+
+function creditCardInUseError() {
+  return new PublicHttpError(
+    409,
+    "CREDIT_CARD_IN_USE",
+    "연결된 원장 또는 가용현금 항목이 있어 카드를 삭제할 수 없습니다.",
+  );
+}
+
+function hasDatabaseCode(error: unknown, code: string): boolean {
+  if (!error || typeof error !== "object") return false;
+  if ("code" in error && error.code === code) return true;
+  return "cause" in error && hasDatabaseCode(error.cause, code);
 }
 
 function objectValue(value: unknown) {

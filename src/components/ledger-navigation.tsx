@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart3, CalendarRange, Landmark, Repeat2 } from "lucide-react";
+import { BarChart3, CalendarRange, CreditCard, Landmark, Repeat2 } from "lucide-react";
 import { usePathname } from "next/navigation";
 
 import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
@@ -11,6 +11,7 @@ const items = [
   { href: "/ledger", label: "원장·분석", icon: BarChart3 },
   { href: "/ledger/recurring", label: "고정 항목", icon: Repeat2 },
   { href: "/ledger/loans", label: "대출", icon: Landmark },
+  { href: "/ledger/cards", label: "신용카드", icon: CreditCard },
   { href: "/ledger/cashflow", label: "가용현금", icon: CalendarRange },
 ] as const;
 

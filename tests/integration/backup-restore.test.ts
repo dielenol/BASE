@@ -8,6 +8,7 @@ import {
   areas,
   blobAssets,
   calendarSyncChannels,
+  creditCards,
   customEmojis,
   externalCalendars,
   ledgerClassificationHistory,
@@ -187,6 +188,12 @@ describe("backup restore", () => {
       })
       .returning();
     const ledgerEntryIds = [`backup-ledger-${randomUUID()}`, `backup-ledger-${randomUUID()}`];
+    const [creditCard] = await getDb().insert(creditCards).values({
+      userId: ownerId,
+      name: `백업 카드-${randomUUID()}`,
+      statementClosingDay: 25,
+      paymentDay: 14,
+    }).returning();
     await getDb().insert(ledgerEntries).values(ledgerEntryIds.map((id, index) => ({
       id,
       userId: ownerId,
@@ -198,6 +205,8 @@ describe("backup restore", () => {
       date: "2026-08-01",
       repeat: "none",
       account: "현대카드",
+      paymentMethod: "credit-card",
+      creditCardId: index === 0 ? creditCard.id : null,
       source: "hyundai-card",
       sourceKey: `backup-source-${randomUUID()}`,
       aggregationStatus: index === 0 ? "included" : "review",
@@ -242,6 +251,7 @@ describe("backup restore", () => {
     await getDb().delete(ledgerClassificationHistory).where(eq(ledgerClassificationHistory.id, classificationHistory.id));
     await getDb().delete(ledgerImportTombstones).where(eq(ledgerImportTombstones.id, tombstone.id));
     await getDb().delete(ledgerEntries).where(eq(ledgerEntries.userId, ownerId));
+    await getDb().delete(creditCards).where(eq(creditCards.id, creditCard.id));
     await getDb().delete(customEmojis).where(eq(customEmojis.id, customEmoji.id));
     await getDb().delete(blobAssets).where(eq(blobAssets.id, emojiAsset.id));
     await getDb().update(tasks).set({ title: "미리보기 전 변경" }).where(eq(tasks.id, task.id));
@@ -274,6 +284,7 @@ describe("backup restore", () => {
     expect(preview.changes.notificationPreferences.update).toBe(1);
     expect(preview.changes.todayDigestSchedules.update).toBe(1);
     expect(preview.changes.customEmojis.create).toBe(1);
+    expect(preview.changes.creditCards.create).toBe(1);
     expect(preview.changes.ledgerDuplicateCandidates.create).toBe(1);
     expect(preview.changes.ledgerImportTombstones.create).toBe(1);
     expect(preview.changes.ledgerClassificationHistory.create).toBe(1);
@@ -323,6 +334,10 @@ describe("backup restore", () => {
     expect(await getDb().select().from(ledgerDuplicateCandidates).where(eq(ledgerDuplicateCandidates.id, duplicateCandidate.id))).toHaveLength(1);
     expect(await getDb().select().from(ledgerImportTombstones).where(eq(ledgerImportTombstones.id, tombstone.id))).toHaveLength(1);
     expect(await getDb().select().from(ledgerClassificationHistory).where(eq(ledgerClassificationHistory.id, classificationHistory.id))).toHaveLength(1);
+    expect(await getDb().select().from(creditCards).where(eq(creditCards.id, creditCard.id)))
+      .toEqual([expect.objectContaining({ statementClosingDay: 25, paymentDay: 14 })]);
+    expect(await getDb().select().from(ledgerEntries).where(eq(ledgerEntries.id, ledgerEntryIds[0])))
+      .toEqual([expect.objectContaining({ creditCardId: creditCard.id })]);
     expect((await getDb().select().from(externalCalendars).where(eq(externalCalendars.id, calendar.id)))[0]).toMatchObject({ syncToken: null, syncState: "pending" });
   });
 

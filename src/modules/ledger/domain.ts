@@ -31,6 +31,13 @@ export type DuplicateCandidateStatus = "pending" | "kept" | "ignored" | "stale";
 export type ReconciliationStatus = "matched" | "pending";
 export type LoanKind = "amortized" | "credit-line";
 
+export type CreditCard = {
+  id: string;
+  name: string;
+  statementClosingDay: number;
+  paymentDay: number;
+};
+
 export const PAYMENT_METHODS = ["cash", "bank-account", "credit-card"] as const;
 export const DEFAULT_CARD_PAYMENT_DAY = 14;
 export const PAYMENT_METHOD_LABELS: Record<EntryPaymentMethod, string> = {
@@ -110,6 +117,7 @@ export type LedgerEntry = {
   settled: boolean;
   paymentMethod?: EntryPaymentMethod | null;
   cardPaymentDay?: number | null;
+  creditCardId?: string | null;
   aggregationStatus?: EntryAggregationStatus | null;
   source?: EntrySource | null;
   sourceKey?: string | null;
@@ -201,6 +209,7 @@ export type LedgerOccurrence = LedgerEntry & {
 
 export type LedgerState = {
   entries: LedgerEntry[];
+  creditCards: CreditCard[];
   budgets: Record<Category, number>;
   budgetExcludedCategories: Category[];
   cashReserve: number;
@@ -278,6 +287,7 @@ export const DEFAULT_BUDGETS = Object.fromEntries(
 
 export const EMPTY_LEDGER_STATE: LedgerState = {
   entries: [],
+  creditCards: [],
   budgets: { ...DEFAULT_BUDGETS },
   budgetExcludedCategories: [],
   cashReserve: 0,
@@ -309,8 +319,29 @@ export function normalizeCardPaymentDay(value: unknown): number | undefined {
     : undefined;
 }
 
-export function getEntryCardPaymentDay(entry: { cardPaymentDay?: unknown }) {
-  return normalizeCardPaymentDay(entry.cardPaymentDay) ?? DEFAULT_CARD_PAYMENT_DAY;
+export function getCreditCardById(
+  creditCards: readonly CreditCard[],
+  creditCardId: unknown,
+) {
+  return typeof creditCardId === "string"
+    ? creditCards.find((card) => card.id === creditCardId)
+    : undefined;
+}
+
+export function getEntryCreditCard(
+  entry: { creditCardId?: unknown },
+  creditCards: readonly CreditCard[],
+) {
+  return getCreditCardById(creditCards, entry.creditCardId);
+}
+
+export function getEntryCardPaymentDay(
+  entry: { cardPaymentDay?: unknown; creditCardId?: unknown },
+  creditCards: readonly CreditCard[] = [],
+) {
+  return getEntryCreditCard(entry, creditCards)?.paymentDay ??
+    normalizeCardPaymentDay(entry.cardPaymentDay) ??
+    DEFAULT_CARD_PAYMENT_DAY;
 }
 
 export function normalizeAggregationStatus(

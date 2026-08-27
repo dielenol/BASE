@@ -6,7 +6,7 @@ import { createElement, type ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LedgerEntryDialog } from "@/components/ledger-entry-dialog";
-import type { LedgerEntry } from "@/modules/ledger/domain";
+import type { CreditCard, LedgerEntry } from "@/modules/ledger/domain";
 
 const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
 const ControlledLedgerEntryDialog = LedgerEntryDialog as ComponentType<
@@ -32,6 +32,13 @@ const fixedEntry: LedgerEntry = {
   settled: true,
   aggregationStatus: "included",
   installment: { totalAmount: 750_000, totalMonths: 3 },
+};
+
+const registeredCard: CreditCard = {
+  id: "45e8dc35-433c-496a-88ef-2ae629ae15c1",
+  name: "생활비 카드",
+  statementClosingDay: 25,
+  paymentDay: 14,
 };
 
 beforeEach(() => {
@@ -107,5 +114,39 @@ describe("LedgerEntryDialog fixed entries", () => {
       settled: false,
     });
     expect(payload).not.toHaveProperty("endDate");
+  });
+
+  it("submits the registered card id and central billing schedule", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(ControlledLedgerEntryDialog, {
+      entry: {
+        ...fixedEntry,
+        paymentMethod: "credit-card",
+        creditCardId: registeredCard.id,
+      },
+      creditCards: [registeredCard],
+      fixedMode: true,
+      trigger: null,
+      open: true,
+    }));
+
+    const dialog = screen.getByRole("dialog", { name: "고정 항목 수정" });
+    expect(within(dialog).getByText("매월 25일 청구 마감 · 14일 결제"))
+      .toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("카드 결제일")).not.toBeInTheDocument();
+
+    const form = dialog.querySelector("form");
+    fireEvent.submit(form!);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const [, request] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const payload = JSON.parse(String(request.body)) as Record<string, unknown>;
+    expect(payload).toMatchObject({
+      account: registeredCard.name,
+      paymentMethod: "credit-card",
+      creditCardId: registeredCard.id,
+      cardPaymentDay: null,
+    });
   });
 });

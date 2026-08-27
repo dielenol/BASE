@@ -28,6 +28,12 @@ export const merchantAliasSchema = z.object({
   createdAt: z.iso.datetime(),
 });
 
+export const creditCardSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  statementClosingDay: z.number().int().min(1).max(31),
+  paymentDay: z.number().int().min(1).max(31),
+});
+
 export const ledgerEntrySchema = z.object({
   id: z.string().trim().min(1).max(200).optional(),
   title: z.string().trim().min(1).max(200),
@@ -44,6 +50,7 @@ export const ledgerEntrySchema = z.object({
   settled: z.boolean().default(false),
   paymentMethod: z.enum(PAYMENT_METHODS).optional().nullable(),
   cardPaymentDay: z.number().int().min(1).max(31).optional().nullable(),
+  creditCardId: z.string().uuid().optional().nullable(),
   aggregationStatus: z.enum(["included", "excluded", "review"]).default("included"),
   source: z.enum(["manual", "hyundai-card", "kb-bank"]).default("manual"),
   sourceKey: z.string().max(500).optional().nullable(),
@@ -110,5 +117,6 @@ export const availableItemSchema = z.object({
   kind: z.enum(["income", "expense"]),
   paymentMethod: z.enum(["cash", "bank-account", "credit-card"]),
   cardPaymentDay: z.number().int().min(1).max(31).optional().nullable(),
+  creditCardId: z.string().uuid().optional().nullable(),
   memo: z.string().trim().max(200).optional().nullable(),
 });

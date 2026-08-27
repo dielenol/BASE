@@ -468,6 +468,29 @@ export const calendarMutationQueue = pgTable(
   (table) => [index("calendar_mutation_queue_due_idx").on(table.status, table.availableAt)],
 );
 
+export const creditCards = pgTable(
+  "credit_cards",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    statementClosingDay: integer("statement_closing_day").notNull(),
+    paymentDay: integer("payment_day").notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("credit_cards_user_name_unique").on(table.userId, table.name),
+    index("credit_cards_user_idx").on(table.userId),
+    check(
+      "credit_cards_statement_closing_day_check",
+      sql`${table.statementClosingDay} between 1 and 31`,
+    ),
+    check("credit_cards_payment_day_check", sql`${table.paymentDay} between 1 and 31`),
+  ],
+);
+
 export const ledgerEntries = pgTable(
   "ledger_entries",
   {
@@ -489,6 +512,9 @@ export const ledgerEntries = pgTable(
     settled: boolean("settled").default(false).notNull(),
     paymentMethod: text("payment_method"),
     cardPaymentDay: integer("card_payment_day"),
+    creditCardId: uuid("credit_card_id").references(() => creditCards.id, {
+      onDelete: "no action",
+    }),
     aggregationStatus: text("aggregation_status"),
     source: text("source"),
     sourceKey: text("source_key"),
@@ -514,6 +540,7 @@ export const ledgerEntries = pgTable(
     index("ledger_entries_user_fingerprint_idx").on(table.userId, table.fingerprint),
     index("ledger_entries_user_duplicate_key_idx").on(table.userId, table.duplicateKey),
     index("ledger_entries_user_merchant_key_idx").on(table.userId, table.merchantKey),
+    index("ledger_entries_credit_card_idx").on(table.userId, table.creditCardId),
     check(
       "ledger_entries_card_payment_day_check",
       sql`${table.cardPaymentDay} is null or ${table.cardPaymentDay} between 1 and 31`,
@@ -657,6 +684,9 @@ export const availableItems = pgTable(
     kind: text("kind"),
     paymentMethod: text("payment_method"),
     cardPaymentDay: integer("card_payment_day"),
+    creditCardId: uuid("credit_card_id").references(() => creditCards.id, {
+      onDelete: "no action",
+    }),
     memo: text("memo"),
     position: integer("position").default(0).notNull(),
     ...timestamps,
@@ -664,6 +694,7 @@ export const availableItems = pgTable(
   (table) => [
     primaryKey({ columns: [table.userId, table.id] }),
     index("available_items_user_position_idx").on(table.userId, table.position),
+    index("available_items_credit_card_idx").on(table.userId, table.creditCardId),
     check(
       "available_items_card_payment_day_check",
       sql`${table.cardPaymentDay} is null or ${table.cardPaymentDay} between 1 and 31`,

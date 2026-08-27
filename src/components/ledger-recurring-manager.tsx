@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 
+import { CreditCardSelect } from "@/components/credit-card-select";
 import { LedgerEntryDialog } from "@/components/ledger-entry-dialog";
 import { PageHeader } from "@/components/page-header";
 import {
@@ -37,6 +38,7 @@ import {
   buildLoanSummary,
   formatCurrency,
   getEntryCardPaymentDay,
+  getEntryCreditCard,
   getEntryPaymentMethod,
   getLoanMonthlyPayment,
   type LedgerEntry,
@@ -88,7 +90,7 @@ export function LedgerFixedManager({ state, today }: { state: LedgerState; today
         title="고정 항목"
         description="매월 반복되는 수입·지출의 발생일과 현금·카드 반영 방식을 관리합니다."
         guide={pageGuides.ledgerRecurring}
-        actions={<LedgerEntryDialog fixedMode defaultCadence="fixed" defaultRepeat="monthly" trigger={<Button><Plus />고정 항목</Button>} />}
+        actions={<LedgerEntryDialog creditCards={state.creditCards} fixedMode defaultCadence="fixed" defaultRepeat="monthly" trigger={<Button><Plus />고정 항목</Button>} />}
       />
       <Card>
             <CardHeader><CardTitle role="heading" aria-level={2}>고정 수입·지출</CardTitle><CardDescription>{recurring.length}개 등록됨</CardDescription></CardHeader>
@@ -105,7 +107,8 @@ export function LedgerFixedManager({ state, today }: { state: LedgerState; today
                   const kindLabel = isIncome ? "수입" : "지출";
                   const occurrenceDay = getRecurringOccurrenceDay(entry);
                   const paymentMethod = getEntryPaymentMethod(entry);
-                  const cardPaymentDay = getEntryCardPaymentDay(entry);
+                  const creditCard = getEntryCreditCard(entry, state.creditCards);
+                  const cardPaymentDay = getEntryCardPaymentDay(entry, state.creditCards);
                   return (
                     <div key={entry.id} className="flex items-start gap-2 py-3 sm:items-center">
                       <button
@@ -131,7 +134,7 @@ export function LedgerFixedManager({ state, today }: { state: LedgerState; today
                               <span className={`font-medium ${isIncome ? "text-emerald-700 dark:text-emerald-300" : "text-orange-700 dark:text-orange-300"}`}>
                                 {kindLabel}
                               </span>
-                              {` · ${entry.repeat === "monthly" ? `매월 ${occurrenceDay}일` : "매일"} · ${PAYMENT_METHOD_LABELS[paymentMethod]} · ${entry.account}${paymentMethod === "credit-card" ? ` · 결제 ${cardPaymentDay}일${entry.cardPaymentDay ? "" : "(기본)"}` : ""}${entry.endDate ? ` · ${entry.endDate}까지` : ""}`}
+                              {` · ${entry.repeat === "monthly" ? `매월 ${occurrenceDay}일` : "매일"} · ${PAYMENT_METHOD_LABELS[paymentMethod]} · ${creditCard?.name ?? entry.account}${paymentMethod === "credit-card" ? creditCard ? ` · 마감 ${creditCard.statementClosingDay}일 · 결제 ${creditCard.paymentDay}일` : ` · 결제 ${cardPaymentDay}일${entry.cardPaymentDay ? "" : "(기본)"}` : ""}${entry.endDate ? ` · ${entry.endDate}까지` : ""}`}
                             </span>
                           </span>
                           <span
@@ -150,6 +153,7 @@ export function LedgerFixedManager({ state, today }: { state: LedgerState; today
                       {editingEntryId === entry.id && (
                         <LedgerEntryDialog
                           entry={entry}
+                          creditCards={state.creditCards}
                           fixedMode
                           trigger={null}
                           open
@@ -229,7 +233,7 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
         title="대출"
         description="대출별 납입 일정과 원금·이자, 상환 진행률을 별도로 관리합니다."
         guide={pageGuides.ledgerLoans}
-        actions={<LoanDialog today={today} />}
+        actions={<LoanDialog today={today} creditCards={state.creditCards} />}
       />
       <Tabs defaultValue="overview">
         <TabsList><TabsTrigger value="overview">대출 현황</TabsTrigger><TabsTrigger value="calculator">상환 계산기</TabsTrigger></TabsList>
@@ -363,6 +367,7 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                           <LoanDialog
                             today={today}
                             entry={entry}
+                            creditCards={state.creditCards}
                             trigger={<Button variant="outline" size="sm"><Pencil />수정</Button>}
                           />
                         </div>
@@ -380,13 +385,19 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
   );
 }
 
-function LoanDialog({ today, entry, trigger }: { today: string; entry?: LedgerEntry; trigger?: ReactNode }) {
+function LoanDialog({ today, entry, trigger, creditCards }: { today: string; entry?: LedgerEntry; trigger?: ReactNode; creditCards: LedgerState["creditCards"] }) {
   const [open, setOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [loanKind, setLoanKind] = useState<LoanKind>(entry?.loan?.loanKind ?? "amortized");
   const [paymentMethod, setPaymentMethod] = useState(
     entry ? getEntryPaymentMethod(entry) : "bank-account",
   );
+  const [creditCardId, setCreditCardId] = useState<string | null>(
+    entry ? entry.creditCardId ?? null : creditCards[0]?.id ?? null,
+  );
+  const selectedCreditCard = paymentMethod === "credit-card"
+    ? creditCards.find((card) => card.id === creditCardId)
+    : undefined;
   const [pending, startTransition] = useTransition();
   const router = useRouter();
 
@@ -407,14 +418,17 @@ function LoanDialog({ today, entry, trigger }: { today: string; entry?: LedgerEn
       repeat: "monthly",
       occurrenceDay: Number(data.get("paymentDay")),
       endDate: data.get("endDate") || null,
-      account: data.get("account"),
+      account: selectedCreditCard?.name ?? data.get("account"),
       memo: data.get("memo") || null,
       settled: true,
       paymentMethod,
       cardPaymentDay:
         paymentMethod === "credit-card"
-          ? Number(data.get("cardPaymentDay") || DEFAULT_CARD_PAYMENT_DAY)
+          ? selectedCreditCard
+            ? null
+            : Number(data.get("cardPaymentDay") || DEFAULT_CARD_PAYMENT_DAY)
           : null,
+      creditCardId: selectedCreditCard?.id ?? null,
       aggregationStatus: "included",
       ...(entry ? {} : { source: "manual" }),
       loan: {
@@ -471,6 +485,7 @@ function LoanDialog({ today, entry, trigger }: { today: string; entry?: LedgerEn
           if (next) {
             setLoanKind(entry?.loan?.loanKind ?? "amortized");
             setPaymentMethod(entry ? getEntryPaymentMethod(entry) : "bank-account");
+            setCreditCardId(entry ? entry.creditCardId ?? null : creditCards[0]?.id ?? null);
           }
           else setDeleteOpen(false);
         }}
@@ -530,10 +545,12 @@ function LoanDialog({ today, entry, trigger }: { today: string; entry?: LedgerEn
                 <DatePicker id="loan-end" name="endDate" defaultValue={entry?.endDate} />
               </Field>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="납입 계좌" id="loan-account">
-                <Input id="loan-account" name="account" required defaultValue={entry?.account} />
-              </Field>
+            <div className={`grid gap-3 ${paymentMethod === "credit-card" ? "" : "sm:grid-cols-2"}`}>
+              {paymentMethod !== "credit-card" && (
+                <Field label="납입 계좌" id="loan-account">
+                  <Input id="loan-account" name="account" required defaultValue={entry?.account} />
+                </Field>
+              )}
               <Field label="결제수단" id="loan-payment">
                 <Select
                   name="paymentMethod"
@@ -550,17 +567,38 @@ function LoanDialog({ today, entry, trigger }: { today: string; entry?: LedgerEn
               </Field>
             </div>
             {paymentMethod === "credit-card" && (
-              <Field label="카드 결제일" id="loan-card-payment-day">
-                <Input
-                  id="loan-card-payment-day"
-                  name="cardPaymentDay"
-                  type="number"
-                  min="1"
-                  max="31"
-                  required
-                  defaultValue={entry?.cardPaymentDay ?? DEFAULT_CARD_PAYMENT_DAY}
-                />
-              </Field>
+              <div className="space-y-3 rounded-xl border bg-muted/20 p-3">
+                <Field label="등록 카드" id="loan-credit-card">
+                  <CreditCardSelect
+                    id="loan-credit-card"
+                    creditCards={creditCards}
+                    value={creditCardId}
+                    onValueChange={setCreditCardId}
+                  />
+                </Field>
+                {selectedCreditCard ? (
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    매월 {selectedCreditCard.statementClosingDay}일 청구 마감 · {selectedCreditCard.paymentDay}일 결제
+                  </p>
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="카드명/수단" id="loan-account">
+                      <Input id="loan-account" name="account" required defaultValue={entry?.account} />
+                    </Field>
+                    <Field label="카드 결제일" id="loan-card-payment-day">
+                      <Input
+                        id="loan-card-payment-day"
+                        name="cardPaymentDay"
+                        type="number"
+                        min="1"
+                        max="31"
+                        required
+                        defaultValue={entry?.cardPaymentDay ?? DEFAULT_CARD_PAYMENT_DAY}
+                      />
+                    </Field>
+                  </div>
+                )}
+              </div>
             )}
             <Field label="메모" id="loan-memo">
               <Textarea id="loan-memo" name="memo" defaultValue={entry?.memo ?? undefined} />

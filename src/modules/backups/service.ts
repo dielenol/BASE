@@ -14,6 +14,7 @@ import {
   calendarMutationQueue,
   calendarSyncChannels,
   cardSyncs,
+  creditCards,
   collectionRecords,
   collections,
   customEmojis,
@@ -66,6 +67,7 @@ const restoreDatasetNames = [
   "todayDigestSchedules",
   "externalCalendars",
   "externalEvents",
+  "creditCards",
   "ledgerEntries",
   "ledgerSettings",
   "cardSyncs",
@@ -103,6 +105,7 @@ export async function buildBackupEnvelope(userId: string) {
     todayDigestScheduleRows,
     calendarRows,
     eventRows,
+    creditCardRows,
     ledgerEntryRows,
     ledgerSettingRows,
     cardSyncRows,
@@ -135,6 +138,7 @@ export async function buildBackupEnvelope(userId: string) {
     db.select().from(todayDigestSchedules).where(eq(todayDigestSchedules.userId, userId)),
     db.select().from(externalCalendars).where(eq(externalCalendars.userId, userId)),
     db.select().from(externalEvents).where(eq(externalEvents.userId, userId)),
+    db.select().from(creditCards).where(eq(creditCards.userId, userId)),
     db.select().from(ledgerEntries).where(eq(ledgerEntries.userId, userId)),
     db.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
     db.select().from(cardSyncs).where(eq(cardSyncs.userId, userId)),
@@ -170,6 +174,7 @@ export async function buildBackupEnvelope(userId: string) {
       todayDigestSchedules: todayDigestScheduleRows,
       externalCalendars: calendarRows,
       externalEvents: eventRows,
+      creditCards: creditCardRows,
       ledgerEntries: ledgerEntryRows,
       ledgerSettings: ledgerSettingRows,
       cardSyncs: cardSyncRows,
@@ -351,6 +356,7 @@ export async function restoreEncryptedBackup(
     await tx.delete(ledgerSettings).where(eq(ledgerSettings.userId, userId));
     await tx.delete(cardSyncs).where(eq(cardSyncs.userId, userId));
     await tx.delete(availableItems).where(eq(availableItems.userId, userId));
+    await tx.delete(creditCards).where(eq(creditCards.userId, userId));
     await tx.delete(sideProjects).where(eq(sideProjects.userId, userId));
 
     const areaRows = restoreRows<typeof areas.$inferInsert>(envelope, "areas");
@@ -379,6 +385,7 @@ export async function restoreEncryptedBackup(
       envelope,
       "todayDigestSchedules",
     );
+    const creditCardRows = restoreRows<typeof creditCards.$inferInsert>(envelope, "creditCards");
     const ledgerEntryRows = restoreRows<typeof ledgerEntries.$inferInsert>(envelope, "ledgerEntries");
     const ledgerSettingRows = restoreRows<typeof ledgerSettings.$inferInsert>(envelope, "ledgerSettings");
     const cardSyncRows = restoreRows<typeof cardSyncs.$inferInsert>(envelope, "cardSyncs");
@@ -413,6 +420,7 @@ export async function restoreEncryptedBackup(
     if (todayDigestScheduleRows.length) {
       await tx.insert(todayDigestSchedules).values(todayDigestScheduleRows);
     }
+    if (creditCardRows.length) await tx.insert(creditCards).values(creditCardRows);
     if (ledgerEntryRows.length) await tx.insert(ledgerEntries).values(ledgerEntryRows);
     if (ledgerSettingRows.length) await tx.insert(ledgerSettings).values(ledgerSettingRows);
     if (cardSyncRows.length) await tx.insert(cardSyncs).values(cardSyncRows);
@@ -538,6 +546,12 @@ function assertBackupRelations(envelope: BackupEnvelope) {
     reference("timeBlocks", record, "taskId", "tasks");
     reference("timeBlocks", record, "externalCalendarId", "externalCalendars");
     reference("timeBlocks", record, "externalEventId", "externalEvents");
+  }
+  for (const record of rows("ledgerEntries")) {
+    reference("ledgerEntries", record, "creditCardId", "creditCards");
+  }
+  for (const record of rows("availableItems")) {
+    reference("availableItems", record, "creditCardId", "creditCards");
   }
   for (const record of rows("documents")) {
     reference("documents", record, "gameId", "games");

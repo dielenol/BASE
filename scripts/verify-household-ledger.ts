@@ -99,6 +99,7 @@ await getPool().end();
 function toState(entries: LedgerEntry[], settings: Record<string, unknown>): LedgerState {
   return {
     entries,
+    creditCards: [],
     cashReserve: typeof settings.cashReserve === "number" ? settings.cashReserve : 0,
     budgets: (settings.budgets ?? {}) as LedgerState["budgets"],
     budgetExcludedCategories: (settings.budgetExcludedCategories ?? []) as LedgerState["budgetExcludedCategories"],

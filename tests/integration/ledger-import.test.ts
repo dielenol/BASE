@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
 import {
+  creditCards,
   ledgerClassificationHistory,
   ledgerDuplicateCandidates,
   ledgerEntries,
@@ -17,7 +18,9 @@ import { buildLedgerImportIdentity } from "@/modules/ledger/import-identity";
 import {
   applyLedgerClassificationRules,
   commitLedgerImport,
+  createCreditCard,
   createLedgerEntry,
+  deleteCreditCard,
   deleteLedgerEntry,
   findExistingLedgerSourceKeys,
   previewLedgerClassificationRules,
@@ -30,6 +33,7 @@ import {
   saveLedgerSettings,
   scanLedgerDuplicateCandidates,
   updateLedgerEntry,
+  updateCreditCard,
 } from "@/modules/ledger/repository";
 
 const email = `ledger-import-${randomUUID()}@life-os.local`;
@@ -567,6 +571,125 @@ describe("ledger import transaction", () => {
         cardPaymentDay: 22,
       }),
     ]);
+  });
+
+  it("persists registered card schedules and protects cards that are still linked", async () => {
+    const card = await createCreditCard(userId, {
+      name: `통합 테스트 카드-${randomUUID()}`,
+      statementClosingDay: 25,
+      paymentDay: 14,
+    });
+    const entryId = `registered-card-entry-${randomUUID()}`;
+    const availableItemId = `registered-card-available-${randomUUID()}`;
+
+    await createLedgerEntry(userId, {
+      id: entryId,
+      title: "등록 카드 연결 테스트",
+      amount: 41_000,
+      kind: "expense",
+      cadence: "fixed",
+      category: "개인 고정지출",
+      date: "2026-08-26",
+      repeat: "monthly",
+      occurrenceDay: 26,
+      account: card.name,
+      settled: false,
+      paymentMethod: "credit-card",
+      creditCardId: card.id,
+      aggregationStatus: "included",
+      source: "manual",
+    });
+    await replaceAvailableItems(userId, [{
+      id: availableItemId,
+      date: "2026-08-20",
+      name: "등록 카드 수동 지출",
+      amount: 9_000,
+      kind: "expense",
+      paymentMethod: "credit-card",
+      creditCardId: card.id,
+    }]);
+
+    const state = await readLedgerState(userId);
+    expect(state.creditCards).toContainEqual(card);
+    expect(state.entries.find((entry) => entry.id === entryId))
+      .toMatchObject({ creditCardId: card.id, cardPaymentDay: null });
+    expect(await readAvailableItems(userId)).toEqual([
+      expect.objectContaining({ id: availableItemId, creditCardId: card.id }),
+    ]);
+    await expect(deleteCreditCard(userId, card.id)).rejects.toMatchObject({
+      status: 409,
+      code: "CREDIT_CARD_IN_USE",
+    });
+    await expect(
+      getDb().delete(creditCards).where(eq(creditCards.id, card.id)),
+    ).rejects.toMatchObject({ cause: { code: "23503" } });
+    expect((await readLedgerState(userId)).entries.find((entry) => entry.id === entryId))
+      .toMatchObject({ creditCardId: card.id });
+
+    expect(await updateCreditCard(userId, card.id, {
+      statementClosingDay: 27,
+      paymentDay: 18,
+    })).toMatchObject({ statementClosingDay: 27, paymentDay: 18 });
+
+    await deleteLedgerEntry(userId, entryId);
+    await replaceAvailableItems(userId, []);
+    await expect(deleteCreditCard(userId, card.id)).resolves.toEqual({ id: card.id });
+  });
+
+  it("rejects another user's card for ledger and available-cash assignments", async () => {
+    const [stranger] = await getDb().insert(users).values({
+      email: `ledger-card-stranger-${randomUUID()}@life-os.local`,
+    }).returning();
+    const foreignCard = await createCreditCard(stranger.id, {
+      name: `타인 카드-${randomUUID()}`,
+      statementClosingDay: 20,
+      paymentDay: 12,
+    });
+    const baselineItemId = `owner-baseline-${randomUUID()}`;
+
+    try {
+      await expect(createLedgerEntry(userId, {
+        id: `foreign-card-entry-${randomUUID()}`,
+        title: "타인 카드 연결 거부",
+        amount: 10_000,
+        kind: "expense",
+        cadence: "fixed",
+        category: "개인 고정지출",
+        date: "2026-08-20",
+        repeat: "monthly",
+        occurrenceDay: 20,
+        account: foreignCard.name,
+        settled: false,
+        paymentMethod: "credit-card",
+        creditCardId: foreignCard.id,
+        aggregationStatus: "included",
+        source: "manual",
+      })).rejects.toMatchObject({ status: 400, code: "CREDIT_CARD_NOT_FOUND" });
+
+      await replaceAvailableItems(userId, [{
+        id: baselineItemId,
+        date: "2026-08-20",
+        name: "소유자 기준 항목",
+        amount: 5_000,
+        kind: "expense",
+        paymentMethod: "cash",
+      }]);
+      await expect(replaceAvailableItems(userId, [{
+        id: `foreign-card-available-${randomUUID()}`,
+        date: "2026-08-21",
+        name: "타인 카드 수동 지출",
+        amount: 7_000,
+        kind: "expense",
+        paymentMethod: "credit-card",
+        creditCardId: foreignCard.id,
+      }])).rejects.toMatchObject({ status: 400, code: "CREDIT_CARD_NOT_FOUND" });
+      expect(await readAvailableItems(userId)).toEqual([
+        expect.objectContaining({ id: baselineItemId, paymentMethod: "cash" }),
+      ]);
+    } finally {
+      await replaceAvailableItems(userId, []);
+      await getDb().delete(users).where(eq(users.id, stranger.id));
+    }
   });
 });
 

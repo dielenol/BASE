@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 
+import { CreditCardSelect } from "@/components/credit-card-select";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,6 +41,7 @@ import {
   PAYMENT_METHOD_LABELS,
   getEntryAggregationStatus,
   getEntryPaymentMethod,
+  type CreditCard,
   type LedgerEntry,
 } from "@/modules/ledger/domain";
 
@@ -51,6 +53,7 @@ type LedgerEntryDialogProps = {
   defaultCadence?: LedgerEntry["cadence"];
   defaultRepeat?: LedgerEntry["repeat"];
   fixedMode?: boolean;
+  creditCards?: CreditCard[];
 };
 
 export function LedgerEntryDialog({
@@ -61,6 +64,7 @@ export function LedgerEntryDialog({
   defaultCadence = "variable",
   defaultRepeat = "none",
   fixedMode = false,
+  creditCards = [],
 }: LedgerEntryDialogProps = {}) {
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
@@ -69,11 +73,17 @@ export function LedgerEntryDialog({
   const [paymentMethod, setPaymentMethod] = useState(
     entry ? getEntryPaymentMethod(entry) : "credit-card",
   );
+  const [creditCardId, setCreditCardId] = useState<string | null>(
+    entry ? entry.creditCardId ?? null : creditCards[0]?.id ?? null,
+  );
   const [settled, setSettled] = useState(entry?.settled ?? false);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
   const isFixed = fixedMode || cadence === "fixed";
   const entityLabel = fixedMode ? "고정 항목" : "원장 항목";
+  const selectedCreditCard = paymentMethod === "credit-card"
+    ? creditCards.find((card) => card.id === creditCardId)
+    : undefined;
 
   function handleOpenChange(nextOpen: boolean) {
     if (controlledOpen === undefined) setInternalOpen(nextOpen);
@@ -81,6 +91,7 @@ export function LedgerEntryDialog({
       setCadence(fixedMode ? "fixed" : entry?.cadence ?? defaultCadence);
       setRepeat(fixedMode ? entry?.repeat ?? "monthly" : entry?.repeat ?? defaultRepeat);
       setPaymentMethod(entry ? getEntryPaymentMethod(entry) : "credit-card");
+      setCreditCardId(entry ? entry.creditCardId ?? null : creditCards[0]?.id ?? null);
       setSettled(entry?.settled ?? false);
     }
     onOpenChange?.(nextOpen);
@@ -105,14 +116,17 @@ export function LedgerEntryDialog({
       ...(isFixed
         ? entry?.cadence === "fixed" ? {} : { endDate: null }
         : { endDate }),
-      account: data.get("account"),
+      account: selectedCreditCard?.name ?? data.get("account"),
       memo: data.get("memo") || null,
       settled: isFixed ? false : settled,
       paymentMethod,
       cardPaymentDay:
         paymentMethod === "credit-card"
-          ? Number(data.get("cardPaymentDay") || DEFAULT_CARD_PAYMENT_DAY)
+          ? selectedCreditCard
+            ? null
+            : Number(data.get("cardPaymentDay") || DEFAULT_CARD_PAYMENT_DAY)
           : null,
+      creditCardId: selectedCreditCard?.id ?? null,
       aggregationStatus: data.get("aggregationStatus"),
       ...(entry
         ? {}
@@ -239,7 +253,7 @@ export function LedgerEntryDialog({
               {isFixed && <p className="text-xs leading-5 text-muted-foreground">고정 항목의 종료·재개는 고정 항목 화면에서 관리합니다.</p>}
             </Field>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className={`grid gap-3 ${paymentMethod === "credit-card" ? "" : "sm:grid-cols-2"}`}>
             <Field label="결제수단" id="entry-payment">
               <Select
                 name="paymentMethod"
@@ -250,20 +264,43 @@ export function LedgerEntryDialog({
                 <SelectContent>{Object.entries(PAYMENT_METHOD_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
               </Select>
             </Field>
-            <Field label="계좌/수단" id="entry-account"><Input id="entry-account" name="account" required defaultValue={entry?.account} /></Field>
+            {paymentMethod !== "credit-card" && (
+              <Field label="계좌/수단" id="entry-account"><Input id="entry-account" name="account" required defaultValue={entry?.account} /></Field>
+            )}
           </div>
           {paymentMethod === "credit-card" && (
-            <Field label="카드 결제일" id="entry-card-payment-day">
-              <Input
-                id="entry-card-payment-day"
-                name="cardPaymentDay"
-                type="number"
-                min="1"
-                max="31"
-                required
-                defaultValue={entry?.cardPaymentDay ?? DEFAULT_CARD_PAYMENT_DAY}
-              />
-            </Field>
+            <div className="space-y-3 rounded-xl border bg-muted/20 p-3">
+              <Field label="등록 카드" id="entry-credit-card">
+                <CreditCardSelect
+                  id="entry-credit-card"
+                  creditCards={creditCards}
+                  value={creditCardId}
+                  onValueChange={setCreditCardId}
+                />
+              </Field>
+              {selectedCreditCard ? (
+                <p className="text-xs leading-5 text-muted-foreground">
+                  매월 {selectedCreditCard.statementClosingDay}일 청구 마감 · {selectedCreditCard.paymentDay}일 결제
+                </p>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="카드명/수단" id="entry-account">
+                    <Input id="entry-account" name="account" required defaultValue={entry?.account} />
+                  </Field>
+                  <Field label="카드 결제일" id="entry-card-payment-day">
+                    <Input
+                      id="entry-card-payment-day"
+                      name="cardPaymentDay"
+                      type="number"
+                      min="1"
+                      max="31"
+                      required
+                      defaultValue={entry?.cardPaymentDay ?? DEFAULT_CARD_PAYMENT_DAY}
+                    />
+                  </Field>
+                </div>
+              )}
+            </div>
           )}
           {!fixedMode && (<div className="grid gap-3 sm:grid-cols-2">
             <Field label="할부 총액" id="entry-installment-total">

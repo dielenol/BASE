@@ -2,6 +2,8 @@ import {
   DEFAULT_CARD_PAYMENT_DAY,
   getEntryAggregationStatus,
   getEntryCardPaymentDay,
+  getEntryCreditCard,
+  getCreditCardById,
   getEntryPaymentMethod,
   getOccurrences,
   normalizeCardPaymentDay,
@@ -17,6 +19,7 @@ export type AvailableItem = {
   kind: "income" | "expense";
   paymentMethod: EntryPaymentMethod;
   cardPaymentDay?: number | null;
+  creditCardId?: string | null;
   memo?: string;
 };
 
@@ -34,6 +37,8 @@ export type CashflowRow = AvailableItem & {
   cashImpact: number;
   cardOutstandingImpact: number;
   availableImpact: number;
+  creditCardName?: string;
+  cardStatementClosingDay?: number;
 };
 
 export type PlannedCashflowRow = CashflowRow & {
@@ -66,6 +71,8 @@ type CashflowSourceItem = AvailableItem & {
   source: CashflowRow["source"];
   sourceLabel: string;
   detail: string;
+  creditCardName?: string;
+  cardStatementClosingDay?: number;
 };
 
 export function normalizeAvailableItems(
@@ -77,6 +84,7 @@ export function normalizeAvailableItems(
     kind: string | null;
     paymentMethod: string | null;
     cardPaymentDay?: number | null;
+    creditCardId?: string | null;
     memo: string | null;
   }>,
   fallbackDate: string,
@@ -92,6 +100,7 @@ export function normalizeAvailableItems(
         ? item.paymentMethod
         : "cash",
     cardPaymentDay: normalizeCardPaymentDay(item.cardPaymentDay) ?? null,
+    creditCardId: item.creditCardId ?? null,
     ...(item.memo ? { memo: item.memo } : {}),
   }));
 }
@@ -119,12 +128,12 @@ export function buildCashflowProjection({
     ...(includeLedger
       ? buildLedgerSourceItems(
           state,
-          addDays(normalizedStart, -31),
+          addDays(normalizedStart, -62),
           normalizedEnd,
           includeVariableEntries,
         )
       : []),
-    ...items.map(toManualSourceItem),
+    ...items.map((item) => toManualSourceItem(item, state)),
   ];
   const { rows: cashflowRows, openingCardOutstanding } = buildCashflowEvents(
     sourceItems,
@@ -262,9 +271,22 @@ export function buildCashflowCalendarDays(
 export function getCardPaymentDate(
   occurrenceDate: string,
   paymentDay = DEFAULT_CARD_PAYMENT_DAY,
+  statementClosingDay?: number,
 ) {
   const normalizedDay = normalizeCardPaymentDay(paymentDay) ?? DEFAULT_CARD_PAYMENT_DAY;
+  const normalizedClosingDay = normalizeCardPaymentDay(statementClosingDay);
   const monthKey = occurrenceDate.slice(0, 7);
+  if (normalizedClosingDay) {
+    const currentMonthClosingDate = getClampedMonthDate(monthKey, normalizedClosingDay);
+    const closingDate = occurrenceDate <= currentMonthClosingDate
+      ? currentMonthClosingDate
+      : getClampedMonthDate(addMonths(monthKey, 1), normalizedClosingDay);
+    const closingMonthKey = closingDate.slice(0, 7);
+    const sameMonthPaymentDate = getClampedMonthDate(closingMonthKey, normalizedDay);
+    return closingDate < sameMonthPaymentDate
+      ? sameMonthPaymentDate
+      : getClampedMonthDate(addMonths(closingMonthKey, 1), normalizedDay);
+  }
   const currentMonthPaymentDate = getClampedMonthDate(monthKey, normalizedDay);
   return occurrenceDate < currentMonthPaymentDate
     ? currentMonthPaymentDate
@@ -286,29 +308,47 @@ function buildLedgerSourceItems(
         entry.repeat !== "none" ||
         Boolean(entry.loan),
     )
-    .map((entry) => ({
-      id: `ledger-${entry.sourceId}-${entry.occurrenceDate}`,
-      date: entry.occurrenceDate,
-      name: entry.title,
-      amount: Math.max(0, Math.round(entry.amount)),
-      kind: entry.kind === "income" ? "income" : "expense",
-      paymentMethod: getEntryPaymentMethod(entry),
-      cardPaymentDay: getEntryCardPaymentDay(entry),
-      ...(entry.memo ? { memo: entry.memo } : {}),
-      source: "ledger" as const,
-      sourceLabel:
-        entry.loan || entry.category === "대출"
-          ? "대출"
-          : entry.repeat !== "none" || entry.cadence === "fixed"
-            ? "고정"
-            : "원장",
-      detail: `${entry.category} · ${entry.account}`,
-    }));
+    .map((entry) => {
+      const creditCard = getEntryCreditCard(entry, state.creditCards);
+      return {
+        id: `ledger-${entry.sourceId}-${entry.occurrenceDate}`,
+        date: entry.occurrenceDate,
+        name: entry.title,
+        amount: Math.max(0, Math.round(entry.amount)),
+        kind: entry.kind === "income" ? "income" : "expense",
+        paymentMethod: getEntryPaymentMethod(entry),
+        cardPaymentDay: getEntryCardPaymentDay(entry, state.creditCards),
+        creditCardId: creditCard?.id ?? null,
+        ...(creditCard
+          ? {
+              creditCardName: creditCard.name,
+              cardStatementClosingDay: creditCard.statementClosingDay,
+            }
+          : {}),
+        ...(entry.memo ? { memo: entry.memo } : {}),
+        source: "ledger" as const,
+        sourceLabel:
+          entry.loan || entry.category === "대출"
+            ? "대출"
+            : entry.repeat !== "none" || entry.cadence === "fixed"
+              ? "고정"
+              : "원장",
+        detail: `${entry.category} · ${entry.account}`,
+      };
+    });
 }
 
-function toManualSourceItem(item: AvailableItem): CashflowSourceItem {
+function toManualSourceItem(item: AvailableItem, state: LedgerState): CashflowSourceItem {
+  const creditCard = getCreditCardById(state.creditCards, item.creditCardId);
   return {
     ...item,
+    ...(creditCard
+      ? {
+          cardPaymentDay: creditCard.paymentDay,
+          creditCardName: creditCard.name,
+          cardStatementClosingDay: creditCard.statementClosingDay,
+        }
+      : {}),
     source: "manual",
     sourceLabel: "수동",
     detail: item.memo || "직접 입력",
@@ -344,7 +384,11 @@ function buildCashflowEvents(
     }
 
     const cardPaymentDay = normalizeCardPaymentDay(item.cardPaymentDay) ?? DEFAULT_CARD_PAYMENT_DAY;
-    const paymentDate = getCardPaymentDate(item.date, cardPaymentDay);
+    const paymentDate = getCardPaymentDate(
+      item.date,
+      cardPaymentDay,
+      item.cardStatementClosingDay,
+    );
     if (item.date < startDate && paymentDate >= startDate) {
       openingCardOutstanding += item.amount;
     }

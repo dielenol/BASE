@@ -53,6 +53,7 @@ test("renders every top-level route without browser errors or horizontal overflo
     "/ledger",
     "/ledger/recurring",
     "/ledger/loans",
+    "/ledger/cards",
     "/ledger/cashflow",
     "/knowledge",
     "/games",

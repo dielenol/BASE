@@ -47,6 +47,7 @@ import {
   monthLabel,
   monthPeriodLabel,
   type Category,
+  type CreditCard,
   type EntryAggregationStatus,
   type EntryPaymentMethod,
   type LedgerOccurrence,
@@ -164,7 +165,7 @@ export function LedgerDashboard({
         title="가계"
         description="전월 14일~당월 13일 회계월 기준으로 거래를 검토하고 예산·현금흐름을 관리합니다."
         guide={pageGuides.ledger}
-        actions={<><LedgerImportDialog /><LedgerSettingsDialog state={state} /><LedgerEntryDialog /></>}
+        actions={<><LedgerImportDialog /><LedgerSettingsDialog state={state} /><LedgerEntryDialog creditCards={state.creditCards} /></>}
       />
       <div className="mb-4 flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-1">
@@ -227,7 +228,7 @@ export function LedgerDashboard({
             </label>
             <div className="divide-y">
               {filtered.length === 0 ? <p className="py-12 text-center text-sm text-muted-foreground">조건에 맞는 항목이 없습니다.</p> : filtered.map((entry) => (
-                <LedgerRow key={`${entry.sourceId}-${entry.occurrenceDate}`} entry={entry} selected={selectedIds.includes(entry.sourceId)} onSelectedChange={(checked) => toggleSelected(entry.sourceId, checked)} />
+                <LedgerRow key={`${entry.sourceId}-${entry.occurrenceDate}`} entry={entry} creditCards={state.creditCards} selected={selectedIds.includes(entry.sourceId)} onSelectedChange={(checked) => toggleSelected(entry.sourceId, checked)} />
               ))}
             </div>
           </CardContent>
@@ -249,7 +250,7 @@ export function LedgerDashboard({
   );
 }
 
-function LedgerRow({ entry, selected, onSelectedChange }: { entry: LedgerOccurrence; selected: boolean; onSelectedChange: (checked: boolean) => void }) {
+function LedgerRow({ entry, creditCards, selected, onSelectedChange }: { entry: LedgerOccurrence; creditCards: CreditCard[]; selected: boolean; onSelectedChange: (checked: boolean) => void }) {
   const status = getEntryAggregationStatus(entry);
   const [editorOpen, setEditorOpen] = useState(false);
   return (
@@ -284,6 +285,7 @@ function LedgerRow({ entry, selected, onSelectedChange }: { entry: LedgerOccurre
       {editorOpen && (
         <LedgerEntryDialog
           entry={entry}
+          creditCards={creditCards}
           trigger={null}
           open
           onOpenChange={setEditorOpen}

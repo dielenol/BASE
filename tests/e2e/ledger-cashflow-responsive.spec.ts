@@ -40,6 +40,7 @@ test("keeps the available-cash calendar and header actions readable across respo
       const ledgerNavigation = page.getByRole("navigation", { name: "가계부 메뉴" });
       await expect(ledgerNavigation.getByRole("link", { name: "고정 항목" })).toBeVisible();
       await expect(ledgerNavigation.getByRole("link", { name: "대출", exact: true })).toBeVisible();
+      await expect(ledgerNavigation.getByRole("link", { name: "신용카드" })).toBeVisible();
 
       const calendar = page.locator("[data-cashflow-calendar-scroll]");
       const firstBalance = calendar.locator("[data-cashflow-calendar-balance]").first();
@@ -92,20 +93,52 @@ test("separates fixed items and loans into independent ledger routes", async ({ 
   await expect(page.getByRole("heading", { name: "대출", exact: true })).toBeVisible();
   await expect(page.getByRole("tab", { name: "대출 현황" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "고정 수입·지출" })).toHaveCount(0);
+
+  await page.getByRole("navigation", { name: "가계부 메뉴" })
+    .getByRole("link", { name: "신용카드" })
+    .click();
+  await expect(page).toHaveURL(/\/ledger\/cards$/);
+  await expect(page.getByRole("heading", { name: "신용카드", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "등록 카드" })).toBeVisible();
 });
 
-test("persists a fixed card payment day and projects use and payment separately", async ({ page }, testInfo) => {
+test("uses a registered card billing cycle for fixed items and available cash", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "The persistence flow only needs one browser project.");
 
   const title = `E2E_CARD_CASHFLOW_${Date.now()}`;
+  const cardName = `E2E_CARD_${Date.now()}`;
   const amount = 12_345;
   const today = getSeoulDateKey();
   const occurrenceDate = addDateKeyDays(today, 1);
   const paymentDate = addDateKeyDays(occurrenceDate, 7);
+  const statementClosingDay = Number(occurrenceDate.slice(8, 10));
   const paymentDay = Number(paymentDate.slice(8, 10));
   let entryId: string | undefined;
+  let creditCardId: string | undefined;
 
   try {
+    await page.goto("/ledger/cards");
+    await page.getByRole("button", { name: "카드 등록" }).click();
+    const cardDialog = page.getByRole("dialog", { name: "신용카드 등록" });
+    await cardDialog.getByLabel("카드명").fill(cardName);
+    await cardDialog.getByLabel("청구 마감일").fill(String(statementClosingDay));
+    await cardDialog.getByLabel("결제일").fill(String(paymentDay));
+    const cardCreationResponsePromise = page.waitForResponse((response) => (
+      new URL(response.url()).pathname === "/api/v1/ledger/credit-cards" &&
+      response.request().method() === "POST"
+    ));
+    await cardDialog.getByRole("button", { name: "등록" }).click();
+    const cardCreationResponse = await cardCreationResponsePromise;
+    const cardCreationPayload = await cardCreationResponse.json() as {
+      creditCard?: { id?: string };
+    };
+    creditCardId = cardCreationPayload.creditCard?.id;
+    expect(cardCreationResponse.status()).toBe(201);
+    expect(creditCardId).toBeTruthy();
+    await expect(page.getByText("신용카드를 등록했습니다.")).toBeVisible();
+    await expect(page.getByText(`매월 ${statementClosingDay}일 청구 마감 · ${paymentDay}일 결제`))
+      .toBeVisible();
+
     await page.goto("/ledger/recurring");
     await page.getByRole("button", { name: "고정 항목", exact: true }).click();
 
@@ -115,8 +148,11 @@ test("persists a fixed card payment day and projects use and payment separately"
     await dialog.getByLabel("시작/거래일").click();
     await page.locator(`[data-calendar-date="${occurrenceDate}"]`).click();
     await dialog.getByLabel("매월 발생일").fill(String(Number(occurrenceDate.slice(8, 10))));
-    await dialog.getByLabel("계좌/수단").fill("E2E 테스트 카드");
-    await dialog.getByLabel("카드 결제일").fill(String(paymentDay));
+    await dialog.getByLabel("등록 카드").click();
+    await page.getByRole("option", { name: cardName }).click();
+    await expect(dialog.getByText(`매월 ${statementClosingDay}일 청구 마감 · ${paymentDay}일 결제`))
+      .toBeVisible();
+    await expect(dialog.getByLabel("카드 결제일")).toHaveCount(0);
     const creationResponsePromise = page.waitForResponse((response) => (
       new URL(response.url()).pathname === "/api/v1/ledger" &&
       response.request().method() === "POST"
@@ -132,14 +168,19 @@ test("persists a fixed card payment day and projects use and payment separately"
     const ledgerResponse = await page.request.get("/api/v1/ledger");
     expect(ledgerResponse.status()).toBe(200);
     const ledgerPayload = await ledgerResponse.json() as {
-      state: { entries: Array<{ id: string; title: string; cardPaymentDay?: number | null }> };
+      state: { entries: Array<{ id: string; title: string; creditCardId?: string | null; cardPaymentDay?: number | null }> };
     };
     const savedEntry = ledgerPayload.state.entries.find((entry) => entry.title === title);
-    expect(savedEntry).toMatchObject({ cardPaymentDay: paymentDay });
+    expect(savedEntry).toMatchObject({ creditCardId, cardPaymentDay: null });
 
     await page.reload();
     await expect(page.getByRole("button", { name: `${title} 수정 화면 열기` }))
-      .toContainText(`결제 ${paymentDay}일`);
+      .toContainText(`${cardName} · 마감 ${statementClosingDay}일 · 결제 ${paymentDay}일`);
+
+    const protectedDelete = await page.request.delete(
+      `/api/v1/ledger/credit-cards/${creditCardId}`,
+    );
+    expect(protectedDelete.status()).toBe(409);
 
     await page.getByRole("navigation", { name: "가계부 메뉴" })
       .getByRole("link", { name: "가용현금" })
@@ -153,6 +194,8 @@ test("persists a fixed card payment day and projects use and payment separately"
     const paymentRow = matchingRows.filter({ hasText: "카드 결제" });
     await expect(chargeRow).toContainText(occurrenceDate);
     await expect(paymentRow).toContainText(paymentDate);
+    await expect(paymentRow).toContainText(cardName);
+    await expect(paymentRow).toContainText(`마감 ${statementClosingDay}일`);
 
     const heldCash = parseCurrency(await chargeRow.locator("td").nth(5).innerText());
     const availableCash = parseCurrency(await chargeRow.locator("td").nth(6).innerText());
@@ -169,6 +212,21 @@ test("persists a fixed card payment day and projects use and payment separately"
     }
     if (entryId) {
       const cleanupResponse = await page.request.delete(`/api/v1/ledger/${entryId}`);
+      expect(cleanupResponse.status()).toBe(200);
+    }
+    if (!creditCardId) {
+      const cardsResponse = await page.request.get("/api/v1/ledger/credit-cards");
+      if (cardsResponse.ok()) {
+        const cardsPayload = await cardsResponse.json() as {
+          creditCards: Array<{ id: string; name: string }>;
+        };
+        creditCardId = cardsPayload.creditCards.find((card) => card.name === cardName)?.id;
+      }
+    }
+    if (creditCardId) {
+      const cleanupResponse = await page.request.delete(
+        `/api/v1/ledger/credit-cards/${creditCardId}`,
+      );
       expect(cleanupResponse.status()).toBe(200);
     }
   }

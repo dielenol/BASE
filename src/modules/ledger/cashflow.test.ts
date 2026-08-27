@@ -118,6 +118,81 @@ describe("ledger cashflow", () => {
     expect(getCardPaymentDate("2026-02-28", 31)).toBe("2026-03-31");
   });
 
+  it("uses the registered card closing day to choose the payment cycle", () => {
+    expect(getCardPaymentDate("2026-07-10", 14, 31)).toBe("2026-08-14");
+    expect(getCardPaymentDate("2026-07-31", 14, 31)).toBe("2026-08-14");
+    expect(getCardPaymentDate("2026-08-01", 14, 31)).toBe("2026-09-14");
+    expect(getCardPaymentDate("2026-07-05", 25, 10)).toBe("2026-07-25");
+    expect(getCardPaymentDate("2026-07-11", 25, 10)).toBe("2026-08-25");
+    expect(getCardPaymentDate("2026-07-20", 14, 25)).toBe("2026-08-14");
+    expect(getCardPaymentDate("2026-07-26", 14, 25)).toBe("2026-09-14");
+    expect(getCardPaymentDate("2026-07-10", 10, 10)).toBe("2026-08-10");
+    expect(getCardPaymentDate("2026-02-28", 31, 31)).toBe("2026-03-31");
+  });
+
+  it("resolves a linked card schedule for ledger and manual items", () => {
+    const creditCard = {
+      id: "45e8dc35-433c-496a-88ef-2ae629ae15c1",
+      name: "생활비 카드",
+      statementClosingDay: 25,
+      paymentDay: 14,
+    };
+    const projection = buildCashflowProjection({
+      state: {
+        ...EMPTY_LEDGER_STATE,
+        cashReserve: 100_000,
+        creditCards: [creditCard],
+        entries: [{
+          id: "fixed-card",
+          title: "월 구독",
+          amount: 12_000,
+          kind: "expense",
+          cadence: "fixed",
+          category: "개인 고정지출",
+          date: "2026-07-26",
+          repeat: "monthly",
+          occurrenceDay: 26,
+          account: "생활비 카드",
+          settled: false,
+          paymentMethod: "credit-card",
+          creditCardId: creditCard.id,
+          aggregationStatus: "included",
+        }],
+      },
+      items: [{
+        id: "manual-card",
+        date: "2026-07-20",
+        name: "수동 카드 지출",
+        amount: 8_000,
+        kind: "expense",
+        paymentMethod: "credit-card",
+        creditCardId: creditCard.id,
+      }],
+      startDate: "2026-07-20",
+      endDate: "2026-09-14",
+    });
+
+    expect(projection.rows.filter((row) => row.eventType === "card-payment").map((row) => ({
+      sourceId: row.sourceId,
+      date: row.date,
+      cardName: row.creditCardName,
+      closingDay: row.cardStatementClosingDay,
+    }))).toEqual([
+      {
+        sourceId: "manual-card",
+        date: "2026-08-14",
+        cardName: "생활비 카드",
+        closingDay: 25,
+      },
+      {
+        sourceId: "ledger-fixed-card-2026-07-26",
+        date: "2026-09-14",
+        cardName: "생활비 카드",
+        closingDay: 25,
+      },
+    ]);
+  });
+
   it("uses one projection for ledger and manual cash items inside the requested horizon", () => {
     const projection = buildCashflowProjection({
       state: {

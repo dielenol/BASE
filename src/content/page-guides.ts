@@ -45,6 +45,7 @@ export const pageGuideKeys = [
   "ledger",
   "ledgerRecurring",
   "ledgerLoans",
+  "ledgerCards",
   "ledgerCashflow",
   "knowledge",
   "games",
@@ -306,14 +307,14 @@ export const pageGuides = {
       },
       {
         title: "현금·카드 구분",
-        description: "결제수단을 선택하고 신용카드라면 실제 현금이 빠지는 카드 결제일을 지정하세요.",
+        description: "결제수단을 선택하고 신용카드라면 등록 카드의 청구 마감일·결제일 규칙을 연결하세요.",
       },
       {
         title: "상태 관리",
         description: "더 이상 발생하지 않는 항목은 종료하고 필요할 때 다시 활성화하세요.",
       },
     ],
-    note: "결제일을 입력하지 않은 기존 카드 항목은 기본 14일로 계산됩니다.",
+    note: "등록 카드가 연결되지 않은 기존 카드 항목은 항목별 결제일을 사용하고, 값이 없으면 기본 14일로 계산됩니다.",
   },
   ledgerLoans: {
     summary: "대출 납입 일정과 상환 진행을 고정 수입·지출과 분리해 관리합니다.",
@@ -332,6 +333,24 @@ export const pageGuides = {
       },
     ],
     note: "대출 납입은 선택한 현금·계좌·카드 수단에 따라 가용현금에 반영됩니다.",
+  },
+  ledgerCards: {
+    summary: "신용카드별 청구 마감일과 결제일을 등록해 현금 반영 시점을 일관되게 계산합니다.",
+    steps: [
+      {
+        title: "카드 등록",
+        description: "카드명과 매월 청구 마감일, 실제 계좌에서 빠지는 결제일을 입력하세요.",
+      },
+      {
+        title: "항목에 카드 연결",
+        description: "고정 항목·원장·가용현금에서 신용카드 결제수단을 고른 뒤 등록 카드를 선택하세요.",
+      },
+      {
+        title: "청구 주기 점검",
+        description: "가용현금 계산표에서 사용일과 청구 마감일에 따라 올바른 결제일로 넘어가는지 확인하세요.",
+      },
+    ],
+    note: "연결된 카드 설정을 수정하면 해당 카드를 쓰는 모든 항목의 미래 현금흐름이 함께 바뀝니다.",
   },
   ledgerCashflow: {
     summary: "예정된 거래와 수기 계획을 합쳐 날짜별 가용 현금을 미리 확인합니다.",

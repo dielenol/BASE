@@ -12,6 +12,7 @@ const expectedGuideKeys = [
   "ledger",
   "ledgerRecurring",
   "ledgerLoans",
+  "ledgerCards",
   "ledgerCashflow",
   "knowledge",
   "games",
