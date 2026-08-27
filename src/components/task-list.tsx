@@ -16,7 +16,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useId, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { TaskDetailSheet } from "@/components/task-detail-sheet";
@@ -53,6 +53,8 @@ import type { TaskProjectOption, TaskStatus, TaskSummary } from "@/modules/tasks
 
 export type TaskListItem = TaskSummary;
 
+const NO_COLLAPSED_GROUPS: readonly string[] = [];
+
 type TaskListProps = {
   tasks: TaskSummary[];
   compact?: boolean;
@@ -62,6 +64,8 @@ type TaskListProps = {
   projects?: TaskProjectOption[];
   preloadDetails?: boolean;
   groupBy?: "none" | "project" | "status" | "planned" | "completed";
+  collapsibleGroups?: boolean;
+  defaultCollapsedGroups?: readonly string[];
   sortBy?: "priority" | "planned" | "due" | "created" | "title" | "completed";
   timeZone?: string;
 };
@@ -75,6 +79,8 @@ export function TaskList({
   projects = [],
   preloadDetails = false,
   groupBy = "none",
+  collapsibleGroups = false,
+  defaultCollapsedGroups = NO_COLLAPSED_GROUPS,
   sortBy = "priority",
   timeZone,
 }: TaskListProps) {
@@ -83,9 +89,13 @@ export function TaskList({
   const [bulkProjectId, setBulkProjectId] = useState("keep");
   const [bulkPlannedOn, setBulkPlannedOn] = useState("");
   const [bulkAction, setBulkAction] = useState<"apply" | "trash" | null>(null);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
+    () => new Set(defaultCollapsedGroups),
+  );
   const [pending, startTransition] = useTransition();
   const runHierarchyAction = useTaskHierarchyAction();
   const router = useRouter();
+  const groupContentIdPrefix = useId();
   const minimumTaskDate = getDateKey(new Date(), timeZone);
   const completedLast = groupBy === "none" && sortBy === "priority";
   const groupedTasks = useMemo(
@@ -100,6 +110,7 @@ export function TaskList({
     ),
     [completedLast, completionInherited, groupBy, sortBy, tasks, timeZone],
   );
+  const groupsAreCollapsible = collapsibleGroups && groupBy !== "none";
   const navigableTasks = groupedTasks
     .flatMap(([, rows]) => rows.map((row) => row.task))
     .filter((task) => !task.deletedAt);
@@ -198,6 +209,15 @@ export function TaskList({
     });
   }
 
+  function toggleGroup(group: string) {
+    setCollapsedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(group)) next.delete(group);
+      else next.add(group);
+      return next;
+    });
+  }
+
   return (
     <div className="@container/task-list">
       {selectionEnabled && selectableIds.length > 0 && (
@@ -251,34 +271,66 @@ export function TaskList({
           )}
         </div>
       )}
-      {groupedTasks.map(([group, groupRows]) => (
-        <section key={group} data-task-group={group}>
-          {groupBy !== "none" && <div className="sticky top-0 z-10 border-b bg-card/95 py-2 text-xs font-semibold backdrop-blur">{group} <span className="font-normal text-muted-foreground">{groupRows.length}</span></div>}
-          <div className="divide-y">
-            {groupRows.map(({ task, depth }) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                depth={depth}
-                compact={compact}
-                selectable={selectionEnabled}
-                selected={selectedIds.includes(task.id)}
-                timeZone={timeZone}
-                completionInherited={completionInherited}
-                hierarchyContext={hierarchyContext[task.id]}
-                onSelectedChange={(checked) => updateTaskSelection(task.id, checked)}
-                onPreloadDetail={preloadDetails
-                  ? () => setDetailTaskId(task.id)
-                  : undefined}
-                onOpenDetail={() => {
-                  setDetailTaskId(task.id);
-                  setActiveTaskId(task.id);
-                }}
-              />
-            ))}
-          </div>
-        </section>
-      ))}
+      {groupedTasks.map(([group, groupRows], groupIndex) => {
+        const collapsed = groupsAreCollapsible && collapsedGroups.has(group);
+        const groupContentId = `${groupContentIdPrefix}-group-${groupIndex}`;
+        return (
+          <section key={group} data-task-group={group}>
+            {groupBy !== "none" && (
+              <div className={cn(
+                "sticky top-0 z-10 border-b bg-card/95 text-xs font-semibold backdrop-blur",
+                !groupsAreCollapsible && "py-2",
+              )}>
+                {groupsAreCollapsible ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="w-full justify-between rounded-none px-1 text-xs font-semibold"
+                    aria-label={`${group} 카테고리 ${collapsed ? "펼치기" : "접기"}`}
+                    aria-expanded={!collapsed}
+                    aria-controls={groupContentId}
+                    onClick={() => toggleGroup(group)}
+                  >
+                    <span>{group} <span className="font-normal text-muted-foreground">{groupRows.length}</span></span>
+                    <span
+                      aria-hidden="true"
+                      className={cn("flex transition-transform", collapsed && "-rotate-90")}
+                    >
+                      <ChevronDown />
+                    </span>
+                  </Button>
+                ) : (
+                  <>{group} <span className="font-normal text-muted-foreground">{groupRows.length}</span></>
+                )}
+              </div>
+            )}
+            <div id={groupsAreCollapsible ? groupContentId : undefined} hidden={collapsed} className="divide-y">
+              {groupRows.map(({ task, depth }) => (
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  depth={depth}
+                  compact={compact}
+                  selectable={selectionEnabled}
+                  selected={selectedIds.includes(task.id)}
+                  timeZone={timeZone}
+                  completionInherited={completionInherited}
+                  hierarchyContext={hierarchyContext[task.id]}
+                  onSelectedChange={(checked) => updateTaskSelection(task.id, checked)}
+                  onPreloadDetail={preloadDetails
+                    ? () => setDetailTaskId(task.id)
+                    : undefined}
+                  onOpenDetail={() => {
+                    setDetailTaskId(task.id);
+                    setActiveTaskId(task.id);
+                  }}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      })}
       {detailTask && (
         <TaskDetailSheet
           task={detailTask}

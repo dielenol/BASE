@@ -234,6 +234,45 @@ describe("TaskList row actions", () => {
     ).toEqual(["진행", "완료"]);
   });
 
+  it("toggles status categories independently and starts only completion collapsed", () => {
+    const completed = {
+      ...task,
+      id: "completed-task",
+      title: "완료한 작업",
+      status: "done" as const,
+      completedAt: "2026-07-22T01:00:00.000Z",
+    };
+    const active = {
+      ...task,
+      id: "active-task",
+      title: "진행 중인 작업",
+    };
+
+    render(createElement(TaskList, {
+      tasks: [completed, active],
+      groupBy: "status",
+      collapsibleGroups: true,
+      defaultCollapsedGroups: ["완료"],
+    }));
+
+    const activeToggle = screen.getByRole("button", { name: "진행 카테고리 접기" });
+    const completedToggle = screen.getByRole("button", { name: "완료 카테고리 펼치기" });
+    expect(activeToggle).toHaveAttribute("aria-expanded", "true");
+    expect(completedToggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText(active.title)).toBeVisible();
+    expect(screen.getByText(completed.title)).not.toBeVisible();
+
+    fireEvent.click(activeToggle);
+    expect(screen.getByRole("button", { name: "진행 카테고리 펼치기" }))
+      .toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText(active.title)).not.toBeVisible();
+
+    fireEvent.click(completedToggle);
+    expect(screen.getByRole("button", { name: "완료 카테고리 접기" }))
+      .toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText(completed.title)).toBeVisible();
+  });
+
   it("moves selected tasks to the trash from the bulk toolbar", async () => {
     const fetchMock = vi.fn().mockImplementation(
       async () => Response.json({ deletedIds: [task.id], deletedCount: 1 }),

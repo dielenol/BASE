@@ -38,6 +38,26 @@ test("inherits project completion visually and restores the original task state"
 
   try {
     await page.goto(`/projects/${project.id}`);
+    const somedayToggle = page.getByRole("button", { name: "언젠가 카테고리 접기" });
+    const completedToggle = page.getByRole("button", { name: "완료 카테고리 펼치기" });
+    await expect(somedayToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(completedToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator('[data-task-group="언젠가"]').getByText(taskTitle, { exact: true }))
+      .toBeVisible();
+    await expect(page.locator('[data-task-group="완료"]').getByText(completedTaskTitle, { exact: true }))
+      .toBeHidden();
+
+    await somedayToggle.click();
+    await expect(page.getByRole("button", { name: "언젠가 카테고리 펼치기" }))
+      .toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator('[data-task-group="언젠가"]').getByText(taskTitle, { exact: true }))
+      .toBeHidden();
+    await completedToggle.click();
+    await expect(page.getByRole("button", { name: "완료 카테고리 접기" }))
+      .toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator('[data-task-group="완료"]').getByText(completedTaskTitle, { exact: true }))
+      .toBeVisible();
+
     const statusSelect = page.getByLabel("상태", { exact: true });
     await expect(statusSelect).toBeVisible();
     await statusSelect.click({ force: forceMobile });
@@ -47,6 +67,9 @@ test("inherits project completion visually and restores the original task state"
     await expect(page.getByText(
       "프로젝트가 완료된 동안 모든 작업을 완료로 표시합니다. 실제 작업 상태는 그대로 보존됩니다.",
     )).toBeVisible();
+    const inheritedCompletedToggle = page.getByRole("button", { name: "완료 카테고리 펼치기" });
+    await expect(inheritedCompletedToggle).toHaveAttribute("aria-expanded", "false");
+    await inheritedCompletedToggle.click();
     await expect(page.locator('[data-task-group="완료"]')).toContainText(taskTitle);
     await expect(page.getByRole("button", {
       name: `${taskTitle} 프로젝트 완료로 완료 표시됨`,

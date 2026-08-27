@@ -160,7 +160,21 @@ export function ProjectDetail({ project, areas, timeZone }: { project: ProjectDe
           <CardContent className="px-5">
             <form aria-label="프로젝트 작업 추가" onSubmit={createTask} className="mb-3 flex gap-2"><Input aria-label="프로젝트 작업 제목" value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="다음 행동 추가" maxLength={240} /><Button type="submit" disabled={pending || !taskTitle.trim()}><Plus />추가</Button></form>
             <Progress value={taskPresentation.progress * 100} className="mb-3" />
-            {project.tasks.length > 0 ? <TaskList key={taskPresentation.completionInherited ? "inherited" : "actual"} tasks={project.tasks} projects={[project]} selectable groupBy="status" timeZone={timeZone} completionInherited={taskPresentation.completionInherited} /> : <p className="py-12 text-center text-sm text-muted-foreground">프로젝트의 첫 다음 행동을 추가하세요.</p>}
+            {project.tasks.length > 0 ? (
+              <TaskList
+                key={taskPresentation.completionInherited ? "inherited" : "actual"}
+                tasks={project.tasks}
+                projects={[project]}
+                selectable
+                groupBy="status"
+                collapsibleGroups
+                defaultCollapsedGroups={["완료"]}
+                timeZone={timeZone}
+                completionInherited={taskPresentation.completionInherited}
+              />
+            ) : (
+              <p className="py-12 text-center text-sm text-muted-foreground">프로젝트의 첫 다음 행동을 추가하세요.</p>
+            )}
           </CardContent>
         </Card>
         <Card className="order-3 h-fit">
