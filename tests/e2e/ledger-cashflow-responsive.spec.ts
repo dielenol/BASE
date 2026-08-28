@@ -100,6 +100,10 @@ test("separates fixed items and loans into independent ledger routes", async ({ 
   await expect(page).toHaveURL(/\/ledger\/cards$/);
   await expect(page.getByRole("heading", { name: "신용카드", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "등록 카드" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "보유 카드 혜택 가이드" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Z work Edition2" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "현대카드 ZERO Edition2(할인형)" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /현대카드 공식 혜택/ })).toHaveCount(5);
 });
 
 test("uses a registered card billing cycle for fixed items and available cash", async ({ page }, testInfo) => {
