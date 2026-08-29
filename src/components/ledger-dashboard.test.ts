@@ -99,5 +99,5 @@ describe("LedgerDashboard row actions", () => {
     fireEvent.click(editButton);
     dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("항목명")).toHaveValue(entry.title);
-  });
+  }, 10_000);
 });

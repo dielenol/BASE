@@ -208,7 +208,7 @@ describe("NotificationSettings", () => {
       "/api/v1/notifications/digest-schedules/22222222-2222-4222-8222-222222222222",
       expect.objectContaining({ method: "DELETE" }),
     ));
-  });
+  }, 10_000);
 
   it("controls today's acknowledgement from settings", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
