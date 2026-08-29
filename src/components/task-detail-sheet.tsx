@@ -495,8 +495,8 @@ export function TaskDetailSheet({
                   <OptionSelect name="projectId" label="프로젝트" defaultValue={detail.projectId} options={projects} />
                 </div>
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <Field label="계획일" id={`task-planned-${detail.id}`}><DatePicker id={`task-planned-${detail.id}`} name="plannedOn" defaultValue={detail.plannedOn} minValue={minimumTaskDate} /></Field>
-                  <Field label="마감일" id={`task-due-${detail.id}`}><DatePicker id={`task-due-${detail.id}`} name="dueOn" defaultValue={detail.dueOn} minValue={minimumTaskDate} /></Field>
+                  <Field label="계획일" id={`task-planned-${detail.id}`}><DatePicker id={`task-planned-${detail.id}`} name="plannedOn" defaultValue={detail.plannedOn} minValue={minimumTaskDate} todayValue={minimumTaskDate} /></Field>
+                  <Field label="마감일" id={`task-due-${detail.id}`}><DatePicker id={`task-due-${detail.id}`} name="dueOn" defaultValue={detail.dueOn} minValue={minimumTaskDate} todayValue={minimumTaskDate} /></Field>
                   <Field label="예상 시간(분)" id={`task-duration-${detail.id}`}><Input id={`task-duration-${detail.id}`} name="durationMinutes" type="number" min="5" max="1440" step="5" defaultValue={detail.durationMinutes ?? ""} /></Field>
                 </div>
               </div>

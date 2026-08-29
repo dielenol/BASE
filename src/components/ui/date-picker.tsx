@@ -28,6 +28,7 @@ type DatePickerProps = {
   value?: string | null;
   defaultValue?: string | null;
   minValue?: string;
+  todayValue?: string;
   onValueChange?: (value: string) => void;
   placeholder?: string;
   ariaLabel?: string;
@@ -48,6 +49,7 @@ export function DatePicker({
   value,
   defaultValue,
   minValue,
+  todayValue,
   onValueChange,
   placeholder = "날짜 선택",
   ariaLabel,
@@ -62,7 +64,7 @@ export function DatePicker({
   const selectedDate = parseDateValue(currentValue);
   const minimumDate = parseDateValue(minValue);
   const minimumDateKey = minimumDate ? format(minimumDate, "yyyy-MM-dd") : null;
-  const today = useMemo(() => new Date(), []);
+  const today = useMemo(() => parseDateValue(todayValue) ?? new Date(), [todayValue]);
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(() => startOfMonth(selectedDate ?? today));
   const [focusedDate, setFocusedDate] = useState(selectedDate ?? today);

@@ -575,7 +575,7 @@ function SortableTodayTask({
           ) : (
             <>
               <Button size="xs" variant="ghost" onClick={() => onPatch(task, { plannedOn: tomorrow, status: "active" }, "내일로 연기했습니다.")} disabled={pending}><RotateCcw />내일</Button>
-              <DatePicker ariaLabel={`${task.title} 특정일로 연기`} className="h-10 w-32 text-xs sm:h-7" minValue={today} onValueChange={(date) => date && onPatch(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} />
+              <DatePicker ariaLabel={`${task.title} 특정일로 연기`} className="h-10 w-32 text-xs sm:h-7" minValue={today} todayValue={today} onValueChange={(date) => date && onPatch(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} />
               <Button size="xs" variant="ghost" onClick={() => onPatch(task, { plannedOn: null, status: "inbox" }, "인박스로 이동했습니다.")} disabled={pending}><Inbox />Inbox</Button>
             </>
           )}
@@ -796,7 +796,7 @@ function DayCloseDialog({
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1">
                       <Button size="sm" variant="outline" onClick={() => onPatch(task, { plannedOn: tomorrow, status: "active" }, "내일로 연기했습니다.")} disabled={pending}>내일</Button>
-                      <DatePicker ariaLabel={`${task.title} 마감 연기일`} className="w-36" minValue={today} onValueChange={(date) => date && onPatch(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} />
+                      <DatePicker ariaLabel={`${task.title} 마감 연기일`} className="w-36" minValue={today} todayValue={today} onValueChange={(date) => date && onPatch(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} />
                       <Button size="sm" variant="outline" onClick={() => onPatch(task, { plannedOn: null, status: "inbox" }, "인박스로 이동했습니다.")} disabled={pending}>Inbox</Button>
                       <Button size="sm" onClick={() => onPatch(task, { status: "done" }, "작업을 완료했습니다.")} disabled={pending}>완료</Button>
                     </div>

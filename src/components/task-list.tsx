@@ -254,7 +254,7 @@ export function TaskList({
                   ...projects.map((project) => ({ value: project.id, label: project.name })),
                 ]}
               />
-              <DatePicker ariaLabel="일괄 계획일" value={bulkPlannedOn} minValue={minimumTaskDate} onValueChange={setBulkPlannedOn} />
+              <DatePicker ariaLabel="일괄 계획일" value={bulkPlannedOn} minValue={minimumTaskDate} todayValue={minimumTaskDate} onValueChange={setBulkPlannedOn} />
               <div className="flex gap-2">
                 <Button size="sm" onClick={applyBulk} disabled={bulkBusy} className="flex-1">{bulkAction === "apply" && <Loader2 className="animate-spin" />}일괄 적용</Button>
                 <Button

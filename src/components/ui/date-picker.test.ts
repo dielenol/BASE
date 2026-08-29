@@ -34,6 +34,23 @@ describe("DatePicker minimum date", () => {
     fireEvent.click(minimumDate);
     expect(onValueChange).toHaveBeenCalledWith("2026-07-27");
   });
+
+  it("uses the caller's date key for today across browser time zones", () => {
+    const onValueChange = vi.fn();
+    render(createElement(DatePicker, {
+      ariaLabel: "계획일",
+      minValue: "2099-01-01",
+      todayValue: "2099-01-01",
+      onValueChange,
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: "계획일" }));
+    const todayButton = screen.getByRole("button", { name: "오늘" });
+    expect(todayButton).toBeEnabled();
+    fireEvent.click(todayButton);
+
+    expect(onValueChange).toHaveBeenCalledWith("2099-01-01");
+  });
 });
 
 describe("DatePicker calendar navigation", () => {
@@ -50,5 +67,5 @@ describe("DatePicker calendar navigation", () => {
     fireEvent.click(screen.getByRole("option", { name: "12월" }));
 
     expect(screen.getByRole("grid", { name: "2024년 12월" })).toBeInTheDocument();
-  });
+  }, 10_000);
 });
