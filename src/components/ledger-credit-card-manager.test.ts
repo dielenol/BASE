@@ -82,19 +82,4 @@ describe("LedgerCreditCardManager", () => {
     expect(within(confirmation).getByText(/현재 2개 항목이 연결/)).toBeInTheDocument();
     expect(within(confirmation).getByRole("button", { name: "삭제" })).toBeDisabled();
   });
-
-  it("shows the five-card benefit guide and official sources", () => {
-    render(createElement(LedgerCreditCardManager, { creditCards: [], usageCounts: {} }));
-
-    expect(screen.getByRole("heading", { name: "보유 카드 혜택 가이드" })).toBeInTheDocument();
-    expect(screen.getByText("연 6만원")).toBeInTheDocument();
-    expect(screen.getByText("월 110만원+")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Z work Edition2" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "SmileCard Edition2" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "넥슨 현대카드" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "네이버 현대카드" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "현대카드 ZERO Edition2(할인형)" })).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /현대카드 공식 혜택/ })).toHaveLength(5);
-    expect(screen.getAllByRole("img", { name: /대표 플레이트/ })).toHaveLength(5);
-  });
 });

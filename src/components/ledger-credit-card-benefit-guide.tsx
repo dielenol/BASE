@@ -60,7 +60,7 @@ const cards: CardBenefit[] = [
       "5개 영역을 모두 채우면 월 최대 3만원 또는 5만원 할인",
     ],
     recommendation: "할인 제외 실적 50만원을 유지할 수 있는 달에 대상 영역 전용으로 사용하세요. 50만원 구간은 영역별 월 6만원 결제까지 효율이 가장 좋습니다.",
-    caution: "할인받은 결제 건 전체가 다음 달 실적에서 빠집니다. 대상점은 대부분 1일 1회이며, 후불형 기후동행카드는 2026년 8월 31일 이용 종료 예정입니다.",
+    caution: "할인받은 결제 건 전체가 다음 달 실적에서 빠집니다. 대상점은 대부분 1일 1회이며, 후불형 기후동행카드 이용은 2026년 8월 31일 종료됩니다.",
     sourceUrl: "https://www.hyundaicard.com/cpc/cr/CPCCR0201_01.hc?cardWcd=ZWE2",
   },
   {
@@ -298,7 +298,7 @@ function BenefitCard({ card }: { card: CardBenefit }) {
             href={card.sourceUrl}
             target="_blank"
             rel="noreferrer"
-            aria-label={`${card.name} 현대카드 공식 혜택`}
+            aria-label={`${card.name} 공식 혜택 보기`}
           >
             현대카드 공식 혜택
             <ExternalLink data-icon="inline-end" aria-hidden="true" />

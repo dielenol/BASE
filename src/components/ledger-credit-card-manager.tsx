@@ -6,7 +6,6 @@ import { useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
-import { LedgerCreditCardBenefitGuide } from "@/components/ledger-credit-card-benefit-guide";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -100,7 +99,6 @@ export function LedgerCreditCardManager({
           )}
         </CardContent>
       </Card>
-      <LedgerCreditCardBenefitGuide />
     </>
   );
 }

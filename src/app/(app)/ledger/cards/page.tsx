@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { LedgerCreditCardBenefitGuide } from "@/components/ledger-credit-card-benefit-guide";
 import { LedgerCreditCardManager } from "@/components/ledger-credit-card-manager";
 import { LedgerNavigation } from "@/components/ledger-navigation";
 import { requirePageUser } from "@/modules/auth/page";
@@ -25,6 +26,7 @@ export default async function LedgerCardsPage() {
     <>
       <LedgerNavigation />
       <LedgerCreditCardManager creditCards={state.creditCards} usageCounts={usageCounts} />
+      <LedgerCreditCardBenefitGuide />
     </>
   );
 }
