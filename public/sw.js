@@ -74,6 +74,60 @@ self.addEventListener("push", (event) => {
   );
 });
 
+// Browsers rotate push subscriptions on their own. Without this handler the server keeps
+// the stale endpoint, the next send returns 410, the subscription row is deleted and every
+// scheduled job is canceled — notifications stop for good with no user-visible signal.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(resubscribePush(event));
+});
+
+async function resubscribePush(event) {
+  const oldEndpoint = event.oldSubscription?.endpoint;
+  try {
+    const applicationServerKey =
+      event.oldSubscription?.options?.applicationServerKey || (await fetchApplicationServerKey());
+    if (!applicationServerKey) return;
+
+    const subscription =
+      event.newSubscription ||
+      (await self.registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey,
+      }));
+
+    const saved = await fetch("/api/v1/push/subscriptions", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(subscription),
+    });
+    if (!saved.ok) {
+      console.warn("push_resubscribe_rejected", saved.status);
+      return;
+    }
+
+    if (oldEndpoint && oldEndpoint !== subscription.endpoint) {
+      await fetch("/api/v1/push/subscriptions", {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ endpoint: oldEndpoint }),
+      }).catch(() => undefined);
+    }
+  } catch (error) {
+    // The next app visit re-registers the current subscription from PwaProvider, so a
+    // failure here only delays recovery instead of losing it.
+    console.warn("push_resubscribe_failed", error);
+  }
+}
+
+async function fetchApplicationServerKey() {
+  const response = await fetch("/api/v1/push/vapid-public-key", { credentials: "same-origin" });
+  if (!response.ok) return null;
+  const { key } = await response.json();
+  return typeof key === "string" && key.length > 0 ? key : null;
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = event.notification.data?.url || "/today";

@@ -3,10 +3,17 @@ import vm from "node:vm";
 
 import { describe, expect, it, vi } from "vitest";
 
+type PushSubscriptionStub = {
+  endpoint: string;
+  options?: { applicationServerKey?: string | null };
+};
+
 type ServiceWorkerListener = (event: {
   data?: { json(): unknown };
   notification?: { close(): void; data?: { url?: string } };
   request?: { method: string; mode: string; url: string };
+  oldSubscription?: PushSubscriptionStub;
+  newSubscription?: PushSubscriptionStub;
   respondWith?(promise: Promise<unknown>): void;
   waitUntil(promise: Promise<unknown>): void;
 }) => void;
@@ -25,11 +32,13 @@ function loadServiceWorker() {
     put: cachePut,
   }));
   const fetchRequest = vi.fn();
+  const subscribe = vi.fn<(options: unknown) => Promise<PushSubscriptionStub>>();
+  const getSubscription = vi.fn(async () => undefined);
   const self = {
     addEventListener(name: string, listener: ServiceWorkerListener) {
       listeners.set(name, listener);
     },
-    registration: { showNotification },
+    registration: { showNotification, pushManager: { subscribe, getSubscription } },
     clients: {
       claim: vi.fn(async () => undefined),
       matchAll: vi.fn(async () => [{ navigate, focus }]),
@@ -60,6 +69,7 @@ function loadServiceWorker() {
     cacheMatch,
     cachePut,
     fetchRequest,
+    subscribe,
   };
 }
 
@@ -241,5 +251,90 @@ describe("service worker notification contract", () => {
     await expect(response).resolves.toBe(offlineResponse);
     expect(cacheMatch).toHaveBeenNthCalledWith(1, request);
     expect(cacheMatch).toHaveBeenNthCalledWith(2, "/offline");
+  });
+});
+
+describe("service worker push subscription rotation", () => {
+  it("re-registers a rotated subscription and drops the dead endpoint", async () => {
+    const { listeners, subscribe, fetchRequest } = loadServiceWorker();
+    const rotated = { endpoint: "https://push.example/new" };
+    subscribe.mockResolvedValue(rotated);
+    fetchRequest.mockResolvedValue({ ok: true });
+    let pending: Promise<unknown> | undefined;
+
+    listeners.get("pushsubscriptionchange")?.({
+      oldSubscription: {
+        endpoint: "https://push.example/old",
+        options: { applicationServerKey: "server-key" },
+      },
+      waitUntil: (promise) => {
+        pending = promise;
+      },
+    });
+    await pending;
+
+    expect(subscribe).toHaveBeenCalledWith({
+      userVisibleOnly: true,
+      applicationServerKey: "server-key",
+    });
+    expect(fetchRequest).toHaveBeenNthCalledWith(
+      1,
+      "/api/v1/push/subscriptions",
+      expect.objectContaining({ method: "PUT", body: JSON.stringify(rotated) }),
+    );
+    expect(fetchRequest).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/push/subscriptions",
+      expect.objectContaining({
+        method: "DELETE",
+        body: JSON.stringify({ endpoint: "https://push.example/old" }),
+      }),
+    );
+  });
+
+  it("falls back to the server key when the old subscription carries none", async () => {
+    const { listeners, subscribe, fetchRequest } = loadServiceWorker();
+    subscribe.mockResolvedValue({ endpoint: "https://push.example/new" });
+    fetchRequest
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ key: "fetched-key" }) })
+      .mockResolvedValue({ ok: true });
+    let pending: Promise<unknown> | undefined;
+
+    listeners.get("pushsubscriptionchange")?.({
+      waitUntil: (promise) => {
+        pending = promise;
+      },
+    });
+    await pending;
+
+    expect(fetchRequest).toHaveBeenNthCalledWith(
+      1,
+      "/api/v1/push/vapid-public-key",
+      expect.objectContaining({ credentials: "same-origin" }),
+    );
+    expect(subscribe).toHaveBeenCalledWith({
+      userVisibleOnly: true,
+      applicationServerKey: "fetched-key",
+    });
+  });
+
+  it("keeps the dead endpoint when the server rejects the new subscription", async () => {
+    const { listeners, subscribe, fetchRequest } = loadServiceWorker();
+    subscribe.mockResolvedValue({ endpoint: "https://push.example/new" });
+    fetchRequest.mockResolvedValue({ ok: false });
+    let pending: Promise<unknown> | undefined;
+
+    listeners.get("pushsubscriptionchange")?.({
+      oldSubscription: {
+        endpoint: "https://push.example/old",
+        options: { applicationServerKey: "server-key" },
+      },
+      waitUntil: (promise) => {
+        pending = promise;
+      },
+    });
+    await pending;
+
+    expect(fetchRequest).toHaveBeenCalledOnce();
   });
 });

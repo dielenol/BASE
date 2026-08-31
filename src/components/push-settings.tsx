@@ -15,9 +15,19 @@ export function PushSettings({ onSubscriptionChange }: { onSubscriptionChange?: 
   );
   const [subscribed, setSubscribed] = useState(false);
   const [pending, startTransition] = useTransition();
-
   useEffect(() => {
-    navigator.serviceWorker?.ready.then((registration) => registration.pushManager.getSubscription()).then((value) => setSubscribed(Boolean(value))).catch(() => undefined);
+    let active = true;
+    // `PwaProvider` re-registers a rotated subscription on every page, so this only has to
+    // report what the browser currently holds.
+    navigator.serviceWorker?.ready
+      .then((registration) => registration.pushManager.getSubscription())
+      .then((value) => {
+        if (active) setSubscribed(Boolean(value));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, []);
 
   function enable() {
