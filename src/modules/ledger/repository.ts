@@ -505,9 +505,13 @@ export async function commitLedgerImport(
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`ledger-import:${userId}:${source}`}, 0))`,
     );
-    const [settingRows, tombstoneRows] = await Promise.all([
+    const [settingRows, tombstoneRows, creditCardRows] = await Promise.all([
       tx.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
       tx.select().from(ledgerImportTombstones).where(eq(ledgerImportTombstones.userId, userId)),
+      tx
+        .select({ id: creditCards.id, name: creditCards.name })
+        .from(creditCards)
+        .where(eq(creditCards.userId, userId)),
     ]);
     const settings = Object.fromEntries(settingRows.map((row) => [row.key, row.value]));
     const rules = normalizeClassificationRules(settings.classificationRules);
@@ -622,7 +626,15 @@ export async function commitLedgerImport(
     const resolvedPendingTombstones = new Set<string>();
 
     for (const entry of input.entries) {
-      const classified = prepareImportedEntry(entry, source, input.fileName, syncedAt, rules, aliases);
+      const classified = prepareImportedEntry(
+        entry,
+        source,
+        input.fileName,
+        syncedAt,
+        rules,
+        aliases,
+        creditCardRows,
+      );
       const sourceKey = classified.sourceKey ?? classified.id;
       const fingerprint = classified.fingerprint ?? "";
       const duplicateKey = classified.duplicateKey ?? "";
@@ -778,7 +790,11 @@ export async function scanLedgerDuplicateCandidates(userId: string) {
       group.push(row);
       groups.set(row.duplicateKey, group);
     }
-    const pendingPairs = new Set(
+    // `stale` is deliberately absent: those were settled by the system because the pair
+    // stopped looking like a duplicate, so they may legitimately come back. A pair the user
+    // closed with "둘 다 유지" or "무시" must never be raised again — re-raising it pushed the
+    // entry back to `review` and silently dropped it out of every total.
+    const resolvedPairs = new Set(
       (await tx
         .select({
           existingEntryId: ledgerDuplicateCandidates.existingEntryId,
@@ -788,7 +804,7 @@ export async function scanLedgerDuplicateCandidates(userId: string) {
         .where(
           and(
             eq(ledgerDuplicateCandidates.userId, userId),
-            eq(ledgerDuplicateCandidates.status, "pending"),
+            inArray(ledgerDuplicateCandidates.status, ["pending", "kept", "ignored"]),
           ),
         ))
         .map((candidate) => `${candidate.existingEntryId}|${candidate.candidateEntryId}`),
@@ -800,7 +816,7 @@ export async function scanLedgerDuplicateCandidates(userId: string) {
       const [existing, ...candidates] = group;
       for (const candidate of candidates) {
         const pairKey = `${existing.id}|${candidate.id}`;
-        if (pendingPairs.has(pairKey)) continue;
+        if (resolvedPairs.has(pairKey)) continue;
         const [created] = await tx
           .insert(ledgerDuplicateCandidates)
           .values({
@@ -1189,6 +1205,36 @@ export async function replaceAvailableItems(
   return readAvailableItems(userId);
 }
 
+function normalizeCardMatchText(value: string) {
+  return value.replace(/\s+/g, "").toLowerCase();
+}
+
+/**
+ * Card names have no minimum meaningful length, so a card registered as "M" would otherwise
+ * swallow every imported row through a substring match.
+ */
+const MIN_CARD_NAME_MATCH_LENGTH = 3;
+
+/**
+ * Statement files name the card in `account` ("현대카드 M BOOST") but carry no card id, so
+ * without this the entry falls back to the default payment day and the cash flow forecast
+ * bills it up to a month early. Matching is anchored at the start and an ambiguous result is
+ * left unlinked on purpose — a wrong card is worse than no card.
+ */
+export function matchImportedCreditCardId(
+  account: string,
+  cards: readonly { id: string; name: string }[],
+) {
+  const normalizedAccount = normalizeCardMatchText(account);
+  if (normalizedAccount.length < MIN_CARD_NAME_MATCH_LENGTH) return null;
+  const matches = cards.filter((card) => {
+    const name = normalizeCardMatchText(card.name);
+    if (name.length < MIN_CARD_NAME_MATCH_LENGTH) return false;
+    return normalizedAccount.startsWith(name) || name.startsWith(normalizedAccount);
+  });
+  return matches.length === 1 ? matches[0].id : null;
+}
+
 function prepareImportedEntry(
   entry: LedgerEntry,
   source: Exclude<EntrySource, "manual">,
@@ -1196,6 +1242,7 @@ function prepareImportedEntry(
   syncedAt: Date | null,
   rules: readonly ClassificationRule[],
   aliases: readonly MerchantAlias[],
+  creditCards: readonly { id: string; name: string }[] = [],
 ) {
   const aliased = applyOrderedMerchantAliasesToEntry({
     ...entry,
@@ -1204,7 +1251,7 @@ function prepareImportedEntry(
     ...(syncedAt ? { syncedAt } : {}),
   }, aliases);
   const aliasIdentity = buildLedgerIdentityFromEntry(aliased);
-  return applyOrderedClassificationRulesToEntry(
+  const classified = applyOrderedClassificationRulesToEntry(
     {
       ...aliased,
       merchantKey: aliasIdentity.merchantKey,
@@ -1212,6 +1259,15 @@ function prepareImportedEntry(
     },
     rules,
   );
+  // Matched after the rules run: a rule can switch `paymentMethod` to credit-card, and an
+  // entry that already carries a card id keeps its own `cardPaymentDay`.
+  const matchedCreditCardId =
+    classified.paymentMethod === "credit-card" && !classified.creditCardId
+      ? matchImportedCreditCardId(classified.account, creditCards)
+      : null;
+  return matchedCreditCardId
+    ? { ...classified, creditCardId: matchedCreditCardId, cardPaymentDay: null }
+    : classified;
 }
 
 function prepareEntryForClassificationRules(

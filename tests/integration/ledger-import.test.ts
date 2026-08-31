@@ -691,6 +691,67 @@ describe("ledger import transaction", () => {
       await getDb().delete(users).where(eq(users.id, stranger.id));
     }
   });
+
+  it("leaves a duplicate pair closed once the user keeps both entries", async () => {
+    const first = importedEntry({
+      title: "같은 날 두 번 결제한 카페",
+      date: "2026-07-25",
+      amount: 4_800,
+      nativeId: `keep-first-${randomUUID()}`,
+    });
+    const second = importedEntry({
+      title: "같은 날 두 번 결제한 카페",
+      date: "2026-07-25",
+      amount: 4_800,
+      nativeId: `keep-second-${randomUUID()}`,
+    });
+    await commitLedgerImport(userId, "hyundai-card", batch([first]));
+    await commitLedgerImport(userId, "hyundai-card", batch([second]));
+
+    const pending = (await readLedgerState(userId, { includeImportReview: true }))
+      .duplicateCandidates.find((item) => item.candidateEntryId === second.id);
+    expect(pending).toMatchObject({ status: "pending" });
+    expect(await resolveLedgerDuplicateCandidate(userId, pending!.id, "keep")).toMatchObject({
+      status: "kept",
+    });
+    expect((await entriesForUser()).find((item) => item.id === second.id)?.aggregationStatus)
+      .toBe("included");
+
+    await scanLedgerDuplicateCandidates(userId);
+
+    const [candidateAfterScan] = await getDb()
+      .select()
+      .from(ledgerDuplicateCandidates)
+      .where(eq(ledgerDuplicateCandidates.id, pending!.id));
+    expect(candidateAfterScan.status).toBe("kept");
+    expect((await entriesForUser()).find((item) => item.id === second.id)?.aggregationStatus)
+      .toBe("included");
+  });
+
+  it("links imported card transactions to the matching registered card", async () => {
+    const card = await createCreditCard(userId, {
+      name: "현대카드 M Test",
+      statementClosingDay: 31,
+      paymentDay: 14,
+    });
+    try {
+      const entry = importedEntry({
+        title: "카드 연결 대상 가맹점",
+        date: "2026-03-05",
+        amount: 32_000,
+        nativeId: `card-link-${randomUUID()}`,
+      });
+      await commitLedgerImport(userId, "hyundai-card", batch([entry]));
+
+      expect((await entriesForUser()).find((item) => item.id === entry.id)).toMatchObject({
+        creditCardId: card.id,
+        cardPaymentDay: null,
+      });
+    } finally {
+      await getDb().delete(ledgerEntries).where(eq(ledgerEntries.userId, userId));
+      await deleteCreditCard(userId, card.id);
+    }
+  });
 });
 
 function importedEntry(input: {
