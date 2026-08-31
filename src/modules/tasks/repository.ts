@@ -654,6 +654,15 @@ export async function updateTask(
       return activeDescendantIds;
     };
 
+    // The cycle guard has to see trashed rows too. A descendant whose parent sits in the
+    // trash is invisible to the active-only walk, so picking it as the new parent used to
+    // close a loop that only became reachable once the trashed row was restored.
+    let everyDescendantIds: string[] | undefined;
+    const getEveryDescendantIds = async () => {
+      everyDescendantIds ??= await collectDescendantIds(tx, userId, taskId, "all");
+      return everyDescendantIds;
+    };
+
     const { tagIds, restore, ...patch } = input;
     const statusChanged = patch.status !== undefined && patch.status !== existing.status;
     assertTaskDatesNotInPast(patch, options.minimumDate, existing);
@@ -735,7 +744,7 @@ export async function updateTask(
           "선택한 상위 작업을 찾을 수 없습니다. 목록을 새로고침한 뒤 다시 선택해주세요.",
         );
       }
-      const descendants = await getActiveDescendantIds();
+      const descendants = await getEveryDescendantIds();
       if (descendants.includes(parent.id)) {
         throw new PublicHttpError(
           400,
@@ -1530,12 +1539,15 @@ function assertTaskDatesNotInPast(
 function buildTaskChildren(
   parentTaskId: string,
   rows: TaskSummary[],
+  visited: Set<string> = new Set([parentTaskId]),
 ): TaskDetailChild[] {
   return rows
-    .filter((task) => task.parentTaskId === parentTaskId)
+    .filter((task) => task.parentTaskId === parentTaskId && !visited.has(task.id))
     .map((task) => ({
       ...task,
-      children: buildTaskChildren(task.id, rows),
+      // A parent chain that loops would otherwise recurse until the stack overflows and
+      // turn every read of the branch into a 500.
+      children: buildTaskChildren(task.id, rows, new Set([...visited, task.id])),
     }));
 }
 

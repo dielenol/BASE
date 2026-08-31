@@ -701,4 +701,39 @@ describe("task and project persistence", () => {
       isActive: false,
     });
   });
+
+  it("rejects a parent that is only reachable through a trashed descendant", async () => {
+    const root = await createTask(ownerId, {
+      title: "순환 루트",
+      status: "active",
+      priority: 0,
+      tagIds: [],
+    });
+    const middle = await createTask(ownerId, {
+      title: "휴지통으로 보낼 중간 작업",
+      status: "active",
+      priority: 0,
+      parentTaskId: root.id,
+      tagIds: [],
+    });
+    const leaf = await createTask(ownerId, {
+      title: "먼저 복원할 하위 작업",
+      status: "active",
+      priority: 0,
+      parentTaskId: middle.id,
+      tagIds: [],
+    });
+
+    await softDeleteTask(ownerId, middle.id, { hierarchyConfirmed: true });
+    await updateTask(ownerId, leaf.id, { restore: true });
+
+    // `middle` is still in the trash, so an active-only descendant walk cannot see that
+    // `leaf` sits underneath `root`.
+    await expect(
+      updateTask(ownerId, root.id, { parentTaskId: leaf.id }),
+    ).rejects.toMatchObject({ status: 400, code: "INVALID_PARENT_TASK" });
+    await expect(getTaskDetail(ownerId, root.id)).resolves.toMatchObject({
+      parentTaskId: null,
+    });
+  });
 });
