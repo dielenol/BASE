@@ -288,7 +288,9 @@ test("adds, repositions, replaces, and removes a document cover", async ({ page 
     await page.getByRole("button", { name: "커버 제거" }).click();
     await expect(cover).toBeHidden();
     await expect.poll(() => savedPayloads.at(-1)?.coverAssetId).toBeNull();
-    await expect.poll(() => deletedAssetIds).toContain(fakeAssetId);
+    // Removing a cover only drops the reference. Deleting the blob here raced undo and
+    // cross-document paste, so the grace-period sweep reclaims it instead.
+    expect(deletedAssetIds).toEqual([]);
     expect(browserErrors).toEqual([]);
   } finally {
     if (gameId) {

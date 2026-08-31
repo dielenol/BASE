@@ -59,7 +59,7 @@ import {
   requestJson,
 } from "@/lib/client-request";
 import { LatestSaveQueue } from "@/lib/latest-save-queue";
-import { extractKnowledgeAssetIds, type KnowledgePageBodyV1 } from "@/modules/knowledge/domain";
+import type { KnowledgePageBodyV1 } from "@/modules/knowledge/domain";
 import { knowledgeDocumentHref } from "@/modules/knowledge/paths";
 
 const BLOCK_NOTE_PORTALS = { slashMenu: null } as const;
@@ -153,11 +153,8 @@ export function KnowledgeEditor({
   const coverPositionBeforeEditRef = useRef(document.coverPosition);
   const queueRef = useRef<LatestSaveQueue<SaveSnapshot> | null>(null);
   const pendingSnapshotRef = useRef<SaveSnapshot | null>(null);
+  const deletingRef = useRef(false);
   const latestLocalDraftPersistenceRef = useRef<Promise<boolean>>(Promise.resolve(true));
-  const persistedAssetIdsRef = useRef(
-    documentAssetIds(document.body, document.iconAssetId, document.coverAssetId),
-  );
-
   if (loadedDocumentRef.current.id !== document.id) loadedDocumentRef.current = document;
 
   const updateSaveState = useCallback((nextState: SaveState) => {
@@ -170,6 +167,7 @@ export function KnowledgeEditor({
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    if (deletingRef.current) return;
     const snapshot = pendingSnapshotRef.current;
     const queue = queueRef.current;
     if (!snapshot || !queue) return;
@@ -244,10 +242,10 @@ export function KnowledgeEditor({
       }
       baseUpdatedAtRef.current = String(result.document.updatedAt);
       if (snapshot.revision === revisionRef.current) {
-        const nextAssetIds = snapshotAssetIds(snapshot);
-        const removedAssetIds = [...persistedAssetIdsRef.current].filter((id) => !nextAssetIds.has(id));
-        persistedAssetIdsRef.current = nextAssetIds;
-        void deleteUnusedAssets(removedAssetIds);
+        // Assets dropped from the body are left alone. Deleting them here raced undo and
+        // cut-and-paste-into-another-document, both of which destroyed the blob. They are
+        // reclaimed by `pnpm knowledge:cleanup-assets`, which is run by hand — there is no
+        // scheduled sweep yet.
         const metadataChanged =
           snapshot.title !== persistedMetadataRef.current.title ||
           snapshot.icon !== persistedMetadataRef.current.icon ||
@@ -286,7 +284,10 @@ export function KnowledgeEditor({
             }
           }
         })();
-        if (metadataChanged) router.refresh();
+        // Intentionally not guarded by `active`: the trailing save after navigating away is
+        // what refreshes the page tree with the new title. It is skipped only while deleting,
+        // where the refresh would re-render a document that is already gone.
+        if (metadataChanged && !deletingRef.current) router.refresh();
       } else if (active) {
         updateSaveState("dirty");
       }
@@ -307,7 +308,7 @@ export function KnowledgeEditor({
       if (timerRef.current) clearTimeout(timerRef.current);
       const pendingSnapshot = pendingSnapshotRef.current;
       pendingSnapshotRef.current = null;
-      if (pendingSnapshot) queue.enqueue(pendingSnapshot);
+      if (pendingSnapshot && !deletingRef.current) queue.enqueue(pendingSnapshot);
       queueRef.current = null;
     };
   }, [document.id, router, updateSaveState]);
@@ -436,6 +437,10 @@ export function KnowledgeEditor({
   }, []);
 
   function scheduleSave(nextMetadata = latestMetadataRef.current) {
+    // An in-flight upload or a stray keystroke can re-arm the debounce after the delete
+    // request goes out, which lands a PATCH on a trashed document and parks the editor in
+    // the conflict state.
+    if (deletingRef.current) return;
     latestMetadataRef.current = nextMetadata;
     revisionRef.current += 1;
     const revision = revisionRef.current;
@@ -639,7 +644,18 @@ export function KnowledgeEditor({
 
   async function moveToTrash() {
     setDeleting(true);
+    // Drop the debounced save before deleting: a PATCH that lands after the DELETE gets a
+    // 409 and parks the editor in the conflict state, and one that lands before it triggers
+    // router.refresh() on a document that is already gone.
+    deletingRef.current = true;
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    pendingSnapshotRef.current = null;
+    queueRef.current?.clear();
     try {
+      await queueRef.current?.waitForIdle();
       await requestJson(
         `/api/v1/knowledge/documents/${document.id}`,
         { method: "DELETE" },
@@ -654,6 +670,7 @@ export function KnowledgeEditor({
       toast.success("문서를 휴지통으로 옮겼습니다.");
       router.replace(onDeletedHref);
     } catch (error) {
+      deletingRef.current = false;
       toast.error(getClientRequestMessage(error, "문서를 휴지통으로 옮기지 못했습니다."));
     } finally {
       setDeleting(false);
@@ -984,21 +1001,6 @@ function saveStateLabel(state: SaveState, localDraftState: LocalDraftState) {
   return "서버 저장 실패";
 }
 
-function snapshotAssetIds(snapshot: SaveSnapshot) {
-  return documentAssetIds(snapshot.body, snapshot.iconAssetId, snapshot.coverAssetId);
-}
-
-function documentAssetIds(
-  body: KnowledgePageBodyV1,
-  iconAssetId: string | null,
-  coverAssetId: string | null,
-) {
-  const ids = extractKnowledgeAssetIds(body);
-  if (iconAssetId) ids.add(iconAssetId);
-  if (coverAssetId) ids.add(coverAssetId);
-  return ids;
-}
-
 function knowledgeDraftMatchesDocument(
   draft: KnowledgeDraft,
   document: KnowledgeEditorProps["document"],
@@ -1009,19 +1011,4 @@ function knowledgeDraftMatchesDocument(
     && draft.coverAssetId === document.coverAssetId
     && (draft.coverPosition ?? document.coverPosition) === document.coverPosition
     && JSON.stringify(draft.body) === JSON.stringify(document.body);
-}
-
-async function deleteUnusedAssets(assetIds: string[]) {
-  await Promise.all(assetIds.map(async (assetId) => {
-    try {
-      await requestJson(
-        `/api/v1/knowledge/assets/${assetId}`,
-        { method: "DELETE" },
-        "미사용 첨부파일을 정리하지 못했습니다.",
-      );
-    } catch (error) {
-      if (error instanceof ClientRequestError && (error.status === 404 || error.status === 409)) return;
-      throw error;
-    }
-  })).catch(() => undefined);
 }
