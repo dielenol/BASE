@@ -33,6 +33,21 @@ const globalForDatabase = globalThis as typeof globalThis & {
   lifeOsDb?: Database;
 };
 
+/**
+ * pg emits 'error' on idle clients when the backend drops the connection. Without a
+ * listener the EventEmitter rethrows and takes the whole function instance down, so the
+ * listener has to exist even though pg already removes the broken client by itself.
+ */
+export function attachPoolErrorLogging<T extends Pick<Pool, "on">>(pool: T) {
+  pool.on("error", (error: Error) => {
+    console.error("database_pool_error", {
+      name: error.name,
+      message: error.message,
+    });
+  });
+  return pool;
+}
+
 export function getPool() {
   if (globalForDatabase.lifeOsPool) {
     return globalForDatabase.lifeOsPool;
@@ -51,6 +66,7 @@ export function getPool() {
     connectionTimeoutMillis: 10_000,
   });
 
+  attachPoolErrorLogging(pool);
   attachDatabasePool(pool);
 
   globalForDatabase.lifeOsPool = pool;
