@@ -2,7 +2,8 @@ import "server-only";
 
 import { MAX_TODAY_DIGEST_SCHEDULES } from "@life-os/notification-core";
 import { put } from "@vercel/blob";
-import { desc, eq, inArray } from "drizzle-orm";
+import { desc, eq, getTableColumns, inArray } from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 import { getDb } from "@/db/client";
@@ -45,6 +46,63 @@ import { decryptSecret, encryptSecret, sha256 } from "@/lib/crypto";
 import { requireEnv } from "@/lib/env";
 import { PublicHttpError } from "@/lib/errors";
 import { ensureNotificationDefaultsAndSchedulesInTransaction } from "@/modules/notifications/repository";
+
+type BackupTransaction = Parameters<
+  Parameters<ReturnType<typeof getDb>["transaction"]>[0]
+>[0];
+
+/**
+ * The extended query protocol encodes the bind parameter count in an Int16, so a single
+ * INSERT can carry at most 65535 of them. Restores replay every column of every row, which
+ * crosses that limit around 2,000 ledger entries — the same reason
+ * `scripts/clone-production-data.ts` batches its inserts.
+ */
+const POSTGRES_BIND_PARAMETER_LIMIT = 65_535;
+/** Half the hard limit, leaving room for the statement drizzle builds around the values. */
+const INSERT_BIND_PARAMETER_BUDGET = Math.floor(POSTGRES_BIND_PARAMETER_LIMIT / 2);
+
+/**
+ * `tasks.parent_task_id` and `documents.parent_id` reference their own table and are not
+ * deferrable, so referential integrity is checked at the end of each statement. One big
+ * INSERT tolerates a child listed before its parent; batched INSERTs do not. Backups are
+ * exported in heap order, so the rows have to be reordered parent-first before splitting.
+ */
+function sortParentsFirst<T extends { id?: string }>(rows: T[], parentKey: keyof T) {
+  const byId = new Map<string, T>();
+  for (const row of rows) {
+    if (typeof row.id === "string") byId.set(row.id, row);
+  }
+  const ordered: T[] = [];
+  const placed = new Set<T>();
+
+  const visit = (row: T, seen: Set<T>) => {
+    if (placed.has(row) || seen.has(row)) return;
+    seen.add(row);
+    const parentId = row[parentKey];
+    const parent = typeof parentId === "string" ? byId.get(parentId) : undefined;
+    if (parent) visit(parent, seen);
+    if (placed.has(row)) return;
+    placed.add(row);
+    ordered.push(row);
+  };
+
+  for (const row of rows) visit(row, new Set());
+  return ordered;
+}
+
+async function insertRowsInBatches<T extends PgTable>(
+  tx: BackupTransaction,
+  table: T,
+  rows: T["$inferInsert"][],
+) {
+  if (rows.length === 0) return;
+  const columnCount = Object.keys(getTableColumns(table)).length;
+  const batchSize = Math.max(1, Math.floor(INSERT_BIND_PARAMETER_BUDGET / columnCount));
+
+  for (let start = 0; start < rows.length; start += batchSize) {
+    await tx.insert(table).values(rows.slice(start, start + batchSize));
+  }
+}
 
 const backupEnvelopeSchema = z.object({
   version: z.literal(1),
@@ -316,7 +374,6 @@ export async function restoreEncryptedBackup(
   );
   const restoresWeeklyReviews = Object.hasOwn(envelope.data, "weeklyReviews");
   const restored = await getDb().transaction(async (tx) => {
-    const ownedTasks = await tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.userId, userId));
     await tx.delete(notificationJobs).where(eq(notificationJobs.userId, userId));
     if (restoresTodayDigestSchedules || restoresNotificationPreferences) {
       await tx
@@ -331,9 +388,14 @@ export async function restoreEncryptedBackup(
     await tx.delete(timeBlocks).where(eq(timeBlocks.userId, userId));
     await tx.delete(externalEvents).where(eq(externalEvents.userId, userId));
     await tx.delete(externalCalendars).where(eq(externalCalendars.userId, userId));
-    if (ownedTasks.length > 0) {
-      await tx.delete(taskTags).where(inArray(taskTags.taskId, ownedTasks.map((task) => task.id)));
-    }
+    await tx
+      .delete(taskTags)
+      .where(
+        inArray(
+          taskTags.taskId,
+          tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.userId, userId)),
+        ),
+      );
     await tx.delete(tasks).where(eq(tasks.userId, userId));
     if (restoresWeeklyReviews) {
       await tx.delete(weeklyReviews).where(eq(weeklyReviews.userId, userId));
@@ -402,40 +464,34 @@ export async function restoreEncryptedBackup(
     const customEmojiRows = restoreRows<typeof customEmojis.$inferInsert>(envelope, "customEmojis");
     const sideProjectRows = restoreRows<typeof sideProjects.$inferInsert>(envelope, "sideProjects");
 
-    if (areaRows.length) await tx.insert(areas).values(areaRows);
-    if (projectRows.length) await tx.insert(projects).values(projectRows);
-    if (seriesRows.length) await tx.insert(taskSeries).values(seriesRows);
-    if (taskRows.length) await tx.insert(tasks).values(taskRows);
-    if (restoresWeeklyReviews && weeklyReviewRows.length) {
-      await tx.insert(weeklyReviews).values(weeklyReviewRows);
-    }
-    if (tagRows.length) await tx.insert(tags).values(tagRows);
-    if (taskTagRows.length) await tx.insert(taskTags).values(taskTagRows);
-    if (calendarRows.length) await tx.insert(externalCalendars).values(calendarRows);
-    if (eventRows.length) await tx.insert(externalEvents).values(eventRows);
-    if (timeBlockRows.length) await tx.insert(timeBlocks).values(timeBlockRows);
-    if (notificationPreferenceRows.length) {
-      await tx.insert(notificationPreferences).values(notificationPreferenceRows);
-    }
-    if (todayDigestScheduleRows.length) {
-      await tx.insert(todayDigestSchedules).values(todayDigestScheduleRows);
-    }
-    if (creditCardRows.length) await tx.insert(creditCards).values(creditCardRows);
-    if (ledgerEntryRows.length) await tx.insert(ledgerEntries).values(ledgerEntryRows);
-    if (ledgerSettingRows.length) await tx.insert(ledgerSettings).values(ledgerSettingRows);
-    if (cardSyncRows.length) await tx.insert(cardSyncs).values(cardSyncRows);
-    if (ledgerImportTombstoneRows.length) await tx.insert(ledgerImportTombstones).values(ledgerImportTombstoneRows);
-    if (ledgerDuplicateCandidateRows.length) await tx.insert(ledgerDuplicateCandidates).values(ledgerDuplicateCandidateRows);
-    if (ledgerClassificationHistoryRows.length) await tx.insert(ledgerClassificationHistory).values(ledgerClassificationHistoryRows);
-    if (availableRows.length) await tx.insert(availableItems).values(availableRows);
-    if (gameRows.length) await tx.insert(games).values(gameRows);
-    if (documentRows.length) await tx.insert(documents).values(documentRows);
-    if (collectionRows.length) await tx.insert(collections).values(collectionRows);
-    if (recordRows.length) await tx.insert(collectionRecords).values(recordRows);
-    if (importRows.length) await tx.insert(notionImports).values(importRows);
-    if (assetRows.length) await tx.insert(blobAssets).values(assetRows);
-    if (customEmojiRows.length) await tx.insert(customEmojis).values(customEmojiRows);
-    if (sideProjectRows.length) await tx.insert(sideProjects).values(sideProjectRows);
+    await insertRowsInBatches(tx, areas, areaRows);
+    await insertRowsInBatches(tx, projects, projectRows);
+    await insertRowsInBatches(tx, taskSeries, seriesRows);
+    await insertRowsInBatches(tx, tasks, sortParentsFirst(taskRows, "parentTaskId"));
+    if (restoresWeeklyReviews) await insertRowsInBatches(tx, weeklyReviews, weeklyReviewRows);
+    await insertRowsInBatches(tx, tags, tagRows);
+    await insertRowsInBatches(tx, taskTags, taskTagRows);
+    await insertRowsInBatches(tx, externalCalendars, calendarRows);
+    await insertRowsInBatches(tx, externalEvents, eventRows);
+    await insertRowsInBatches(tx, timeBlocks, timeBlockRows);
+    await insertRowsInBatches(tx, notificationPreferences, notificationPreferenceRows);
+    await insertRowsInBatches(tx, todayDigestSchedules, todayDigestScheduleRows);
+    await insertRowsInBatches(tx, creditCards, creditCardRows);
+    await insertRowsInBatches(tx, ledgerEntries, ledgerEntryRows);
+    await insertRowsInBatches(tx, ledgerSettings, ledgerSettingRows);
+    await insertRowsInBatches(tx, cardSyncs, cardSyncRows);
+    await insertRowsInBatches(tx, ledgerImportTombstones, ledgerImportTombstoneRows);
+    await insertRowsInBatches(tx, ledgerDuplicateCandidates, ledgerDuplicateCandidateRows);
+    await insertRowsInBatches(tx, ledgerClassificationHistory, ledgerClassificationHistoryRows);
+    await insertRowsInBatches(tx, availableItems, availableRows);
+    await insertRowsInBatches(tx, games, gameRows);
+    await insertRowsInBatches(tx, documents, sortParentsFirst(documentRows, "parentId"));
+    await insertRowsInBatches(tx, collections, collectionRows);
+    await insertRowsInBatches(tx, collectionRecords, recordRows);
+    await insertRowsInBatches(tx, notionImports, importRows);
+    await insertRowsInBatches(tx, blobAssets, assetRows);
+    await insertRowsInBatches(tx, customEmojis, customEmojiRows);
+    await insertRowsInBatches(tx, sideProjects, sideProjectRows);
     await tx
       .update(users)
       .set({ timeZone: envelope.timeZone, updatedAt: new Date() })

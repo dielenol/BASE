@@ -445,6 +445,110 @@ describe("backup restore", () => {
   });
 });
 
+describe("backup restore at scale", () => {
+  it("round-trips more ledger entries than one INSERT can bind", async () => {
+    const [bulkUser] = await getDb()
+      .insert(users)
+      .values({
+        email: `backup-bulk-${randomUUID()}@life-os.local`,
+        timeZone: "Asia/Seoul",
+      })
+      .returning();
+
+    try {
+      // ledger_entries binds 33 parameters per row, so a single INSERT tops out near 1,985
+      // rows against the 65535 bind parameter limit.
+      const entryCount = 2_100;
+      const rows = Array.from({ length: entryCount }, (_, index) => ({
+        id: `bulk-${index}`,
+        userId: bulkUser.id,
+        title: `대량 거래 ${index}`,
+        amount: 1_000 + index,
+        kind: "expense",
+        cadence: "variable",
+        category: "생활",
+        date: "2026-05-01",
+        repeat: "none",
+        account: "현금",
+      }));
+      for (let start = 0; start < rows.length; start += 500) {
+        await getDb().insert(ledgerEntries).values(rows.slice(start, start + 500));
+      }
+
+      const envelope = await buildBackupEnvelope(bulkUser.id);
+      expect(envelope.data.ledgerEntries).toHaveLength(entryCount);
+
+      await getDb().delete(ledgerEntries).where(eq(ledgerEntries.userId, bulkUser.id));
+
+      const ciphertext = encryptSecret(JSON.stringify(envelope), "BACKUP_ENCRYPTION_KEY");
+      const preview = await previewBackupRestore(bulkUser.id, ciphertext);
+      await restoreEncryptedBackup(bulkUser.id, ciphertext, preview.sha256);
+
+      expect(
+        await getDb()
+          .select({ id: ledgerEntries.id })
+          .from(ledgerEntries)
+          .where(eq(ledgerEntries.userId, bulkUser.id)),
+      ).toHaveLength(entryCount);
+    } finally {
+      await getDb().delete(users).where(eq(users.id, bulkUser.id));
+    }
+  }, 60_000);
+
+  it("restores a task tree whose children land in an earlier batch than their parents", async () => {
+    const [treeUser] = await getDb()
+      .insert(users)
+      .values({
+        email: `backup-tree-${randomUUID()}@life-os.local`,
+        timeZone: "Asia/Seoul",
+      })
+      .returning();
+
+    try {
+      // tasks binds 21 parameters per row, so batches hold 1,560 rows. Enough parents and
+      // children to guarantee a child sits in an earlier batch than its parent.
+      const parentCount = 900;
+      const parentRows = Array.from({ length: parentCount }, () => ({
+        userId: treeUser.id,
+        title: "상위 작업",
+        status: "active" as const,
+      }));
+      const parents = await getDb().insert(tasks).values(parentRows).returning({ id: tasks.id });
+      const childRows = parents.map((parent) => ({
+        userId: treeUser.id,
+        title: "하위 작업",
+        status: "active" as const,
+        parentTaskId: parent.id,
+      }));
+      for (let start = 0; start < childRows.length; start += 500) {
+        await getDb().insert(tasks).values(childRows.slice(start, start + 500));
+      }
+
+      const envelope = await buildBackupEnvelope(treeUser.id);
+      expect(envelope.data.tasks).toHaveLength(parentCount * 2);
+      // Backups are exported in heap order, which an update to a parent row is enough to
+      // reverse. Force the hostile order so the batch boundary really is crossed with a
+      // child ahead of its parent.
+      envelope.data.tasks = [...envelope.data.tasks].reverse();
+
+      await getDb().delete(tasks).where(eq(tasks.userId, treeUser.id));
+
+      const ciphertext = encryptSecret(JSON.stringify(envelope), "BACKUP_ENCRYPTION_KEY");
+      const preview = await previewBackupRestore(treeUser.id, ciphertext);
+      await restoreEncryptedBackup(treeUser.id, ciphertext, preview.sha256);
+
+      const restored = await getDb()
+        .select({ id: tasks.id, parentTaskId: tasks.parentTaskId })
+        .from(tasks)
+        .where(eq(tasks.userId, treeUser.id));
+      expect(restored).toHaveLength(parentCount * 2);
+      expect(restored.filter((task) => task.parentTaskId !== null)).toHaveLength(parentCount);
+    } finally {
+      await getDb().delete(users).where(eq(users.id, treeUser.id));
+    }
+  }, 60_000);
+});
+
 function backupReviewSnapshot(weekStart: string) {
   return {
     version: 1 as const,
