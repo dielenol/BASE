@@ -250,7 +250,9 @@ async function performCalendarSync(
         .where(
           and(
             eq(calendarMutationQueue.externalCalendarId, calendar.id),
-            inArray(calendarMutationQueue.status, ["pending", "processing"]),
+            // `failed` stays protected so a queued change the user can still retry from
+            // settings keeps its local event to retry against.
+            inArray(calendarMutationQueue.status, ["pending", "processing", "failed"]),
             isNotNull(calendarMutationQueue.externalEventId),
           ),
         );

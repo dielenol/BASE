@@ -420,6 +420,85 @@ describe("calendar mirror persistence", () => {
     await getDb().delete(externalEvents).where(eq(externalEvents.id, event.id));
   });
 
+  it("keeps a permanently failed create and its time block through a full resync", async () => {
+    const [task] = await getDb()
+      .insert(tasks)
+      .values({ userId, title: "실패한 시간 블록", status: "active" })
+      .returning();
+    const [event] = await getDb()
+      .insert(externalEvents)
+      .values({
+        userId,
+        externalCalendarId: calendarId,
+        googleEventId: `failed-create-${randomUUID()}`,
+        title: "아직 Google에 없는 일정",
+        startsAt: new Date("2026-07-19T00:00:00.000Z"),
+        endsAt: new Date("2026-07-19T01:00:00.000Z"),
+        syncState: "failed",
+        lastSyncedAt: new Date("2026-07-01T00:00:00.000Z"),
+      })
+      .returning();
+    const [block] = await getDb()
+      .insert(timeBlocks)
+      .values({
+        userId,
+        taskId: task.id,
+        externalCalendarId: calendarId,
+        externalEventId: event.id,
+        startsAt: event.startsAt,
+        endsAt: event.endsAt,
+        syncState: "failed",
+      })
+      .returning();
+    const [queued] = await getDb()
+      .insert(calendarMutationQueue)
+      .values({
+        userId,
+        externalCalendarId: calendarId,
+        externalEventId: event.id,
+        operation: "create_event",
+        status: "failed",
+        attempts: 8,
+        payload: {
+          summary: "아직 Google에 없는 일정",
+          startsAt: event.startsAt.toISOString(),
+          endsAt: event.endsAt.toISOString(),
+        },
+      })
+      .returning();
+    await getDb()
+      .update(externalCalendars)
+      .set({ syncToken: "expired-token" })
+      .where(eq(externalCalendars.id, calendarId));
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ error: { errors: [{ reason: "fullSyncRequired" }] } }),
+          { status: 410, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ items: [], nextSyncToken: "fresh-token" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await syncCalendar(userId, calendarId)).toMatchObject({ mode: "full" });
+    expect(await getDb().select().from(externalEvents).where(eq(externalEvents.id, event.id)))
+      .toEqual([expect.objectContaining({ deletedAt: null, syncState: "failed" })]);
+    expect(await getDb().select().from(timeBlocks).where(eq(timeBlocks.id, block.id)))
+      .toEqual([expect.objectContaining({ externalEventId: event.id })]);
+
+    await getDb().delete(calendarMutationQueue).where(eq(calendarMutationQueue.id, queued.id));
+    await getDb().delete(timeBlocks).where(eq(timeBlocks.id, block.id));
+    await getDb().delete(externalEvents).where(eq(externalEvents.id, event.id));
+    await getDb().delete(tasks).where(eq(tasks.id, task.id));
+  });
+
   it("keeps the existing mirror when the 410 recovery fetch fails", async () => {
     const [event] = await getDb()
       .insert(externalEvents)
