@@ -114,6 +114,99 @@ describe("ledger domain", () => {
     expect(getOccurrences([daily], "2026-02-01", "2026-02-28")).toHaveLength(3);
   });
 
+  it("bills an installment purchase one month at a time", () => {
+    const installment: LedgerEntry = {
+      ...expense,
+      id: "installment",
+      repeat: "none",
+      cadence: "variable",
+      date: "2026-03-05",
+      amount: 1_200_000,
+      paymentMethod: "credit-card",
+      installment: { totalAmount: 1_200_000, totalMonths: 12 },
+    };
+
+    const approvalMonth = getOccurrences([installment], "2026-03-01", "2026-03-31");
+    expect(approvalMonth).toHaveLength(1);
+    expect(approvalMonth[0]).toMatchObject({ occurrenceDate: "2026-03-05", amount: 100_000 });
+
+    const wholeSchedule = getOccurrences([installment], "2026-03-01", "2027-03-31");
+    expect(wholeSchedule).toHaveLength(12);
+    expect(wholeSchedule.reduce((sum, item) => sum + item.amount, 0)).toBe(1_200_000);
+    expect(wholeSchedule.at(0)).toMatchObject({ occurrenceDate: "2027-02-05" });
+    expect(getOccurrences([installment], "2027-03-01", "2027-03-31")).toHaveLength(0);
+  });
+
+  it("stops an amortized loan at its final installment without an end date", () => {
+    const loan: LedgerEntry = {
+      ...expense,
+      id: "matured-loan",
+      category: "대출",
+      date: "2024-01-15",
+      occurrenceDay: 15,
+      endDate: null,
+      amount: 110_000,
+      loan: {
+        principalAmount: 1_200_000,
+        annualInterestRate: 5,
+        totalPaymentMonths: 12,
+        monthlyPaymentAmount: 110_000,
+        paymentDay: 15,
+      },
+    };
+
+    expect(getOccurrences([loan], "2024-01-01", "2024-12-31")).toHaveLength(12);
+    expect(getOccurrences([loan], "2024-12-01", "2024-12-31")).toHaveLength(1);
+    expect(getOccurrences([loan], "2025-01-01", "2025-01-31")).toHaveLength(0);
+    expect(getOccurrences([loan], "2026-08-01", "2026-08-31")).toHaveLength(0);
+  });
+
+  it("counts every loan installment when the occurrence day precedes the start date", () => {
+    const loan: LedgerEntry = {
+      ...expense,
+      id: "late-start-loan",
+      category: "대출",
+      date: "2026-01-25",
+      occurrenceDay: 5,
+      endDate: null,
+      amount: 110_000,
+      loan: {
+        principalAmount: 1_200_000,
+        annualInterestRate: 5,
+        totalPaymentMonths: 12,
+        monthlyPaymentAmount: 110_000,
+        paymentDay: 5,
+      },
+    };
+
+    // The first occurrence is 2026-02-05 because 2026-01-05 precedes the start date.
+    const schedule = getOccurrences([loan], "2026-01-01", "2027-06-30");
+    expect(schedule).toHaveLength(12);
+    expect(schedule.at(-1)).toMatchObject({ occurrenceDate: "2026-02-05" });
+    expect(schedule.at(0)).toMatchObject({ occurrenceDate: "2027-01-05" });
+  });
+
+  it("keeps a credit line expanding past a fixed installment count", () => {
+    const creditLine: LedgerEntry = {
+      ...expense,
+      id: "credit-line",
+      category: "대출",
+      date: "2024-01-15",
+      occurrenceDay: 15,
+      endDate: null,
+      amount: 30_000,
+      loan: {
+        loanKind: "credit-line",
+        principalAmount: 5_000_000,
+        annualInterestRate: 7,
+        monthlyPaymentAmount: 30_000,
+        paymentDay: 15,
+      },
+    };
+
+    expect(getOccurrences([creditLine], "2026-08-01", "2026-08-31")).toHaveLength(1);
+  });
+
   it("excludes review and excluded entries from analytics", () => {
     const analytics = buildLedgerAnalytics(
       {

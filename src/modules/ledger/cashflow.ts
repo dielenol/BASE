@@ -306,7 +306,9 @@ function buildLedgerSourceItems(
         includeVariableEntries ||
         entry.cadence === "fixed" ||
         entry.repeat !== "none" ||
-        Boolean(entry.loan),
+        Boolean(entry.loan) ||
+        // An instalment is a committed future charge like a loan, not variable spending.
+        Boolean(entry.installment),
     )
     .map((entry) => {
       const creditCard = getEntryCreditCard(entry, state.creditCards);

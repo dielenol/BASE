@@ -845,29 +845,95 @@ function getLoanPaymentDate(monthKey: string, paymentDay: number) {
   return `${monthKey}-${String(Math.min(paymentDay, lastDay)).padStart(2, "0")}`;
 }
 
+/**
+ * The last date an amortized loan is actually due. `endDate` is optional in the loan form,
+ * so without this bound a matured loan keeps expanding as a monthly expense forever even
+ * though `getLoanMonthlyPayment` already reports "no payment" for the same month.
+ */
+function getLoanScheduleEndDate(entry: LedgerEntry) {
+  const loan = entry.loan;
+  if (!loan || loan.loanKind === "credit-line" || !loan.totalPaymentMonths) return null;
+  // Bound on the day the monthly expansion actually uses, not `loan.paymentDay`, so the
+  // final instalment always lands on or before the bound. The expansion also skips the
+  // start month when `occurrenceDay` falls before the start date, so count from the first
+  // occurrence rather than the start month — otherwise the schedule loses a payment.
+  const day = entry.occurrenceDay ?? Number(entry.date.slice(8, 10));
+  const anchor = `${entry.date.slice(0, 7)}-${String(day).padStart(2, "0")}`;
+  const firstOccurrence = anchor >= entry.date ? anchor : shiftDateByMonths(anchor, 1);
+  return shiftDateByMonths(firstOccurrence, loan.totalPaymentMonths - 1);
+}
+
+export function getEntryRecurrenceEndDate(entry: LedgerEntry) {
+  const scheduleEnd = getLoanScheduleEndDate(entry);
+  if (!scheduleEnd) return entry.endDate ?? null;
+  if (!entry.endDate) return scheduleEnd;
+  return entry.endDate < scheduleEnd ? entry.endDate : scheduleEnd;
+}
+
+/**
+ * Card imports store the whole approved amount on the approval date and keep the schedule
+ * in `installment`. Expanding it here is what makes monthly totals and the cash flow
+ * forecast bill one instalment per month instead of the full purchase up front.
+ */
+function getInstallmentSchedule(entry: LedgerEntry) {
+  // A loan carries its own schedule, so it wins if both are somehow set.
+  if (!entry.installment || entry.loan || entry.repeat !== "none") return null;
+  const totalAmount = Math.max(0, Math.round(entry.installment.totalAmount));
+  const totalMonths = Math.max(1, Math.round(entry.installment.totalMonths));
+  if (totalAmount <= 0 || totalMonths <= 1) return null;
+  return { totalAmount, totalMonths };
+}
+
+function shiftDateByMonths(date: string, months: number) {
+  const monthKey = addMonths(date.slice(0, 7), months);
+  const [year, month] = parseMonthKey(monthKey);
+  const lastDay = new Date(year, month, 0).getDate();
+  const day = Math.min(Number(date.slice(8, 10)), lastDay);
+  return `${monthKey}-${String(day).padStart(2, "0")}`;
+}
+
 function expandEntry(entry: LedgerEntry, startDate: string, endDate: string): LedgerOccurrence[] {
+  const installment = getInstallmentSchedule(entry);
+  if (installment) {
+    const occurrences: LedgerOccurrence[] = [];
+    for (let index = 0; index < installment.totalMonths; index += 1) {
+      const date = shiftDateByMonths(entry.date, index);
+      if (entry.endDate && date > entry.endDate) break;
+      if (!between(date, startDate, endDate)) continue;
+      occurrences.push({
+        ...toOccurrence(entry, date),
+        amount: getInstallmentMonthAmount(
+          installment.totalAmount,
+          installment.totalMonths,
+          index + 1,
+        ),
+      });
+    }
+    return occurrences;
+  }
   if (entry.repeat === "none") {
     return between(entry.date, startDate, endDate) ? [toOccurrence(entry, entry.date)] : [];
   }
+  const entryEndDate = getEntryRecurrenceEndDate(entry);
   if (entry.repeat === "daily") {
     const occurrences: LedgerOccurrence[] = [];
     const first = entry.date > startDate ? entry.date : startDate;
-    const last = (entry.endDate ?? endDate) < endDate ? (entry.endDate ?? endDate) : endDate;
+    const last = (entryEndDate ?? endDate) < endDate ? (entryEndDate ?? endDate) : endDate;
     for (let date = first; date <= last; date = addDays(date, 1)) {
-      if (date >= entry.date && date <= (entry.endDate ?? endDate)) occurrences.push(toOccurrence(entry, date));
+      if (date >= entry.date && date <= (entryEndDate ?? endDate)) occurrences.push(toOccurrence(entry, date));
     }
     return occurrences;
   }
 
   const firstMonth = max(entry.date.slice(0, 7), startDate.slice(0, 7));
-  const lastMonth = min((entry.endDate ?? endDate).slice(0, 7), endDate.slice(0, 7));
+  const lastMonth = min((entryEndDate ?? endDate).slice(0, 7), endDate.slice(0, 7));
   const occurrences: LedgerOccurrence[] = [];
   for (let month = firstMonth; month <= lastMonth; month = addMonths(month, 1)) {
     const day = entry.occurrenceDay ?? Number(entry.date.slice(8, 10));
     const [year, monthNumber] = parseMonthKey(month);
     const adjusted = Math.max(1, Math.min(day, new Date(year, monthNumber, 0).getDate()));
     const date = `${month}-${String(adjusted).padStart(2, "0")}`;
-    if (date >= entry.date && date <= (entry.endDate ?? endDate) && between(date, startDate, endDate)) {
+    if (date >= entry.date && date <= (entryEndDate ?? endDate) && between(date, startDate, endDate)) {
       occurrences.push(toOccurrence(entry, date));
     }
   }
