@@ -15,6 +15,26 @@ test("recovers an Auth.js callback error on the sign-in page", async ({ page }) 
   );
 });
 
+test("exposes OAuth disclosure pages without authentication", async ({ page }) => {
+  const publicPages = [
+    { path: "/about", heading: "하루의 일과 일정을 한곳에서 운영합니다." },
+    { path: "/privacy", heading: "개인정보처리방침" },
+    { path: "/terms", heading: "서비스 약관" },
+  ];
+
+  for (const { path, heading } of publicPages) {
+    const response = await page.goto(path);
+    expect(response?.status()).toBe(200);
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+
+  await page.goto("/about");
+  await expect(page.getByRole("link", { name: "Google 데이터 사용 확인" })).toHaveAttribute("href", "/privacy");
+  await expect(page.getByRole("link", { name: "서비스 약관" }).first()).toHaveAttribute("href", "/terms");
+});
+
 test("shows a Korean recovery page for an unknown route", async ({ page }) => {
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
