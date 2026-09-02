@@ -11,8 +11,12 @@ import { createWebhookToken, safeEqual } from "@/lib/crypto";
 import { getServerEnv } from "@/lib/env";
 import { PublicHttpError } from "@/lib/errors";
 import { calendarPath, googleCalendarRequest } from "@/modules/calendar/google-client";
+import { withCalendarOperationLease } from "@/modules/calendar/operation-lease";
 import { getOwnedCalendar } from "@/modules/calendar/repository";
 import type { GoogleChannelResponse } from "@/modules/calendar/types";
+
+const GOOGLE_CALENDAR_WATCH_TTL_DAYS = 7;
+const GOOGLE_CALENDAR_WATCH_RENEWAL_LEAD_DAYS = 2;
 
 export async function registerCalendarWatch(userId: string, calendarId: string) {
   const calendar = await getOwnedCalendar(userId, calendarId);
@@ -24,18 +28,11 @@ export async function registerCalendarWatch(userId: string, calendarId: string) 
       "표시하지 않는 캘린더에는 변경 알림을 등록하지 않습니다.",
     );
   }
-  const [current] = await getDb()
-    .select()
-    .from(calendarSyncChannels)
-    .where(
-      and(
-        eq(calendarSyncChannels.userId, userId),
-        eq(calendarSyncChannels.externalCalendarId, calendar.id),
-        isNull(calendarSyncChannels.stoppedAt),
-        gt(calendarSyncChannels.expiresAt, addDays(new Date(), 1)),
-      ),
-    )
-    .limit(1);
+  const current = await findCalendarWatchAfter(
+    userId,
+    calendar.id,
+    calendarWatchRenewalDeadline(),
+  );
   if (current) return current;
 
   const appUrl = new URL(getServerEnv().APP_URL);
@@ -47,35 +44,83 @@ export async function registerCalendarWatch(userId: string, calendarId: string) 
     );
   }
 
-  const channelId = randomUUID();
-  const requestedExpiration = addDays(new Date(), 6);
-  const remote = await googleCalendarRequest<GoogleChannelResponse>(
-    userId,
-    calendarPath(calendar.googleCalendarId, "/events/watch"),
-    {
-      method: "POST",
-      body: JSON.stringify({
-        id: channelId,
-        type: "web_hook",
-        address: new URL("/api/v1/calendar/webhook", appUrl).toString(),
-        token: createWebhookToken(channelId),
-        expiration: requestedExpiration.getTime().toString(),
-      }),
-    },
-  );
+  const lease = await withCalendarOperationLease(calendar, async (lockedCalendar) => {
+    if (!lockedCalendar.isSelected) {
+      throw new PublicHttpError(
+        409,
+        "CALENDAR_NOT_SELECTED",
+        "표시하지 않는 캘린더에는 변경 알림을 등록하지 않습니다.",
+      );
+    }
 
-  const expiresAt = new Date(Number(remote.expiration));
-  const [channel] = await getDb()
-    .insert(calendarSyncChannels)
-    .values({
+    const activeChannels = await getActiveCalendarWatches(userId, lockedCalendar.id);
+    const healthyChannel = activeChannels.find(
+      (channel) => channel.expiresAt > calendarWatchRenewalDeadline(),
+    );
+    if (healthyChannel) return { channel: healthyChannel, superseded: [] };
+
+    const channelId = randomUUID();
+    const requestedExpiration = calendarWatchExpiration();
+    const remote = await googleCalendarRequest<GoogleChannelResponse>(
       userId,
-      externalCalendarId: calendar.id,
-      channelId: remote.id,
-      resourceId: remote.resourceId,
-      expiresAt,
-    })
-    .returning();
-  return channel;
+      calendarPath(lockedCalendar.googleCalendarId, "/events/watch"),
+      {
+        method: "POST",
+        body: JSON.stringify({
+          id: channelId,
+          type: "web_hook",
+          address: new URL("/api/v1/calendar/webhook", appUrl).toString(),
+          token: createWebhookToken(channelId),
+          expiration: requestedExpiration.getTime().toString(),
+        }),
+      },
+    );
+
+    try {
+      const channel = await getDb().transaction(async (tx) => {
+        const [inserted] = await tx
+          .insert(calendarSyncChannels)
+          .values({
+            userId,
+            externalCalendarId: lockedCalendar.id,
+            channelId: remote.id,
+            resourceId: remote.resourceId,
+            expiresAt: new Date(Number(remote.expiration)),
+          })
+          .returning();
+        if (activeChannels.length > 0) {
+          await tx
+            .update(calendarSyncChannels)
+            .set({ stoppedAt: new Date(), updatedAt: new Date() })
+            .where(inArray(
+              calendarSyncChannels.id,
+              activeChannels.map((activeChannel) => activeChannel.id),
+            ));
+        }
+        return inserted;
+      });
+      return { channel, superseded: activeChannels };
+    } catch (error) {
+      await stopRemoteCalendarChannels(userId, [{
+        channelId: remote.id,
+        resourceId: remote.resourceId,
+      }]);
+      throw error;
+    }
+  });
+
+  if (!lease.acquired) {
+    const activeChannel = await findCalendarWatchAfter(userId, calendar.id, new Date());
+    if (activeChannel) return activeChannel;
+    throw new PublicHttpError(
+      409,
+      "CALENDAR_OPERATION_BUSY",
+      "캘린더 작업이 진행 중입니다. 잠시 후 다시 시도해주세요.",
+    );
+  }
+
+  await stopRemoteCalendarChannels(userId, lease.value.superseded);
+  return lease.value.channel;
 }
 
 export function verifyWebhookToken(channelId: string, receivedToken: string | null) {
@@ -83,10 +128,9 @@ export function verifyWebhookToken(channelId: string, receivedToken: string | nu
 }
 
 export async function renewExpiringWatches(userId?: string) {
-  const deadline = addDays(new Date(), 1);
+  const deadline = calendarWatchRenewalDeadline();
   const channels = await getDb()
     .select({
-      id: calendarSyncChannels.id,
       userId: calendarSyncChannels.userId,
       externalCalendarId: calendarSyncChannels.externalCalendarId,
     })
@@ -97,22 +141,27 @@ export async function renewExpiringWatches(userId?: string) {
         isNull(calendarSyncChannels.stoppedAt),
         lt(calendarSyncChannels.expiresAt, deadline),
       ),
-    );
+    )
+    .groupBy(calendarSyncChannels.userId, calendarSyncChannels.externalCalendarId);
 
   const renewed = [];
   for (const channel of channels) {
     try {
       const next = await registerCalendarWatch(channel.userId, channel.externalCalendarId);
-      await getDb()
-        .update(calendarSyncChannels)
-        .set({ stoppedAt: new Date(), updatedAt: new Date() })
-        .where(eq(calendarSyncChannels.id, channel.id));
       renewed.push(next.id);
     } catch {
       // Reconciliation still covers missed notifications; retry on the next cron run.
     }
   }
   return renewed;
+}
+
+export function calendarWatchExpiration(now = new Date()) {
+  return addDays(now, GOOGLE_CALENDAR_WATCH_TTL_DAYS);
+}
+
+export function calendarWatchRenewalDeadline(now = new Date()) {
+  return addDays(now, GOOGLE_CALENDAR_WATCH_RENEWAL_LEAD_DAYS);
 }
 
 export async function ensureSelectedCalendarWatches(userId?: string) {
@@ -180,6 +229,51 @@ export async function stopCalendarWatches(userId: string, calendarId: string) {
     .set({ stoppedAt: new Date(), updatedAt: new Date() })
     .where(inArray(calendarSyncChannels.id, channels.map((channel) => channel.id)));
 
+  await stopRemoteCalendarChannels(userId, channels);
+  const latestCalendar = await getOwnedCalendar(userId, calendarId);
+  if (latestCalendar?.isSelected) {
+    try {
+      await registerCalendarWatch(userId, calendarId);
+    } catch {
+      // The next automatic reconciliation retries registration.
+    }
+  }
+  return channels.map((channel) => channel.id);
+}
+
+async function getActiveCalendarWatches(userId: string, calendarId: string) {
+  return getDb()
+    .select()
+    .from(calendarSyncChannels)
+    .where(
+      and(
+        eq(calendarSyncChannels.userId, userId),
+        eq(calendarSyncChannels.externalCalendarId, calendarId),
+        isNull(calendarSyncChannels.stoppedAt),
+      ),
+    );
+}
+
+async function findCalendarWatchAfter(userId: string, calendarId: string, deadline: Date) {
+  const [channel] = await getDb()
+    .select()
+    .from(calendarSyncChannels)
+    .where(
+      and(
+        eq(calendarSyncChannels.userId, userId),
+        eq(calendarSyncChannels.externalCalendarId, calendarId),
+        isNull(calendarSyncChannels.stoppedAt),
+        gt(calendarSyncChannels.expiresAt, deadline),
+      ),
+    )
+    .limit(1);
+  return channel;
+}
+
+async function stopRemoteCalendarChannels(
+  userId: string,
+  channels: Array<{ channelId: string; resourceId: string }>,
+) {
   await Promise.allSettled(
     channels.map((channel) =>
       googleCalendarRequest<void>(userId, "/channels/stop", {
@@ -191,13 +285,4 @@ export async function stopCalendarWatches(userId: string, calendarId: string) {
       }),
     ),
   );
-  const latestCalendar = await getOwnedCalendar(userId, calendarId);
-  if (latestCalendar?.isSelected) {
-    try {
-      await registerCalendarWatch(userId, calendarId);
-    } catch {
-      // The next automatic reconciliation retries registration.
-    }
-  }
-  return channels.map((channel) => channel.id);
 }

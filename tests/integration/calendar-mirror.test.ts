@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
@@ -32,6 +32,7 @@ import {
 import { syncCalendar } from "@/modules/calendar/sync";
 import {
   ensureSelectedCalendarWatches,
+  registerCalendarWatch,
   stopCalendarWatches,
 } from "@/modules/calendar/watch";
 import { generateRecurringTasks } from "@/modules/tasks/recurrence";
@@ -699,7 +700,7 @@ describe("calendar mirror persistence", () => {
         externalCalendarId: calendarId,
         channelId: randomUUID(),
         resourceId: randomUUID(),
-        expiresAt: new Date(Date.now() + 2 * 24 * 60 * 60_000),
+        expiresAt: new Date(Date.now() + 3 * 24 * 60 * 60_000),
       })
       .returning();
 
@@ -722,6 +723,72 @@ describe("calendar mirror persistence", () => {
       .update(externalCalendars)
       .set({ isSelected: true })
       .where(eq(externalCalendars.id, calendarId));
+  });
+
+  it("serializes watch renewal and stops the superseded Google channel", async () => {
+    const [expiring] = await getDb()
+      .insert(calendarSyncChannels)
+      .values({
+        userId,
+        externalCalendarId: calendarId,
+        channelId: randomUUID(),
+        resourceId: randomUUID(),
+        expiresAt: new Date(Date.now() + 24 * 60 * 60_000),
+      })
+      .returning();
+    const nextChannelId = randomUUID();
+    const nextResourceId = randomUUID();
+    let releaseWatch!: () => void;
+    let notifyWatchStarted!: () => void;
+    const watchRelease = new Promise<void>((resolve) => { releaseWatch = resolve; });
+    const watchStarted = new Promise<void>((resolve) => { notifyWatchStarted = resolve; });
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/events/watch")) {
+        notifyWatchStarted();
+        await watchRelease;
+        return Response.json({
+          id: nextChannelId,
+          resourceId: nextResourceId,
+          expiration: String(Date.now() + 7 * 24 * 60 * 60_000),
+        });
+      }
+      if (url.endsWith("/channels/stop")) return new Response(null, { status: 204 });
+      throw new Error(`Unexpected Google request: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const firstRegistration = registerCalendarWatch(userId, calendarId);
+    await watchStarted;
+    await expect(registerCalendarWatch(userId, calendarId)).resolves.toMatchObject({
+      id: expiring.id,
+    });
+    releaseWatch();
+    const next = await firstRegistration;
+
+    expect(next).toMatchObject({ channelId: nextChannelId, resourceId: nextResourceId });
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).endsWith("/events/watch")))
+      .toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).endsWith("/channels/stop")))
+      .toHaveLength(1);
+    expect(await getDb()
+      .select()
+      .from(calendarSyncChannels)
+      .where(eq(calendarSyncChannels.id, expiring.id)))
+      .toEqual([expect.objectContaining({ stoppedAt: expect.any(Date) })]);
+    expect(await getDb()
+      .select()
+      .from(calendarSyncChannels)
+      .where(and(
+        eq(calendarSyncChannels.externalCalendarId, calendarId),
+        isNull(calendarSyncChannels.stoppedAt),
+      )))
+      .toEqual([expect.objectContaining({ id: next.id })]);
+
+    await getDb()
+      .update(calendarSyncChannels)
+      .set({ stoppedAt: new Date() })
+      .where(eq(calendarSyncChannels.id, next.id));
   });
 });
 
