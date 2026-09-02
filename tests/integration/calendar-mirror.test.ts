@@ -742,7 +742,7 @@ describe("calendar mirror persistence", () => {
     let notifyWatchStarted!: () => void;
     const watchRelease = new Promise<void>((resolve) => { releaseWatch = resolve; });
     const watchStarted = new Promise<void>((resolve) => { notifyWatchStarted = resolve; });
-    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
       if (url.endsWith("/events/watch")) {
         notifyWatchStarted();
@@ -767,8 +767,16 @@ describe("calendar mirror persistence", () => {
     const next = await firstRegistration;
 
     expect(next).toMatchObject({ channelId: nextChannelId, resourceId: nextResourceId });
-    expect(fetchMock.mock.calls.filter(([input]) => String(input).endsWith("/events/watch")))
-      .toHaveLength(1);
+    const watchRequests = fetchMock.mock.calls
+      .filter(([input]) => String(input).endsWith("/events/watch"));
+    expect(watchRequests).toHaveLength(1);
+    const watchBody = JSON.parse(String(watchRequests[0]?.[1]?.body)) as Record<string, unknown>;
+    expect(watchBody).toMatchObject({
+      type: "web_hook",
+      address: "https://life-os.test/api/v1/calendar/webhook",
+      params: { ttl: "604800" },
+    });
+    expect(watchBody).not.toHaveProperty("expiration");
     expect(fetchMock.mock.calls.filter(([input]) => String(input).endsWith("/channels/stop")))
       .toHaveLength(1);
     expect(await getDb()
@@ -789,6 +797,89 @@ describe("calendar mirror persistence", () => {
       .update(calendarSyncChannels)
       .set({ stoppedAt: new Date() })
       .where(eq(calendarSyncChannels.id, next.id));
+  });
+
+  it("does not leave a watch active when the calendar is deselected during renewal", async () => {
+    const [expiring] = await getDb()
+      .insert(calendarSyncChannels)
+      .values({
+        userId,
+        externalCalendarId: calendarId,
+        channelId: randomUUID(),
+        resourceId: randomUUID(),
+        expiresAt: new Date(Date.now() + 24 * 60 * 60_000),
+      })
+      .returning();
+    const nextChannelId = randomUUID();
+    const nextResourceId = randomUUID();
+    let releaseWatch!: () => void;
+    let notifyWatchStarted!: () => void;
+    const watchRelease = new Promise<void>((resolve) => { releaseWatch = resolve; });
+    const watchStarted = new Promise<void>((resolve) => { notifyWatchStarted = resolve; });
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/events/watch")) {
+        notifyWatchStarted();
+        await watchRelease;
+        return Response.json({
+          id: nextChannelId,
+          resourceId: nextResourceId,
+          expiration: String(Date.now() + 7 * 24 * 60 * 60_000),
+        });
+      }
+      if (url.endsWith("/channels/stop")) return new Response(null, { status: 204 });
+      throw new Error(`Unexpected Google request: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const registration = registerCalendarWatch(userId, calendarId);
+      const registrationRejected = expect(registration).rejects.toMatchObject({
+        status: 409,
+        code: "CALENDAR_NOT_SELECTED",
+      });
+      await watchStarted;
+      await getDb()
+        .update(externalCalendars)
+        .set({ isSelected: false })
+        .where(eq(externalCalendars.id, calendarId));
+      const stopping = stopCalendarWatches(userId, calendarId);
+
+      releaseWatch();
+      await registrationRejected;
+      await expect(stopping).resolves.toEqual([]);
+
+      expect(fetchMock.mock.calls.filter(([input]) => String(input).endsWith("/events/watch")))
+        .toHaveLength(1);
+      expect(fetchMock.mock.calls.filter(([input]) => String(input).endsWith("/channels/stop")))
+        .toHaveLength(2);
+      expect(await getDb()
+        .select()
+        .from(calendarSyncChannels)
+        .where(and(
+          eq(calendarSyncChannels.externalCalendarId, calendarId),
+          isNull(calendarSyncChannels.stoppedAt),
+        )))
+        .toEqual([]);
+      expect(await getDb()
+        .select()
+        .from(calendarSyncChannels)
+        .where(eq(calendarSyncChannels.id, expiring.id)))
+        .toEqual([expect.objectContaining({ stoppedAt: expect.any(Date) })]);
+    } finally {
+      releaseWatch();
+      await getDb()
+        .update(externalCalendars)
+        .set({ isSelected: true })
+        .where(eq(externalCalendars.id, calendarId));
+      await getDb()
+        .update(calendarSyncChannels)
+        .set({ stoppedAt: new Date() })
+        .where(and(
+          eq(calendarSyncChannels.externalCalendarId, calendarId),
+          isNull(calendarSyncChannels.stoppedAt),
+        ));
+    }
   });
 });
 
