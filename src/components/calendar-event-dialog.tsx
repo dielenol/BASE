@@ -19,11 +19,13 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Textarea } from "@/components/ui/textarea";
+import { TimePicker } from "@/components/ui/time-picker";
 import {
   ClientRequestError,
   getClientRequestMessage,
@@ -50,11 +52,6 @@ export function CalendarEventDialog({
     (calendar) => calendar.accessRole === "writer" || calendar.accessRole === "owner",
   );
   const family = writable.find((calendar) => calendar.kind === "family");
-  const [open, setOpen] = useState(false);
-  const [allDay, setAllDay] = useState(event?.allDay ?? false);
-  const [forcePayload, setForcePayload] = useState<Record<string, unknown> | null>(null);
-  const [pending, startTransition] = useTransition();
-  const router = useRouter();
   const canEdit = !event || event.editable;
   const effectiveTimeZone = event?.timeZone ?? timeZone;
   const hangoutLink = safeExternalUrl(event?.hangoutLink);
@@ -62,19 +59,32 @@ export function CalendarEventDialog({
   const defaults = event
     ? eventDefaults(event, effectiveTimeZone)
     : createDefaults(effectiveTimeZone);
+  const [open, setOpen] = useState(false);
+  const [allDay, setAllDay] = useState(event?.allDay ?? false);
+  const [multiDay, setMultiDay] = useState(() => isMultiDayEvent(event, effectiveTimeZone));
+  const [allDayStartDate, setAllDayStartDate] = useState(defaults.startDate);
+  const [allDayEndDate, setAllDayEndDate] = useState(defaults.allDayEndDate);
+  const [forcePayload, setForcePayload] = useState<Record<string, unknown> | null>(null);
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
 
   function handleOpenChange(next: boolean) {
     setOpen(next);
-    if (next) setAllDay(event?.allDay ?? false);
+    if (next) {
+      setAllDay(event?.allDay ?? false);
+      setMultiDay(isMultiDayEvent(event, effectiveTimeZone));
+      setAllDayStartDate(defaults.startDate);
+      setAllDayEndDate(defaults.allDayEndDate);
+    }
     if (!next) setForcePayload(null);
   }
 
   function submit(formEvent: React.FormEvent<HTMLFormElement>) {
     formEvent.preventDefault();
     const data = new FormData(formEvent.currentTarget);
-    const range = readRange(data, allDay, effectiveTimeZone);
+    const range = readRange(data, allDay, multiDay, effectiveTimeZone);
     if (!range) {
-      toast.error("시작과 종료 시각을 확인해주세요.");
+      toast.error(allDay ? "일정 날짜를 확인해주세요." : "시작과 종료 날짜·시간을 확인해주세요.");
       return;
     }
     const payload = {
@@ -157,7 +167,7 @@ export function CalendarEventDialog({
         <DialogTrigger asChild>
           {trigger ?? <Button disabled={!event && writable.length === 0}><Plus />일정</Button>}
         </DialogTrigger>
-        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
+        <DialogContent preventOutsideDismiss className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
           <form onSubmit={submit} className="space-y-5">
             <DialogHeader>
               <div className="flex items-center gap-2"><DialogTitle>{event ? "일정 상세" : "새 일정"}</DialogTitle>{event && <Badge variant="outline">{event.calendarName}</Badge>}</div>
@@ -167,11 +177,98 @@ export function CalendarEventDialog({
             {event && <EventAttendanceDetails event={event} hangoutLink={hangoutLink} />}
             <Field label="제목" id={`event-summary-${event?.id ?? "new"}`}><Input id={`event-summary-${event?.id ?? "new"}`} name="summary" required maxLength={1024} autoFocus defaultValue={event?.title} disabled={!canEdit} /></Field>
             {!event && <Field label="캘린더" id="event-calendar"><SearchableSelect id="event-calendar" name="calendarId" defaultValue={family?.id ?? writable[0]?.id} searchPlaceholder="캘린더 검색" emptyMessage="검색된 캘린더가 없습니다." options={writable.map((calendar) => ({ value: calendar.id, label: `${calendar.kind === "family" ? "👪 " : ""}${calendar.name}` }))} /></Field>}
-            <label className="flex items-center gap-2 text-sm"><Checkbox checked={allDay} onCheckedChange={(checked) => setAllDay(checked === true)} disabled={!canEdit || Boolean(event?.timeBlockId)} />종일 일정</label>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="시작" id="event-start"><Input id="event-start" name="startsAt" type={allDay ? "date" : "datetime-local"} required defaultValue={allDay ? defaults.startDate : defaults.startDateTime} disabled={!canEdit} /></Field>
-              <Field label={allDay ? "종료(다음날)" : "종료"} id="event-end"><Input id="event-end" name="endsAt" type={allDay ? "date" : "datetime-local"} required defaultValue={allDay ? defaults.endDate : defaults.endDateTime} disabled={!canEdit} /></Field>
-            </div>
+            <label className="flex min-h-10 items-center gap-2 text-sm">
+              <Checkbox
+                checked={allDay}
+                onCheckedChange={(checked) => {
+                  const nextAllDay = checked === true;
+                  setAllDay(nextAllDay);
+                  setMultiDay(nextAllDay && defaults.allDayEndDate > defaults.startDate);
+                  if (nextAllDay) {
+                    setAllDayStartDate(defaults.startDate);
+                    setAllDayEndDate(defaults.allDayEndDate);
+                  }
+                }}
+                disabled={!canEdit || Boolean(event?.timeBlockId)}
+              />
+              종일 일정
+            </label>
+            {allDay ? (
+              <div className="space-y-3 rounded-xl border p-3">
+                <label className="flex min-h-10 items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={multiDay}
+                    onCheckedChange={(checked) => {
+                      const nextMultiDay = checked === true;
+                      setMultiDay(nextMultiDay);
+                      if (nextMultiDay && allDayEndDate < allDayStartDate) {
+                        setAllDayEndDate(allDayStartDate);
+                      }
+                    }}
+                    disabled={!canEdit}
+                  />
+                  여러 날 일정
+                </label>
+                <div className={multiDay ? "grid gap-3 sm:grid-cols-2" : "grid gap-3"}>
+                  <Field label={multiDay ? "시작일" : "날짜"} id="event-start-date">
+                    <DatePicker
+                      id="event-start-date"
+                      name="startDate"
+                      ariaLabel={multiDay ? "종일 일정 시작일" : "종일 일정 날짜"}
+                      required
+                      value={allDayStartDate}
+                      onValueChange={(value) => {
+                        setAllDayStartDate(value);
+                        setAllDayEndDate((current) => current < value ? value : current);
+                      }}
+                      disabled={!canEdit}
+                    />
+                  </Field>
+                  {multiDay && (
+                    <Field label="마지막 날" id="event-end-date">
+                      <DatePicker
+                        id="event-end-date"
+                        name="endDate"
+                        ariaLabel="종일 일정 마지막 날"
+                        required
+                        value={allDayEndDate}
+                        minValue={allDayStartDate}
+                        onValueChange={setAllDayEndDate}
+                        disabled={!canEdit}
+                      />
+                    </Field>
+                  )}
+                </div>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  {multiDay
+                    ? "마지막 날까지 일정에 포함됩니다. 같은 날을 골라도 하루 일정으로 저장됩니다."
+                    : "하루 종일 일정은 날짜 하나만 선택하면 됩니다."}
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <DateTimeFields
+                  legend="시작"
+                  dateId="event-start-date"
+                  dateName="startDate"
+                  dateValue={defaults.startDate}
+                  timeId="event-start-time"
+                  timeName="startTime"
+                  timeValue={defaults.startTime}
+                  disabled={!canEdit}
+                />
+                <DateTimeFields
+                  legend="종료"
+                  dateId="event-end-date"
+                  dateName="endDate"
+                  dateValue={defaults.endDate}
+                  timeId="event-end-time"
+                  timeName="endTime"
+                  timeValue={defaults.endTime}
+                  disabled={!canEdit}
+                />
+              </div>
+            )}
             <Field label="장소" id="event-location"><Input id="event-location" name="location" maxLength={1024} defaultValue={event?.location ?? ""} disabled={!canEdit || Boolean(event?.timeBlockId)} /></Field>
             <Field label="메모" id="event-description"><Textarea id="event-description" name="description" maxLength={8192} defaultValue={event?.description ?? ""} disabled={!canEdit || Boolean(event?.timeBlockId)} /></Field>
             <DialogFooter className="items-center sm:justify-between">
@@ -273,6 +370,53 @@ function Field({ label, id, children }: { label: string; id: string; children: R
   return <div className="space-y-2"><Label htmlFor={id}>{label}</Label>{children}</div>;
 }
 
+function DateTimeFields({
+  legend,
+  dateId,
+  dateName,
+  dateValue,
+  timeId,
+  timeName,
+  timeValue,
+  disabled,
+}: {
+  legend: "시작" | "종료";
+  dateId: string;
+  dateName: string;
+  dateValue: string;
+  timeId: string;
+  timeName: string;
+  timeValue: string;
+  disabled: boolean;
+}) {
+  return (
+    <fieldset className="space-y-3 rounded-xl border p-3">
+      <legend className="px-1 text-sm font-medium">{legend}</legend>
+      <Field label="날짜" id={dateId}>
+        <DatePicker
+          id={dateId}
+          name={dateName}
+          ariaLabel={`${legend} 날짜`}
+          required
+          defaultValue={dateValue}
+          disabled={disabled}
+        />
+      </Field>
+      <Field label="시간" id={timeId}>
+        <TimePicker
+          id={timeId}
+          name={timeName}
+          ariaLabel={`${legend} 시간`}
+          required
+          defaultValue={timeValue}
+          minuteStep={1}
+          disabled={disabled}
+        />
+      </Field>
+    </fieldset>
+  );
+}
+
 function responseStatusLabel(status: string) {
   switch (status) {
     case "accepted":
@@ -304,29 +448,45 @@ function safeExternalUrl(value: string | null | undefined) {
   }
 }
 
-function readRange(data: FormData, allDay: boolean, timeZone: string) {
-  const start = String(data.get("startsAt") ?? "");
-  const end = String(data.get("endsAt") ?? "");
-  if (!start || !end) return null;
-  const startsAt = allDay ? zonedDateTimeToUtc(start, "00:00:00", timeZone) : localInputToUtc(start, timeZone);
-  const endsAt = allDay ? zonedDateTimeToUtc(end, "00:00:00", timeZone) : localInputToUtc(end, timeZone);
+function readRange(data: FormData, allDay: boolean, multiDay: boolean, timeZone: string) {
+  const startDate = String(data.get("startDate") ?? "");
+  if (!startDate) return null;
+
+  if (allDay) {
+    const lastDate = multiDay ? String(data.get("endDate") ?? "") : startDate;
+    if (!lastDate || lastDate < startDate) return null;
+    const startsAt = zonedDateTimeToUtc(startDate, "00:00:00", timeZone);
+    const endsAt = zonedDateTimeToUtc(nextDateKey(lastDate), "00:00:00", timeZone);
+    if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) return null;
+    return { startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() };
+  }
+
+  const endDate = String(data.get("endDate") ?? "");
+  const startTime = String(data.get("startTime") ?? "");
+  const endTime = String(data.get("endTime") ?? "");
+  if (!endDate || !startTime || !endTime) return null;
+  const startsAt = localInputToUtc(startDate, startTime, timeZone);
+  const endsAt = localInputToUtc(endDate, endTime, timeZone);
   if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime()) || endsAt <= startsAt) return null;
   return { startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() };
 }
 
-function localInputToUtc(value: string, timeZone: string) {
-  const [date, time = "00:00"] = value.split("T");
+function localInputToUtc(date: string, time: string, timeZone: string) {
   return zonedDateTimeToUtc(date, `${time}:00`, timeZone);
 }
 
 function eventDefaults(event: CalendarDisplayEvent, timeZone: string) {
-  const startDate = event.startDate ?? zonedValue(event.startsAt, timeZone, false).slice(0, 10);
-  const candidateEndDate = event.endDate ?? zonedValue(event.endsAt, timeZone, false).slice(0, 10);
+  const startDateTime = zonedValue(event.startsAt, timeZone, true);
+  const endDateTime = zonedValue(event.endsAt, timeZone, true);
+  const startDate = event.startDate ?? startDateTime.slice(0, 10);
+  const endDate = event.endDate ?? endDateTime.slice(0, 10);
+  const exclusiveAllDayEndDate = event.allDay ? endDate : nextDateKey(endDate);
   return {
     startDate,
-    endDate: candidateEndDate > startDate ? candidateEndDate : nextDateKey(startDate),
-    startDateTime: zonedValue(event.startsAt, timeZone, true),
-    endDateTime: zonedValue(event.endsAt, timeZone, true),
+    endDate,
+    allDayEndDate: inclusiveAllDayEndDate(startDate, exclusiveAllDayEndDate),
+    startTime: startDateTime.slice(11, 16),
+    endTime: endDateTime.slice(11, 16),
   };
 }
 
@@ -336,10 +496,22 @@ function createDefaults(timeZone: string) {
   const startDate = zonedValue(start.toISOString(), timeZone, false).slice(0, 10);
   return {
     startDate,
-    endDate: nextDateKey(startDate),
-    startDateTime: zonedValue(start.toISOString(), timeZone, true),
-    endDateTime: zonedValue(end.toISOString(), timeZone, true),
+    endDate: zonedValue(end.toISOString(), timeZone, false).slice(0, 10),
+    allDayEndDate: startDate,
+    startTime: zonedValue(start.toISOString(), timeZone, true).slice(11, 16),
+    endTime: zonedValue(end.toISOString(), timeZone, true).slice(11, 16),
   };
+}
+
+function isMultiDayEvent(event: CalendarDisplayEvent | undefined, timeZone: string) {
+  if (!event?.allDay) return false;
+  const defaults = eventDefaults(event, timeZone);
+  return defaults.allDayEndDate > defaults.startDate;
+}
+
+function inclusiveAllDayEndDate(startDate: string, exclusiveEndDate: string) {
+  if (exclusiveEndDate <= startDate) return startDate;
+  return previousDateKey(exclusiveEndDate);
 }
 
 function zonedValue(value: string, timeZone: string, includeTime: boolean) {
@@ -362,4 +534,10 @@ function nextDateKey(date: string) {
   const next = new Date(`${date}T12:00:00.000Z`);
   next.setUTCDate(next.getUTCDate() + 1);
   return next.toISOString().slice(0, 10);
+}
+
+function previousDateKey(date: string) {
+  const previous = new Date(`${date}T12:00:00.000Z`);
+  previous.setUTCDate(previous.getUTCDate() - 1);
+  return previous.toISOString().slice(0, 10);
 }

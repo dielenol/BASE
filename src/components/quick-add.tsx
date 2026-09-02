@@ -64,7 +64,7 @@ export function QuickAdd() {
           <Plus className="size-5" />
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent preventOutsideDismiss className="sm:max-w-md">
         <form onSubmit={submit}>
           <DialogHeader>
             <DialogTitle>인박스 빠른 추가</DialogTitle>

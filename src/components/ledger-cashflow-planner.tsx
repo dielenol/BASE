@@ -357,7 +357,7 @@ function AvailableItemDialog({ creditCards, today, item, trigger, open, onOpenCh
       {!controlled && (
         <DialogTrigger asChild>{trigger ?? <Button><Plus />예정 항목</Button>}</DialogTrigger>
       )}
-      <DialogContent>
+      <DialogContent preventOutsideDismiss>
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
             <DialogTitle>{item ? "예정 항목 수정" : "예정 항목 추가"}</DialogTitle>

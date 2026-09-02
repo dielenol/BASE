@@ -276,7 +276,7 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild><Button variant="outline"><Settings2 />예산·규칙</Button></DialogTrigger>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent preventOutsideDismiss className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader><DialogTitle>예산과 자동분류 규칙</DialogTitle><DialogDescription>우선순위가 높은 별칭과 규칙부터 적용합니다. 사용자 직접 수정값은 소급 적용에서 보호됩니다.</DialogDescription></DialogHeader>
         <Tabs defaultValue="budget">
           <TabsList><TabsTrigger value="budget">예산</TabsTrigger><TabsTrigger value="rules">자동분류</TabsTrigger><TabsTrigger value="aliases">가맹점 별칭</TabsTrigger></TabsList>

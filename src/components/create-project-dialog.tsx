@@ -84,7 +84,7 @@ export function CreateProjectDialog({ areas }: { areas: Array<{ id: string; name
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button><Plus />프로젝트</Button></DialogTrigger>
-      <DialogContent>
+      <DialogContent preventOutsideDismiss>
         <form onSubmit={submit} className="space-y-5">
           <DialogHeader>
             <DialogTitle>새 프로젝트</DialogTitle>

@@ -143,4 +143,103 @@ describe("CalendarEventDialog calendar selection", () => {
       calendarId: "calendar-work",
     });
   });
+
+  it("uses the shared date and time pickers instead of native date controls", async () => {
+    render(createElement(CalendarEventDialog, {
+      calendars: [
+        { id: "calendar-work", name: "회사 일정", kind: "visible", accessRole: "writer" },
+      ],
+      trigger: createElement("button", { type: "button" }, "일정 만들기"),
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: "일정 만들기" }));
+    const dialog = await screen.findByRole("dialog");
+
+    expect(within(dialog).getByRole("button", { name: "시작 날짜" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "시작 시간" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "종료 날짜" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "종료 시간" })).toBeInTheDocument();
+    expect(dialog.querySelector('input[type="date"], input[type="datetime-local"]')).toBeNull();
+  });
+});
+
+describe("CalendarEventDialog all-day ranges", () => {
+  it("submits a one-day event with only its start date", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({}, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const event = {
+      ...readOnlyMeeting,
+      title: "건강검진",
+      startsAt: "2026-07-23T15:00:00.000Z",
+      endsAt: "2026-07-24T15:00:00.000Z",
+      allDay: true,
+      startDate: "2026-07-24",
+      endDate: "2026-07-25",
+      calendarAccessRole: "owner",
+      editable: true,
+    } satisfies CalendarDisplayEvent;
+    render(createElement(CalendarEventDialog, {
+      event,
+      trigger: createElement("button", { type: "button" }, "건강검진 열기"),
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: "건강검진 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("checkbox", { name: "종일 일정" })).toBeChecked();
+    expect(within(dialog).getByRole("checkbox", { name: "여러 날 일정" })).not.toBeChecked();
+    expect(within(dialog).getByRole("button", { name: "종일 일정 날짜" }))
+      .toHaveTextContent("2026. 7. 24.");
+    expect(within(dialog).queryByRole("button", { name: "종일 일정 마지막 날" }))
+      .not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "변경 저장" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    const payload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(payload).toMatchObject({
+      allDay: true,
+      startsAt: "2026-07-23T15:00:00.000Z",
+      endsAt: "2026-07-24T15:00:00.000Z",
+    });
+  });
+
+  it("keeps the inclusive last day at or after a changed start date", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({}, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const event = {
+      ...readOnlyMeeting,
+      title: "가족 여행",
+      startsAt: "2026-07-23T15:00:00.000Z",
+      endsAt: "2026-07-26T15:00:00.000Z",
+      allDay: true,
+      startDate: "2026-07-24",
+      endDate: "2026-07-27",
+      calendarAccessRole: "owner",
+      editable: true,
+    } satisfies CalendarDisplayEvent;
+    render(createElement(CalendarEventDialog, {
+      event,
+      trigger: createElement("button", { type: "button" }, "가족 여행 열기"),
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: "가족 여행 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("checkbox", { name: "여러 날 일정" })).toBeChecked();
+    const lastDay = within(dialog).getByRole("button", { name: "종일 일정 마지막 날" });
+    expect(lastDay).toHaveTextContent("2026. 7. 26.");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "종일 일정 시작일" }));
+    fireEvent.click(screen.getByRole("button", { name: "2026년 7월 28일 선택" }));
+    expect(within(dialog).getByRole("button", { name: "종일 일정 마지막 날" }))
+      .toHaveTextContent("2026. 7. 28.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "변경 저장" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    const payload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(payload).toMatchObject({
+      allDay: true,
+      startsAt: "2026-07-27T15:00:00.000Z",
+      endsAt: "2026-07-28T15:00:00.000Z",
+    });
+  });
 });

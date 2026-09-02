@@ -396,7 +396,7 @@ function TreePanel({
       </div>
 
       <Dialog open={Boolean(renameTarget)} onOpenChange={(open) => { if (!open) setRenameTarget(null); }}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent preventOutsideDismiss className="sm:max-w-md">
           <form onSubmit={renameDocument}>
             <DialogHeader>
               <DialogTitle>페이지 이름 변경</DialogTitle>

@@ -493,7 +493,7 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
         <DialogTrigger asChild>
           {trigger ?? <Button variant="outline"><Landmark />대출 등록</Button>}
         </DialogTrigger>
-        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent preventOutsideDismiss className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
           <form onSubmit={submit} className="space-y-4">
             <DialogHeader>
               <DialogTitle>{entry ? "대출 수정" : "대출 등록"}</DialogTitle>

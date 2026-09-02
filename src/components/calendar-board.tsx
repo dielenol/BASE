@@ -599,7 +599,7 @@ function TaskPlacementDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent preventOutsideDismiss className="sm:max-w-md">
         <form onSubmit={submit} className="space-y-5">
           <DialogHeader>
             <DialogTitle>{droppedOnGrid ? "소요 시간을 선택" : "작업을 캘린더에 배치"}</DialogTitle>

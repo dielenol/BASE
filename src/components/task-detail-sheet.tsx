@@ -454,7 +454,10 @@ export function TaskDetailSheet({
           )}
         </SheetTrigger>
       )}
-      <SheetContent className="gap-0 overflow-hidden data-[side=right]:w-full sm:data-[side=right]:max-w-xl">
+      <SheetContent
+        preventOutsideDismiss
+        className="gap-0 overflow-hidden data-[side=right]:w-full sm:data-[side=right]:max-w-xl"
+      >
         <SheetHeader className="shrink-0 border-b pr-12">
           <SheetTitle>작업 상세</SheetTitle>
           <SheetDescription>{completionInherited ? "완료된 프로젝트의 작업을 원래 상태 그대로 확인합니다." : "프로젝트·상태·일정·태그·반복을 한곳에서 관리합니다."}</SheetDescription>

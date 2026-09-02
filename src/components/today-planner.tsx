@@ -690,7 +690,7 @@ function TodayDurationDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent preventOutsideDismiss className="sm:max-w-md">
         <form onSubmit={submit} className="space-y-5">
           <DialogHeader>
             <DialogTitle>빈 시간에 작업 배치</DialogTitle>
@@ -744,7 +744,7 @@ function DayCloseDialog({
       }}
     >
       <DialogTrigger asChild><Button variant="outline"><MoonStar />하루 마감</Button></DialogTrigger>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent preventOutsideDismiss className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>하루 마감 · {step + 1}/3</DialogTitle>
           <DialogDescription>

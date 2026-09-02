@@ -182,7 +182,7 @@ export function KnowledgeGameManager({
         }}
       >
         <DialogTrigger asChild><Button><Gamepad2 />게임 추가</Button></DialogTrigger>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <DialogContent preventOutsideDismiss className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
           <form key={editing?.id ?? "new"} onSubmit={submit} className="space-y-5">
             <DialogHeader><DialogTitle>{editing ? "게임 수정" : "게임 노트북 만들기"}</DialogTitle><DialogDescription>게임을 만들면 바로 편집할 수 있는 메인 페이지도 함께 생성됩니다.</DialogDescription></DialogHeader>
             <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-3">

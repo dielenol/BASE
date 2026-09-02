@@ -377,6 +377,65 @@ test("places a task by choosing a date and time without dragging", async ({ page
   }
 });
 
+test("creates a one-day all-day event without losing its draft to the backdrop", async ({ page }, testInfo) => {
+  const stamp = `${testInfo.project.name}_${Date.now()}`;
+  const taskTitle = `E2E_CALENDAR_DIALOG_${stamp}`;
+  const creation = await page.request.post("/api/v1/tasks", {
+    data: { title: taskTitle, status: "active" },
+  });
+  expect(creation.status()).toBe(201);
+  const { task } = await creation.json() as {
+    task: { id: string; userId: string };
+  };
+  const calendarFixture = await insertLifeOsCalendar(task.userId, stamp);
+  let eventPayload: Record<string, unknown> | undefined;
+
+  try {
+    await page.route("**/api/v1/calendar/events", async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      eventPayload = route.request().postDataJSON() as Record<string, unknown>;
+      await route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({ event: { id: "e2e-all-day-event" } }),
+      });
+    });
+    await page.goto("/calendar?view=month");
+    await page.getByRole("button", { name: "일정", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "새 일정" });
+    const title = dialog.getByLabel("제목", { exact: true });
+    await title.fill("건강검진");
+    await dialog.getByRole("checkbox", { name: "종일 일정" }).click();
+
+    await expect(dialog.getByRole("button", { name: "종일 일정 날짜" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "종일 일정 마지막 날" })).toHaveCount(0);
+    await expect(dialog.locator('input[type="date"], input[type="datetime-local"]')).toHaveCount(0);
+
+    await page.mouse.click(4, 4);
+    await expect(dialog).toBeVisible();
+    await expect(title).toHaveValue("건강검진");
+    await dialog.getByRole("button", { name: "Google에 저장" }).click();
+
+    await expect(page.getByText("일정을 만들었습니다.")).toBeVisible();
+    expect(eventPayload).toMatchObject({
+      summary: "건강검진",
+      allDay: true,
+      calendarId: calendarFixture.id,
+      timeZone: "Asia/Seoul",
+    });
+    const startsAt = new Date(String(eventPayload?.startsAt));
+    const endsAt = new Date(String(eventPayload?.endsAt));
+    expect(endsAt.getTime() - startsAt.getTime()).toBe(24 * 60 * 60_000);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  } finally {
+    await page.request.delete(`/api/v1/tasks/${task.id}?permanent=true`).catch(() => undefined);
+    await deleteCalendarFixture(calendarFixture);
+  }
+});
+
 test("asks for duration after dropping an unestimated task", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Pointer drag is covered in the desktop project.");
   const stamp = `${testInfo.project.name}_${Date.now()}`;

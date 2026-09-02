@@ -152,7 +152,7 @@ function CreditCardDialog({
       <DialogTrigger asChild>
         {trigger ?? <Button><Plus />카드 등록</Button>}
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent preventOutsideDismiss>
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
             <DialogTitle>{creditCard ? "신용카드 수정" : "신용카드 등록"}</DialogTitle>

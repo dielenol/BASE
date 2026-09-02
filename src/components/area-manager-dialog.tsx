@@ -81,7 +81,7 @@ export function AreaManagerDialog({ areas: initialAreas }: { areas: Area[] }) {
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) setAreas(initialAreas); }}>
       <DialogTrigger asChild><Button variant="outline"><FolderCog />영역 관리</Button></DialogTrigger>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent preventOutsideDismiss className="sm:max-w-xl">
         <DialogHeader><DialogTitle>영역 관리</DialogTitle><DialogDescription>프로젝트를 묶는 지속적인 책임 영역을 관리합니다.</DialogDescription></DialogHeader>
         <div className="space-y-2">
           {areas.map((area) => (

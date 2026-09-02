@@ -186,7 +186,7 @@ export function LedgerEntryDialog({
           )}
         </DialogTrigger>
       )}
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent preventOutsideDismiss className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
             <DialogTitle>{entry ? `${entityLabel} 수정` : `${entityLabel} 추가`}</DialogTitle>

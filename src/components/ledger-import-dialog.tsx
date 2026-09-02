@@ -111,7 +111,7 @@ export function LedgerImportDialog() {
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setPreview(null); }}>
       <DialogTrigger asChild><Button variant="outline"><Upload />파일 가져오기</Button></DialogTrigger>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent preventOutsideDismiss className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle>카드·계좌 파일 가져오기</DialogTitle><DialogDescription>미리보기는 원장을 변경하지 않습니다. 확정할 때 같은 파일을 서버에서 다시 해석하고 중복을 건너뜁니다.</DialogDescription></DialogHeader>
         <div className="grid gap-3 sm:grid-cols-[180px_1fr]">
           <div className="space-y-2"><Label>종류</Label><Select value={source} onValueChange={(value) => { setSource(value as LedgerImportSource); setPreview(null); setFile(null); }}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="hyundai-card">현대카드</SelectItem><SelectItem value="kb-bank">KB국민은행</SelectItem></SelectContent></Select></div>
