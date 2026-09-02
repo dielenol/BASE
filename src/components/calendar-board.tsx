@@ -2,6 +2,7 @@
 
 import {
   DndContext,
+  type CollisionDetection,
   type DragEndEvent,
   KeyboardCode,
   KeyboardSensor,
@@ -11,6 +12,8 @@ import {
   type KeyboardCoordinateGetter,
   closestCorners,
   getFirstCollision,
+  pointerWithin,
+  rectIntersection,
   useDraggable,
   useDroppable,
   useSensor,
@@ -75,6 +78,10 @@ type TaskSchedulingRequest = {
 const GRID_START_MINUTE = 6 * 60;
 const GRID_END_MINUTE = 24 * 60;
 const GRID_HEIGHT = GRID_END_MINUTE - GRID_START_MINUTE;
+const calendarCollisionDetection: CollisionDetection = (args) => {
+  const pointerCollisions = pointerWithin(args);
+  return pointerCollisions.length > 0 ? pointerCollisions : rectIntersection(args);
+};
 const calendarKeyboardCoordinates: KeyboardCoordinateGetter = (event, { context }) => {
   if (
     ![
@@ -276,6 +283,7 @@ export function CalendarBoard({
     <DndContext
       id="calendar-board"
       sensors={sensors}
+      collisionDetection={calendarCollisionDetection}
       onDragEnd={handleDragEnd}
       accessibility={{
         announcements: calendarAnnouncements,
