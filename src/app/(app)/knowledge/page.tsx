@@ -29,7 +29,7 @@ export default async function KnowledgePage({ searchParams }: PageProps<"/knowle
   const { q: query, gameId, scope, trash } = parsed.success
     ? parsed.data
     : { q: undefined, gameId: undefined, scope: "all" as const, trash: false };
-  const knowledge = await listKnowledge(user.id, { query, gameId, scope, trash });
+  const knowledge = await listKnowledge(user.id, { query, gameId, scope, trash }, { plainText: "preview" });
   const dateFormatter = new Intl.DateTimeFormat("ko-KR", {
     dateStyle: "medium",
     timeStyle: "short",

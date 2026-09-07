@@ -2,7 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import { blobAssets, collections, collectionRecords, documents, games } from "@/db/schema";
@@ -45,6 +45,7 @@ export async function listKnowledge(
     scope?: "all" | "general" | "games";
     trash?: boolean;
   } = {},
+  options: { plainText?: "full" | "preview" } = {},
 ) {
   const query = filters.query?.trim();
   const queryPattern = query ? `%${query}%` : undefined;
@@ -74,7 +75,9 @@ export async function listKnowledge(
         coverPosition: documents.coverPosition,
         isHome: documents.isHome,
         position: documents.position,
-        plainText: documents.plainText,
+        plainText: options.plainText === "preview"
+          ? sql<string>`left(${documents.plainText}, 280)`
+          : documents.plainText,
         deletedAt: documents.deletedAt,
         createdAt: documents.createdAt,
         updatedAt: documents.updatedAt,
@@ -86,6 +89,17 @@ export async function listKnowledge(
           trashCondition,
           filters.gameId ? eq(documents.gameId, filters.gameId) : undefined,
           scopeCondition,
+          or(
+            isNull(documents.gameId),
+            exists(getDb()
+              .select({ id: games.id })
+              .from(games)
+              .where(and(
+                eq(games.id, documents.gameId),
+                eq(games.userId, userId),
+                isNull(games.archivedAt),
+              ))),
+          ),
           queryPattern
             ? or(ilike(documents.title, queryPattern), ilike(documents.plainText, queryPattern))
             : undefined,
@@ -95,12 +109,9 @@ export async function listKnowledge(
   ]);
 
   const gameById = new Map(gameRows.map((game) => [game.id, game]));
-  const visibleDocuments = documentRows.filter(
-    (document) => !document.gameId || gameById.has(document.gameId),
-  );
   return {
     games: gameRows,
-    documents: visibleDocuments.map((document) => ({
+    documents: documentRows.map((document) => ({
       ...document,
       game: document.gameId ? gameById.get(document.gameId) ?? null : null,
     })),
@@ -125,9 +136,17 @@ export async function listGamesWithStats(userId: string) {
       .where(and(eq(documents.userId, userId), isNull(documents.deletedAt))),
   ]);
 
+  const documentsByGame = new Map<string, typeof documentRows>();
+  for (const document of documentRows) {
+    if (!document.gameId) continue;
+    const gameDocuments = documentsByGame.get(document.gameId);
+    if (gameDocuments) gameDocuments.push(document);
+    else documentsByGame.set(document.gameId, [document]);
+  }
+
   return Promise.all(
     gameRows.map(async (game) => {
-      let gameDocuments = documentRows.filter((document) => document.gameId === game.id);
+      let gameDocuments = documentsByGame.get(game.id) ?? [];
       let home = gameDocuments.find((document) => document.isHome);
       if (!home) {
         home = await ensureGameHomeDocument(userId, game);

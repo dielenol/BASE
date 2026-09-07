@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { pageGuides } from "@/content/page-guides";
 import { requirePageUser } from "@/modules/auth/page";
-import { listProjects, listTasks } from "@/modules/tasks/repository";
+import { listProjectOptions, listTasks } from "@/modules/tasks/repository";
 
 export const metadata: Metadata = { title: "인박스" };
 
@@ -14,7 +14,7 @@ export default async function InboxPage() {
   const user = await requirePageUser();
   const [taskRows, projectRows] = await Promise.all([
     listTasks(user.id, { view: "inbox", limit: 200 }),
-    listProjects(user.id),
+    listProjectOptions(user.id),
   ]);
   return (
     <>

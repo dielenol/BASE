@@ -15,6 +15,7 @@ import {
 } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
 import { startOfZonedDay } from "@/lib/time-zone";
+import { buildTaskChildren } from "@/modules/tasks/task-children";
 import { canTransitionTask, getDateKey, getUpcomingDateKey, taskCompletionPatch } from "@/modules/tasks/domain";
 import {
   advanceRecurringSeries,
@@ -312,7 +313,7 @@ async function getTaskDetailPrepared(
   return {
     ...summary,
     tags: tagRows,
-    children: buildTaskChildren(taskId, childTasks),
+    children: buildTaskChildren([taskId], childTasks)[taskId],
     parent: parentRows[0] ?? null,
     series: seriesRows[0] ?? null,
   };
@@ -337,12 +338,7 @@ async function listTaskChildrenPrepared(
     rootTaskIds,
     timeZone,
   );
-  return Object.fromEntries(
-    rootTaskIds.map((rootTaskId) => [
-      rootTaskId,
-      buildTaskChildren(rootTaskId, summaries),
-    ]),
-  );
+  return buildTaskChildren(rootTaskIds, summaries);
 }
 
 async function listTaskDescendantsPrepared(
@@ -1295,6 +1291,10 @@ export async function reorderTasks(userId: string, taskIds: string[]) {
 }
 
 export async function listProjects(userId: string) {
+  return projectSummaryQuery(userId);
+}
+
+function projectSummaryQuery(userId: string, projectId?: string) {
   return getDb()
     .select({
       id: projects.id,
@@ -1316,7 +1316,11 @@ export async function listProjects(userId: string) {
     .from(projects)
     .leftJoin(areas, eq(projects.areaId, areas.id))
     .leftJoin(tasks, eq(projects.id, tasks.projectId))
-    .where(and(eq(projects.userId, userId), isNull(projects.deletedAt)))
+    .where(and(
+      eq(projects.userId, userId),
+      isNull(projects.deletedAt),
+      projectId !== undefined ? eq(projects.id, projectId) : undefined,
+    ))
     .groupBy(projects.id, areas.id)
     .orderBy(asc(projects.position), asc(projects.name));
 }
@@ -1359,8 +1363,11 @@ export async function createProject(
 }
 
 export async function getProjectDetail(userId: string, projectId: string) {
-  const projectRows = await listProjects(userId);
-  const project = projectRows.find((item) => item.id === projectId);
+  // Route parameters can be malformed; preserve a missing-project response
+  // instead of passing an invalid UUID to PostgreSQL.
+  const [project] = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(projectId)
+    ? await projectSummaryQuery(userId, projectId).limit(1)
+    : [];
   if (!project) {
     throw new PublicHttpError(404, "PROJECT_NOT_FOUND", "프로젝트를 찾을 수 없습니다.");
   }
@@ -1534,21 +1541,6 @@ function assertTaskDatesNotInPast(
       { field, minimumDate },
     );
   }
-}
-
-function buildTaskChildren(
-  parentTaskId: string,
-  rows: TaskSummary[],
-  visited: Set<string> = new Set([parentTaskId]),
-): TaskDetailChild[] {
-  return rows
-    .filter((task) => task.parentTaskId === parentTaskId && !visited.has(task.id))
-    .map((task) => ({
-      ...task,
-      // A parent chain that loops would otherwise recurse until the stack overflows and
-      // turn every read of the branch into a 500.
-      children: buildTaskChildren(task.id, rows, new Set([...visited, task.id])),
-    }));
 }
 
 function withTaskMetadata<T extends {

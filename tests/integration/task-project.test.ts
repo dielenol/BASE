@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
 import { tags, taskTags, tasks, users } from "@/db/schema";
@@ -9,6 +9,7 @@ import {
   createArea,
   createProject,
   createTask,
+  getProjectDetail,
   getTaskDetail,
   hardDeleteTask,
   listProjects,
@@ -391,6 +392,81 @@ describe("task and project persistence", () => {
     );
     expect(reviewed.lastReviewedAt).toBeInstanceOf(Date);
     expect(reviewed).toMatchObject({ color: "#7c3aed", icon: "target", reviewIntervalDays: 30 });
+  });
+
+  it("scopes project detail aggregation in SQL and keeps full counts beyond the task limit", async () => {
+    const project = await createProject(ownerId, {
+      name: `범위가 제한된 프로젝트-${randomUUID()}`,
+      color: "#2563eb",
+      reviewIntervalDays: 7,
+    });
+    const empty = await createProject(ownerId, {
+      name: `비어 있는 프로젝트-${randomUUID()}`,
+      color: "#64748b",
+      reviewIntervalDays: 7,
+    });
+    await getDb().insert(tasks).values([
+      ...Array.from({ length: 201 }, (_, index) => ({
+        userId: ownerId,
+        projectId: project.id,
+        title: `진행 중 ${index}`,
+        status: "active" as const,
+        priority: 4,
+      })),
+      { userId: ownerId, projectId: project.id, title: "완료", status: "done" },
+      { userId: ownerId, projectId: project.id, title: "취소", status: "canceled" },
+      { userId: ownerId, projectId: project.id, title: "휴지통", deletedAt: new Date() },
+    ]);
+
+    const querySpy = vi.spyOn(getPool(), "query");
+    try {
+      const detail = await getProjectDetail(ownerId, project.id);
+      const { tasks: taskRows, ...summary } = detail;
+      expect(detail).toMatchObject({
+        id: project.id,
+        completedTaskCount: 1,
+        totalTaskCount: 203,
+        openTaskCount: 201,
+      });
+      expect(taskRows).toHaveLength(200);
+      expect(taskRows.every((task) => task.projectId === project.id && !task.deletedAt)).toBe(true);
+
+      const queryCalls: readonly (readonly unknown[])[] = querySpy.mock.calls;
+      const projectQuery = queryCalls.find(([query]) =>
+        typeof query === "object" && query !== null && "text" in query &&
+        typeof query.text === "string" && query.text.includes('from "projects"'),
+      );
+      expect(projectQuery?.[0]).toMatchObject({
+        text: expect.stringContaining('"projects"."id" = $2'),
+      });
+      expect(projectQuery?.[1]).toEqual([ownerId, project.id, 1]);
+      expect((await listProjects(ownerId)).find((item) => item.id === project.id)).toEqual(summary);
+    } finally {
+      querySpy.mockRestore();
+    }
+
+    expect(await getProjectDetail(ownerId, empty.id)).toMatchObject({
+      id: empty.id,
+      completedTaskCount: 0,
+      totalTaskCount: 0,
+      openTaskCount: 0,
+      tasks: [],
+    });
+    await expect(getProjectDetail(strangerId, project.id)).rejects.toMatchObject({
+      status: 404,
+      code: "PROJECT_NOT_FOUND",
+    });
+    for (const missingId of [randomUUID(), "not-a-uuid", ""]) {
+      await expect(getProjectDetail(ownerId, missingId)).rejects.toMatchObject({
+        status: 404,
+        code: "PROJECT_NOT_FOUND",
+      });
+    }
+    await softDeleteProject(ownerId, empty.id);
+    await expect(getProjectDetail(ownerId, empty.id)).rejects.toMatchObject({
+      status: 404,
+      code: "PROJECT_NOT_FOUND",
+    });
   });
 
   it("rejects cross-user bulk updates and permanently deletes only trashed tasks", async () => {

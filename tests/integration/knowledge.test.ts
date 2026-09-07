@@ -110,6 +110,80 @@ describe("knowledge notebook persistence", () => {
     );
   });
 
+  it("limits preview text without changing full-text search or default API content", async () => {
+    const marker = `미리보기 검색-${randomUUID()}`;
+    const plainText = `${"🎮".repeat(300)} ${marker}`;
+    const page = await createDocument(ownerId, {
+      title: "긴 본문의 문서",
+      body: { version: 1, blocks: [{ type: "paragraph", content: plainText }] },
+    });
+
+    const preview = await listKnowledge(ownerId, { query: marker }, { plainText: "preview" });
+    expect(preview.documents).toEqual([
+      expect.objectContaining({ id: page.id, plainText: "🎮".repeat(280), game: null }),
+    ]);
+    const full = await listKnowledge(ownerId, { query: marker });
+    expect(full.documents).toEqual([expect.objectContaining({ id: page.id, plainText })]);
+    expect((await listKnowledge(strangerId, { query: marker }, { plainText: "preview" })).documents)
+      .toHaveLength(0);
+  });
+
+  it("applies game ownership, archive state, scope and trash filters to knowledge results", async () => {
+    const marker = `조회 범위-${randomUUID()}`;
+    const game = await createGame(ownerId, { name: `게임-${randomUUID()}` });
+    const archivedGame = await createGame(ownerId, { name: `보관된 게임-${randomUUID()}` });
+    const foreignGame = await createGame(strangerId, { name: `다른 사용자 게임-${randomUUID()}` });
+    const general = await createDocument(ownerId, { title: `${marker} 일반` });
+    const active = await createDocument(ownerId, { title: `${marker} 게임`, gameId: game.id });
+    await createDocument(ownerId, { title: `${marker} 보관`, gameId: archivedGame.id });
+    const trashed = await createDocument(ownerId, { title: `${marker} 휴지통`, gameId: game.id });
+    await createDocument(strangerId, { title: `${marker} 외부 사용자` });
+    // Imported legacy records can reference a game owned by another user.
+    await getDb().insert(documents).values({
+      userId: ownerId,
+      gameId: foreignGame.id,
+      title: `${marker} 외부 게임`,
+      slug: randomUUID(),
+    });
+    await archiveGame(ownerId, archivedGame.id);
+    await deleteDocument(ownerId, trashed.id);
+
+    const all = await listKnowledge(ownerId, { query: marker }, { plainText: "preview" });
+    expect(new Set(all.documents.map((document) => document.id))).toEqual(new Set([general.id, active.id]));
+    expect(all.documents.find((document) => document.id === active.id)?.game).toMatchObject({ id: game.id });
+    expect((await listKnowledge(ownerId, { query: marker, scope: "general" })).documents)
+      .toEqual([expect.objectContaining({ id: general.id, game: null, plainText: "" })]);
+    expect((await listKnowledge(ownerId, { query: marker, scope: "games" })).documents)
+      .toEqual([expect.objectContaining({ id: active.id })]);
+    expect((await listKnowledge(ownerId, { query: marker, gameId: game.id })).documents)
+      .toEqual([expect.objectContaining({ id: active.id })]);
+    expect((await listKnowledge(ownerId, { query: marker, gameId: archivedGame.id })).documents)
+      .toHaveLength(0);
+    expect((await listKnowledge(ownerId, { query: marker, trash: true })).documents)
+      .toEqual([expect.objectContaining({ id: trashed.id })]);
+  });
+
+  it("keeps per-game document counts, timestamps and missing home-page repair", async () => {
+    const game = await createGame(ownerId, { name: `집계-${randomUUID()}` });
+    const otherGame = await createGame(ownerId, { name: `다른 집계-${randomUUID()}` });
+    const page = await createDocument(ownerId, { gameId: game.id, title: "최종 수정 문서" });
+    const trashed = await createDocument(ownerId, { gameId: game.id, title: "제외할 문서" });
+    const latest = new Date(Date.now() + 60_000);
+    await getDb().update(documents).set({ updatedAt: latest }).where(eq(documents.id, page.id));
+    await deleteDocument(ownerId, trashed.id);
+    await getDb().delete(documents).where(eq(documents.id, otherGame.homeDocumentId));
+
+    const stats = await listGamesWithStats(ownerId);
+    expect(stats.find((item) => item.id === game.id)).toMatchObject({
+      homeDocumentId: game.homeDocumentId,
+      pageCount: 2,
+      lastModifiedAt: latest,
+    });
+    const repaired = stats.find((item) => item.id === otherGame.id);
+    expect(repaired).toMatchObject({ homeDocumentId: expect.any(String), pageCount: 1 });
+    expect(await getGameHomeDocument(ownerId, otherGame.id)).toMatchObject({ id: repaired!.homeDocumentId });
+  });
+
   it("reorders, nests, soft-deletes, restores and rejects stale or foreign updates", async () => {
     const game = await createGame(ownerId, { name: `Tree ${randomUUID()}` });
     const home = await getGameHomeDocument(ownerId, game.id);

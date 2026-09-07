@@ -10,11 +10,11 @@ import { TaskList } from "@/components/task-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import type { ProjectSummary, TaskSummary } from "@/modules/tasks/types";
+import type { TaskProjectOption, TaskSummary } from "@/modules/tasks/types";
 
 type InboxTaskPanelProps = {
   tasks: TaskSummary[];
-  projects: ProjectSummary[];
+  projects: TaskProjectOption[];
   timeZone: string;
 };
 
