@@ -2,7 +2,7 @@
 
 import { FileText, Search, Star } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { KnowledgeIcon } from "@/components/knowledge-icon";
@@ -17,7 +17,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
-import { flattenTree, type KnowledgeTreeDocument } from "@/components/knowledge-page-tree";
+import { flattenTree, type KnowledgeTreeDocument } from "@/modules/knowledge/tree";
 import { knowledgeDocumentHref } from "@/modules/knowledge/paths";
 
 const RECENT_STORAGE_KEY = "life-os:knowledge-recent";
@@ -34,7 +34,7 @@ export function KnowledgeQuickSwitcher({
   const [open, setOpen] = useState(false);
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(() => new Set());
-  const tree = flattenTree(documents);
+  const tree = useMemo(() => flattenTree(documents), [documents]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {

@@ -34,7 +34,7 @@ import {
 } from "lucide-react";
 import { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
@@ -78,28 +78,18 @@ import {
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import { cn } from "@/lib/utils";
 import { knowledgeDocumentHref } from "@/modules/knowledge/paths";
-
-const HORIZONTAL_MOVE_THRESHOLD = 24;
-
-export type KnowledgeTreeDocument = {
-  id: string;
-  gameId: string | null;
-  parentId: string | null;
-  title: string;
-  icon: string | null;
-  iconAssetId: string | null;
-  isHome: boolean;
-  position: number;
-  updatedAt: string;
-};
-
-type FlatTreeDocument = KnowledgeTreeDocument & { depth: number };
-type TreeMoveMode = "reorder" | "inside" | "outdent";
-type TreeMoveProjection = {
-  parentId: string | null;
-  position: number;
-  mode: TreeMoveMode;
-};
+import {
+  createKnowledgeTreeIndex,
+  filterCollapsedTree,
+  projectIndentMove,
+  projectOutdentMove,
+  projectTreeMove,
+  type FlatTreeDocument,
+  type KnowledgeTreeDocument,
+  type KnowledgeTreeIndex,
+  type TreeMoveMode,
+  type TreeMoveProjection,
+} from "@/modules/knowledge/tree";
 
 export function KnowledgePageTree({
   documents,
@@ -113,13 +103,14 @@ export function KnowledgePageTree({
   label: string;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const tree = flattenTree(documents);
+  const focusTitleAfterClose = useRef(false);
+  const treeIndex = useMemo(() => createKnowledgeTreeIndex(documents), [documents]);
 
   return (
     <>
       <aside className="hidden min-w-0 border-r pr-4 lg:block">
         <TreePanel
-          tree={tree}
+          treeIndex={treeIndex}
           activeDocumentId={activeDocumentId}
           gameId={gameId}
           label={label}
@@ -131,19 +122,32 @@ export function KnowledgePageTree({
           <SheetTrigger asChild>
             <Button variant="outline" size="sm"><Menu /> 페이지 목록</Button>
           </SheetTrigger>
-          <SheetContent side="left" className="w-[88vw] max-w-sm p-0">
+          <SheetContent
+            side="left"
+            className="max-w-sm p-0 data-[side=left]:w-[88vw]"
+            onCloseAutoFocus={(event) => {
+              if (!focusTitleAfterClose.current) return;
+              event.preventDefault();
+              focusTitleAfterClose.current = false;
+              focusDocumentTitle();
+            }}
+          >
             <SheetHeader className="border-b">
               <SheetTitle>{label}</SheetTitle>
               <SheetDescription>페이지를 열거나 구조를 정리합니다.</SheetDescription>
             </SheetHeader>
             <div className="min-h-0 flex-1 p-4">
               <TreePanel
-                tree={tree}
+                treeIndex={treeIndex}
                 activeDocumentId={activeDocumentId}
                 gameId={gameId}
                 label={label}
                 dndId={`knowledge-tree-mobile-${gameId ?? "general"}`}
                 onNavigate={() => setMobileOpen(false)}
+                onRenameActiveDocument={() => {
+                  focusTitleAfterClose.current = true;
+                  setMobileOpen(false);
+                }}
               />
             </div>
           </SheetContent>
@@ -154,20 +158,23 @@ export function KnowledgePageTree({
 }
 
 function TreePanel({
-  tree,
+  treeIndex,
   activeDocumentId,
   gameId,
   label,
   dndId,
   onNavigate,
+  onRenameActiveDocument,
 }: {
-  tree: FlatTreeDocument[];
+  treeIndex: KnowledgeTreeIndex;
   activeDocumentId: string;
   gameId: string | null;
   label: string;
   dndId: string;
   onNavigate?: () => void;
+  onRenameActiveDocument?: () => void;
 }) {
+  const { tree } = treeIndex;
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
@@ -175,7 +182,7 @@ function TreePanel({
   const [renameTarget, setRenameTarget] = useState<FlatTreeDocument | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<FlatTreeDocument | null>(null);
-  const visibleTree = filterCollapsedTree(tree, collapsedIds);
+  const visibleTree = useMemo(() => filterCollapsedTree(tree, collapsedIds), [tree, collapsedIds]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -230,7 +237,7 @@ function TreePanel({
       setDragIntent(null);
       return;
     }
-    const projection = projectTreeMove(tree, String(event.active.id), String(overId), event.delta.x);
+    const projection = projectTreeMove(treeIndex, String(event.active.id), String(overId), event.delta.x);
     setDragIntent((current) => {
       if (!projection) return null;
       const next = { overId: String(overId), mode: projection.mode };
@@ -242,7 +249,7 @@ function TreePanel({
     setDragIntent(null);
     if (!event.over || event.active.id === event.over.id) return;
     const documentId = String(event.active.id);
-    const projection = projectTreeMove(tree, documentId, String(event.over.id), event.delta.x);
+    const projection = projectTreeMove(treeIndex, documentId, String(event.over.id), event.delta.x);
     if (!projection) {
       toast.error("해당 위치로 페이지를 이동할 수 없습니다.");
       return;
@@ -252,12 +259,8 @@ function TreePanel({
 
   function requestRename(document: FlatTreeDocument) {
     if (document.id === activeDocumentId) {
-      onNavigate?.();
-      window.setTimeout(() => {
-        const titleInput = globalThis.document.querySelector<HTMLInputElement>('[aria-label="문서 제목"]');
-        titleInput?.focus();
-        titleInput?.select();
-      }, 0);
+      if (onRenameActiveDocument) onRenameActiveDocument();
+      else window.setTimeout(focusDocumentTitle, 0);
       return;
     }
     setRenameTarget(document);
@@ -346,6 +349,7 @@ function TreePanel({
             type="button"
             variant="ghost"
             size="icon-xs"
+            className="size-10 sm:size-10 lg:size-6"
             disabled={pending}
             onClick={() => createPage(gameId ? tree.find((document) => document.isHome)?.id ?? null : null)}
             aria-label="새 페이지"
@@ -353,7 +357,7 @@ function TreePanel({
             <Plus />
           </Button>
         </div>
-        <ScrollArea className="min-h-0 flex-1 pr-2">
+        <ScrollArea className="min-h-0 min-w-0 flex-1 pr-2 [&_[data-slot=scroll-area-viewport]>div]:block!">
           <DndContext
             id={dndId}
             sensors={sensors}
@@ -365,15 +369,15 @@ function TreePanel({
             <SortableContext items={visibleTree.map((document) => document.id)} strategy={verticalListSortingStrategy}>
               <nav className="space-y-0.5" aria-label={`${label} 페이지`}>
                 {visibleTree.map((document) => {
-                  const indentProjection = projectIndentMove(tree, document.id);
-                  const outdentProjection = projectOutdentMove(tree, document.id);
+                  const indentProjection = projectIndentMove(treeIndex, document.id);
+                  const outdentProjection = projectOutdentMove(treeIndex, document.id);
                   return (
                     <SortablePage
                       key={document.id}
                       document={document}
                       active={document.id === activeDocumentId}
                       pending={pending}
-                      hasChildren={tree.some((item) => item.parentId === document.id)}
+                      hasChildren={treeIndex.childrenByParent.has(document.id)}
                       collapsed={collapsedIds.has(document.id)}
                       dropMode={dragIntent?.overId === document.id ? dragIntent.mode : null}
                       canIndent={Boolean(indentProjection)}
@@ -472,14 +476,14 @@ function SortablePage({
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: document.id,
-    disabled: document.isHome,
+    disabled: pending || document.isHome,
   });
   return (
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        "group relative flex h-8 min-w-0 items-center rounded-e-md border-s-2 border-transparent transition-colors",
+        "group relative flex h-11 min-w-0 lg:h-8 items-center rounded-e-md border-s-2 border-transparent transition-colors",
         active
           ? "border-primary/70 bg-muted/35 font-medium text-foreground"
           : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
@@ -499,33 +503,39 @@ function SortablePage({
         <TreeLinkPendingStatus />
       </IntentPrefetchLink>
       <span
-        className="relative z-10 grid size-5 shrink-0 place-items-center"
+        className="relative z-10 grid size-10 shrink-0 place-items-center lg:size-5"
         style={{ marginLeft: `${document.depth * 12}px` }}
       >
         {hasChildren && (
-          <button
+          <Button
             type="button"
-            className="grid size-5 place-items-center rounded text-muted-foreground hover:bg-muted"
+            size="icon-xs"
+            variant="ghost"
+            className="size-10 p-0 text-muted-foreground sm:size-10 lg:size-5"
+            disabled={pending}
+            aria-expanded={!collapsed}
             onClick={onToggleCollapsed}
             aria-label={`${document.title} ${collapsed ? "펼치기" : "접기"}`}
           >
             {collapsed ? <ChevronRight className="size-3.5" /> : <ChevronDown className="size-3.5" />}
-          </button>
+          </Button>
         )}
       </span>
-      <button
+      <Button
         type="button"
+        size="icon-xs"
+        variant="ghost"
         className={cn(
-          "relative z-10 grid size-5 shrink-0 touch-none place-items-center text-muted-foreground opacity-60 focus:opacity-100 sm:opacity-0 sm:group-hover:opacity-100",
-          document.isHome && "pointer-events-none opacity-0 sm:opacity-0",
+          "relative z-10 grid size-10 shrink-0 touch-none place-items-center p-0 sm:size-10 lg:size-5 text-muted-foreground opacity-60 focus:opacity-100 lg:opacity-0 lg:group-hover:opacity-100",
+          document.isHome && "pointer-events-none opacity-0 lg:opacity-0",
         )}
         aria-label={`${document.title} 순서 변경`}
-        disabled={document.isHome}
+        disabled={pending || document.isHome}
         {...attributes}
         {...listeners}
       >
         <GripVertical className="size-3" />
-      </button>
+      </Button>
       <span aria-hidden className="pointer-events-none flex min-w-0 flex-1 items-center gap-2 pe-1 text-sm">
         <span className="grid size-4 shrink-0 place-items-center text-sm">
           <KnowledgeIcon
@@ -543,7 +553,7 @@ function SortablePage({
             type="button"
             size="icon-xs"
             variant="ghost"
-            className="relative z-10 me-1 opacity-70 focus:opacity-100 data-[state=open]:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+            className="relative z-10 me-1 size-10 opacity-70 focus:opacity-100 data-[state=open]:opacity-100 sm:size-10 lg:size-6 lg:opacity-0 lg:group-hover:opacity-100"
             aria-label={`${document.title} 메뉴`}
           >
             <MoreHorizontal />
@@ -594,108 +604,10 @@ function TreeLinkPendingStatus() {
   );
 }
 
-export function flattenTree(documents: KnowledgeTreeDocument[]) {
-  const ordered = [...documents].sort(
-    (left, right) => Number(right.isHome) - Number(left.isHome) || left.position - right.position,
-  );
-  const result: FlatTreeDocument[] = [];
-  const visited = new Set<string>();
-
-  const visit = (parentId: string | null, depth: number) => {
-    for (const document of ordered.filter((item) => item.parentId === parentId)) {
-      if (visited.has(document.id)) continue;
-      visited.add(document.id);
-      result.push({ ...document, depth });
-      visit(document.id, depth + 1);
-    }
-  };
-  visit(null, 0);
-  for (const document of ordered) {
-    if (!visited.has(document.id)) result.push({ ...document, parentId: null, depth: 0 });
-  }
-  return result;
-}
-
-export function filterCollapsedTree(tree: FlatTreeDocument[], collapsedIds: ReadonlySet<string>) {
-  const hiddenParents = new Set<string>();
-  return tree.filter((document) => {
-    const hidden = Boolean(document.parentId && hiddenParents.has(document.parentId));
-    if (hidden || collapsedIds.has(document.id)) hiddenParents.add(document.id);
-    return !hidden;
-  });
-}
-
-export function projectTreeMove(
-  tree: FlatTreeDocument[],
-  documentId: string,
-  targetId: string,
-  horizontalOffset: number,
-): TreeMoveProjection | null {
-  const active = tree.find((document) => document.id === documentId);
-  const target = tree.find((document) => document.id === targetId);
-  if (!active || !target || active.isHome || active.id === target.id) return null;
-  const subtreeIds = collectTreeSubtreeIds(tree, active.id);
-  if (subtreeIds.has(target.id)) return null;
-
-  if (horizontalOffset >= HORIZONTAL_MOVE_THRESHOLD || (target.isHome && active.gameId)) {
-    if (target.depth >= 7) return null;
-    const children = orderedSiblings(tree, target.id).filter((document) => document.id !== active.id);
-    return { parentId: target.id, position: children.length, mode: "inside" };
-  }
-
-  if (horizontalOffset <= -HORIZONTAL_MOVE_THRESHOLD) {
-    return projectOutdentMove(tree, active.id);
-  }
-
-  if (target.parentId && subtreeIds.has(target.parentId)) return null;
-  const targetSiblings = orderedSiblings(tree, target.parentId).filter((document) => document.id !== active.id);
-  const sourceSiblings = orderedSiblings(tree, active.parentId);
-  const sourceIndex = sourceSiblings.findIndex((document) => document.id === active.id);
-  const targetIndex = Math.max(0, targetSiblings.findIndex((document) => document.id === target.id));
-  const position = active.parentId === target.parentId && sourceIndex < targetIndex + 1
-    ? targetIndex + 1
-    : targetIndex;
-  return { parentId: target.parentId, position, mode: "reorder" };
-}
-
-export function projectIndentMove(tree: FlatTreeDocument[], documentId: string): TreeMoveProjection | null {
-  const active = tree.find((document) => document.id === documentId);
-  if (!active || active.isHome || active.depth >= 7) return null;
-  const siblings = orderedSiblings(tree, active.parentId);
-  const currentIndex = siblings.findIndex((document) => document.id === active.id);
-  const previousSibling = siblings[currentIndex - 1];
-  if (!previousSibling) return null;
-  const children = orderedSiblings(tree, previousSibling.id);
-  return { parentId: previousSibling.id, position: children.length, mode: "inside" };
-}
-
-export function projectOutdentMove(tree: FlatTreeDocument[], documentId: string): TreeMoveProjection | null {
-  const active = tree.find((document) => document.id === documentId);
-  if (!active || active.isHome || !active.parentId) return null;
-  const parent = tree.find((document) => document.id === active.parentId);
-  if (!parent || parent.isHome) return null;
-  const parentSiblings = orderedSiblings(tree, parent.parentId);
-  const parentIndex = parentSiblings.findIndex((document) => document.id === parent.id);
-  if (parentIndex < 0) return null;
-  return { parentId: parent.parentId, position: parentIndex + 1, mode: "outdent" };
-}
-
-function orderedSiblings(tree: FlatTreeDocument[], parentId: string | null) {
-  return tree
-    .filter((document) => document.parentId === parentId)
-    .sort((left, right) => left.position - right.position || left.id.localeCompare(right.id));
-}
-
-function collectTreeSubtreeIds(tree: FlatTreeDocument[], rootId: string) {
-  const ids = new Set<string>();
-  const queue = [rootId];
-  while (queue.length > 0) {
-    const id = queue.shift()!;
-    if (ids.has(id)) continue;
-    ids.add(id);
-    queue.push(...tree.filter((document) => document.parentId === id).map((document) => document.id));
-  }
-  return ids;
+function focusDocumentTitle() {
+  const titleInput = globalThis.document.querySelector<HTMLInputElement>('[aria-label="문서 제목"]');
+  titleInput?.focus();
+  titleInput?.select();
 }
 
 function findDeleteFallback(
