@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 
@@ -69,6 +69,82 @@ afterEach(() => {
 });
 
 describe("TaskList row actions", () => {
+  it("reflects refreshed task statuses while preserving a confirmed local update until refresh", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({})));
+    const rendered = render(createElement(TaskList, { tasks: [task] }));
+
+    fireEvent.click(screen.getByRole("button", { name: `${task.title} 완료 처리` }));
+    await screen.findByRole("button", { name: `${task.title} 완료 취소` });
+    rendered.rerender(createElement(TaskList, { tasks: [{ ...task, notes: "목록 새로고침 대기" }] }));
+    expect(screen.getByRole("button", { name: `${task.title} 완료 취소` })).toBeInTheDocument();
+
+    rendered.rerender(createElement(TaskList, { tasks: [{ ...task, status: "done" }] }));
+    expect(screen.getByRole("button", { name: `${task.title} 완료 취소` })).toBeInTheDocument();
+    const completionOptions = toast.success.mock.calls[0]?.[1] as {
+      action: { onClick: () => Promise<void> };
+    };
+    await act(async () => completionOptions.action.onClick());
+    expect(screen.getByRole("button", { name: `${task.title} 완료 처리` })).toBeInTheDocument();
+
+    rendered.rerender(createElement(TaskList, { tasks: [{ ...task, status: "active" }] }));
+    expect(screen.getByRole("button", { name: `${task.title} 완료 처리` })).toBeInTheDocument();
+
+    rendered.rerender(createElement(TaskList, { tasks: [{ ...task, status: "done" }] }));
+    expect(screen.getByRole("button", { name: `${task.title} 완료 취소` })).toBeInTheDocument();
+  });
+
+  it("preserves newer server status when an older completion request fails", async () => {
+    let rejectRequest!: (error: Error) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((_resolve, reject) => {
+      rejectRequest = reject;
+    })));
+    const rendered = render(createElement(TaskList, { tasks: [task] }));
+    fireEvent.click(screen.getByRole("button", { name: `${task.title} 완료 처리` }));
+
+    rendered.rerender(createElement(TaskList, { tasks: [{ ...task, status: "done" }] }));
+    await act(async () => rejectRequest(new TypeError("Failed to fetch")));
+
+    expect(screen.getByRole("button", { name: `${task.title} 완료 취소` })).toBeEnabled();
+    expect(toast.error).toHaveBeenCalledWith("네트워크 연결을 확인한 뒤 다시 시도해주세요.");
+  });
+
+  it.each(["removed", "trashed"])("excludes %s tasks from the selection count and bulk payload", async (change) => {
+    const otherTask = { ...task, id: "task-2", title: "계속 선택된 작업" };
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ deletedCount: 1 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const rendered = render(createElement(TaskList, { tasks: [task, otherTask], selectable: true }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "일괄 작업 전체 선택" }));
+    expect(screen.getByText("일괄 작업 전체 선택 · 2개 선택")).toBeInTheDocument();
+
+    rendered.rerender(createElement(TaskList, {
+      tasks: change === "removed" ? [otherTask] : [{ ...task, deletedAt: "2026-09-07T00:00:00.000Z" }, otherTask],
+      selectable: true,
+    }));
+    expect(screen.getByText("일괄 작업 전체 선택 · 1개 선택")).toBeInTheDocument();
+
+    rendered.rerender(createElement(TaskList, { tasks: [task, otherTask], selectable: true }));
+    expect(screen.getByRole("checkbox", { name: `${task.title} 일괄 작업 선택` })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: `${otherTask.title} 일괄 작업 선택` })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "선택한 1개 작업을 휴지통으로 이동" }));
+
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/tasks/bulk", expect.objectContaining({
+      method: "DELETE",
+      body: JSON.stringify({ ids: [otherTask.id] }),
+    }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  });
+
+  it("clears bulk selection when inherited completion disables editing", () => {
+    const rendered = render(createElement(TaskList, { tasks: [task], selectable: true }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "일괄 작업 전체 선택" }));
+    rendered.rerender(createElement(TaskList, { tasks: [task], selectable: true, completionInherited: true }));
+    expect(screen.queryByRole("checkbox", { name: "일괄 작업 전체 선택" })).not.toBeInTheDocument();
+
+    rendered.rerender(createElement(TaskList, { tasks: [task], selectable: true }));
+    expect(screen.getByText("일괄 작업 전체 선택 · 0개 선택")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: `${task.title} 일괄 작업 선택` })).not.toBeChecked();
+  });
+
   it("opens task details from the text area with pointer and keyboard affordances", () => {
     render(createElement(TaskList, { tasks: [task], preloadDetails: true }));
 

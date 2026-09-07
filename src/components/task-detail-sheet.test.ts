@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 
@@ -92,6 +92,100 @@ afterEach(() => {
 });
 
 describe("TaskDetailSheet", () => {
+  it("shows a recoverable error after a direct-open bootstrap failure", async () => {
+    const retry = deferredResponse();
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockImplementationOnce(() => retry.promise);
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(TaskDetailSheet, { task, open: true }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("작업 상세를 불러오지 못했습니다.");
+    expect(screen.getByRole("alert")).toHaveTextContent("네트워크 연결을 확인한 뒤 다시 시도해주세요.");
+    expect(screen.queryByRole("status", { name: "작업 상세 불러오는 중" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "작업 상세 불러오는 중" })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => retry.resolve(Response.json(taskEditorPayload())));
+
+    expect(await screen.findByDisplayValue(task.title)).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
+      `/api/v1/tasks/${task.id}/editor`,
+      `/api/v1/tasks/${task.id}/editor`,
+    ]);
+  });
+
+  it("starts a fresh bootstrap after closing and reopening a failed sheet", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ message: "Temporary failure" }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json(taskEditorPayload()));
+    vi.stubGlobal("fetch", fetchMock);
+    const rendered = render(createElement(TaskDetailSheet, { task, open: true }));
+
+    await screen.findByRole("alert");
+    rendered.rerender(createElement(TaskDetailSheet, { task, open: false }));
+    rendered.rerender(createElement(TaskDetailSheet, { task, open: true }));
+
+    expect(await screen.findByDisplayValue(task.title)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["failure", "success"])("does not let an old bootstrap %s replace a newer in-flight request", async (outcome) => {
+    const first = deferredResponse();
+    const second = deferredResponse();
+    const nextTask = { ...task, id: "task-2", title: "다음 작업" };
+    const nextDetail = { ...detail, ...nextTask };
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+    vi.stubGlobal("fetch", fetchMock);
+    const rendered = render(createElement(TaskDetailSheet, { task, open: false, preload: true }));
+    rendered.rerender(createElement(TaskDetailSheet, { task: nextTask, open: false, preload: true }));
+
+    await act(async () => {
+      if (outcome === "failure") first.reject(new TypeError("Failed to fetch"));
+      else first.resolve(Response.json(taskEditorPayload()));
+    });
+    rendered.rerender(createElement(TaskDetailSheet, { task: nextTask, open: true, preload: true }));
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await act(async () => second.resolve(Response.json(taskEditorPayload(nextDetail))));
+
+    expect(await screen.findByDisplayValue(nextTask.title)).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
+      `/api/v1/tasks/${task.id}/editor`,
+      `/api/v1/tasks/${nextTask.id}/editor`,
+    ]);
+  });
+
+  it("reloads detail on reopen and offers retry when cached editor options are available", async () => {
+    const updatedDetail = { ...detail, title: "새로 불러온 작업" };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(taskEditorPayload()))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(Response.json({ task: updatedDetail, timeZone: "Asia/Seoul" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const rendered = render(createElement(TaskDetailSheet, { task, open: true }));
+    await screen.findByDisplayValue(task.title);
+    rendered.rerender(createElement(TaskDetailSheet, { task, open: false }));
+    rendered.rerender(createElement(TaskDetailSheet, { task, open: true }));
+
+    await screen.findByRole("alert");
+    expect(screen.queryByLabelText("제목")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+
+    expect(await screen.findByDisplayValue(updatedDetail.title)).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
+      `/api/v1/tasks/${task.id}/editor`,
+      `/api/v1/tasks/${task.id}`,
+      `/api/v1/tasks/${task.id}`,
+    ]);
+  });
+
   it("shows inherited project completion as read-only while preserving the actual status", async () => {
     const inheritedTask = { ...task, status: "someday" as const };
     const inheritedDetail = { ...detail, ...inheritedTask };
@@ -651,6 +745,16 @@ function stubTaskDetailRequests(patchResponse: () => Response) {
     if (url.startsWith("/api/v1/tasks?")) return Response.json({ tasks: [task] });
     return new Response(null, { status: 404 });
   }));
+}
+
+function deferredResponse() {
+  let resolve!: (response: Response) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<Response>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
 }
 
 function taskEditorPayload(

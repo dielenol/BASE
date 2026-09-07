@@ -123,7 +123,14 @@ export function TaskList({
   const selectableIds = selectionEnabled
     ? tasks.filter((task) => !task.deletedAt).map((task) => task.id)
     : [];
+  const selectableIdSet = new Set(selectableIds);
+  const selectedTaskIds = selectedIds.filter((id) => selectableIdSet.has(id));
+  const selectedIdSet = new Set(selectedTaskIds);
   const bulkBusy = pending || bulkAction !== null;
+
+  if (selectedTaskIds.length !== selectedIds.length) {
+    setSelectedIds(selectedTaskIds);
+  }
 
   function resetBulkControls() {
     setSelectedIds([]);
@@ -148,7 +155,7 @@ export function TaskList({
         : { projectId: bulkProjectId === "none" ? null : bulkProjectId }),
       ...(bulkPlannedOn ? { plannedOn: bulkPlannedOn } : {}),
     };
-    if (selectedIds.length === 0 || Object.keys(patch).length === 0) {
+    if (selectedTaskIds.length === 0 || Object.keys(patch).length === 0) {
       toast.error("선택한 작업과 변경할 항목을 확인해주세요.");
       return;
     }
@@ -160,7 +167,7 @@ export function TaskList({
             method: "PATCH",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
-              ids: selectedIds,
+              ids: selectedTaskIds,
               patch,
               ...(cascade ? { cascade: true } : {}),
             }),
@@ -179,8 +186,8 @@ export function TaskList({
   }
 
   function moveSelectedToTrash() {
-    if (selectedIds.length === 0) return;
-    const selectedCount = selectedIds.length;
+    if (selectedTaskIds.length === 0) return;
+    const selectedCount = selectedTaskIds.length;
     setBulkAction("trash");
     startTransition(async () => {
       try {
@@ -189,7 +196,7 @@ export function TaskList({
             method: "DELETE",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
-              ids: selectedIds,
+              ids: selectedTaskIds,
               ...(cascade ? { cascade: true } : {}),
             }),
           }, "작업을 휴지통으로 이동하지 못했습니다."),
@@ -228,15 +235,15 @@ export function TaskList({
               className="cursor-pointer"
               checked={
                 selectableIds.length > 0 &&
-                selectableIds.every((id) => selectedIds.includes(id))
+                selectableIds.every((id) => selectedIdSet.has(id))
               }
               onCheckedChange={(checked) =>
                 setSelectedIds(checked === true ? selectableIds : [])
               }
             />
-            일괄 작업 전체 선택 · {selectedIds.length}개 선택
+            일괄 작업 전체 선택 · {selectedTaskIds.length}개 선택
           </div>
-          {selectedIds.length > 0 && (
+          {selectedTaskIds.length > 0 && (
             <div className="grid gap-2 rounded-lg bg-muted p-2 @sm/task-list:grid-cols-2 @3xl/task-list:grid-cols-[140px_180px_160px_auto]">
               <Select value={bulkStatus} onValueChange={(value) => setBulkStatus(value as TaskStatus | "keep")}>
                 <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
@@ -260,7 +267,7 @@ export function TaskList({
                 <Button
                   size="sm"
                   variant="destructive"
-                  aria-label={`선택한 ${selectedIds.length}개 작업을 휴지통으로 이동`}
+                  aria-label={`선택한 ${selectedTaskIds.length}개 작업을 휴지통으로 이동`}
                   onClick={moveSelectedToTrash}
                   disabled={bulkBusy}
                 >
@@ -313,7 +320,7 @@ export function TaskList({
                   depth={depth}
                   compact={compact}
                   selectable={selectionEnabled}
-                  selected={selectedIds.includes(task.id)}
+                  selected={selectedIdSet.has(task.id)}
                   timeZone={timeZone}
                   completionInherited={completionInherited}
                   hierarchyContext={hierarchyContext[task.id]}
@@ -379,7 +386,9 @@ function TaskRow({
   onOpenDetail: () => void;
 }) {
   const router = useRouter();
-  const [optimisticStatus, setOptimisticStatus] = useState(task.status);
+  // Keep a confirmed local change until a different server status arrives.
+  const [statusState, setStatusState] = useState({ source: task.status, value: task.status });
+  const optimisticStatus = statusState.source === task.status ? statusState.value : task.status;
   const [pending, startTransition] = useTransition();
   const runHierarchyAction = useTaskHierarchyAction();
   const actuallyDone = optimisticStatus === "done";
@@ -392,6 +401,14 @@ function TaskRow({
       : "완료 처리";
   const showSubtaskRelationship = compact && Boolean(task.parentTaskId);
   const visualDepth = showSubtaskRelationship ? Math.max(depth, 1) : depth;
+
+  if (statusState.source !== task.status) {
+    setStatusState({ source: task.status, value: task.status });
+  }
+
+  function setOptimisticStatus(value: TaskStatus) {
+    setStatusState((current) => ({ ...current, value }));
+  }
 
   function patch(payload: Record<string, unknown>, message?: string) {
     startTransition(async () => {
@@ -410,16 +427,12 @@ function TaskRow({
         if (message) toast.success(message);
         router.refresh();
       } catch (error) {
-        setOptimisticStatus(task.status);
         toast.error(getClientRequestMessage(error, "작업을 변경하지 못했습니다."));
       }
     });
   }
 
-  function updateCompletion(
-    status: "active" | "done",
-    rollbackStatus: TaskStatus,
-  ) {
+  function updateCompletion(status: "active" | "done") {
     startTransition(async () => {
       try {
         const result = await runHierarchyAction((cascade) =>
@@ -432,10 +445,7 @@ function TaskRow({
             }),
           }, "작업을 변경하지 못했습니다."),
         );
-        if (!result.confirmed) {
-          setOptimisticStatus(rollbackStatus);
-          return;
-        }
+        if (!result.confirmed) return;
         setOptimisticStatus(status);
         if (status === "done") {
           showTaskCompletionToast(undoCompletion);
@@ -444,7 +454,6 @@ function TaskRow({
         }
         router.refresh();
       } catch (error) {
-        setOptimisticStatus(rollbackStatus);
         toast.error(getClientRequestMessage(error, "작업을 변경하지 못했습니다."));
       }
     });
@@ -462,15 +471,11 @@ function TaskRow({
           }),
         }, "완료를 취소하지 못했습니다."),
       );
-      if (!result.confirmed) {
-        setOptimisticStatus("done");
-        return;
-      }
+      if (!result.confirmed) return;
       setOptimisticStatus("active");
       toast.success("작업을 진행 상태로 되돌렸습니다.");
       router.refresh();
     } catch (error) {
-      setOptimisticStatus("done");
       toast.error(getClientRequestMessage(error, "완료를 취소하지 못했습니다."));
     }
   }
@@ -500,9 +505,9 @@ function TaskRow({
 
   function toggleCompletion() {
     if (actuallyDone) {
-      updateCompletion("active", "done");
+      updateCompletion("active");
     } else {
-      updateCompletion("done", optimisticStatus);
+      updateCompletion("done");
     }
   }
 

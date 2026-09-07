@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import {
@@ -22,6 +22,7 @@ import {
   updateTaskSeriesAction,
 } from "@/actions/task-series";
 import { useTaskHierarchyAction } from "@/components/task-hierarchy-action-provider";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -80,6 +81,7 @@ import type {
 type AreaOption = { id: string; name: string; color: string };
 type TagOption = { id: string; name: string; color: string };
 const TASK_SAVE_ERROR_TITLE = "작업을 저장하지 못했습니다.";
+const TASK_LOAD_ERROR_TITLE = "작업 상세를 불러오지 못했습니다.";
 type TaskDetailPayload = { task: TaskDetail; timeZone: string };
 
 const STATUS_LABELS: Record<TaskStatus, string> = {
@@ -129,6 +131,9 @@ export function TaskDetailSheet({
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
   const [detail, setDetail] = useState<TaskDetail | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loadContext, setLoadContext] = useState({ taskId: task.id, open });
   const [projects, setProjects] = useState<TaskEditorOptions["projects"]>([]);
   const [areas, setAreas] = useState<AreaOption[]>([]);
   const [tags, setTags] = useState<TagOption[]>([]);
@@ -155,6 +160,32 @@ export function TaskDetailSheet({
     : tags;
   const descendantCount = detail ? flattenChildren(detail.children).length : 0;
 
+  if (loadContext.taskId !== task.id || loadContext.open !== open) {
+    setLoadContext({ taskId: task.id, open });
+    setDetail(null);
+    setLoadError(null);
+  }
+
+  const requestEditor = useCallback((taskId: string) => {
+    const existing = editorRequestRef.current;
+    if (existing?.taskId === taskId) return existing.promise;
+
+    const promise = requestJson<TaskEditorPayload>(`/api/v1/tasks/${taskId}/editor`);
+    const request = { taskId, promise };
+    editorRequestRef.current = request;
+    void promise.then(
+      (payload) => {
+        if (editorRequestRef.current !== request) return;
+        editorOptionsRef.current = payload.options;
+        editorRequestRef.current = null;
+      },
+      () => {
+        if (editorRequestRef.current === request) editorRequestRef.current = null;
+      },
+    );
+    return promise;
+  }, []);
+
   function setOpen(next: boolean) {
     if (controlledOpen === undefined) setInternalOpen(next);
     onOpenChange?.(next);
@@ -163,28 +194,15 @@ export function TaskDetailSheet({
   useEffect(() => {
     if (!preload || open || editorOptionsRef.current) return;
     let canCacheDetail = true;
-    const existingRequest = editorRequestRef.current;
-    const promise = existingRequest?.taskId === task.id
-      ? existingRequest.promise
-      : requestJson<TaskEditorPayload>(`/api/v1/tasks/${task.id}/editor`);
-
-    if (promise !== existingRequest?.promise) {
-      editorRequestRef.current = { taskId: task.id, promise };
-    }
-    void promise
+    void requestEditor(task.id)
       .then((payload) => {
-        editorOptionsRef.current = payload.options;
         if (canCacheDetail) prefetchedPayloadRef.current = payload;
       })
-      .catch(() => {
-        if (editorRequestRef.current?.promise === promise) {
-          editorRequestRef.current = null;
-        }
-      });
+      .catch(() => undefined);
     return () => {
       canCacheDetail = false;
     };
-  }, [open, preload, task.id]);
+  }, [open, preload, requestEditor, task.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -194,29 +212,14 @@ export function TaskDetailSheet({
       ? prefetchedPayloadRef.current
       : null;
     if (prefetchedPayload) prefetchedPayloadRef.current = null;
-    const pendingEditorRequest = editorRequestRef.current;
     let detailRequest: Promise<TaskDetailPayload | TaskEditorPayload>;
 
     if (prefetchedPayload) {
       detailRequest = Promise.resolve(prefetchedPayload);
     } else if (cachedOptions) {
       detailRequest = requestJson<TaskDetailPayload>(`/api/v1/tasks/${task.id}`);
-    } else if (pendingEditorRequest?.taskId === task.id) {
-      detailRequest = pendingEditorRequest.promise;
-    } else if (pendingEditorRequest) {
-      detailRequest = Promise.all([
-        requestJson<TaskDetailPayload>(`/api/v1/tasks/${task.id}`),
-        pendingEditorRequest.promise,
-      ]).then(([payload, bootstrap]) => ({
-        ...payload,
-        options: bootstrap.options,
-      }));
     } else {
-      const promise = requestJson<TaskEditorPayload>(
-        `/api/v1/tasks/${task.id}/editor`,
-      );
-      editorRequestRef.current = { taskId: task.id, promise };
-      detailRequest = promise;
+      detailRequest = requestEditor(task.id);
     }
     detailRequest
       .then((payload) => {
@@ -238,11 +241,14 @@ export function TaskDetailSheet({
         setStatus(nextDetail.status);
         setTimeZone(payload.timeZone || "Asia/Seoul");
       })
-      .catch(() => active && toast.error("작업 상세를 불러오지 못했습니다."));
+      .catch((error) => {
+        if (!active) return;
+        setLoadError(getClientRequestMessage(error, TASK_LOAD_ERROR_TITLE));
+      });
     return () => {
       active = false;
     };
-  }, [open, task.id]);
+  }, [loadAttempt, open, requestEditor, task.id]);
 
   useEffect(() => {
     if (!open || !onNavigate) return;
@@ -469,9 +475,22 @@ export function TaskDetailSheet({
             </div>
           )}
         </SheetHeader>
-        {!detail || detail.id !== task.id ? (
-          <div className="grid flex-1 place-items-center">
-            <Loader2 className="size-5 animate-spin text-muted-foreground" />
+        {loadError ? (
+          <div className="p-4">
+            <Alert variant="destructive">
+              <AlertTitle>{TASK_LOAD_ERROR_TITLE}</AlertTitle>
+              <AlertDescription>
+                {loadError !== TASK_LOAD_ERROR_TITLE && <p>{loadError}</p>}
+                <Button type="button" variant="outline" size="sm" onClick={() => {
+                  setLoadError(null);
+                  setLoadAttempt((attempt) => attempt + 1);
+                }}>다시 시도</Button>
+              </AlertDescription>
+            </Alert>
+          </div>
+        ) : !detail || detail.id !== task.id ? (
+          <div role="status" aria-label="작업 상세 불러오는 중" className="grid flex-1 place-items-center">
+            <Loader2 aria-hidden="true" className="size-5 animate-spin text-muted-foreground" />
           </div>
         ) : (
           <form ref={formRef} key={`${detail.id}-${String(detail.completedAt)}`} onSubmit={save} className="flex min-h-0 flex-1 flex-col overflow-hidden">
