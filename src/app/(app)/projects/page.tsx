@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Archive,
   CircleCheckBig,
   CirclePause,
@@ -20,7 +21,7 @@ import { Progress } from "@/components/ui/progress";
 import { pageGuides } from "@/content/page-guides";
 import { cn } from "@/lib/utils";
 import { requirePageUser } from "@/modules/auth/page";
-import { getProjectTaskPresentation } from "@/modules/tasks/domain";
+import { getProjectTaskPresentation, isProjectReviewDue } from "@/modules/tasks/domain";
 import { listAreas, listProjects } from "@/modules/tasks/repository";
 import type { ProjectSummary } from "@/modules/tasks/types";
 
@@ -88,6 +89,7 @@ const PROJECT_STATUS_GROUPS = [
 export default async function ProjectsPage() {
   const user = await requirePageUser();
   const [projectRows, areaRows] = await Promise.all([listProjects(user.id), listAreas(user.id)]);
+  const now = new Date();
   const projectGroups = PROJECT_STATUS_GROUPS
     .map((group) => ({
       ...group,
@@ -96,6 +98,7 @@ export default async function ProjectsPage() {
         .map((project) => ({
           ...project,
           taskPresentation: getProjectTaskPresentation(project),
+          reviewDue: isProjectReviewDue(project, now),
         })),
     }))
     .filter((group) => group.projects.length > 0);
@@ -138,7 +141,7 @@ export default async function ProjectsPage() {
                       >
                         <div className="h-1" style={{ backgroundColor: project.color }} />
                         <CardHeader>
-                          <div className="flex items-start justify-between gap-3">
+                          <div className="flex min-w-0 items-start justify-between gap-3">
                             <div className="flex min-w-0 items-center gap-3">
                               <ProjectIcon icon={project.icon} color={project.color} size="lg" />
                               <div className="min-w-0">
@@ -146,13 +149,25 @@ export default async function ProjectsPage() {
                                 <CardDescription className="mt-1 truncate">{project.areaName ?? "영역 없음"}</CardDescription>
                               </div>
                             </div>
-                            <Badge
-                              variant="outline"
-                              data-project-status-badge={project.status}
-                              className={group.badgeClassName}
-                            >
-                              {group.badgeLabel}
-                            </Badge>
+                            <div className="flex shrink-0 flex-col items-end gap-1.5">
+                              {project.reviewDue && (
+                                <Badge
+                                  variant="outline"
+                                  data-project-review-due
+                                  className="border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                                >
+                                  <AlertTriangle aria-hidden="true" />
+                                  검토 필요
+                                </Badge>
+                              )}
+                              <Badge
+                                variant="outline"
+                                data-project-status-badge={project.status}
+                                className={group.badgeClassName}
+                              >
+                                {group.badgeLabel}
+                              </Badge>
+                            </div>
                           </div>
                         </CardHeader>
                         <CardContent className="space-y-4">
