@@ -31,11 +31,21 @@ function database() {
 }
 
 export async function getKnowledgeDraft(documentId: string) {
-  return (await (await database()).get(STORE_NAME, documentId)) as KnowledgeDraft | undefined;
+  const db = await database();
+  try {
+    return await db.get(STORE_NAME, documentId) as KnowledgeDraft | undefined;
+  } finally {
+    db.close();
+  }
 }
 
 export async function saveKnowledgeDraft(draft: KnowledgeDraft) {
-  await (await database()).put(STORE_NAME, draft);
+  const db = await database();
+  try {
+    await db.put(STORE_NAME, draft);
+  } finally {
+    db.close();
+  }
 }
 
 export async function deleteKnowledgeDraft(
@@ -43,26 +53,35 @@ export async function deleteKnowledgeDraft(
   expectedVersion?: KnowledgeDraftVersion,
 ) {
   const db = await database();
-  if (expectedVersion === undefined) {
-    await db.delete(STORE_NAME, documentId);
-    return true;
-  }
+  try {
+    if (expectedVersion === undefined) {
+      await db.delete(STORE_NAME, documentId);
+      return true;
+    }
 
-  const transaction = db.transaction(STORE_NAME, "readwrite");
-  const draft = await transaction.store.get(documentId) as KnowledgeDraft | undefined;
-  const versionMatches = expectedVersion.draftId
-    ? draft?.draftId === expectedVersion.draftId
-    : draft?.draftId === undefined && draft?.savedAt === expectedVersion.savedAt;
-  if (!versionMatches) {
+    const transaction = db.transaction(STORE_NAME, "readwrite");
+    const draft = await transaction.store.get(documentId) as KnowledgeDraft | undefined;
+    const versionMatches = expectedVersion.draftId
+      ? draft?.draftId === expectedVersion.draftId
+      : draft?.draftId === undefined && draft?.savedAt === expectedVersion.savedAt;
+    if (!versionMatches) {
+      await transaction.done;
+      return false;
+    }
+
+    await transaction.store.delete(documentId);
     await transaction.done;
-    return false;
+    return true;
+  } finally {
+    db.close();
   }
-
-  await transaction.store.delete(documentId);
-  await transaction.done;
-  return true;
 }
 
 export async function clearKnowledgeDraftsForTests() {
-  await (await database()).clear(STORE_NAME);
+  const db = await database();
+  try {
+    await db.clear(STORE_NAME);
+  } finally {
+    db.close();
+  }
 }

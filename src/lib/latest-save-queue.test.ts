@@ -93,4 +93,40 @@ describe("LatestSaveQueue", () => {
 
     expect(saved).toEqual(["blur value"]);
   });
+
+  it("does not restore a discarded save when its in-flight request fails", async () => {
+    let rejectSave!: (error: Error) => void;
+    const save = vi.fn(() => new Promise<void>((_resolve, reject) => { rejectSave = reject; }));
+    const onError = vi.fn();
+    const queue = new LatestSaveQueue(save, onError);
+
+    queue.enqueue("discarded");
+    queue.clear();
+    rejectSave(new Error("late network failure"));
+    await queue.waitForIdle();
+    queue.retry();
+    await queue.waitForIdle();
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("continues newer work after clearing a save whose request later fails", async () => {
+    let rejectSave!: (error: Error) => void;
+    const save = vi.fn<(value: string) => Promise<void>>()
+      .mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { rejectSave = reject; }))
+      .mockResolvedValue(undefined);
+    const onError = vi.fn();
+    const queue = new LatestSaveQueue(save, onError);
+
+    queue.enqueue("discarded");
+    queue.enqueue("also discarded");
+    queue.clear();
+    queue.enqueue("new draft");
+    rejectSave(new Error("late network failure"));
+    await queue.waitForIdle();
+
+    expect(save.mock.calls).toEqual([["discarded"], ["new draft"]]);
+    expect(onError).not.toHaveBeenCalled();
+  });
 });

@@ -2,6 +2,7 @@ export class LatestSaveQueue<T> {
   private pending: T | undefined;
   private running = false;
   private pausedAfterError = false;
+  private generation = 0;
   private idleResolvers: Array<() => void> = [];
 
   constructor(
@@ -21,6 +22,7 @@ export class LatestSaveQueue<T> {
   }
 
   clear() {
+    this.generation += 1;
     this.pending = undefined;
     this.pausedAfterError = false;
   }
@@ -41,10 +43,13 @@ export class LatestSaveQueue<T> {
     try {
       while (this.pending !== undefined) {
         const value = this.pending;
+        const generation = this.generation;
         this.pending = undefined;
         try {
           await this.save(value);
         } catch (error) {
+          // A discarded in-flight save must not restore old data or pause newer work.
+          if (generation !== this.generation) continue;
           // Preserve the failed snapshot unless a newer one arrived while it was saving.
           if (this.pending === undefined) this.pending = value;
           this.pausedAfterError = true;
