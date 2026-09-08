@@ -1,8 +1,13 @@
+* {
+  box-sizing: border-box;
+}
+
 body {
   font: 16px system-ui;
-  margin: auto;
+  margin: 0 auto;
   max-width: 60rem;
   padding: 1rem;
+  overflow-wrap: anywhere;
 }
 header,
 nav,
@@ -13,8 +18,38 @@ footer {
 a,
 button,
 input {
-  margin: 0.4rem;
+  margin: 0.4rem 0;
+  max-inline-size: 100%;
   padding: 0.5rem;
+}
+
+a {
+  display: inline-block;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+nav a {
+  margin: 0;
+}
+
+form {
+  display: grid;
+  gap: 0.5rem;
+  max-inline-size: 100%;
+}
+
+form > * {
+  margin: 0;
+  min-inline-size: 0;
+}
+
+form input {
+  inline-size: 100%;
 }
 a:focus-visible,
 button:focus-visible,
