@@ -1,0 +1,59 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  max-width: 960px;
+  margin: 24px auto;
+  padding: 16px;
+  font: 17px/1.65 system-ui;
+  color: #172334;
+  background: #f5f7fa;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 16px;
+  padding: 0;
+  list-style: none;
+}
+.card,
+form {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border: 1px solid #66798e;
+  background: white;
+  border-radius: 12px;
+  padding: 20px;
+  margin-block: 16px;
+}
+h2 {
+  font-size: 20px;
+}
+label {
+  display: block;
+  font-weight: 700;
+}
+input,
+button {
+  font: inherit;
+  padding: 8px;
+  max-width: 100%;
+}
+input {
+  width: 100%;
+}
+button {
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 3px solid #0866cc;
+  outline-offset: 3px;
+}
+[role="alert"] {
+  color: #971d23;
+}
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}

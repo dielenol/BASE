@@ -8,6 +8,20 @@ import { z } from "zod";
 
 import { getDb } from "@/db/client";
 import {
+  learningProfiles,
+  learningDiagnosticAttempts,
+  learningLessonProgress,
+  learningLessonCheckAttempts,
+  learningAssignmentInstances,
+  learningSubmissions,
+  learningStudySessions,
+  learningCodingTestAttempts,
+  learningWeeklyReviews,
+  learningAiRuns,
+  learningCareerStories,
+  learningGlossaryReviews,
+  learningCompetencyEvidence,
+  learningCurriculumConditionActivations,
   areas,
   availableItems,
   backups,
@@ -112,7 +126,25 @@ const backupEnvelopeSchema = z.object({
   data: z.record(z.string(), z.array(z.unknown())),
 });
 
+const learningDatasetNames = [
+  "learningProfiles",
+  "learningDiagnosticAttempts",
+  "learningLessonProgress",
+  "learningLessonCheckAttempts",
+  "learningAssignmentInstances",
+  "learningSubmissions",
+  "learningStudySessions",
+  "learningCodingTestAttempts",
+  "learningWeeklyReviews",
+  "learningAiRuns",
+  "learningCareerStories",
+  "learningGlossaryReviews",
+  "learningCompetencyEvidence",
+  "learningCurriculumConditionActivations",
+] as const;
+
 const restoreDatasetNames = [
+  ...learningDatasetNames,
   "areas",
   "projects",
   "tasks",
@@ -214,12 +246,58 @@ export async function buildBackupEnvelope(userId: string) {
     db.select().from(sideProjects).where(eq(sideProjects.userId, userId)),
   ]);
 
+  const [
+    learningProfilesRows,
+    learningDiagnosticAttemptsRows,
+    learningLessonProgressRows,
+    learningLessonCheckAttemptsRows,
+    learningAssignmentInstancesRows,
+    learningSubmissionsRows,
+    learningStudySessionsRows,
+    learningCodingTestAttemptsRows,
+    learningWeeklyReviewsRows,
+    learningAiRunsRows,
+    learningCareerStoriesRows,
+    learningGlossaryReviewsRows,
+    learningCompetencyEvidenceRows,
+    learningCurriculumConditionActivationsRows,
+  ] = await Promise.all([
+    db.select().from(learningProfiles).where(eq(learningProfiles.id, userId)),
+    db.select().from(learningDiagnosticAttempts).where(eq(learningDiagnosticAttempts.userId, userId)),
+    db.select().from(learningLessonProgress).where(eq(learningLessonProgress.userId, userId)),
+    db.select().from(learningLessonCheckAttempts).where(eq(learningLessonCheckAttempts.userId, userId)),
+    db.select().from(learningAssignmentInstances).where(eq(learningAssignmentInstances.userId, userId)),
+    db.select().from(learningSubmissions).where(eq(learningSubmissions.userId, userId)),
+    db.select().from(learningStudySessions).where(eq(learningStudySessions.userId, userId)),
+    db.select().from(learningCodingTestAttempts).where(eq(learningCodingTestAttempts.userId, userId)),
+    db.select().from(learningWeeklyReviews).where(eq(learningWeeklyReviews.userId, userId)),
+    db.select().from(learningAiRuns).where(eq(learningAiRuns.userId, userId)),
+    db.select().from(learningCareerStories).where(eq(learningCareerStories.userId, userId)),
+    db.select().from(learningGlossaryReviews).where(eq(learningGlossaryReviews.userId, userId)),
+    db.select().from(learningCompetencyEvidence).where(eq(learningCompetencyEvidence.userId, userId)),
+    db.select().from(learningCurriculumConditionActivations).where(eq(learningCurriculumConditionActivations.userId, userId)),
+  ]);
+
   return {
     version: 1 as const,
     exportedAt: new Date().toISOString(),
     userId,
     timeZone: user.timeZone,
     data: {
+      learningProfiles: learningProfilesRows,
+      learningDiagnosticAttempts: learningDiagnosticAttemptsRows,
+      learningLessonProgress: learningLessonProgressRows,
+      learningLessonCheckAttempts: learningLessonCheckAttemptsRows,
+      learningAssignmentInstances: learningAssignmentInstancesRows,
+      learningSubmissions: learningSubmissionsRows,
+      learningStudySessions: learningStudySessionsRows,
+      learningCodingTestAttempts: learningCodingTestAttemptsRows,
+      learningWeeklyReviews: learningWeeklyReviewsRows,
+      learningAiRuns: learningAiRunsRows,
+      learningCareerStories: learningCareerStoriesRows,
+      learningGlossaryReviews: learningGlossaryReviewsRows,
+      learningCompetencyEvidence: learningCompetencyEvidenceRows,
+      learningCurriculumConditionActivations: learningCurriculumConditionActivationsRows,
       areas: areaRows,
       projects: projectRows,
       tasks: taskRows,
@@ -340,7 +418,7 @@ function shouldPreserveCurrentDataset(
   name: RestoreDatasetName,
   envelope: BackupEnvelope,
 ) {
-  if (name === "weeklyReviews") {
+  if (name.startsWith("learning") || name === "weeklyReviews") {
     return !Object.hasOwn(envelope.data, name);
   }
   return (
@@ -373,7 +451,24 @@ export async function restoreEncryptedBackup(
     "todayDigestSchedules",
   );
   const restoresWeeklyReviews = Object.hasOwn(envelope.data, "weeklyReviews");
+  const restoresLearning = Object.hasOwn(envelope.data, "learningProfiles");
   const restored = await getDb().transaction(async (tx) => {
+    if (restoresLearning) {
+      await tx.delete(learningCurriculumConditionActivations).where(eq(learningCurriculumConditionActivations.userId, userId));
+      await tx.delete(learningCompetencyEvidence).where(eq(learningCompetencyEvidence.userId, userId));
+      await tx.delete(learningGlossaryReviews).where(eq(learningGlossaryReviews.userId, userId));
+      await tx.delete(learningCareerStories).where(eq(learningCareerStories.userId, userId));
+      await tx.delete(learningAiRuns).where(eq(learningAiRuns.userId, userId));
+      await tx.delete(learningWeeklyReviews).where(eq(learningWeeklyReviews.userId, userId));
+      await tx.delete(learningCodingTestAttempts).where(eq(learningCodingTestAttempts.userId, userId));
+      await tx.delete(learningStudySessions).where(eq(learningStudySessions.userId, userId));
+      await tx.delete(learningSubmissions).where(eq(learningSubmissions.userId, userId));
+      await tx.delete(learningAssignmentInstances).where(eq(learningAssignmentInstances.userId, userId));
+      await tx.delete(learningLessonCheckAttempts).where(eq(learningLessonCheckAttempts.userId, userId));
+      await tx.delete(learningLessonProgress).where(eq(learningLessonProgress.userId, userId));
+      await tx.delete(learningDiagnosticAttempts).where(eq(learningDiagnosticAttempts.userId, userId));
+      await tx.delete(learningProfiles).where(eq(learningProfiles.id, userId));
+    }
     await tx.delete(notificationJobs).where(eq(notificationJobs.userId, userId));
     if (restoresTodayDigestSchedules || restoresNotificationPreferences) {
       await tx
@@ -464,6 +559,22 @@ export async function restoreEncryptedBackup(
     const customEmojiRows = restoreRows<typeof customEmojis.$inferInsert>(envelope, "customEmojis");
     const sideProjectRows = restoreRows<typeof sideProjects.$inferInsert>(envelope, "sideProjects");
 
+    if (restoresLearning) {
+      await insertRowsInBatches(tx, learningProfiles, restoreRows<typeof learningProfiles.$inferInsert>(envelope, "learningProfiles"));
+      await insertRowsInBatches(tx, learningDiagnosticAttempts, restoreRows<typeof learningDiagnosticAttempts.$inferInsert>(envelope, "learningDiagnosticAttempts"));
+      await insertRowsInBatches(tx, learningLessonProgress, restoreRows<typeof learningLessonProgress.$inferInsert>(envelope, "learningLessonProgress"));
+      await insertRowsInBatches(tx, learningLessonCheckAttempts, restoreRows<typeof learningLessonCheckAttempts.$inferInsert>(envelope, "learningLessonCheckAttempts"));
+      await insertRowsInBatches(tx, learningAssignmentInstances, restoreRows<typeof learningAssignmentInstances.$inferInsert>(envelope, "learningAssignmentInstances"));
+      await insertRowsInBatches(tx, learningSubmissions, restoreRows<typeof learningSubmissions.$inferInsert>(envelope, "learningSubmissions"));
+      await insertRowsInBatches(tx, learningStudySessions, restoreRows<typeof learningStudySessions.$inferInsert>(envelope, "learningStudySessions"));
+      await insertRowsInBatches(tx, learningCodingTestAttempts, restoreRows<typeof learningCodingTestAttempts.$inferInsert>(envelope, "learningCodingTestAttempts"));
+      await insertRowsInBatches(tx, learningWeeklyReviews, restoreRows<typeof learningWeeklyReviews.$inferInsert>(envelope, "learningWeeklyReviews"));
+      await insertRowsInBatches(tx, learningAiRuns, restoreRows<typeof learningAiRuns.$inferInsert>(envelope, "learningAiRuns"));
+      await insertRowsInBatches(tx, learningCareerStories, restoreRows<typeof learningCareerStories.$inferInsert>(envelope, "learningCareerStories"));
+      await insertRowsInBatches(tx, learningGlossaryReviews, restoreRows<typeof learningGlossaryReviews.$inferInsert>(envelope, "learningGlossaryReviews"));
+      await insertRowsInBatches(tx, learningCompetencyEvidence, restoreRows<typeof learningCompetencyEvidence.$inferInsert>(envelope, "learningCompetencyEvidence"));
+      await insertRowsInBatches(tx, learningCurriculumConditionActivations, restoreRows<typeof learningCurriculumConditionActivations.$inferInsert>(envelope, "learningCurriculumConditionActivations"));
+    }
     await insertRowsInBatches(tx, areas, areaRows);
     await insertRowsInBatches(tx, projects, projectRows);
     await insertRowsInBatches(tx, taskSeries, seriesRows);
@@ -527,6 +638,10 @@ function parseBackupEnvelope(ciphertext: string, expectedUserId?: string) {
   } catch {
     throw new PublicHttpError(400, "INVALID_BACKUP_TIME_ZONE", "백업의 시간대가 유효하지 않습니다.");
   }
+  const learningKeys = learningDatasetNames.filter((name) => Object.hasOwn(envelope.data, name));
+  if (learningKeys.length !== 0 && learningKeys.length !== learningDatasetNames.length) {
+    throw new PublicHttpError(400, "INCOMPLETE_LEARNING_BACKUP", "학습 백업에는 프로필과 모든 학습 기록 테이블이 함께 있어야 합니다.");
+  }
   assertBackupOwnership(envelope);
   assertBackupRelations(envelope);
   return envelope;
@@ -537,7 +652,8 @@ function assertBackupOwnership(envelope: BackupEnvelope) {
     if (name === "taskTags") continue;
     for (const value of envelope.data[name] ?? []) {
       const record = asRecord(value, name);
-      if (record.userId !== envelope.userId) {
+      const rowOwner = name === "learningProfiles" ? record.id : record.userId;
+      if (rowOwner !== envelope.userId) {
         throw new PublicHttpError(
           403,
           "BACKUP_ROW_OWNER_MISMATCH",
@@ -583,6 +699,14 @@ function assertBackupRelations(envelope: BackupEnvelope) {
       );
     }
   };
+
+  for (const name of learningDatasetNames) {
+    if (name === "learningProfiles") continue;
+    for (const record of rows(name)) reference(name, record, "userId", "learningProfiles");
+  }
+  for (const record of rows("learningSubmissions")) {
+    reference("learningSubmissions", record, "assignmentInstanceId", "learningAssignmentInstances");
+  }
 
   for (const record of rows("projects")) reference("projects", record, "areaId", "areas");
   for (const record of rows("tasks")) {

@@ -1,0 +1,144 @@
+export const metadata = {
+  id: "coding-unit-hash-prefix",
+  slug: "hash-set-and-prefix-sum",
+  order: 3,
+  title: "Hash·Set·누적합",
+  summary:
+    "반복 조회를 Map과 Set으로 줄이고, 구간 계산을 누적 상태의 차이로 바꿉니다.",
+  estimatedMinutes: 170,
+  recommendedWeeks: [3, 5],
+  prerequisites: ["coding-unit-arrays-strings"],
+  relatedLessonIds: [
+    "lesson-accessibility-complexity",
+    "lesson-closure-prototype-modules",
+  ],
+  outcomes: [
+    "키와 값의 의미를 정의해 빈도표를 만든다",
+    "구간 합을 prefix 상태의 차이로 표현한다",
+  ],
+  tags: ["map", "set", "prefix-sum"],
+  resources: [
+    {
+      title: "MDN · Keyed collections",
+      url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Keyed_collections",
+    },
+    {
+      title: "MIT OCW 6.006 · Readings",
+      url: "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-fall-2011/pages/readings/",
+    },
+  ],
+};
+
+export const problems = [
+  {
+    id: "coding-problem-first-unique-id",
+    slug: "first-unique-id",
+    title: "첫 번째 고유 ID",
+    summary: "빈도 계산과 원래 순서 탐색을 분리합니다.",
+    difficulty: "foundation",
+    estimatedMinutes: 30,
+    functionSignature: "function firstUniqueId(ids: string[]): string | null",
+    prompt:
+      "문자열 ID 목록에서 전체 배열에 정확히 한 번 등장하는 첫 번째 ID를 반환하세요. 그런 ID가 없으면 null을 반환합니다.",
+    constraints: ["0 <= ids.length <= 200,000", "각 ID 길이는 1 이상 50 이하"],
+    examples: [
+      {
+        input: "['a', 'b', 'a', 'c', 'b']",
+        output: "'c'",
+        explanation: "c만 한 번 등장하며 원래 순서에서 첫 고유 ID입니다.",
+      },
+    ],
+    edgeCases: ["빈 배열", "모두 중복", "첫 원소가 고유"],
+    acceptanceCriteria: [
+      "빈도 계산과 첫 고유 값 탐색을 분리한다",
+      "전체 시간 O(n)을 달성한다",
+      "없음 상태를 null로 명확히 반환한다",
+    ],
+    hints: [
+      "ID별 등장 횟수를 먼저 저장하세요.",
+      "두 번째 순회는 원래 배열 순서를 유지하는 데 필요합니다.",
+      "Map을 채운 뒤 ids.find와 같은 순서 탐색으로 빈도 1인 첫 값을 찾습니다.",
+    ],
+    reflectionQuestions: [
+      "하나의 순회만 고집하면 어떤 상태가 더 필요해지나요?",
+    ],
+  },
+  {
+    id: "coding-problem-target-subarray-count",
+    slug: "target-subarray-count",
+    title: "목표 합 연속 구간 개수",
+    summary: "누적합과 이전 누적합 빈도로 음수가 있는 구간을 셉니다.",
+    difficulty: "stretch",
+    estimatedMinutes: 60,
+    functionSignature:
+      "function countTargetSubarrays(values: number[], target: number): number",
+    prompt:
+      "정수 배열에서 합이 target인 연속 부분 배열의 개수를 반환하세요. 배열에는 음수와 0이 포함될 수 있습니다.",
+    constraints: [
+      "0 <= values.length <= 200,000",
+      "-10,000 <= values[i], target <= 10,000",
+    ],
+    examples: [
+      {
+        input: "values = [1, -1, 1], target = 1",
+        output: "3",
+        explanation: "인덱스 [0], [0..2], [2] 세 구간의 합이 1입니다.",
+      },
+    ],
+    edgeCases: ["빈 배열", "target이 0", "0이 연속", "음수 포함"],
+    acceptanceCriteria: [
+      "음수가 있어도 정확히 동작한다",
+      "전체 시간 O(n)을 달성한다",
+      "빈 prefix의 빈도를 1로 초기화한 이유를 설명한다",
+    ],
+    hints: [
+      "현재 prefix와 이전 prefix의 차이가 target이면 한 구간을 찾은 것입니다.",
+      "현재 누적합이 s라면 이전 누적합 s - target의 등장 횟수가 필요합니다.",
+      "frequency에 0을 1회 넣고, 매 위치에서 answer += frequency.get(sum - target) 후 sum 빈도를 증가시킵니다.",
+    ],
+    reflectionQuestions: [
+      "양수 전용 sliding window가 여기서 실패하는 이유는 무엇인가요?",
+    ],
+  },
+];
+
+# Hash·Set·누적합
+
+## 개념 요약
+
+Map과 Set은 이미 본 값을 다시 찾는 비용을 줄입니다. Map의 key와 value가 각각 무엇을 의미하는지 문장으로 먼저 정의하세요. 예를 들어 `frequency.get(id)`는 “현재까지 본 id의 개수”입니다. 객체 key는 참조로 비교되므로 좌표나 복합 상태를 쓸 때는 안정적인 직렬화 규칙이 필요합니다.
+
+누적합 `prefix[i]`를 “처음부터 i 직전까지의 합”으로 정의하면 `[left, right)` 구간 합은 `prefix[right] - prefix[left]`가 됩니다. 정의와 인덱스 범위를 함께 적으면 off-by-one을 줄일 수 있습니다.
+
+> 직접 설명해보기: 빠른 조회를 위해 어떤 정보를 key에 넣고, value에는 무엇을 누적해야 하나요?
+
+## 최소 예제
+
+```ts
+const frequency = new Map<string, number>();
+for (const value of values) {
+  frequency.set(value, (frequency.get(value) ?? 0) + 1);
+}
+```
+
+## 흔한 실패
+
+- Object와 Map의 key 비교 규칙을 혼동한다.
+- Map 생성에 든 O(n) 시간과 공간을 설명하지 않는다.
+- 누적합의 0번째 값을 생략해 첫 구간을 놓친다.
+- 음수가 있는 문제에 양수 전용 sliding window를 적용한다.
+
+## 실습
+
+Map의 각 entry가 나타내는 문장을 코드 주석이 아니라 풀이 설명에 적고, 그 의미가 반복마다 유지되는지 확인하세요.
+
+## 실행 작업장과 완료 증거
+
+문제 화면은 요구사항과 기록 양식이고 코드를 실행하지 않습니다. 먼저 [코딩 테스트 실행 작업장](/learning/workshops/coding-practice)을 읽고 학습 패키지 루트(`life-os/learning`)에서 아래 명령을 실행하세요. `Map의 key와 value 의미, prefix 초기값을 테스트로 확인합니다.`
+
+```bash
+pnpm exec vitest run learning-labs/coding/03-hash-prefix/reference.test.ts
+pnpm exec vitest run --config vitest.practice.config.ts learning-labs/coding/03-hash-prefix/solution.practice.ts
+```
+
+`reference.test.ts`의 통과는 제공된 기준 풀이가 example·경계 입력에서 맞는지 확인하는 단계입니다. `solution.practice.ts`는 `solution.ts`의 TODO를 직접 구현하기 전에는 실패하는 것이 정상입니다. 구현 뒤 두 번째 명령을 다시 실행해 통과한 명령, example 하나, edge case 하나, 시간·공간 복잡도를 풀이 증거에 남깁니다. 기준 풀이를 제출물로 복사하지 않습니다.

@@ -57,7 +57,7 @@ export function MobileNavigation() {
         <SheetContent side="bottom" className="rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
           <SheetHeader>
             <SheetTitle>Life OS 메뉴</SheetTitle>
-            <SheetDescription>프로젝트, 가계, 지식, 게임, 도구와 설정으로 이동합니다.</SheetDescription>
+            <SheetDescription>프로젝트, 가계, 지식, 게임, 도구, 학습과 설정으로 이동합니다.</SheetDescription>
           </SheetHeader>
           <div className="grid grid-cols-3 gap-2 px-4 pb-4">
             {moreItems.map((item) => {

@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "assignment_user_template_uidx" ON "assignment_instances" USING btree ("user_id","template_id");

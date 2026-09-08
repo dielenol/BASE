@@ -1,0 +1,256 @@
+export const metadata = {
+  id: "lesson-app-router-data-flow",
+  slug: "app-router-data-flow",
+  track: "nextjs",
+  module: "week-07",
+  order: 14,
+  title: "App Router 데이터 흐름과 오류 UI",
+  summary:
+    "읽기, 변경, 외부 API를 Server Component·Server Action·Route Handler에 명확히 배치합니다.",
+  estimatedMinutes: 100,
+  prerequisites: ["lesson-rsc-client-boundaries"],
+  outcomes: [
+    "작업에 맞는 Next.js 데이터 패턴을 선택한다",
+    "loading, not-found, error 경계를 설계한다",
+  ],
+  tags: ["nextjs", "server-actions", "route-handlers"],
+  resources: [
+    {
+      title: "Next.js - Data fetching",
+      url: "https://nextjs.org/docs/app/getting-started/fetching-data",
+    },
+    {
+      title: "Next.js - Error handling",
+      url: "https://nextjs.org/docs/app/getting-started/error-handling",
+    },
+  ],
+};
+
+export const assignment = {
+  id: "assignment-week-07-lesson-route",
+  lessonId: "lesson-app-router-data-flow",
+  type: "project",
+  difficulty: "standard",
+  brief:
+    "동적 lesson route에서 MDX와 진도를 서버에서 병렬로 읽고, 시작·완료 변경은 Server Action으로 처리하세요.",
+  constraints: [
+    "params를 비동기로 await한다",
+    "내부 조회용 REST API를 만들지 않는다",
+    "not-found와 오류 상태를 구분한다",
+  ],
+  acceptanceCriteria: [
+    "유효한 slug에서 MDX와 진도가 함께 보인다",
+    "알 수 없는 slug는 notFound 전용 UI가 된다. 스트리밍 이후 응답의 HTTP 상태는200일 수 있음을 설명한다",
+    "진도 변경 후 관련 화면이 갱신된다",
+    "React가 지원하는 Date와 Server Function을 일반 함수·임의 class instance와 구분해 경계를 설계한다",
+  ],
+  testPlan: [
+    "정상 lesson과 없는 lesson을 확인한다",
+    "진도 시작과 완료 action을 검증한다",
+    "DB 오류 시 error UI를 확인한다",
+  ],
+  reflectionQuestions: [
+    "Route Handler 대신 Server Action을 선택한 이유는 무엇인가?",
+    "클라이언트 번들에서 제거된 코드는 무엇인가?",
+  ],
+  estimatedMinutes: 240,
+};
+
+# App Router 데이터 흐름과 오류 UI
+
+## 학습 경로
+
+이 레슨은 **개념 25분 → 따라 하기 25분 → 진단 연습 20분 → 독립 실습 30분**입니다. 먼저 POST와 HTTP 응답의 차이를 관찰하고 연결된 워크숍에서 실제 MDX·DB 저장·갱신·오류 UI를 구현하여 **240분 기본 과제**로 이어갑니다.
+
+<ActivityLegend />
+
+## 필수 구현으로 이어지는 순서
+
+이 본문의 작은 실험으로 원리를 확인한 뒤 [Week 7 전체 구현 워크숍: MDX·DB 진도와 Next 오류 UI](/learning/workshops/week-07)을 순서대로 수행합니다. 전체 starter에서 두 자료 병렬 조회, Server Action 실제 저장·갱신, loading/not-found/error와 복구를 구현합니다. 준비 파일·첫 변경·기대 결과·복구·기본 과제 완료 증거가 모두 연결되어 있습니다. 작은 실험 체크만으로 해당 주차의 필수 구현까지 완료한 것으로 표시하지 않습니다.
+
+## 개념 요약
+
+**먼저 풀어 읽기:** route는 URL에 연결된 처리 코드, Server Action은 폼 등에서 서버 함수를 호출하는 변경 경로, Route Handler는 GET/POST 같은 HTTP 요청에 응답하는 파일입니다. 여기서는 저장소 변경을 배우기 전이므로 값을 화면 주소로 돌려주는 작은 흐름을 실행합니다.
+
+<GlossaryTerm id="app-router">App Router</GlossaryTerm>는 route segment별 UI와
+서버 데이터 흐름을 구성합니다. 내부 form 변경은
+<GlossaryTerm id="server-action">Server Action</GlossaryTerm>으로, 외부 HTTP
+계약은 Route Handler로 둘 수 있고, 예상 실패와 예외는
+<GlossaryTerm id="error-state">오류 상태</GlossaryTerm>를 다르게 설계합니다.
+
+Server Component의 읽기는 DB를 직접 호출합니다. 사용자 UI가 일으킨 변경은 Server Action이 자연스럽고, 스트리밍 AI나 외부 webhook처럼 HTTP 인터페이스가 필요한 경우 Route Handler를 사용합니다. 패턴을 일관되게 선택하면 중복 API와 클라이언트 waterfall이 줄어듭니다.
+
+오류도 하나의 화면으로 뭉치지 않습니다. 존재하지 않는 lesson은 `notFound`, 예상하지 못한 장애는 가까운 `error.tsx`, 느린 데이터는 `loading.tsx` 또는 Suspense로 표현합니다. redirect 계열 함수는 내부적으로 throw하므로 일반 try/catch 안에서 삼키지 않습니다.
+
+> 직접 설명해보기: 내부 폼 제출에 REST endpoint를 추가하지 않아도 되는 이유와 Route Handler가 필요한 예외를 말해보세요.
+
+## 핵심 흐름
+
+다음 짧은 코드는 구조를 읽는 예시입니다. 생략된 함수·입력·컴포넌트가 있으므로 그대로 실행하는 명령이 아닙니다. 실행할 전체 예제와 파일 위치는 아래 **직접 실행할 준비와 첫 실험**에 있습니다.
+
+```txt
+Server Component read → form → Server Action mutation → revalidatePath
+AI client request → Route Handler → streaming response
+```
+
+## 개념에서 자주 생기는 오해
+
+- 모든 서버 작업을 `/api` 아래에 만든다.
+- 독립 DB 조회를 순차 await한다.
+- 404와 서버 장애를 같은 메시지로 보여준다.
+
+## 별도 연습 앱 준비
+
+학습 패키지 루트(`life-os/learning`)에서 `pnpm exec tsx learning-labs/week-07/setup.ts 07`를 실행하고, 출력된 연습 폴더를 편집기에서 엽니다. 출력된 dev 명령으로 자신의 3217 서버를 시작합니다. 아래의 **연습 폴더**와 `app/practice/...`는 이 새 폴더를 뜻합니다. Life OS의 `learning/src/app`과 43117 서버를 바꾸지 않습니다. 이미 켠 3217 연습 서버가 있으면 자신이 켠 창에서 종료한 뒤 새 앱을 시작합니다.
+
+## 직접 실행할 준비와 첫 실험
+
+### 실행 위치와 입력
+
+연습 폴더의 터미널에서 `mkdir -p app/practice/action-lab`으로 폴더를 만들고 새 파일 `app/practice/action-lab/page.tsx`에 아래를 저장합니다. 이번 Next.js의 `searchParams`는 Promise이므로 await로 읽습니다.
+
+```tsx
+import { redirect } from "next/navigation";
+async function submit(formData: FormData) {
+  "use server";
+  const name = String(formData.get("name") ?? "").trim();
+  redirect(
+    `/practice/action-lab?name=${encodeURIComponent(name || "이름 없음")}`,
+  );
+}
+export default async function ActionLab({
+  searchParams,
+}: {
+  searchParams: Promise<{ name?: string }>;
+}) {
+  const { name } = await searchParams;
+  return (
+    <main>
+      <h1>입력과 서버 응답</h1>
+      <form action={submit}>
+        <label>
+          이름
+          <input name="name" />
+        </label>
+        <button>보내기</button>
+      </form>
+      <p>서버가 받은 값: {name ?? "아직 없음"}</p>
+    </main>
+  );
+}
+```
+
+### 실행 순서와 예상 결과
+
+1. `/practice/action-lab`에서 `민수`를 제출하면 주소에 name이 들어가고 서버가 받은 값: 민수가 보입니다. DevTools Network에서 제출 POST와 이동을 찾습니다.
+2. HTTP 응답 비교용으로 새 `app/practice/echo-lab/route.ts`에 `export function GET() { return Response.json({ message: "안녕하세요" }); }`를 저장합니다.
+3. 터미널에서 `curl -i http://127.0.0.1:3217/practice/echo-lab`을 실행하면 상태 200과 JSON 본문이 나옵니다. 이 예제는 DB 영속 저장이나 revalidation을 구현한 예제는 아닙니다.
+
+### 일부러 바꾸고 복구하기
+
+submit 내부 redirect를 `try { redirect(...); } catch { return; }`로 감싸면 이동을 위한 제어 신호까지 삼켜 주소가 바뀌지 않습니다. 원래 감싸지 않은 redirect로 복구합니다. route.ts와 page.tsx를 같은 URL 폴더에 함께 두지 않도록 파일 경로를 확인합니다.
+
+### 혼자 해 볼 범위와 완료 기준
+
+폼을 빈 값과 한글 값으로 제출한 결과, GET의 status/content-type/body를 기록합니다. 이제 아래 읽기·변경·외부 HTTP 표를 채울 수 있습니다. 실제 DB 저장은 바로 연결된 Week7 워크숍에서 별도 DB·전체 코드로 수행합니다. Week8은 실제 인증으로 교체하고 Week9~10은 관계와 경쟁 규칙을 더합니다.
+
+## 실습 전 요청 분류
+
+지금의 이름 폼 제출은 Server Action, echo GET은 외부 HTTP 응답입니다. 워크숍의 MDX·진도 읽기는 Server Component, started/completed 저장은 Action, 외부 진도 JSON은 Route Handler로 표를 완성합니다.
+
+첫 실험은 아래 따라 하기의 입력·코드·예상값을 제공하는 안내입니다. 별도의 추가 과제가 아닙니다. 아래 체크는 이 예제를 실행한 결과만 확인하며, 제품에 적용한 결과는 연결된 과제에서 따로 검증합니다.
+
+<LessonLab
+  guided={{
+    title: "제공된 예제를 실행하고 정상 결과 확인하기",
+    description:
+      "위 코드의 실제 결과를 먼저 확인한 다음 값을 바꾸며 원리를 설명합니다.",
+    preparation:
+      "연습 폴더의 터미널에서 mkdir -p app/practice/action-lab으로 폴더를 만들고 새 파일 app/practice/action-lab/page.tsx에 아래를 저장합니다. 이번 Next.js의 searchParams는 Promise이므로 await로 읽습니다.",
+    deliverable: "폼 이름 민수를 서버에 제출한 기록과 실행 입력",
+    steps: [
+      "/practice/action-lab에서 민수를 제출하면 주소에 name이 들어가고 서버가 받은 값: 민수가 보입니다. DevTools Network에서 제출 POST와 이동을 찾습니다.",
+      '2. HTTP 응답 비교용으로 새 app/practice/echo-lab/route.ts에 export function GET() { return Response.json({ message: "안녕하세요" }); }를 저장합니다.',
+      "터미널에서 curl -i http://127.0.0.1:3217/practice/echo-lab을 실행하면 상태 200과 JSON 본문이 나옵니다. 이 예제는 DB 영속 저장이나 revalidation을 구현한 예제는 아닙니다.",
+    ],
+    expected: [
+      "폼 이름 민수를 서버에 제출했다.",
+      "제출 POST와 바뀐 주소·표시값을 기록합니다.",
+      "echo GET의 200·JSON 본문을 확인할 수 있습니다.",
+    ],
+    record: [
+      "폼 이름 민수를 서버에 제출했다.",
+      "제출 POST와 바뀐 주소·표시값을 기록했다.",
+      "echo GET의 200·JSON 본문을 확인했다.",
+    ],
+    example: {
+      claim: "폼 POST가 서버를 거쳐 주소와 표시값을 바꿨다.",
+      evidence:
+        "민수 입력 후 보내기: Network의 POST, 주소 name=%EB%AF%BC%EC%88%98, 화면 서버가 받은 값: 민수였다.",
+      interpretation:
+        "redirect로 값을 URL에 옮긴 결과다. 실제 영속 저장은 연결된 Week7 워크숍의 DB 조회로 검증한다.",
+    },
+  }}
+  diagnostic={{
+    title: "같은 예제에서 한 조건을 바꾸고 복구하기",
+    description:
+      "앞의 정상 입력을 유지하고 아래에 지정한 조건 하나를 바꿔 결과 차이를 확인합니다.",
+    preparation: "위에서 실행한 예제 원본과 정상 출력 기록",
+    deliverable: "바꾼 조건·정상과 달라진 실제 결과·복구 뒤 결과",
+    steps: [
+      "submit 내부 redirect를 try { redirect(...); } catch { return; }로 감싸면 이동을 위한 제어 신호까지 삼켜 주소가 바뀌지 않습니다. 원래 감싸지 않은 redirect로 복구합니다. route.ts와 page.tsx를 같은 URL 폴더에 함께 두지 않도록 파일 경로를 확인합니다.",
+      "변경 전·후·복구의 실제 출력 또는 화면 결과를 같은 입력 조건으로 기록합니다.",
+    ],
+    expectedDifference: [
+      "이동 신호를 catch로 삼키면 서버에 제출해도 주소와 표시가 이동하지 않습니다.",
+    ],
+    recovery: "redirect 복구 뒤 이동을 확인했다.",
+    commonFailures: [
+      "정상 출력을 실행하기 전에 결함부터 만들어 비교 기준을 잃는다.",
+      "아직 실행하지 않은 제품 연결이나 외부 서비스 검증까지 완료로 표시한다.",
+    ],
+  }}
+  independent={{
+    title: "설명한 범위에서 입력을 바꾸고 결과 기록하기",
+    description:
+      "폼을 빈 값과 한글 값으로 제출한 결과, GET의 status/content-type/body를 기록합니다. 이제 아래 읽기·변경·외부 HTTP 표를 채울 수 있습니다. 실제 DB 저장은 바로 연결된 Week7 워크숍에서 별도 DB·전체 코드로 수행합니다. Week8은 실제 인증으로 교체하고 Week9~10은 관계와 경쟁 규칙을 더합니다.",
+    preparation:
+      "위 예제와 정상·진단·복구 기록. 추가 대상이 필요한 경우 이 설명에 적힌 파일과 입력을 사용합니다.",
+    deliverable: "아래 여섯 자가 점검에 대응하는 실행·관찰 기록",
+    goal: "빈 값과 한글 값의 실제 결과를 기록했다.",
+    steps: [
+      "폼을 빈 값과 한글 값으로 제출한 결과, GET의 status/content-type/body를 기록합니다. 이제 아래 읽기·변경·외부 HTTP 표를 채울 수 있습니다. 실제 DB 저장은 바로 연결된 Week7 워크숍에서 별도 DB·전체 코드로 수행합니다. Week8은 실제 인증으로 교체하고 Week9~10은 관계와 경쟁 규칙을 더합니다.",
+      "기준에 적힌 입력·실행 위치·실제 결과를 함께 남깁니다. 수행하지 못한 부분에는 원인을 적고 체크를 비워 둡니다.",
+    ],
+    submission: [
+      "폼 이름 민수를 서버에 제출했다.",
+      "제출 POST와 바뀐 주소·표시값을 기록했다.",
+      "echo GET의 200·JSON 본문을 확인했다.",
+      "redirect를 catch로 삼키면 이동하지 않는지 확인했다.",
+      "redirect 복구 뒤 이동을 확인했다.",
+      "빈 값과 한글 값의 실제 결과를 기록했다.",
+    ],
+    checklist: [
+      "폼 이름 민수를 서버에 제출했다.",
+      "제출 POST와 바뀐 주소·표시값을 기록했다.",
+      "echo GET의 200·JSON 본문을 확인했다.",
+      "redirect를 catch로 삼키면 이동하지 않는지 확인했다.",
+      "redirect 복구 뒤 이동을 확인했다.",
+      "빈 값과 한글 값의 실제 결과를 기록했다.",
+    ],
+    example: {
+      claim: "빈 값과 한글 값, 외부 GET 응답을 구분했다.",
+      evidence:
+        "빈 제출은 이름 없음, 민수 제출은 민수였다. echo-lab GET은200, application/json, message=안녕하세요였다.",
+      interpretation:
+        "폼의 서버 변경 경로와 HTTP 응답 계약을 각각 실제 요청으로 관찰했다.",
+      next: "작은 실험을 설명할 수 있으면 연결된 기본 과제 또는 현재 제품 적용으로 범위를 넓힙니다.",
+    },
+    assignmentMinutes: 240,
+  }}
+/>
+
+## 공식 자료 읽기 가이드
+
+1. **Data fetching**에서 조회 위치와 캐시 동작을 읽고, 요청 분류표의 각 요청이 어디서 실행되는지 확정합니다.
+2. **Error handling**에서 `error.tsx`와 `not-found`의 적용 범위를 확인하고, 실패 시나리오가 의도한 경계에서 잡히는지 검토합니다.

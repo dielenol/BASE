@@ -16,6 +16,7 @@ if (testDatabaseUrl) process.env.DATABASE_URL = testDatabaseUrl;
 export default defineConfig({
   resolve: {
     alias: {
+      "@learning": fileURLToPath(new URL("./learning/src", import.meta.url)),
       "@": fileURLToPath(new URL("./src", import.meta.url)),
       "server-only": fileURLToPath(new URL("./tests/server-only.ts", import.meta.url)),
     },
@@ -28,7 +29,7 @@ export default defineConfig({
       GOOGLE_WEBHOOK_SECRET: "calendar-test-webhook-secret",
     },
     environment: "node",
-    include: ["tests/integration/**/*.test.ts"],
+    include: ["tests/integration/**/*.test.ts", "learning/tests/integration/**/*.test.ts"],
     fileParallelism: false,
     testTimeout: 20_000,
   },

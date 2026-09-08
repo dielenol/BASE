@@ -52,3 +52,14 @@ next-env.d.ts
 /playwright-report/
 /test-results/
 .env*.local
+
+# Learning workspace generated files
+/learning/node_modules/
+/learning/coverage/
+/learning/test-results/
+/learning/playwright-report/
+/learning/.next/
+/learning/**/dist/
+/learning/**/.terraform/
+/learning/**/node_modules/
+/learning/**/artifacts/

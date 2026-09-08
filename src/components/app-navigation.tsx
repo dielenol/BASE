@@ -7,6 +7,7 @@ import {
   CircleDollarSign,
   FolderKanban,
   Gamepad2,
+  GraduationCap,
   Inbox,
   LayoutDashboard,
   Settings,
@@ -30,6 +31,7 @@ export const navigationItems = [
   { href: "/games", label: "게임", icon: Gamepad2 },
   { href: "/tools", label: "도구", icon: Wrench },
   { href: "/review", label: "주간 리뷰", icon: Sparkles },
+  { href: "/learning", label: "학습", icon: GraduationCap },
   { href: "/settings", label: "설정", icon: Settings },
 ] as const;
 

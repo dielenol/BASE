@@ -1,0 +1,54 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  max-width: 900px;
+  margin: 32px auto;
+  padding: 16px;
+  color: #172334;
+  background: #f5f7fa;
+  font:
+    17px/1.65 system-ui,
+    sans-serif;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+}
+.card,
+form {
+  border: 1px solid #b8c5d3;
+  background: white;
+  border-radius: 12px;
+  padding: 20px;
+  margin-block: 20px;
+}
+h2 {
+  font-size: 20px;
+}
+label {
+  display: block;
+  font-weight: 700;
+}
+input,
+button {
+  font: inherit;
+  padding: 8px 12px;
+  max-width: 100%;
+}
+button {
+  cursor: pointer;
+  margin: 4px;
+}
+:focus-visible {
+  outline: 3px solid #0866cc;
+  outline-offset: 3px;
+}
+[role="alert"] {
+  color: #a61f26;
+}
+nav {
+  display: flex;
+  gap: 12px;
+}

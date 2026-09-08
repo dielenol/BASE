@@ -1,0 +1,130 @@
+.learning-space .lesson-prose {
+  color: var(--foreground);
+  line-height: 1.8;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.learning-space .lesson-prose h1 {
+  display: none;
+}
+
+.learning-space .lesson-prose h2 {
+  margin-block: 2.5rem 0.85rem;
+  scroll-margin-top: 6rem;
+  font-size: 1.35rem;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+.learning-space .lesson-prose h3 {
+  margin-block: 1.75rem 0.65rem;
+  scroll-margin-top: 6rem;
+  font-size: 1.05rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.learning-space .lesson-prose p,
+.learning-space .lesson-prose li {
+  color: var(--muted-foreground);
+}
+
+.learning-space .lesson-prose strong {
+  color: var(--foreground);
+}
+
+.learning-space .lesson-prose ul,
+.learning-space .lesson-prose ol {
+  margin-block: 1rem;
+  padding-inline-start: 1.4rem;
+}
+
+.learning-space .lesson-prose ul {
+  list-style: disc;
+}
+
+.learning-space .lesson-prose ol {
+  list-style: decimal;
+}
+
+.learning-space .lesson-table-scroll {
+  margin-block: 1.5rem;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: var(--radius);
+}
+
+.learning-space .lesson-table-scroll:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.learning-space .lesson-prose table {
+  width: 100%;
+  min-width: 42rem;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.learning-space .lesson-prose th,
+.learning-space .lesson-prose td {
+  border: 1px solid var(--border);
+  padding: 0.7rem 0.8rem;
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.learning-space .lesson-prose th {
+  background: var(--muted);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.learning-space .lesson-prose td {
+  color: var(--muted-foreground);
+}
+
+.learning-space .lesson-prose blockquote {
+  margin-block: 1.5rem;
+  border-inline-start: 3px solid var(--primary);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: color-mix(in oklab, var(--accent) 55%, transparent);
+  padding: 1rem 1.15rem;
+}
+
+.learning-space .lesson-prose pre {
+  margin-block: 1.5rem;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+  color: var(--foreground);
+  padding: 1.1rem;
+}
+
+.learning-space .lesson-prose pre:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.learning-space .lesson-prose code {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.88em;
+}
+
+.learning-space .lesson-prose :not(pre) > code {
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 0.6);
+  background: var(--muted);
+  padding: 0.15rem 0.35rem;
+  color: var(--foreground);
+}
+
+.learning-space .lesson-prose pre code {
+  color: inherit;
+  white-space: pre;
+  overflow-wrap: normal;
+}

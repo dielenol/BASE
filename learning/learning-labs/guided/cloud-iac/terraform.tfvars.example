@@ -1,0 +1,3 @@
+region            = "ap-northeast-2"
+prefix            = "change-to-your-lab"
+allowed_http_cidr = "127.0.0.1/32" # Replace with your own public IPv4 /32 before a real plan/apply.

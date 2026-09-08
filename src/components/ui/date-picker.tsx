@@ -172,7 +172,7 @@ export function DatePicker({
           variant="outline"
           disabled={disabled}
           aria-label={ariaLabel}
-          aria-required={required}
+          aria-description={required ? "필수 날짜" : undefined}
           aria-expanded={open}
           className={cn(
             "w-full justify-between gap-2 px-2.5 font-normal",

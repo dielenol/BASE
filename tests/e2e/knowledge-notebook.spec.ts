@@ -43,7 +43,8 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
     gameId = page.url().match(/\/games\/([^/]+)/)?.[1];
 
     const editor = page.locator('[data-testid="knowledge-block-editor"] [contenteditable="true"]');
-    await expect(editor).toBeVisible();
+    // The first dev-server visit compiles the lazy BlockNote chunks (observed >7s cold).
+    await expect(editor).toBeVisible({ timeout: 15_000 });
     await expect(page.locator("html")).toHaveClass(/dark/);
     await expect(page.getByLabel("문서 제목")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(page.locator(".bn-editor")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");

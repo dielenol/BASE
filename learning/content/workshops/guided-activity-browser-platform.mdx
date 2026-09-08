@@ -1,0 +1,85 @@
+export const metadata = {
+  id: "guided-activity-browser-platform",
+  title: "Browser platform 진단",
+  summary:
+    "DOM event, fetch·abort, storage, history와 rendering pipeline을 연결해 브라우저 상태·네트워크·렌더링 문제를 증거로 진단한다.",
+};
+
+## 먼저 이해하기
+
+DOM은 브라우저가 문서를 객체로 표현한 구조다. 이벤트는 클릭·입력 같은 발생 사실이고, bubbling은 자식에서 처리한 이벤트가 부모에게도 전달되는 흐름이다. fetch는 HTTP 요청, AbortController는 요청 취소 신호를 보낸다. 취소와 별개로 최신 요청의 결과만 화면에 반영해야 역순 응답을 막을 수 있다. localStorage는 같은 출처의 브라우저 저장 공간, history는 뒤로/앞으로 갈 URL 이력이다.
+
+렌더링은 스타일 계산→요소 위치·크기 계산(layout)→픽셀 그리기(paint) 등의 단계로 진행된다. 서버 응답이 느린 것과 화면을 그리는 일이 느린 것을 측정으로 구분해 본다.
+
+## 준비와 실행 위치
+
+[Week 1](/learning/workshops/week-01)의 HTTP, [Week 4](/learning/workshops/week-04)의 비동기 실행을 먼저 완료한다. 학습 패키지 루트(`life-os/learning`)에서 아래 명령을 실행한다. `server.mjs`는 연습 데이터와 HTTP 응답, `ui.html`은 화면과 브라우저 동작이다. 실제 학습 기록과 연결되지 않는다.
+
+```bash
+node learning-labs/guided/frontend-platform/server.mjs
+```
+
+`Frontend lab: http://127.0.0.1:3340`이 출력되면 브라우저로 그 주소를 연다. 터미널은 서버가 실행 중이므로 그대로 두고, 검사용 명령은 두 번째 터미널의 같은 프로젝트 폴더에서 실행한다. 끝나면 서버 터미널에서 Ctrl+C로 종료한다. 포트 사용 중 오류면 이 실습을 앞서 열었는지 확인한다. 다른 프로세스를 임의로 종료하지 않는다.
+
+## 순서대로 관찰
+
+1. 개발자 도구의 Network를 열고 검색에 `H`를 입력한 직후 `HTML`로 바꾼다. H는 의도적으로 350ms, HTML은 40ms 지연한다. 마지막 화면은 HTML 구조 1개이고 기록에 `aborted`가 남아야 한다.
+2. ‘오래된 응답 방어 끄기’를 체크하고 ‘다시 조회’로 시작하거나 새로고침 후 같은 입력을 반복한다. 캐시 때문에 재현되지 않으면 새로고침해 캐시를 비우고 다시 수행한다. 오래된 H 응답이 뒤늦게 HTTP/HTML 2개를 보여주는 것을 확인한다. 방어를 다시 켠다.
+3. `ui.html`의 `load`를 읽는다. `controller.abort()`는 이전 요청을 취소하고 `current !== sequence`는 최신 요청이 아닌 결과를 무시한다. 두 줄을 각각 설명한다.
+4. 검색을 비우고 Enter로 확정한 뒤 ‘HTTP 완료 상태 바꾸기’를 클릭한다. 실행 기록에서 `BUTTON → results`를 확인한다. 버튼과 목록의 클릭 listener가 둘 다 동작하는 이유를 설명한다. Elements에서 버튼을 선택하고 Event Listeners에서 두 위치를 찾는다.
+5. `HTML`을 입력하고 **Enter 또는 검색 확정**을 눌러 주소의 q와 Application → Local Storage의 `lab:last-search`가 HTML인지 확인한다. 입력을 전체 선택하고 CSS를 글자별로 입력한다. 이때는 결과 미리보기이며 URL/이력을 아직 바꾸지 않는다. Enter로 CSS 검색을 확정한 뒤 Back을 한 번 누르면 입력·목록·URL이 HTML, Forward는 CSS여야 한다. `input`의 `load()`와 form `submit`의 `remember()`를 비교한다. 글자마다 pushState하면 Back이 CS가 되는 이유를 설명한다. 새로고침은 마지막 확정 URL로 복원한다. 이 예제는 localStorage를 읽어 자동 복원하지 않는다.
+6. Performance에서 녹화를 시작하고 ‘좁은 컨테이너’를 전환한 뒤 녹화를 멈춘다. Main 트랙에서 layout/paint 구간을 선택해 원인을 확인한다. Network의 응답 시간과 혼동하지 않는다.
+7. 검색 `absent`는 빈 상태, `error`는 HTTP503을 보여준다. Network를 Offline으로 바꾸고 다시 조회해 네트워크 실패를 본다. Online으로 복구하고 다시 조회하면 성공해야 한다.
+
+## 직접 바꾸기와 검증
+
+개인 연습 사본을 만든 뒤 `ui.html`의 `restore`를 수정해 URL에 q가 **없는 경우에만** localStorage의 마지막 검색을 사용하게 한다. URL의 `?q=`는 사용자가 빈 검색을 선택한 것이므로 저장값으로 덮지 않는다. localStorage 접근은 try/catch로 감싸 저장소를 사용할 수 없어도 조회가 가능하게 한다.
+
+```js
+const params = new URL(location.href).searchParams;
+let remembered = "";
+try {
+  remembered = localStorage.getItem("lab:last-search") ?? "";
+} catch {
+  /* 저장소가 없어도 검색 가능 */
+}
+const query = params.has("q") ? params.get("q") : remembered;
+```
+
+프로젝트의 제공 예제를 검증할 때는 다음 두 명령을 실행한다. 개인 수정본은 browser-check의 import를 그 사본의 server로 바꾸어 기존 회귀를 확인하고, 위 3개 URL/저장소 조건의 기대값을 추가한다.
+
+```bash
+node --test learning-labs/guided/frontend-platform/checks.mjs
+node learning-labs/guided/frontend-platform/browser-check.mjs
+```
+
+첫 명령은 API 상태·동시 저장, 둘째는 실제 브라우저에서 취소·역순 응답·이력·오류 복구·키보드·좁은 화면을 확인한다. 둘째 실행에 브라우저가 없다는 오류가 나오면 프로젝트에서 `pnpm exec playwright install chromium`을 실행하고 다시 실행한다.
+
+## 완성 예시와 직접 기록할 양식
+
+```text
+예시: H 요청 350ms, HTML 요청 40ms. 방어 OFF의 최종값 H 2개,
+ON의 최종값 HTML 1개. 원인=응답 완료 순서, 복구=취소+순번 비교.
+
+직접 기록:
+브라우저·버전 / 실행한 파일:
+이벤트 target와 부모 listener:
+요청·응답 순서 / 취소·최신값 검사:
+URL·storage·뒤로 가기 결과:
+layout/paint 관찰 / 네트워크와 구분한 근거:
+실패→복구 / 직접 수정 / 회귀 결과:
+```
+
+[MDN AbortController](https://developer.mozilla.org/en-US/docs/Web/API/AbortController)의 Examples에서 signal 전달을, [History API](https://developer.mozilla.org/en-US/docs/Web/API/History_API/Working_with_the_History_API)의 popstate 처리를 읽고 각각 예제의 코드 위치를 찾는다.
+
+## 기록하고 다음으로 이동
+
+event·fetch 취소·storage/history·rendering 각각의 최소 재현, DevTools 관찰, 실패 원인과 수정, 자동화한 회귀 테스트 및 남은 브라우저 차이를 요약한다.
+
+회사명, 동료·추천인 식별정보, 연락처, 비공개 코드, 원문 JD·오퍼·보상 수치는 저장하지 말고 비식별 요약과 본인이 관리하는 외부 문서 링크만 남기세요.
+
+작성한 원본은 본인이 관리하는 문서에 두고, 이 페이지 아래의 해당 커리큘럼 링크로 돌아가 관찰한 결과를 증거로 저장합니다. 예시 수치와 가상의 사례를 자신의 실제 성과로 저장하지 마세요. 아직 실행하지 않은 항목은 미실행으로 표시하고 다음 행동과 날짜를 남깁니다.
+
+## 실제 React 앱에 옮기는 지점
+
+이 3340 예제는 독립 Node HTTP와 DOM 실습이다. React/Next 통합 구현의 증거는 [Frontend 통합 흐름](/learning/workshops/guided-activity-frontend-core-integrated-flow)의 별도3217앱에서 만든다. 그 앱 `components/lesson-grid.tsx`의 검색은 이미 받은 목록을 필터링하므로 요청 취소가 필요하지 않다. 서버 검색으로 바꿀 때는 그 컴포넌트의 effect cleanup에 AbortController를 연결하고 API의 query·page 응답을 props 계약과 구분한다. 이력은 입력 draft와 확정 query를 나누어 위의 타이핑→확정→Back/Forward 검사를 같은 UI에 추가한다. 독립 예제 통과를 옮긴 앱의 통과로 기록하지 않는다.

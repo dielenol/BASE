@@ -1,0 +1,264 @@
+export const metadata = {
+  id: "lesson-generics-runtime-validation",
+  slug: "generics-and-runtime-validation",
+  track: "typescript",
+  module: "week-05",
+  order: 10,
+  title: "제네릭과 런타임 검증",
+  summary:
+    "컴파일 타입과 실제 입력의 차이를 이해하고 재사용 가능한 관계와 경계 검증을 설계합니다.",
+  estimatedMinutes: 95,
+  prerequisites: ["lesson-type-narrowing-unions"],
+  outcomes: [
+    "제네릭으로 입력과 출력의 관계를 보존한다",
+    "Zod로 외부 입력을 검증하고 타입을 추론한다",
+  ],
+  tags: ["typescript", "generics", "zod"],
+  resources: [
+    {
+      title: "TypeScript - Generics",
+      url: "https://www.typescriptlang.org/docs/handbook/2/generics.html",
+    },
+    { title: "Zod documentation", url: "https://zod.dev/" },
+  ],
+};
+
+export const assignment = {
+  id: "assignment-week-05-domain-schemas",
+  lessonId: "lesson-generics-runtime-validation",
+  type: "code",
+  difficulty: "standard",
+  brief:
+    "LessonMeta, AssignmentSpec, SubmissionInput의 Zod schema를 작성하고 정상·누락·잘못된 URL 입력을 검증하세요.",
+  constraints: [
+    "TypeScript type을 schema와 중복 선언하지 않는다",
+    "알 수 없는 key 처리 정책을 명시한다",
+    "사용자 입력 오류와 시스템 오류를 구분한다",
+  ],
+  acceptanceCriteria: [
+    "schema에서 정적 타입이 추론된다",
+    "누락된 필수 필드가 거부된다",
+    "GitHub URL 형식이 검증된다",
+    "오류 메시지를 UI에서 사용할 수 있다",
+  ],
+  testPlan: [
+    "최소 정상 fixture를 parse한다",
+    "필수 필드 누락 fixture를 거부한다",
+    "비 GitHub commit URL을 거부한다",
+  ],
+  reflectionQuestions: [
+    "정적 타입만으로 막을 수 없던 입력은 무엇인가?",
+    "제네릭이 실제 관계를 표현한 곳과 불필요했던 곳은 어디인가?",
+  ],
+  estimatedMinutes: 210,
+};
+
+# 제네릭과 런타임 검증
+
+## 학습 경로
+
+이 레슨은 **개념 25분 → 따라 하기 25분 → 진단 연습 20분 → 독립 실습 25분**입니다. 입력 경계 하나만 완성하며 세 schema 전체인 **210분 기본 과제는 별도**입니다.
+
+<ActivityLegend />
+
+## 개념 요약
+
+**먼저 풀어 읽기:** `unknown`은 아직 구조를 믿을 수 없는 값입니다. schema는 허용하는 필드와 값의 규칙, runtime validation은 프로그램이 실제 실행될 때 그 규칙을 확인하는 일입니다. 제네릭 `<T>`는 입력과 출력의 타입 관계를 유지하며 잘못된 값을 바르게 바꾸지 않습니다.
+
+<GlossaryTerm id="generics">제네릭</GlossaryTerm>은 입력과 출력 사이 타입 관계를
+보존합니다. 하지만 타입은 실행 시 사라지므로 외부 값은
+<GlossaryTerm id="runtime-validation">런타임 검증</GlossaryTerm>으로 신뢰 가능한
+값으로 바꿉니다.
+
+제네릭은 타입을 감추는 기호가 아니라 입력과 출력 사이의 관계를 보존합니다. 단순히 `T`를 붙여도 관계가 생기지 않는다면 구체 타입이 더 읽기 좋습니다. 제약 조건은 함수가 실제로 사용하는 능력만 요구해야 합니다.
+
+TypeScript 타입은 빌드 후 사라지므로 form, JSON, 환경변수, AI 출력은 런타임에서 다시 검증해야 합니다. Zod schema를 경계에 두고 `z.infer`로 타입을 얻으면 정적 계약과 런타임 계약이 어긋나는 문제를 줄일 수 있습니다.
+
+> 직접 설명해보기: API 응답에 TypeScript interface를 붙이는 것만으로 안전하지 않은 이유를 설명하세요.
+
+## 핵심 예제
+
+다음 짧은 코드는 구조를 읽는 예시입니다. 생략된 함수·입력·컴포넌트가 있으므로 그대로 실행하는 명령이 아닙니다. 실행할 전체 예제와 파일 위치는 아래 **직접 실행할 준비와 첫 실험**에 있습니다.
+
+```ts
+const lessonSchema = z.object({
+  id: z.string().startsWith("lesson-"),
+  outcomes: z.array(z.string()).min(2),
+});
+
+type Lesson = z.infer<typeof lessonSchema>;
+```
+
+## 개념에서 자주 생기는 오해
+
+- `JSON.parse()` 결과를 바로 원하는 타입으로 단언한다.
+- 모든 함수에 의미 없는 `<T>`를 붙인다.
+- 검증 실패 원문에 민감한 입력 전체를 로그로 남긴다.
+
+## 직접 실행할 준비와 첫 실험
+
+### 실행 위치와 입력
+
+학습 패키지 루트(`life-os/learning`)에서 `mkdir -p .learning-labs` 후 아래를 `.learning-labs/validation.ts`로 저장합니다. `zod`는 이 프로젝트에 설치되어 있습니다.
+
+```ts
+import { z } from "zod";
+const schema = z.object({ title: z.string().min(1), url: z.url() });
+function validate<S extends z.ZodType>(rule: S, input: unknown) {
+  return rule.safeParse(input);
+}
+const fixtures: unknown[] = [
+  { title: "문서", url: "https://example.com" },
+  { url: "https://example.com" },
+  { title: "문서", url: "not-a-url" },
+];
+for (const input of fixtures) {
+  const result = validate(schema, input);
+  console.log(
+    result.success
+      ? "허용"
+      : result.error.issues.map((issue) => issue.path.join(".")).join(","),
+  );
+}
+const unchecked = { title: 42 } as unknown as { title: string };
+try {
+  console.log(unchecked.title.toUpperCase());
+} catch {
+  console.log("타입 단언은 실제 값을 바꾸지 않음");
+}
+```
+
+### 실행 순서와 예상 결과
+
+`pnpm exec tsx .learning-labs/validation.ts`를 실행합니다. 차례로 `허용`, `title`, `url`, `타입 단언은 실제 값을 바꾸지 않음`이 출력됩니다. 첫 세 줄은 입력을 사용하기 전 실패를 찾고, 마지막 줄은 타입을 믿어 버린 뒤 실제 함수 호출에서 실패한 차이입니다.
+
+### 일부러 바꾸고 복구하기
+
+`url: z.url()`을 `url: z.string()`으로 바꿉니다. 세 번째 입력이 `허용`으로 바뀌지만 URL이 된 것은 아닙니다. z.url을 복구하고 url 오류가 돌아오는지 확인합니다. 모듈 오류가 나면 `/tmp`가 아닌 프로젝트 안에 파일을 저장했는지 확인합니다.
+
+### 혼자 해 볼 범위와 완료 기준
+
+title이 빈 문자열인 네 번째 입력을 직접 추가하고 title 오류를 확인합니다. 허용 필드 규칙, 네 입력의 실제 결과, 실패를 사용자에게 보여 줄 한 문장을 기록합니다. 아래 과제의 신뢰 경계는 이처럼 외부 입력이 검사 전/후로 넘어가는 지점을 뜻합니다.
+
+## 기본 과제로 가는 세 도메인 schema workshop
+
+기본 과제에서 만드는 대상은 이름만 다른 같은 `title/url` 객체가 아닙니다. 아래 표는 이번 축소 실습의 필수 필드와 경계입니다.
+
+| schema          | 최소 필드                                                             | 거부할 입력                            |
+| --------------- | --------------------------------------------------------------------- | -------------------------------------- |
+| LessonMeta      | `id`, `title`, `outcomes`                                             | lesson 접두사가 없는 id, outcomes 하나 |
+| AssignmentSpec  | `title`, `objectives`, `estimatedMinutes`                             | 목표 하나, 15분 미만                   |
+| SubmissionInput | `assignmentId`, GitHub repository/commit URL, `implementationSummary` | 비 GitHub URL, commit path 누락        |
+
+`strict()`는 표에 없는 key를 거부하는 명시적 정책입니다. `z.infer<typeof schema>`는 schema에서 TypeScript type을 만들므로 type을 별도로 복사하지 않습니다.
+
+학습 패키지 루트(`life-os/learning`)에서 `learning-labs/week-05/domain-schemas.ts`와 `domain-schemas.test.ts`를 열고 실행합니다.
+
+```bash
+pnpm exec vitest run learning-labs/week-05/domain-schemas.test.ts
+```
+
+정상 fixture 세 개가 통과하고, 누락 outcomes·`https://example.com/repo`·`hidden: true`는 각각 거부되어야 합니다. `repositoryUrl`의 `startsWith("https://github.com/")`를 일반 `z.url()`로 바꾸면 비 GitHub URL이 통과합니다. 원래 규칙으로 복구해 다시 통과를 확인합니다. 전체 코드와 오류별 의미는 [Week 5 작업장](/learning/workshops/week-05)에 있습니다.
+
+## 실습 전 경계표
+
+커리큘럼 메타데이터와 제출 폼의 신뢰 경계를 표시하고 각 경계에 schema를 배치하세요.
+
+첫 실험은 아래 따라 하기의 입력·코드·예상값을 제공하는 안내입니다. 별도의 추가 과제가 아닙니다. 아래 체크는 이 예제를 실행한 결과만 확인하며, 제품에 적용한 결과는 연결된 과제에서 따로 검증합니다.
+
+<LessonLab
+  guided={{
+    title: "제공된 예제를 실행하고 정상 결과 확인하기",
+    description:
+      "위 코드의 실제 결과를 먼저 확인한 다음 값을 바꾸며 원리를 설명합니다.",
+    preparation:
+      "학습 패키지 루트(`life-os/learning`)에서 mkdir -p .learning-labs 후 아래를 .learning-labs/validation.ts로 저장합니다. zod는 이 프로젝트에 설치되어 있습니다.",
+    deliverable: "정상 입력만 허용되는지 실행한 기록과 실행 입력",
+    steps: [
+      "pnpm exec tsx .learning-labs/validation.ts를 실행합니다. 차례로 허용, title, url, 타입 단언은 실제 값을 바꾸지 않음이 출력됩니다. 첫 세 줄은 입력을 사용하기 전 실패를 찾고, 마지막 줄은 타입을 믿어 버린 뒤 실제 함수 호출에서 실패한 차이입니다.",
+    ],
+    expected: [
+      "정상 입력만 허용되는지 실행했다.",
+      "누락 title과 잘못된 url의 오류 경로를 확인할 수 있습니다.",
+      "타입 단언 뒤 실제 함수 호출이 실패하는지 확인할 수 있습니다.",
+    ],
+    record: [
+      "정상 입력만 허용되는지 실행했다.",
+      "누락 title과 잘못된 url의 오류 경로를 확인했다.",
+      "타입 단언 뒤 실제 함수 호출이 실패하는지 확인했다.",
+    ],
+    example: {
+      claim:
+        '세 fixture는 순서대로 "허용", "title", "url"을 출력하고, 타입 단언한 { title: 42 }는 "타입 단언은 실제 값을 바꾸지 않음"을 출력한다.',
+      evidence:
+        "동일한 schema에 title이 있는 https URL, title 누락, not-a-url을 차례로 넣어 safeParse 결과와 issue.path를 기록했다.",
+      interpretation:
+        "schema가 외부 입력의 title·url을 사용 전에 구분하고, TypeScript 단언은 런타임 값 42를 문자열로 바꾸지 않는다는 주장에 네 출력이 근거가 된다. 이 schema는 아직 세 도메인 과제의 전체 필드를 검사하지 않는다.",
+    },
+  }}
+  diagnostic={{
+    title: "같은 예제에서 한 조건을 바꾸고 복구하기",
+    description:
+      "앞의 정상 입력을 유지하고 아래에 지정한 조건 하나를 바꿔 결과 차이를 확인합니다.",
+    preparation: "위에서 실행한 예제 원본과 정상 출력 기록",
+    deliverable: "바꾼 조건·정상과 달라진 실제 결과·복구 뒤 결과",
+    steps: [
+      "url: z.url()을 url: z.string()으로 바꿉니다. 세 번째 입력이 허용으로 바뀌지만 URL이 된 것은 아닙니다. z.url을 복구하고 url 오류가 돌아오는지 확인합니다. 모듈 오류가 나면 /tmp가 아닌 프로젝트 안에 파일을 저장했는지 확인합니다.",
+      "변경 전·후·복구의 실제 출력 또는 화면 결과를 같은 입력 조건으로 기록합니다.",
+    ],
+    expectedDifference: [
+      "URL 형식을 일반 문자열 검사로 바꾸면 not-a-url이 통과합니다.",
+    ],
+    recovery: "z.url 복구 후 URL 거부를 확인했다.",
+    commonFailures: [
+      "정상 출력을 실행하기 전에 결함부터 만들어 비교 기준을 잃는다.",
+      "아직 실행하지 않은 제품 연결이나 외부 서비스 검증까지 완료로 표시한다.",
+    ],
+  }}
+  independent={{
+    title: "설명한 범위에서 입력을 바꾸고 결과 기록하기",
+    description:
+      "title이 빈 문자열인 네 번째 입력을 직접 추가하고 title 오류를 확인합니다. 허용 필드 규칙, 네 입력의 실제 결과, 실패를 사용자에게 보여 줄 한 문장을 기록합니다. 아래 과제의 신뢰 경계는 이처럼 외부 입력이 검사 전/후로 넘어가는 지점을 뜻합니다.",
+    preparation:
+      "위 예제와 정상·진단·복구 기록. 추가 대상이 필요한 경우 이 설명에 적힌 파일과 입력을 사용합니다.",
+    deliverable: "아래 여섯 자가 점검에 대응하는 실행·관찰 기록",
+    goal: "빈 title을 추가하고 네 입력 결과를 기록했다.",
+    steps: [
+      "title이 빈 문자열인 네 번째 입력을 직접 추가하고 title 오류를 확인합니다. 허용 필드 규칙, 네 입력의 실제 결과, 실패를 사용자에게 보여 줄 한 문장을 기록합니다. 아래 과제의 신뢰 경계는 이처럼 외부 입력이 검사 전/후로 넘어가는 지점을 뜻합니다.",
+      "기준에 적힌 입력·실행 위치·실제 결과를 함께 남깁니다. 수행하지 못한 부분에는 원인을 적고 체크를 비워 둡니다.",
+    ],
+    submission: [
+      "정상 입력만 허용되는지 실행했다.",
+      "누락 title과 잘못된 url의 오류 경로를 확인했다.",
+      "타입 단언 뒤 실제 함수 호출이 실패하는지 확인했다.",
+      "느슨한 문자열 검사에서 잘못된 URL이 통과함을 확인했다.",
+      "z.url 복구 후 URL 거부를 확인했다.",
+      "빈 title을 추가하고 네 입력 결과를 기록했다.",
+      "세 도메인 정상·누락·비 GitHub URL·unknown key 결과를 기록했다.",
+    ],
+    checklist: [
+      "정상 입력만 허용되는지 실행했다.",
+      "누락 title과 잘못된 url의 오류 경로를 확인했다.",
+      "타입 단언 뒤 실제 함수 호출이 실패하는지 확인했다.",
+      "느슨한 문자열 검사에서 잘못된 URL이 통과함을 확인했다.",
+      "z.url 복구 후 URL 거부를 확인했다.",
+      "빈 title을 추가하고 네 입력 결과를 기록했다.",
+      "세 도메인 정상·누락·비 GitHub URL·unknown key 결과를 기록했다.",
+    ],
+    example: {
+      claim:
+        '네 fixture `{ title: "문서", url: "https://example.com" }`, title 누락, `url: "not-a-url"`, `{ title: "", url: "https://example.com" }`는 순서대로 "허용", "title", "url", "title"을 출력한다.',
+      evidence:
+        "네 번째 빈 title을 같은 fixtures 배열 끝에 추가해 safeParse의 issue.path가 title인지 확인했고, url 규칙을 z.string()으로 바꾼 진단에서는 세 번째가 허용으로 바뀌었다.",
+      interpretation:
+        "빈 문자열도 최소 길이 규칙에서 거부되고 URL 형식을 일반 문자열로 느슨하게 만들면 잘못된 URL을 놓친다는 주장을 네 값과 진단 비교가 뒷받침한다. 이 입력 표는 LessonMeta·AssignmentSpec·SubmissionInput의 strict 정책 검증을 대신하지 않는다.",
+      next: "작은 실험을 설명할 수 있으면 연결된 기본 과제 또는 현재 제품 적용으로 범위를 넓힙니다.",
+    },
+    assignmentMinutes: 210,
+  }}
+/>
+
+## 공식 자료 읽기 가이드
+
+1. **Generics**에서 타입 매개변수와 제약 조건을 읽고, 내가 만든 helper가 어떤 관계를 보존하는지 한 문장으로 다시 설명합니다.
+2. **Zod documentation**에서 parse와 safeParse의 차이와 issue 구조를 확인하고, 경계표의 각 외부 입력을 어느 지점에서 검증할지 확정합니다.

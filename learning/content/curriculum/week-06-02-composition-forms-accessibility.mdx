@@ -1,0 +1,269 @@
+export const metadata = {
+  id: "lesson-composition-forms-accessibility",
+  slug: "composition-forms-and-accessibility",
+  track: "react",
+  module: "week-06",
+  order: 12,
+  title: "컴포지션·폼·접근 가능한 상호작용",
+  summary: "작은 primitive와 명확한 데이터 흐름으로 폼과 상태 UI를 조합합니다.",
+  estimatedMinutes: 95,
+  prerequisites: ["lesson-react-rendering-state"],
+  outcomes: [
+    "상속보다 컴포지션으로 UI를 확장한다",
+    "label·오류·pending 상태가 연결된 폼을 만든다",
+  ],
+  tags: ["react", "composition", "forms", "a11y"],
+  resources: [
+    {
+      title: "React - Sharing state",
+      url: "https://react.dev/learn/sharing-state-between-components",
+    },
+    {
+      title: "WAI - Forms tutorial",
+      url: "https://www.w3.org/WAI/tutorials/forms/",
+    },
+  ],
+};
+
+export const assignment = {
+  id: "assignment-week-06-dashboard-ui",
+  lessonId: "lesson-composition-forms-accessibility",
+  type: "project",
+  difficulty: "standard",
+  brief:
+    "오늘의 학습, 주간 진도, 다음 과제를 보여주는 대시보드와 학습 시간 입력 폼을 재사용 가능한 컴포넌트로 구현하세요.",
+  constraints: [
+    "폼 label과 control이 연결되어야 한다",
+    "pending과 오류 상태를 텍스트로 알린다",
+    "같은 정보를 중복 state로 저장하지 않는다",
+  ],
+  acceptanceCriteria: [
+    "요약 카드가 같은 spacing과 typography 규칙을 사용한다",
+    "키보드만으로 학습 시간을 기록할 수 있다",
+    "잘못된 시간 입력이 필드 근처에 설명된다",
+    "빈 데이터 상태가 설계되어 있다",
+  ],
+  testPlan: [
+    "정상 학습 시간 제출을 확인한다",
+    "0분과 과도한 값을 거부한다",
+    "Tab 순서와 오류 메시지 연결을 확인한다",
+  ],
+  reflectionQuestions: [
+    "공통화하지 않은 컴포넌트는 무엇이며 왜인가?",
+    "서버 상태와 클라이언트 상태의 경계를 어디에 두었는가?",
+  ],
+  estimatedMinutes: 240,
+};
+
+# 컴포지션·폼·접근 가능한 상호작용
+
+## 학습 경로
+
+이 레슨은 **개념 25분 → 따라 하기 25분 → 진단 연습 20분 → 독립 실습 25분**입니다. 먼저 작은 필드의 접근성 계약을 확인하고, 연결된 워크숍에서 Card 조합·학습 시간 입력·빈 상태를 구현하여 **240분 기본 과제**로 이어갑니다.
+
+<ActivityLegend />
+
+## 필수 구현으로 이어지는 순서
+
+이 본문의 작은 실험으로 원리를 확인한 뒤 [Week 6 전체 구현 워크숍: React 카드 조합과 학습 시간 폼](/learning/workshops/week-06)을 순서대로 수행합니다. Card의 children/footer, MinutesField 추출, 실제 대시보드 입력·오류·빈 상태를 구현합니다. 준비 파일·첫 변경·기대 결과·복구·기본 과제 완료 증거가 모두 연결되어 있습니다. 작은 실험 체크만으로 해당 주차의 필수 구현까지 완료한 것으로 표시하지 않습니다.
+
+## 개념 요약
+
+**먼저 풀어 읽기:** label은 입력칸의 이름, accessible name은 보조 기술이 읽는 이름, pending은 제출 처리가 끝나기를 기다리는 상태입니다. `aria-describedby`는 입력칸과 추가 설명의 id를 연결하고, composition은 이름·입력·설명을 작은 요소로 조합하는 방법입니다.
+
+<GlossaryTerm id="composition">컴포지션</GlossaryTerm>은 작은 UI 책임을
+children과 명시적 slot으로 조합합니다.
+<GlossaryTerm id="controlled-input">제어 입력</GlossaryTerm>은 화면 값의 원천을
+React state로 두며, label·오류·pending 연결은 시각 모양과 별개인 사용
+계약입니다.
+
+좋은 컴포넌트는 가능한 모든 옵션을 가진 거대한 설정 객체보다 작은 역할과 조합 가능한 children을 제공합니다. Card, Badge, Progress 같은 primitive를 같은 토큰으로 조합하면 화면마다 임의 스타일을 반복하지 않아도 됩니다.
+
+폼은 값만 전송하는 UI가 아닙니다. label, 설명, 오류, pending, 성공 상태가 하나의 경험을 이룹니다. 오류를 색만으로 표시하지 않고 관련 control과 프로그램적으로 연결합니다. 제출 중에는 중복 요청을 막되 사용자가 무엇이 진행 중인지 알 수 있어야 합니다.
+
+> 직접 설명해보기: 하나의 `DashboardCard`에 모든 변형 prop을 추가하는 것과 작은 primitive를 조합하는 것의 장단점은 무엇인가요?
+
+## 핵심 예제
+
+다음 짧은 코드는 구조를 읽는 예시입니다. 생략된 함수·입력·컴포넌트가 있으므로 그대로 실행하는 명령이 아닙니다. 실행할 전체 예제와 파일 위치는 아래 **직접 실행할 준비와 첫 실험**에 있습니다.
+
+```tsx
+<Label htmlFor="minutes">학습 시간</Label>
+<Input id="minutes" name="minutes" type="number" min={1} />
+<p id="minutes-help">오늘 실제로 집중한 분을 입력하세요.</p>
+```
+
+## 개념에서 자주 생기는 오해
+
+- placeholder를 label 대신 사용한다.
+- 서버 오류를 console에만 남긴다.
+- 한 번만 쓰는 구조까지 지나치게 추상화한다.
+
+## 별도 연습 앱 준비
+
+학습 패키지 루트(`life-os/learning`)에서 `pnpm exec tsx learning-labs/week-07/setup.ts 06`를 실행하고, 출력된 연습 폴더를 편집기에서 엽니다. 출력된 dev 명령으로 자신의 3217 서버를 시작합니다. 아래의 **연습 폴더**와 `app/practice/...`는 이 새 폴더를 뜻합니다. Life OS의 `learning/src/app`과 43117 서버를 바꾸지 않습니다. 이미 켠 3217 연습 서버가 있으면 자신이 켠 창에서 종료한 뒤 새 앱을 시작합니다.
+
+## 직접 실행할 준비와 첫 실험
+
+### 실행 위치와 입력
+
+연습 폴더의 터미널에서 mkdir -p app/practice/form-lab으로 폴더를 만듭니다. 아래를 새 파일 `app/practice/form-lab/page.tsx`에 저장하고 개발 서버의 `/practice/form-lab`을 엽니다. 0.5초 타이머가 저장을 흉내 내며 실제 DB를 쓰지 않습니다.
+
+```tsx
+"use client";
+import { useRef, useState } from "react";
+export default function FormLab() {
+  const input = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState("");
+  const [message, setMessage] = useState("");
+  const [pending, setPending] = useState(false);
+  return (
+    <form
+      noValidate
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (pending) return;
+        if (!name.trim()) {
+          setMessage("이름을 입력하세요");
+          input.current?.focus();
+          return;
+        }
+        setPending(true);
+        setMessage("저장 중");
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        setPending(false);
+        setMessage("저장 완료");
+      }}
+    >
+      <label htmlFor="learner-name">이름</label>
+      <input
+        ref={input}
+        id="learner-name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        aria-describedby="name-help name-result"
+      />
+      <p id="name-help">학습 기록에 표시할 이름입니다.</p>
+      <p id="name-result" role="status">
+        {message}
+      </p>
+      <button disabled={pending}>{pending ? "저장 중" : "저장"}</button>
+    </form>
+  );
+}
+```
+
+### 실행 순서와 예상 결과
+
+1. 빈 채 저장하면 “이름을 입력하세요”가 보이고 입력칸에 focus가 갑니다.
+2. `민수`를 입력하고 제출하면 0.5초 동안 버튼이 비활성화되고 저장 중 → 저장 완료가 보입니다.
+3. DevTools Elements에서 input을 선택하고 Accessibility의 Name이 이름인지, Description에 도움말과 결과가 연결되는지 확인합니다.
+
+### 일부러 바꾸고 복구하기
+
+`htmlFor="learner-name"`만 `htmlFor="missing"`으로 바꾸면 label 클릭이 입력칸으로 focus를 옮기지 않고 이름 연결도 깨집니다. 원래 값으로 돌려 클릭과 접근성 정보를 다시 확인합니다. 입력이 안 되면 onChange와 value가 모두 있는지 확인합니다.
+
+### 혼자 해 볼 범위와 완료 기준
+
+키보드로 빈 제출 → 이름 입력 → 성공까지 수행한 key와 다음 focus를 적습니다. “오류 있음” 체크 대신 실제 문구·focus·disabled 세 값을 기록하면 완료입니다. 다음 워크숍의 MinutesField는 이 label/input/help/error 묶음을 실제 함수로 추출한 전체 코드입니다. value/onChange/error/inputRef를 받는 방식과 Card의 children/footer를 함께 구현합니다.
+
+## 실습 전 화면 상태표
+
+워크숍의 startingRecords 2건·빈 배열·25분 제출 중·0분 오류를 입력으로 사용합니다. 정상 총35분/완료1·2건, 빈 안내, pending 텍스트, 필드 오류를 먼저 적고 제공된 Card와 MinutesField를 조합하세요.
+
+첫 실험은 아래 따라 하기의 입력·코드·예상값을 제공하는 안내입니다. 별도의 추가 과제가 아닙니다. 아래 체크는 이 예제를 실행한 결과만 확인하며, 제품에 적용한 결과는 연결된 과제에서 따로 검증합니다.
+
+<LessonLab
+  guided={{
+    title: "제공된 예제를 실행하고 정상 결과 확인하기",
+    description:
+      "위 코드의 실제 결과를 먼저 확인한 다음 값을 바꾸며 원리를 설명합니다.",
+    preparation:
+      "연습 폴더의 터미널에서 mkdir -p app/practice/form-lab으로 폴더를 만듭니다. 아래를 새 파일 app/practice/form-lab/page.tsx에 저장하고 개발 서버의 /practice/form-lab을 엽니다. 0.5초 타이머가 저장을 흉내 내며 실제 DB를 쓰지 않습니다.",
+    deliverable: "빈 제출에서 이름 오류와 입력 focus를 확인한 기록과 실행 입력",
+    steps: [
+      "빈 채 저장하면 “이름을 입력하세요”가 보이고 입력칸에 focus가 갑니다.",
+      "민수를 입력하고 제출하면 0.5초 동안 버튼이 비활성화되고 저장 중 → 저장 완료가 보입니다.",
+      "DevTools Elements에서 input을 선택하고 Accessibility의 Name이 이름인지, Description에 도움말과 결과가 연결되는지 확인합니다.",
+    ],
+    expected: [
+      "빈 제출에서 이름 오류와 입력 focus를 확인할 수 있습니다.",
+      "민수 제출 중 disabled와 저장 중 문구를 확인할 수 있습니다.",
+      "저장 완료와 접근성 이름·설명을 확인할 수 있습니다.",
+    ],
+    record: [
+      "빈 제출에서 이름 오류와 입력 focus를 확인했다.",
+      "민수 제출 중 disabled와 저장 중 문구를 확인했다.",
+      "저장 완료와 접근성 이름·설명을 확인했다.",
+    ],
+    example: {
+      claim: "빈 제출에서 오류와 focus가 같은 필드에 연결된다.",
+      evidence:
+        "이름을 빈 채 저장 버튼을 눌렀다. 이름을 입력하세요 문구가 보였고 document.activeElement.id가 learner-name이었다.",
+      interpretation:
+        "오류 텍스트와 입력 위치를 함께 알려 다시 입력할 수 있다.",
+    },
+  }}
+  diagnostic={{
+    title: "같은 예제에서 한 조건을 바꾸고 복구하기",
+    description:
+      "앞의 정상 입력을 유지하고 아래에 지정한 조건 하나를 바꿔 결과 차이를 확인합니다.",
+    preparation: "위에서 실행한 예제 원본과 정상 출력 기록",
+    deliverable: "바꾼 조건·정상과 달라진 실제 결과·복구 뒤 결과",
+    steps: [
+      'htmlFor="learner-name"만 htmlFor="missing"으로 바꾸면 label 클릭이 입력칸으로 focus를 옮기지 않고 이름 연결도 깨집니다. 원래 값으로 돌려 클릭과 접근성 정보를 다시 확인합니다. 입력이 안 되면 onChange와 value가 모두 있는지 확인합니다.',
+      "변경 전·후·복구의 실제 출력 또는 화면 결과를 같은 입력 조건으로 기록합니다.",
+    ],
+    expectedDifference: [
+      "label id가 어긋나면 이름 연결과 label 클릭 focus가 깨집니다.",
+    ],
+    recovery: "id 복구 후 label 클릭과 이름을 재확인했다.",
+    commonFailures: [
+      "정상 출력을 실행하기 전에 결함부터 만들어 비교 기준을 잃는다.",
+      "아직 실행하지 않은 제품 연결이나 외부 서비스 검증까지 완료로 표시한다.",
+    ],
+  }}
+  independent={{
+    title: "설명한 범위에서 입력을 바꾸고 결과 기록하기",
+    description:
+      "키보드로 빈 제출 → 이름 입력 → 성공까지 수행한 key와 다음 focus를 적습니다. “오류 있음” 체크 대신 실제 문구·focus·disabled 세 값을 기록하면 완료입니다. 다음 워크숍의 MinutesField는 이 label/input/help/error 묶음을 실제 함수로 추출한 전체 코드입니다. value/onChange/error/inputRef를 받는 방식과 Card의 children/footer를 함께 구현합니다.",
+    preparation:
+      "위 예제와 정상·진단·복구 기록. 추가 대상이 필요한 경우 이 설명에 적힌 파일과 입력을 사용합니다.",
+    deliverable: "아래 여섯 자가 점검에 대응하는 실행·관찰 기록",
+    goal: "키보드로 빈 제출부터 성공까지 수행한 key를 기록했다.",
+    steps: [
+      "키보드로 빈 제출 → 이름 입력 → 성공까지 수행한 key와 다음 focus를 적습니다. “오류 있음” 체크 대신 실제 문구·focus·disabled 세 값을 기록하면 완료입니다. 다음 워크숍의 MinutesField는 이 label/input/help/error 묶음을 실제 함수로 추출한 전체 코드입니다. value/onChange/error/inputRef를 받는 방식과 Card의 children/footer를 함께 구현합니다.",
+      "기준에 적힌 입력·실행 위치·실제 결과를 함께 남깁니다. 수행하지 못한 부분에는 원인을 적고 체크를 비워 둡니다.",
+    ],
+    submission: [
+      "빈 제출에서 이름 오류와 입력 focus를 확인했다.",
+      "민수 제출 중 disabled와 저장 중 문구를 확인했다.",
+      "저장 완료와 접근성 이름·설명을 확인했다.",
+      "label id 불일치에서 클릭 focus 연결이 깨짐을 확인했다.",
+      "id 복구 후 label 클릭과 이름을 재확인했다.",
+      "키보드로 빈 제출부터 성공까지 수행한 key를 기록했다.",
+    ],
+    checklist: [
+      "빈 제출에서 이름 오류와 입력 focus를 확인했다.",
+      "민수 제출 중 disabled와 저장 중 문구를 확인했다.",
+      "저장 완료와 접근성 이름·설명을 확인했다.",
+      "label id 불일치에서 클릭 focus 연결이 깨짐을 확인했다.",
+      "id 복구 후 label 클릭과 이름을 재확인했다.",
+      "키보드로 빈 제출부터 성공까지 수행한 key를 기록했다.",
+    ],
+    example: {
+      claim: "키보드만으로 오류를 고치고 제출했다.",
+      evidence:
+        "Tab으로 저장 버튼에 이동해 Enter: 이름 오류와 입력 focus. 민수 입력 후 Tab·Enter: 저장 중/disabled, 0.5초 뒤 저장 완료.",
+      interpretation:
+        "실제 키 순서와 focus·pending·성공을 함께 관찰한 결과이며 DB 저장 증거는 아니다.",
+      next: "작은 실험을 설명할 수 있으면 연결된 기본 과제 또는 현재 제품 적용으로 범위를 넓힙니다.",
+    },
+    assignmentMinutes: 240,
+  }}
+/>
+
+## 공식 자료 읽기 가이드
+
+1. **Sharing state**에서 상태를 어디까지 올릴지 판단하는 기준을 읽고, 컴포넌트 경계 결정을 다시 검토합니다.
+2. **Forms tutorial**에서 label 연결과 오류 안내 방법을 확인하고, 화면 상태표의 오류 상태가 입력 옆에서 전달되는지 점검합니다.

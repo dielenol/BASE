@@ -1,0 +1,60 @@
+export const metadata = {
+  id: "week-02",
+  title: "Week 2: 화면 제약과 조회 비용",
+  summary:
+    "고정 HTML의 폭·키보드 이동과 Map 조회 비용을 재현하는 작업장입니다.",
+};
+
+## 목적과 개념
+
+반응형 레이아웃은 화면 폭이 달라도 내용을 잃지 않는 규칙입니다. 접근성은 키보드 사용자가 같은 흐름을 밟을 수 있는 조건입니다. `Map`은 이름표(key)로 값을 찾아 반복 배열 탐색을 줄이는 자료구조입니다.
+
+## 준비와 시작 위치
+
+학습 패키지 루트(`life-os/learning`)에서 Finder로 `learning-labs/week-02/ax-layout-lab.html`을 Chrome에 끌어 놓습니다. 이 파일은 Week 1에서 만들었던 파일이 아니라 이번 작업장이 제공하는 고정 입력입니다.
+
+## 순서
+
+1. DevTools device toolbar에서 1440, 768, 320px을 차례로 고릅니다.
+2. Console에서 `document.documentElement.scrollWidth === document.documentElement.clientWidth`를 실행해 세 폭의 `true`를 기록합니다.
+3. Tab으로 첫 link에 focus를 놓고 Enter를 눌러 `#result`와 `이동 완료`를 확인합니다.
+4. Week 2-02의 Console 코드에서 n=16과 n=10000을 실행해 136과 50,005,000 비교 횟수를 기록합니다.
+
+## 실패와 복구
+
+320px에서 `min(18rem, 100%)`을 `24rem`으로 바꾸면 overflow 비교가 false가 됩니다. 새로고침으로 true를 복구합니다. Console은 중괄호까지 포함해 실행하면 const 중복 선언을 피할 수 있습니다.
+
+## 완료 증거와 과제 연결
+
+세 폭 결과, Enter 이동, Map/배열 비교 두 줄을 남깁니다. Week 2 기본 과제의 card layout·focus 순서·반복 조회 설계는 이 같은 관찰 기록을 확장하는 작업입니다.
+
+## 기본 과제 전체 구현·검사
+
+과제의 상태 보조 표현과 반복 조회는 `ax-layout-lab.html`의 각 카드 제목·link와 `roadmap-lookup.mjs`로 분리해 검사한다.
+
+```sh
+node --test learning-labs/week-02/roadmap-lookup.test.mjs
+```
+
+HTML에서 세 폭(320/768/1440)마다 `scrollWidth===clientWidth` 값을 적고, 200%에서도 Tab→Enter 이동을 기록한다. 각 card의 상태에는 색 외 텍스트(예: “진행 중”) 또는 이름 있는 icon을 넣는다. `roadmap-lookup.mjs`의 Map은 ID 한 번 조회가 평균 상수 시간이라는 설계이며, 배열 `find`의 n회 비교와 실제 벤치 시간이 같다는 뜻은 아니다.
+
+가상 관찰 예시: “320/768/1440에서 scrollWidth=clientWidth, 200%에서 첫 link Enter 후 #result='이동 완료'였다. id=w2 Map lookup은 title='레이아웃', 없는 id는 null이었다. 이 결과는 3-card fixture라 16주 실제 DOM과 100배 데이터에서는 다시 profile한다.”
+
+## 16주 목록을 실제 제출물로 만들기
+
+세 카드 예제와16주 과제의 시작 파일을 구분한다. `learning-labs/week-02/roadmap-assignment.html`은16개 주차 카드·페이지 h1·각 카드 h2·텍스트 상태·키보드 링크를 모두 갖춘 전체 시작 파일이다. Finder에서 Chrome으로 끌어 열고 원본을 개인 연습 폴더에 복사한 뒤 그 사본을 고친다.
+
+1. 첫4개 카드의 제목과 상태를 자신의 학습 계획으로 바꾼다. 카드 수16과 h1 하나를 유지한다. 빈 색상 점 대신 ‘예정/진행 중/완료’ 텍스트를 남긴다.
+2. 긴 한국어 제목과 공백 없는 긴 주소 하나를 추가해320px에서 확인한다. `overflow-wrap:anywhere`를 제거했을 때와 복구했을 때 차이를 기록한다.
+   3.320·768·1440px 각각에서 scrollWidth/clientWidth와 키보드 이동을 확인한다. 브라우저200%확대도 따로 수행한다. 3카드 예제의 열 수를16카드 목록에 그대로 복사하지 말고 직접 센다.
+3. `roadmap-lookup.mjs`의 ID→수업 객체 관계를 읽고, 입력을16개와1600개로 만들었을 때 준비 비용과 반복 조회 비용을 나누어 설명한다. Map을 만드는 일은 입력 전체를 한 번 읽는 O(n)이고, 이후 get은 평균 O(1)이다. Map을 매 조회마다 다시 만들면 준비 비용이 반복된다.
+4. 위 Node 조회 테스트를 실행하고, 브라우저 검사는 학습 패키지 루트(`life-os/learning`)에서 `node learning-labs/week-01/browser-check.mjs`를 실행한다. 이 검사는 Week1 화면과 Week2의16카드·좁은 폭·Enter 이동을 함께 검사한다. 개인 사본은 동일한 수동 조건으로 다시 확인한다.
+
+```text
+16카드의 변경 제목·상태 / 실제 파일:
+320·768·1440의 열 수·scrollWidth/clientWidth:
+200%의 잘림·Tab 순서·Enter 목적지:
+긴 문구의 실패·복구 / 색 외 상태 표현:
+n=16·1600일 때 Map 준비 횟수와 반복 get 횟수:
+배열 find 대비 시간·공간 비용 / 실제 시간 미측정 여부:
+```

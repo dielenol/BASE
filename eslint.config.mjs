@@ -5,6 +5,10 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  {
+    files: ["learning/learning-labs/coding/**/solution.ts"],
+    rules: { "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_" }] },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
@@ -12,8 +16,13 @@ const eslintConfig = defineConfig([
     ".next-e2e/**",
     "apps/*/dist/**",
     "packages/*/dist/**",
+    "learning/**/dist/**",
+    "learning/**/.terraform/**",
+    "learning/**/artifacts/**",
     "out/**",
     "build/**",
+    "data/**",
+    "reports/**",
     "next-env.d.ts",
   ]),
 ]);

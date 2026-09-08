@@ -1,0 +1,24 @@
+body {
+  font: 16px system-ui;
+  margin: auto;
+  max-width: 60rem;
+  padding: 1rem;
+}
+header,
+nav,
+main,
+footer {
+  margin-block: 1rem;
+}
+a,
+button,
+input {
+  margin: 0.4rem;
+  padding: 0.5rem;
+}
+a:focus-visible,
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid #005fcc;
+  outline-offset: 3px;
+}

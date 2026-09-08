@@ -1,0 +1,111 @@
+export const metadata = {
+  id: "week-07",
+  title: "MDX 레슨과 DB 진도를 연결하는 Next.js 화면",
+  summary:
+    "동적 경로, MDX·DB 병렬 조회, Server Action 저장·갱신, 로딩·없는 레슨·DB 오류와 복구를 구현합니다.",
+};
+
+Week 7의 필수 과제는 여기서 실제로 만듭니다. Week 9를 끝내야 시작할 수 있도록 미루지 않습니다. 필요한 작은 DB 표의 전체 SQL을 먼저 제공하고 그 설계·migration 생성은 Week 9에서 더 자세히 다룹니다.
+
+## 1. 개념과 이번 기능의 경계
+
+**MDX**는 Markdown 본문을 React 화면으로 렌더할 수 있는 문서입니다. 레슨 원문은 파일, 사용자의 진도는 DB에 있으므로 두 자료를 읽어 한 화면을 만듭니다. **registry**는 URL의 `http`라는 이름과 그 MDX 파일을 연결하는 목록입니다. 사용자가 보낸 경로를 그대로 파일 이름으로 열지 않고 허용 목록에서 찾습니다.
+
+Server Component는 서버에서 두 자료를 읽습니다. `Promise.all`은 서로 결과를 기다릴 필요 없는 두 읽기를 함께 시작합니다. Server Action은 폼의 POST를 받아 DB를 바꾸고 `revalidatePath`로 현재 레슨 화면을 갱신합니다. MDX 본문을 브라우저에서 다시 API로 가져오는 구조가 아닙니다.
+
+이 연습 앱은 별도 로컬 개발 서버와 연습 DB를 사용합니다. `lib/owner.ts`의 `local-learner`는 아직 인증을 배우기 전의 고정 사용자이고 production에서는 거부됩니다. 다음 Week 8에서는 이 모듈을 Clerk 세션 검사로 실제 교체합니다. 사용자가 보낸 userId를 저장에 쓰지는 않습니다.
+
+## 2. 별도 DB와 전체 앱 준비
+
+학습 패키지 루트(`life-os/learning`) 터미널에서 Docker의 postgres가 healthy인지 확인하고 **서비스 DB와 이름이 다른** 연습 DB를 만듭니다.
+
+```bash
+docker compose ps postgres
+docker compose exec -T postgres createdb -U ax_owner ax_learning_workshop
+pnpm exec tsx learning-labs/week-07/init-db.ts
+pnpm exec tsx learning-labs/week-07/setup.ts 07
+```
+
+`database already exists`이면 앞서 만든 연습 DB를 그대로 사용하고 init-db 단계로 갑니다. 나머지 오류는 무시하지 않습니다. `init-db.ts`는 `init.sql`의 `workshop_progress` 한 표를 준비합니다. `user_id`와 `lesson_id`의 조합은 기본키라서 사용자 한 명의 레슨 진도는 한 행만 있습니다. `status`는 started/completed만 허용합니다. DB URL 검사기가 localhost의 `ax_learning_workshop` 계열 외 대상은 거부합니다.
+
+setup 출력의 연습 폴더를 편집기에서 열고 출력된 실행 명령을 사용합니다. 주소는 `http://127.0.0.1:3217`입니다. Week 6 연습 서버가 아직 3217에서 실행 중이면 자신이 켠 그 창에서 Ctrl+C로 종료한 뒤 시작합니다. **지금부터 수정하는 파일은 이 새 연습 폴더 안의 파일**입니다.
+
+| 전체 원본 경로(`learning-labs/week-07/template/` 아래) | 조립된 폴더에서의 역할                       |
+| ------------------------------------------------------ | -------------------------------------------- |
+| `next.config.mjs`, `mdx-components.tsx`                | MDX 컴파일과 공통 렌더 설정                  |
+| `content/http.mdx`, `lib/lessons.ts`                   | 실제 문서와 허용된 레슨 목록                 |
+| `lib/store.ts`                                         | 매개변수로 바인딩하는 SQL 조회/저장          |
+| `app/learn/[slug]/page.tsx`                            | await params/searchParams, 두 자료 병렬 조회 |
+| `app/learn/[slug]/actions.ts`                          | 서버에서 사용자·입력·레슨 확인 → 저장 → 갱신 |
+| `loading.tsx`, `not-found.tsx`, `error.tsx`            | 지연·부재·예외에 각각 다른 화면과 다음 행동  |
+
+SQL의 `${value}`는 postgres 라이브러리가 값 매개변수로 처리합니다. 사용자가 입력한 문자열을 SQL 명령 문자열에 이어 붙이는 방식이 아닙니다.
+
+## 3. 정상 화면과 실제 저장을 먼저 확인
+
+1. `/learn/http`를 엽니다. `content/http.mdx`의 제목과 본문, 진도 `not_started`가 보입니다. 앞 실습 기록이 있으면 started/completed일 수 있습니다.
+2. `학습 시작`을 누르면 started, `학습 완료`를 누르면 completed로 같은 화면이 바뀝니다. 새로고침한 뒤에도 completed여야 합니다. DevTools Network에서 폼의 POST를 확인합니다.
+3. 원래 저장소 터미널에서 아래 조회를 실행해 UI와 실제 행을 비교합니다.
+
+```bash
+docker compose exec -T postgres psql -U ax_owner -d ax_learning_workshop -c "SELECT user_id, lesson_id, status FROM workshop_progress ORDER BY user_id, lesson_id;"
+curl -i http://127.0.0.1:3217/api/progress
+```
+
+해당 레슨은 `local-learner / http / completed` 한 행이고 GET JSON도 completed입니다. 버튼을 다시 눌러도 같은 조합의 행이 늘지 않습니다. GET은 외부 HTTP 읽기 예시이고, page 자체는 이 API를 호출하지 않고 store를 직접 사용합니다.
+
+## 4. 두 번째 MDX를 추가해 동적 경로를 구현
+
+연습 폴더의 `content/html.mdx`를 다음 내용으로 만듭니다.
+
+```mdx
+# 의미 있는 HTML
+
+버튼은 클릭 동작, 링크는 주소 이동을 나타냅니다.
+
+button과 a 중 현재 행동에 맞는 태그를 고르세요.
+```
+
+`lib/lessons.ts`의 loaders 객체에 `html: () => import("../content/html.mdx"),`를 추가합니다. `/learn/html`에서 새 본문과 별도의 진도를 확인합니다. 이것이 기본 과제에서 자신의 MDX와 동적 slug를 연결하는 첫 구현입니다. `page.tsx`를 레슨마다 복사하지 않습니다.
+
+`page.tsx`에서 `Promise.all([getLesson(...), getProgress(...)])`와 await된 params를 찾습니다. 두 조회를 순차 await로 바꿨을 때의 의존 관계를 설명한 뒤 원본으로 돌려둡니다. 임의의 Date 금지 규칙을 만들지 않습니다. React는 Date/Map 등도 직렬화하며 일반 함수·임의 class instance와 구분해야 합니다.
+
+## 5. 로딩·부재·DB 오류를 서로 다른 입력으로 관찰
+
+| 시작 위치/입력                    | 기대 결과                                     | 구현 파일                                  |
+| --------------------------------- | --------------------------------------------- | ------------------------------------------ |
+| 홈에서 `느린 조회 관찰` 링크 클릭 | 먼저 로딩 안내, 약 1.8초 뒤 본문              | loading.tsx, store의 slow 분기             |
+| `/learn/missing`                  | 레슨 부재 안내와 HTTP 레슨 링크               | registry의 null, notFound(), not-found.tsx |
+| `/learn/http?scenario=db-error`   | 실제 DB의 나누기 오류가 안전한 오류 UI로 표시 | store의 SELECT 1/0, error.tsx              |
+| 오류 화면의 `오류 주입 없이 복구` | 정상 본문과 이전 completed 유지               | 정상 URL로 새 요청                         |
+
+loading 파일 때문에 이미 응답 스트리밍이 시작된 뒤의 notFound는 HTTP 상태가 200일 수 있습니다. 이는 정상 화면과 부재를 섞어 보여 주라는 뜻이 아닙니다. 이 페이지는 notFound 전용 UI를 제공하고, 상태 코드 404가 반드시 필요한 외부 API는 Response의 status를 명시해야 합니다.
+
+오류 화면에서 `같은 요청 다시 시도`는 현재 URL을 그대로 재시도합니다. `scenario=db-error`가 남아 있으면 또 실패하는 것이 맞습니다. 원인을 제거한 URL로 이동해야 복구됩니다. 실제 서비스 DB를 멈추거나 지워 오류를 만들지 않습니다. 이 독립 템플릿은 Life OS 루트의 설치된 Next 16.2를 공유합니다. 그 error 컴포넌트는 경계가 주는 `reset`과 `unstable_retry`를 받으며, 서버 payload를 다시 읽어야 하는 이 버튼은 `unstable_retry`가 있으면 그것을 사용하고 없으면 `reset`으로 경계 상태만 초기화합니다.
+
+## 6. 실패 시 확인과 과제 완료 기록
+
+- `relation workshop_progress does not exist`: 원래 터미널에서 init-db를 실행했는지 확인합니다.
+- 연결 거부: Docker healthy와 연습 DB 이름을 확인합니다. 서비스용 DATABASE_URL로 바꾸지 않습니다.
+- MDX module 오류: 파일 이름과 loaders의 대소문자를 맞춥니다. 허용 목록에 없는 slug는 의도된 부재입니다.
+- 저장 후 화면이 안 바뀜: actions의 `await saveProgress` 뒤 `revalidatePath`가 있는지 확인합니다. DB 조회 결과와 화면을 각각 적습니다.
+- Next 개발 오류 오버레이가 보이면 먼저 첫 오류를 읽고 닫아 경계 UI를 관찰합니다. 예외를 성공 빈 배열로 바꾸어 숨기지 않습니다.
+
+기본 과제의 완료 기록은 다음 네 줄을 실제 값으로 채웁니다. UI만 본 사실을 DB 저장 증거로 대신하지 않습니다.
+
+```text
+MDX 연결: html.mdx 추가 → /learn/html의 제목·본문 확인
+저장/갱신: 시작 → 완료 → 새로고침 후 completed / SQL 같은 조합 1행
+부재/장애: missing 전용 안내 / db-error 안전한 오류 안내 / 정상 URL 복구
+역할: page 병렬 조회, action 저장·revalidate, HTTP API는 외부 요청 계약
+```
+
+정상 앱을 켜 둔 상태에서 원래 저장소의 `pnpm exec tsx learning-labs/week-07/browser-check.ts`로 위 브라우저 흐름을 자동 재현할 수도 있습니다. Week7의 고정 사용자 앱과 연습 DB를 대상으로 하며 auth를 붙인 Week8 앱에서는 사용하지 않습니다. Chromium 실행 파일 누락이면 저장소의 Playwright 준비 절차를 먼저 마칩니다. 자동 실행도 수행한 범위만 기록합니다.
+
+실습 후 자신이 켠 3217 서버를 Ctrl+C로 종료합니다. 연습 폴더와 DB는 다음 작업에서 재사용할 수 있습니다. 삭제 명령은 완료 조건에 포함하지 않습니다.
+
+## 공식 자료에서 확인할 범위
+
+1. [Next.js MDX](https://nextjs.org/docs/app/guides/mdx)의 **Configure next.config**와 **Add an mdx-components file**을 실제 준비 파일과 대조합니다.
+2. [Fetching Data](https://nextjs.org/docs/app/getting-started/fetching-data)의 **With an ORM or database**, **With loading.js**에서 두 읽기와 대기 화면을 확인합니다.
+3. [Error Handling](https://nextjs.org/docs/app/getting-started/error-handling)의 **Not found**, **Nested error boundaries**를 읽고 세 실패 입력을 각각 어떤 파일이 처리했는지 적습니다.

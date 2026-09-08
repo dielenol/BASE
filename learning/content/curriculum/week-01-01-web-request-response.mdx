@@ -1,0 +1,397 @@
+export const metadata = {
+  id: "lesson-web-request-response",
+  slug: "web-request-response",
+  track: "web",
+  module: "week-01",
+  order: 1,
+  title: "브라우저 요청에서 화면까지",
+  summary:
+    "URL 입력부터 DNS, 연결, HTTP 요청·응답, 리소스 로딩과 브라우저 렌더링까지를 관찰 가능한 하나의 흐름으로 연결합니다.",
+  estimatedMinutes: 90,
+  prerequisites: [],
+  outcomes: [
+    "URL 입력부터 첫 화면이 그려질 때까지의 주요 경계를 순서대로 설명한다",
+    "HTTP 요청·응답과 브라우저 Network 기록에서 문제 구간을 식별한다",
+    "문서 응답 완료와 화면 렌더링 완료가 다른 이유를 증거로 설명한다",
+  ],
+  tags: ["web", "http", "browser"],
+  resources: [
+    {
+      title: "MDN - How the web works",
+      url: "https://developer.mozilla.org/en-US/docs/Learn_web_development/Getting_started/Web_standards/How_the_web_works",
+    },
+    {
+      title: "MDN - HTTP overview",
+      url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Overview",
+    },
+    {
+      title: "MDN - How browsers work",
+      url: "https://developer.mozilla.org/en-US/docs/Web/Performance/Guides/How_browsers_work",
+    },
+    {
+      title: "Chrome DevTools - Inspect network activity",
+      url: "https://developer.chrome.com/docs/devtools/network",
+    },
+  ],
+};
+
+export const assignment = null;
+
+# 브라우저 요청에서 화면까지
+
+## 학습 경로
+
+이 레슨의 목표는 용어를 외우는 것이 아니라 <strong>화면이 보이지 않을 때 어디부터 확인할지 결정할 수 있는 지도</strong>를 만드는 것입니다. 다음 순서로 약 90분을 사용하세요.
+
+1. 요청부터 렌더링까지의 경계를 연결한다 — 20분
+2. `curl`과 DevTools에서 같은 응답을 관찰한다 — 20분
+3. DNS·HTTP·리소스 실패를 의도적으로 구분한다 — 15분
+4. 독립적으로 증거 지도를 완성한다 — 35분
+
+완료할 때는 “브라우저가 알아서 페이지를 연다” 대신, <strong>입력 → 주소 확인 → 연결 → 요청·응답 → 추가 리소스 → 렌더링</strong>의 각 단계와 그 단계에서 볼 수 있는 증거를 설명할 수 있어야 합니다.
+
+**시작점:** 이 레슨은 Week0에서 터미널과 브라우저를 열 수 있는 상태면 시작합니다. curl은 URL로 요청을 보내는 터미널 프로그램, DevTools는 브라우저 개발자 도구입니다. Mac Chrome에서는 `⌥⌘I`로 열고 위쪽 Network 탭을 선택합니다. “관찰 증거”는 실력 점수가 아니라 내가 직접 본 URL·상태 코드·출력값을 메모하라는 뜻입니다. 공식 문서 링크는 아래 설명을 따라 한 뒤 확인할 참고 자료이며 선행 독서 시험이 아닙니다.
+
+<ActivityLegend />
+
+## 개념 요약
+
+### 1. URL은 요청을 만들기 위한 입력이다
+
+다음 <GlossaryTerm id="url">URL</GlossaryTerm>을 부분별로 읽어 봅시다.
+
+```text
+https://shop.example.com:443/products/42?currency=KRW#reviews
+```
+
+- `https`는 통신 규칙을 선택하는 <GlossaryTerm id="scheme">scheme</GlossaryTerm>입니다.
+- `shop.example.com`은 접속할 서버를 찾는 데 사용하는 <GlossaryTerm id="host">host</GlossaryTerm>입니다.
+- `443`은 연결할 <GlossaryTerm id="port">port</GlossaryTerm>입니다. HTTPS의 기본 포트라 보통 생략합니다.
+- `/products/42`는 서버에 요청할 리소스의 <GlossaryTerm id="path">path</GlossaryTerm>입니다.
+- `currency=KRW`는 서버에 함께 전달되는 <GlossaryTerm id="query">query</GlossaryTerm>입니다.
+- `reviews`는 문서 안의 위치를 가리키는 <GlossaryTerm id="fragment">fragment</GlossaryTerm>입니다. fragment는 브라우저가 사용하며 HTTP 요청에는 포함되지 않습니다.
+
+브라우저는 주소창 입력을 해석한 뒤 <GlossaryTerm id="cache">캐시</GlossaryTerm>, 서비스 워커, 보안 정책 등의 영향을 확인합니다. 처음부터 항상 네트워크 요청이 발생한다고 단정하면 안 됩니다. 이미 캐시된 응답을 사용하거나 기존 연결을 재사용할 수도 있습니다.
+
+### 2. DNS는 host를 네트워크 주소로 해석한다
+
+<GlossaryTerm id="http">HTTP</GlossaryTerm> 요청을 보내려면 먼저 어느 서버로
+갈지 알아야 합니다. 브라우저와 운영체제는 캐시를 확인하고, 필요한 경우
+<GlossaryTerm id="dns">DNS</GlossaryTerm> resolver에 host의 주소를 질의합니다.
+DNS 응답은 하나 이상의 <GlossaryTerm id="ip-address">IP 주소</GlossaryTerm>를
+돌려줄 수 있으며 일정 시간 캐시됩니다.
+
+DNS가 담당하는 것은 <strong>이름을 주소로 해석하는 일</strong>입니다. HTML을 내려주거나 TLS 인증서를 발급하거나 화면을 그리는 일은 DNS의 역할이 아닙니다. 따라서 `Could not resolve host` 또는 `ERR_NAME_NOT_RESOLVED`가 보이면 HTTP 상태 코드를 찾기 전에 DNS 단계에서 멈췄다는 뜻입니다.
+
+### 3. 전송 연결과 TLS가 통신 경로를 준비한다
+
+주소를 얻은 브라우저는 서버와 데이터를 주고받을 전송 경로를 준비합니다. HTTP/1.1과 HTTP/2는 일반적으로 <GlossaryTerm id="tcp">TCP</GlossaryTerm> 위에서 동작하고, HTTPS에서는 그 위에 <GlossaryTerm id="tls">TLS</GlossaryTerm> 보안 협상이 추가됩니다. TLS는 서버 인증서를 확인하고 이후 데이터를 암호화할 키를 합의합니다.
+
+환경에 따라 브라우저가 <GlossaryTerm id="quic">QUIC</GlossaryTerm>을 사용하는 HTTP/3를 선택할 수도 있습니다. 구현은 달라져도 역할의 경계는 같습니다.
+
+- DNS: 어디로 갈지 찾는다.
+- 전송 계층: 데이터를 주고받을 경로를 제공한다.
+- TLS: 상대를 확인하고 통신을 보호한다.
+- HTTP: 어떤 리소스를 요청하고 어떤 결과를 돌려줄지 표현한다.
+
+이 구분이 중요한 이유는 실패 증거가 다르기 때문입니다. 인증서 오류가 났다면 아직 정상적인 HTTP 응답을 받기 전일 수 있고, `404`가 보였다면 DNS와 연결은 이미 지나 서버가 HTTP 응답을 보낸 것입니다.
+
+### 4. HTTP는 요청과 응답의 의미를 전달한다
+
+브라우저가 보내는 <GlossaryTerm id="request">HTTP 요청</GlossaryTerm>은 개념적으로 다음 요소를 가집니다.
+
+```http
+GET /products/42?currency=KRW HTTP/1.1
+Host: shop.example.com
+Accept: text/html
+Accept-Language: ko
+```
+
+- <strong>method</strong>는 원하는 동작을 나타냅니다. 문서 조회에는 주로 `GET`을
+  사용합니다.
+- <strong>target</strong>은 path와 query를 포함합니다.
+- <GlossaryTerm id="header">headers</GlossaryTerm>는 host, 받을 수 있는 형식,
+  언어, 인증, 캐시 조건 같은 부가 정보를 전달합니다.
+- 일부 요청은 서버로 보낼 <GlossaryTerm id="body">body</GlossaryTerm>도 가집니다.
+
+서버의 <GlossaryTerm id="response">응답</GlossaryTerm>도 세 부분으로 나누어 읽습니다.
+
+```http
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=UTF-8
+Cache-Control: max-age=3600
+
+<!doctype html>
+<html lang="ko">...</html>
+```
+
+- <GlossaryTerm id="status-code">status</GlossaryTerm>는 요청 처리 결과의 범주를
+  알려줍니다. `2xx`는 성공, 대부분의 `3xx`는 추가 이동, `4xx`는 요청 또는 접근
+  문제, `5xx`는 서버 처리 실패를 나타냅니다. 단 `304 Not Modified`는 이동이
+  아니라 캐시된 표현을 재사용하라는 재검증 응답입니다.
+- <strong>headers</strong>는 본문의
+  <GlossaryTerm id="content-type">형식</GlossaryTerm>과 길이, 캐시 정책,
+  리다이렉트 위치 같은 해석 정보를 제공합니다.
+- <strong>body</strong>에는 실제 HTML, JSON, 이미지 또는 오류 설명이 들어갑니다.
+
+`200`만으로 올바른 화면을 보장할 수 없습니다. HTML을 기대했는데 `Content-Type: application/json`이거나, 본문이 로그인 페이지 또는 오류 문서라면 요청은 성공 상태여도 원하는 결과가 아닙니다.
+
+### 5. HTML 응답은 추가 요청의 시작점이다
+
+첫 문서의 HTML을 받으면 브라우저는 위에서 아래로 파싱하며 <GlossaryTerm id="dom">DOM</GlossaryTerm>을 만듭니다. 이 과정에서 stylesheet, script, image, font 같은 참조를 발견하면 추가 요청을 시작합니다. 그래서 한 페이지 로드는 “요청 하나”가 아니라 <strong>서로 의존하는 요청들의 그래프</strong>입니다.
+
+- HTML은 문서 구조인 <strong>DOM</strong>의 재료입니다.
+- CSS는 스타일 규칙 구조인 <GlossaryTerm id="cssom">CSSOM</GlossaryTerm>의 재료입니다.
+- JavaScript는 DOM을 변경하거나 추가 데이터를 요청할 수 있습니다.
+- 이미지와 font는 표시할 자산이며 늦게 도착하면 배치나 글꼴이 달라질 수 있습니다.
+
+Network 패널의 <GlossaryTerm id="initiator">Initiator</GlossaryTerm>와 <GlossaryTerm id="waterfall">waterfall</GlossaryTerm>을 보면 어떤 파일이 다른 요청을 발견하게 했는지, 어떤 요청이 겹치거나 기다렸는지 확인할 수 있습니다. 캐시에서 온 리소스는 전송 크기나 시간 표시가 네트워크에서 받은 경우와 다르게 보일 수 있습니다.
+
+### 6. 응답 이후 브라우저가 픽셀을 만든다
+
+브라우저는 DOM과 CSSOM을 바탕으로 화면에 보일 요소와 계산된 스타일을 결정합니다. 이후 **layout**, **paint**, **composite**로 이어지는 전체 흐름을 <GlossaryTerm id="critical-rendering-path">주요 렌더링 경로</GlossaryTerm>로 부릅니다. layout은 각 요소의 크기와 위치를 계산하고, paint는 실제 픽셀을 그리며, composite는 필요한 레이어를 합칩니다.
+
+이 과정은 한 번으로 끝나지 않습니다. JavaScript가 DOM을 바꾸거나 이미지 크기가 뒤늦게 정해지면 style 계산, layout 또는 paint가 다시 일어날 수 있습니다. 따라서 다음 세 시점은 서로 같지 않습니다.
+
+1. HTML 문서 응답이 끝난 시점
+2. DOM을 파싱한 시점
+3. 사용자가 의미 있는 화면을 보고 조작할 수 있는 시점
+
+문서 요청이 `200`인데 화면이 비어 있다면 DNS부터 다시 추측하기보다 CSS·JavaScript 요청, Console 오류, DOM과 계산된 스타일을 살펴보는 편이 맞습니다.
+
+### 단계별 디버깅 지도
+
+| 관찰한 증상                             | 먼저 볼 경계           | 확인할 증거                                             |
+| --------------------------------------- | ---------------------- | ------------------------------------------------------- |
+| host를 찾을 수 없다는 오류              | DNS                    | host 철자, DNS 오류 문구, 다른 host의 접속 여부         |
+| 인증서 또는 안전하지 않은 연결 오류     | TLS                    | 인증서 대상 host, 유효 기간, 브라우저 보안 메시지       |
+| 요청이 오래 `Pending` 상태              | 연결 또는 서버 대기    | Network의 Connection, Waiting/TTFB 시간                 |
+| `3xx`, `4xx`, `5xx` 응답                | HTTP 또는 애플리케이션 | status, `Location`, response headers와 body             |
+| `200`이지만 예상과 다른 데이터          | HTTP 응답 내용         | `Content-Type`, response body, 요청 URL과 headers       |
+| HTML은 왔지만 화면이 깨지거나 비어 있음 | 리소스·렌더링          | CSS/JS 요청, `Initiator`, Console, DOM과 computed style |
+
+> 직접 설명해보기: 주소창에 `https://example.com`을 입력한 순간부터 첫 글자가 보일 때까지를 비개발자에게 설명해 보세요. DNS·연결·HTTP·추가 리소스·DOM/CSSOM·layout/paint를 구분하고, 각 단계에서 확인할 증거를 하나씩 포함하세요.
+
+## 따라 하기: 같은 응답을 두 도구에서 읽기
+
+<ActivityIntro
+  kind="guided"
+  title="이 구간은 설명이 아니라 지금 직접 실행하는 가이드입니다"
+  description="명령과 클릭 순서를 그대로 따라 하며 터미널의 HTTP 응답과 브라우저 Network 기록이 같은 사건을 서로 다른 방식으로 보여준다는 것을 확인합니다. 예상 결과가 바로 보이므로 도구 사용에 익숙해지는 데 집중하세요."
+  preparation="터미널, Chrome DevTools, 메모장 · 약 20분"
+  deliverable="curl에서 찾은 응답 3항목과 Network 요청 4행 관찰 표"
+/>
+
+### 따라 하기 1. 터미널에서 응답의 세 부분 확인하기
+
+다음 명령은 `GET` 요청을 보내고, 응답 header는 터미널에 출력하되 body는 버립니다.
+
+```bash
+curl -sS -D - -o /dev/null https://example.com
+```
+
+- `-sS`: 진행률은 숨기고 오류는 표시합니다.
+- `-D -`: response headers를 표준 출력에 기록합니다.
+- `-o /dev/null`: response body를 화면에 출력하지 않습니다.
+
+출력 값은 시점과 환경에 따라 달라질 수 있지만 다음 항목은 직접 찾으세요.
+
+```text
+HTTP/... 200
+content-type: text/html
+cache-control: ...
+```
+
+**성공하면 보이는 것:** HTTP status line과 `content-type` header가 출력되고 HTML body는 터미널에 나타나지 않습니다.
+
+**내가 기록할 것:** 실제 status, `content-type`, cache 관련 header 하나를 그대로 복사합니다. cache header가 없다면 “응답에 없음”이라고 기록합니다.
+
+기존에 자주 쓰는 `curl -I`는 `HEAD` 요청을 보냅니다. body 없이 header만 관찰하기에는 편하지만, 브라우저의 일반적인 문서 `GET`과 같은 요청이라고 해석하면 안 됩니다.
+
+### 따라 하기 2. 같은 URL을 Network 패널에서 확인하기
+
+1. DevTools의 Network 패널을 열고 `Disable cache`를 켭니다. 이 옵션은 DevTools가 열린 동안에만 적용됩니다.
+2. 기록을 지운 뒤 `https://example.com`을 새로고침합니다.
+3. `Type`이 `document`인 첫 요청을 선택합니다.
+4. Headers에서 최종 URL, method, status, request headers, response headers를 확인합니다.
+5. Response에서 body가 HTML인지 확인합니다.
+6. Timing에서 DNS, connection, SSL, waiting/TTFB, content download 구간을 확인합니다. 재사용된 연결이나 캐시 때문에 일부 구간이 없을 수 있습니다.
+7. CSS, JavaScript, image가 있는 다른 사이트에서도 반복하고 `Initiator`와 waterfall을 비교합니다.
+
+관찰 결과는 다음 형식으로 남깁니다.
+
+| 요청          | status / type | 시작시킨 주체 | 캐시 증거 | 시간상 특징 |
+| ------------- | ------------- | ------------- | --------- | ----------- |
+| HTML document |               | 주소창        |           |             |
+| stylesheet    |               | HTML parser   |           |             |
+| script        |               | HTML parser   |           |             |
+| image         |               | HTML 또는 CSS |           |             |
+
+“빨랐다”라고만 쓰지 말고 `from memory cache`, `304`, <GlossaryTerm id="ttfb">TTFB</GlossaryTerm> 값, 요청의 선후 관계처럼 다시 확인할 수 있는 증거를 기록하세요.
+
+**성공하면 보이는 것:** `example.com`에서는 최소 document 요청을 확인할 수 있습니다. CSS·JavaScript·image 행은 리소스가 있는 다른 사이트에서 채웁니다. 없는 요청을 억지로 만들어 적지 않습니다.
+
+<PracticeReveal
+  title="관찰 표 비교 예시"
+  description="내 표를 최소 네 행 작성한 뒤 여세요. 값은 사이트와 시점마다 달라도 증거의 종류는 비교할 수 있습니다."
+>
+
+| 요청          | status / type      | 시작시킨 주체 | 캐시 증거                                     | 시간상 특징                |
+| ------------- | ------------------ | ------------- | --------------------------------------------- | -------------------------- |
+| HTML document | `200 / document`   | 주소창        | `Cache-Control` 정책 확인, 재사용 증거는 없음 | TTFB가 download보다 길었음 |
+| stylesheet    | `200 / stylesheet` | HTML parser   | 없음 — 전송 크기 차이는 압축 증거일 수 있음   | document를 받은 뒤 시작    |
+| script        | `200 / script`     | HTML parser   | `(memory cache)`                              | 전송 구간 없이 즉시 완료   |
+| image         | `304 / png`        | CSS           | `ETag`로 재검증한 뒤 캐시된 body 재사용       | stylesheet 이후 재검증     |
+
+좋은 기록은 “빨랐다”가 아니라 **어느 열에서 무엇을 봤는지** 다시 찾을 수 있습니다. 실제 사이트에 없는 cache header나 요청 type은 “없음”으로 남깁니다.
+
+</PracticeReveal>
+
+## 진단 연습: 실패 경계를 하나씩 비교하기
+
+<ActivityIntro
+  kind="diagnostic"
+  title="정상 기록과 비교할 실패 하나를 의도적으로 만듭니다"
+  description="서비스를 고치는 과제가 아닙니다. 조건 하나만 바꿔 DNS 실패, HTTP 404, CSS 실패의 증거가 어떻게 다른지 확인하고 매번 원상 복구하는 통제된 진단 연습입니다."
+  preparation="앞 구간의 정상 관찰 기록, 터미널, DevTools · 약 15분"
+  deliverable="각 실패의 증상·관찰값·실패 경계·다음 확인 항목 4문장"
+/>
+
+### 진단 1. DNS에서 멈추기
+
+`.invalid`는 실제 서비스에 사용하지 않도록 예약된 최상위 도메인입니다. 다음 요청은 정상적으로 host를 찾지 못해야 합니다.
+
+```bash
+curl -I https://week-01-observation.invalid
+```
+
+**예상 결과:** host 해석 오류가 나오고 HTTP status와 response body는 없습니다.
+
+**직접 기록:** 오류 문구를 그대로 적고 “HTTP status를 찾을 수 있었는가?”에 답하세요. status가 없다면 서버로부터 HTTP 응답을 받은 것이 아닙니다.
+
+### 진단 2. 연결은 성공하고 HTTP에서 실패하기
+
+현재 AX Learning OS 주소에서 존재하지 않는 아래 상대 경로를 새 탭으로 엽니다. 로컬과 배포 환경 모두 현재 origin을 그대로 사용합니다.
+
+```text
+/week-01-intentional-404
+```
+
+**예상 결과:** document 요청에 `404` status와 response headers·body가 있습니다. DNS 실패와 달리 이번에는 서버가 요청을 받고 HTTP 응답을 만들었습니다.
+
+**직접 기록:** DNS 실패 기록과 나란히 놓고 “두 경우 모두 없는 증거”가 아니라 “404에만 있는 증거”를 한 가지 적으세요.
+
+### 진단 3. 문서는 성공하고 표현 리소스만 실패하기
+
+1. 정상 사이트를 연 뒤 DevTools의 Network request blocking에서 `*.css`를 차단합니다.
+2. 새로고침하고 document와 stylesheet의 status를 각각 확인합니다.
+3. HTML 내용은 존재하지만 표현이 달라진 이유를 설명합니다.
+4. 차단 규칙을 제거하고 다시 새로고침해 원상 복구합니다.
+
+**예상 결과:** document는 성공하고 차단한 stylesheet만 실패하거나 차단 표시가 납니다. HTML 내용은 남아 있어도 표현이 달라질 수 있습니다.
+
+**복구 확인:** 차단 규칙을 제거한 뒤 stylesheet가 다시 성공하고 원래 표현이 돌아온 것까지 기록해야 이 진단이 끝납니다.
+
+각 실험은 아래 네 문장으로 정리합니다.
+
+1. 사용자가 본 증상
+2. Network 또는 터미널에서 찾은 증거
+3. 실패한 경계와 그렇게 판단한 이유
+4. 실제 상황이라면 다음으로 확인할 항목
+
+## 흔한 실패
+
+- **DNS, TCP/TLS, HTTP를 같은 층의 용어로 나열한다.** 각 단계의 입력·출력과 다음 단계로 넘어갔다는 증거를 구분하세요.
+- **`curl -I` 결과를 브라우저의 `GET` 응답과 동일하다고 본다.** method와 redirect 추적 여부부터 확인하세요.
+- **status만 보고 성공을 선언한다.** 최종 URL, `Content-Type`, cache 관련 headers와 body가 기대와 맞는지 함께 확인하세요.
+- **document 응답이 끝나면 화면도 완성됐다고 본다.** 후속 CSS·JavaScript·image 요청과 렌더링 작업이 남을 수 있습니다.
+- **DevTools에서 cache를 끈 결과를 실제 사용자 경험으로 일반화한다.** cold load와 warm load를 나누어 기록하세요.
+- **waterfall의 선후 관계만으로 인과를 단정한다.** `Initiator`, HTML 참조, script 동작을 함께 확인하세요.
+
+## 독립 실습: 요청에서 화면까지 증거 지도 만들기
+
+<ActivityIntro
+  kind="independent"
+  title="이번에는 절차를 복사하지 않고 내 관찰 대상으로 완성합니다"
+  description="자주 쓰는 사이트를 직접 고르고 정상·cache·실패 기록을 하나의 증거 지도로 연결합니다. 아래 비교 예시는 내 제출물을 먼저 만든 뒤에만 여세요."
+  preparation="리소스가 여러 개인 웹사이트 1개, DevTools, 메모장 · 약 35분"
+  deliverable="재현 조건·예상, 요청 표, 응답 확인, 의존 관계, cache 비교, 실패 비교, 8~12문장 설명"
+/>
+
+### 목표
+
+자주 사용하는 웹사이트 하나를 골라 <strong>요청에서 첫 화면까지의 증거 지도</strong>를 작성합니다. 정답처럼 보이는 용어 목록이 아니라, 다른 사람이 같은 URL을 열고 관찰을 재현할 수 있는 기록이어야 합니다.
+
+### 수행 절차
+
+1. Network 패널을 열기 전에 예상되는 document, CSS, JavaScript, image 요청의 순서를 적습니다.
+2. cache를 켠 상태와 끈 상태에서 각각 새로고침합니다.
+3. 최소 네 개의 요청을 골라 URL, method, status, `Content-Type`, `Initiator`, cache 증거와 Timing 특징을 기록합니다.
+4. document에서 시작해 첫 화면에 필요한 리소스까지 의존 관계를 화살표로 그립니다.
+5. 존재하지 않는 path 또는 CSS 차단 중 하나를 재현하고 정상 기록과 비교합니다.
+6. 주소창 입력부터 첫 글자가 보일 때까지를 8~12문장으로 다시 설명합니다.
+
+### 제출물
+
+1. 관찰 URL·시각·브라우저·cache on/off 조건
+2. Network을 열기 전 적은 요청 순서 예상
+3. 정상 요청 네 개 이상의 URL·method·status·`Content-Type` 관찰 표
+4. 선택한 요청의 response header와 body가 기대와 맞는지 판정한 기록
+5. `document → CSS/JavaScript/image → render` 의존 관계와 각 화살의 `Initiator` 근거
+6. cache on/off 비교와 `304`, `(memory cache)`, `ETag`, Timing 중 실제로 본 증거
+7. 실패 1개의 증상·관찰값·실패 경계·다음 확인·복구 결과
+8. 주소창 입력부터 화면까지의 8~12문장 설명과 처음 예상이 달랐던 점
+
+### 자가 점검
+
+아래 항목은 위 제출물 1~8과 같은 순서입니다. 체크 상태는 이 화면에서만 관리되며 저장·채점되지 않고 레슨 완료 여부를 결정하지 않습니다. 빈 항목이 있다면 제출물을 보완하기 위한 자가 점검으로 사용하세요.
+
+<PracticeChecklist
+  items={[
+    "관찰 URL·시각·브라우저·cache on/off 조건을 적어 다른 사람이 같은 조건을 재현할 수 있다.",
+    "Network을 열기 전 document·CSS·JavaScript·image의 예상 순서를 적었다.",
+    "최소 네 요청에 URL·method·status·Content-Type을 실제 Network 값으로 기록했다.",
+    "response header와 body를 확인했으며 status만으로 성공을 선언하지 않았다.",
+    "네 요청 각각의 Initiator 또는 선후 관계를 적고 document에서 화면 리소스로 이어지는 화살표를 그렸다.",
+    "cache on/off 결과의 차이를 transferred size·304·memory cache·Timing 중 실제 증거로 설명했다.",
+    "실패 하나를 정상 기록과 비교해 증상·관찰값·실패 경계·다음 확인 항목을 모두 적고 원상 복구했다.",
+    "주소창 입력부터 화면까지를 8~12문장으로 설명하고 처음 예상과 달랐던 점을 포함했다.",
+  ]}
+  completionNote="8개를 모두 확인했다면 제출물을 한 번 더 읽어 보세요. 이 표시는 비저장 자가 점검이며 시스템 점수나 레슨 완료 조건이 아닙니다."
+/>
+
+<PracticeReveal
+  title="완성 기록 비교 예시"
+  description="내 제출물과 8개 자가 점검을 먼저 끝낸 뒤 여세요. 사이트별 숫자가 아니라 주장과 증거가 연결됐는지 비교합니다."
+>
+
+#### 비교 예시: 실패 진단 한 조각
+
+> 새로고침 뒤 document는 `200`, `Content-Type: text/html`이었지만 화면에는 기본 글꼴과 배치만 보였다. Network에서 document가 시작한 `/styles.css` 요청이 차단된 것을 확인했고, HTML body에는 같은 stylesheet URL이 있었다. 따라서 DNS·연결·document HTTP가 아니라 표현 리소스 경계의 실패로 판정했다. 차단 규칙을 제거한 뒤 stylesheet `200`과 원래 화면 복귀를 확인했다.
+
+이 기록은 다음을 한 문단 안에서 연결합니다.
+
+1. 사용자가 본 증상
+2. 정상인 경계를 제외하는 실제 값
+3. 실패한 요청과 시작시킨 주체
+4. 판정 근거
+5. 복구 뒤 재검증
+
+반대로 “CSS가 안 불러와진 것 같다”만 적었다면 관찰값과 재현 조건이 없으므로 실패 진단 항목을 체크할 수 없습니다.
+
+</PracticeReveal>
+
+## Week 1 작업장
+
+요청 관찰과 semantic fixture의 시작 위치·실패 복구·기록 양식은 [Week 1 작업장](/learning/workshops/week-01)에서 한 번에 다시 확인합니다.
+
+## 공식 자료 읽기 가이드
+
+1. <strong>How the web works</strong>에서 client/server, DNS, HTTP와 URL 부분을
+   읽고 자신의 단계 설명에서 빠진 경계를 찾습니다.
+2. <strong>HTTP overview</strong>에서 request와 response의 구성 요소를 확인하고
+   관찰 표의 header를 다시 해석합니다.
+3. <strong>How browsers work</strong>에서 DOM, CSSOM, style, layout, paint의
+   순서를 실습 기록과 연결합니다.
+4. <strong>Inspect network activity</strong>의 Network 패널 용어를 확인하고
+   기록한 `Initiator`, Timing, cache 증거를 교정합니다.

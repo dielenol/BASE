@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>부분 실패 실습</title>
+    <style>
+      body {
+        font: 18px system-ui;
+        max-width: 48rem;
+        margin: 2rem auto;
+        padding: 1rem;
+      }
+      button,
+      textarea {
+        font: inherit;
+      }
+      section {
+        padding: 1rem;
+        border: 1px solid #555;
+        margin: 1rem 0;
+      }
+      textarea {
+        width: 95%;
+      }
+      :focus-visible {
+        outline: 3px solid #1264a3;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>부분 실패와 제출 복구</h1>
+      <p>
+        로컬 오류 경계 실습입니다. 실제 로그인·DB 저장은 서비스 통합 단계에서
+        확인합니다.
+      </p>
+      <section aria-labelledby="lesson-title">
+        <h2 id="lesson-title">수업</h2>
+        <p id="lesson" role="status">수업 읽는 중</p>
+      </section>
+      <section aria-labelledby="progress-title">
+        <h2 id="progress-title">진도</h2>
+        <p id="progress" role="status">진도 읽는 중</p>
+        <button id="retry">진도 다시 불러오기</button>
+        <p id="attempts"></p>
+      </section>
+      <form>
+        <label for="submission">구현 요약 (10자 이상)</label
+        ><textarea id="submission" required minlength="10"></textarea>
+        <p>
+          <label><input type="checkbox" id="fail" />저장 실패 주입</label>
+        </p>
+        <button id="save">제출 증거 저장</button>
+        <p id="saved" role="status"></p>
+      </form>
+    </main>
+    <script type="module">
+      const byId = (id) => document.getElementById(id);
+      let retries = 0;
+      async function loadProgress(fail) {
+        byId("retry").disabled = true;
+        byId("progress").textContent = "진도 읽는 중";
+        try {
+          const response = await fetch(
+            "/api/progress?mode=" + (fail ? "failure" : "normal"),
+          );
+          if (!response.ok) throw new Error("progress");
+          const data = await response.json();
+          byId("progress").textContent =
+            data.count === 0
+              ? "아직 제출이 없습니다. 첫 증거를 작성하세요."
+              : "제출 " + data.count + "건";
+        } catch {
+          byId("progress").textContent =
+            retries >= 2
+              ? "재시도 한도입니다. 입력을 보관하고 나중에 다시 방문하세요."
+              : "진도를 불러오지 못했습니다. 수업을 계속 읽거나 다시 불러오세요.";
+        } finally {
+          byId("retry").disabled = retries >= 2;
+          byId("attempts").textContent = "수동 재시도 " + retries + "/2";
+        }
+      }
+      fetch("/api/lesson")
+        .then((r) => r.json())
+        .then((data) => {
+          byId("lesson").textContent = data.title;
+        });
+      loadProgress(
+        new URLSearchParams(location.search).get("mode") === "failure",
+      );
+      byId("retry").addEventListener("click", () => {
+        retries++;
+        loadProgress(
+          new URLSearchParams(location.search).get("persistent") === "1",
+        );
+      });
+      document
+        .querySelector("form")
+        .addEventListener("submit", async (event) => {
+          event.preventDefault();
+          byId("save").disabled = true;
+          try {
+            const response = await fetch("/api/submissions", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                text: byId("submission").value,
+                fail: byId("fail").checked,
+              }),
+            });
+            byId("saved").textContent = response.ok
+              ? "증거 저장 완료"
+              : "저장하지 못했습니다. 입력을 유지합니다. 실패 주입을 끄고 다시 제출하세요.";
+            if (response.ok) await loadProgress(false);
+          } catch {
+            byId("saved").textContent =
+              "연결이 끊겼습니다. 입력을 유지하고 서버 실행 상태를 확인하세요.";
+          } finally {
+            byId("save").disabled = false;
+          }
+        });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,71 @@
+export const metadata = {
+  id: "guided-activity-css-design-system",
+  title: "CSS architecture·design system",
+  summary:
+    "cascade·layer·layout·container query와 token·component API를 사용해 예측 가능하고 접근 가능한 UI 체계를 설계한다.",
+};
+
+## 먼저 이해하기
+
+디자인 토큰은 색·간격처럼 반복되는 값을 의미 있는 이름으로 모은 것이다. 컴포넌트 API는 외부에서 바꿀 수 있는 입력과 그 의미다. CSS cascade는 여러 규칙이 충돌할 때 적용할 규칙을 정하며, layer는 규칙 묶음의 우선순위를 명시한다. container query는 화면 전체가 아니라 컴포넌트를 담은 부모의 크기로 배치를 바꾼다.
+
+## 준비와 실행 위치
+
+[Week 2](/learning/workshops/week-02)의 반응형·키보드 실습, [Week 6](/learning/workshops/week-06)의 Card/Field 조합을 완료한다. [브라우저 실습](/learning/workshops/guided-activity-browser-platform)의 시작 절차로 `learning-labs/guided/frontend-platform/server.mjs`를 실행하고 `http://127.0.0.1:3340`을 연다. 수정할 파일은 같은 폴더의 `ui.html`이다. 작업 전 파일 사본을 개인 연습 폴더에 보관한다.
+
+## 순서대로 수행
+
+1. `ui.html`의 style에서 `tokens, base, components, utilities` 순서를 찾는다. `--accent`, `--gap`이 어떤 버튼·카드에 쓰이는지 Elements의 Styles와 Computed에서 확인한다.
+2. 창 너비 1100px에서 결과 두 개가 두 열로 배치되는지 확인한다. ‘좁은 컨테이너’를 눌러 **창 너비를 유지한 채** 한 열로 바뀌는지 본다. `.workspace`의 `container` 선언과 `@container ... 36rem`이 연결된다.
+3. 창을 375px로 줄인다. 버튼 줄바꿈과 검색 입력이 화면 밖으로 나가지 않는지 확인한다. ‘좁은 컨테이너’ 설정과 좁은 viewport는 서로 다른 테스트다.
+4. `@layer components`에 `.card { border-width: 2px; }`를 추가하고, 그 앞 layer인 base에 같은 선택자로 5px을 적어 본다. 일반 선언에서 뒤에 정한 components layer가 이기는 것을 Computed에서 확인한다. 실험 후 base의 중복 규칙은 지운다.
+5. 카드의 크기 API를 `data-density="compact"`로 정한다. components layer에 아래 규칙을 추가하고, `render()`의 li 생성 뒤 `li.dataset.density = "compact"`를 추가한다. 모든 카드 간격을 같은 입력으로 바꾸며 특정 페이지 ID나 `!important` 예외를 만들지 않는다.
+6. `긴 제목 콘텐츠`를 켠다. 공백 없는 긴 영어 문자열과 한국어/English 제목이 카드에 나타난다. 375px/1100px에서 글자와 카드가 넘치지 않는지 확인한다. `.card`의 `min-width:0`, `overflow-wrap:anywhere`, grid의 `minmax(0,1fr)`가 각각 아이템 축소·문자 줄바꿈·트랙 최소 크기를 맡는다. 사본에서 `overflow-wrap:anywhere`를 잠시 제거해 반례를 보고 복구한다.
+7. `어두운 테마`를 켜고 토큰 `--ink/--paper/--surface/--accent/--on-accent/--focus`의 전후 값을 본다. 밝은 카드 배경만 남거나 초점이 사라지지 않는지 두 viewport에서 재확인한다. 화면 fixture는 체크를 끄고 테마 버튼을 다시 눌러 복구한다.
+8. Tab으로 입력→검색 확정→재조회→컨테이너→테마→긴 제목→실패 주입→방어 끄기→저장 순서의 초점을 확인하고 Enter로 저장한다. 색을 바꾸면 DevTools 색 선택기의 contrast와 자동 검사를 재확인한다. 색만으로 완료 상태를 표현하지 않고 텍스트도 유지한다.
+
+```css
+@layer components {
+  .card[data-density="compact"] {
+    padding: calc(var(--gap) / 2);
+  }
+}
+```
+
+## 결과를 비교하는 방법
+
+처음 상태와 변경 후 상태를 같은 1100×900, 375×812 조건에서 각각 캡처한다. 각 크기에서 짧은/긴 제목과 밝은/어두운 테마를 교차하고, 없는 검색어의 빈 상태도 확인한다. 글자가 잘리거나 초점 표시가 사라진 부분을 비교한다. 시각 회귀란 기준 화면과 이후 화면의 의도치 않은 차이를 찾는 것이다. 모든 픽셀 차이가 오류는 아니므로 compact 간격 변화는 승인된 차이로 적고 잘림은 결함으로 수정한다.
+
+```bash
+node learning-labs/guided/frontend-platform/browser-check.mjs
+```
+
+이 검사는 pageSize2와3 각각에서 실제 열 개수 2→1, 긴 제목의 두 viewport, 밝은/어두운 테마의 수평 넘침, 키보드와 axe의 serious/critical 위반을 확인한다. 모든 문자열·색상 조합의 완전한 증명은 아니므로 실행한 fixture를 증거에 명시한다. 수정한 사본을 검사하려면 browser-check의 서버 import를 그 사본으로 연결한다. 자동 검사는 색상·키보드 사용성의 모든 문제를 대신하지 않으므로 위 수동 관찰도 남긴다.
+
+## 완성 예시와 직접 작성할 양식
+
+```text
+예시: --gap=16px, 기본 카드 padding16px, compact8px.
+1100px viewport+넓은 부모=2열, 같은 viewport+400px 부모=1열.
+중복 5px border 규칙 삭제, components의2px 유지. 초점/텍스트 잘림 없음.
+
+토큰 / 사용 위치 / 바꿀 수 있는 component 입력:
+layer 순서 / 충돌 실험의 실제 최종값:
+두 부모 크기와 viewport 조건 / 전후 캡처:
+keyboard·contrast 결과 / 자동 검사:
+삭제한 예외 CSS / 의도한 차이 / 남은 제약:
+```
+
+## 막혔을 때
+
+컨테이너를 줄여도 두 열이면 대상 부모에 `container-type`이 있는지, query가 그 자식에 적용되는지 확인한다. 토큰이 안 바뀌면 Computed에서 덮어쓴 선언을 찾는다. 새 디자인과 기존 캡처가 다르면 먼저 의도된 변경인지 기록하고 기준 이미지를 무조건 덮어쓰지 않는다.
+
+[MDN @layer](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@layer)의 Description에서 일반 선언의 우선순위를, [Container queries](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Containment/Container_queries)의 Using container size queries를 읽고 이 실험의 최종값과 비교한다.
+
+## 기록하고 다음으로 이동
+
+token·layer·component API 결정, 최소 두 layout/container 변화, keyboard·contrast 검증, 제거한 예외 CSS, visual regression 결과와 남은 제약을 요약한다.
+
+회사명, 동료·추천인 식별정보, 연락처, 비공개 코드, 원문 JD·오퍼·보상 수치는 저장하지 말고 비식별 요약과 본인이 관리하는 외부 문서 링크만 남기세요.
+
+작성한 원본은 본인이 관리하는 문서에 두고, 이 페이지 아래의 해당 커리큘럼 링크로 돌아가 관찰한 결과를 증거로 저장합니다. 예시 수치와 가상의 사례를 자신의 실제 성과로 저장하지 마세요. 아직 실행하지 않은 항목은 미실행으로 표시하고 다음 행동과 날짜를 남깁니다.

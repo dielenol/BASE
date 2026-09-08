@@ -1,0 +1,214 @@
+export const metadata = {
+  id: "lesson-type-narrowing-unions",
+  slug: "type-narrowing-and-unions",
+  track: "typescript",
+  module: "week-05",
+  order: 9,
+  title: "타입 좁히기와 구별된 유니온",
+  summary:
+    "불가능한 상태를 표현하지 못하게 만들고 제어 흐름에 따라 안전하게 타입을 좁힙니다.",
+  estimatedMinutes: 85,
+  prerequisites: ["lesson-errors-unit-testing"],
+  outcomes: [
+    "unknown 입력을 안전하게 좁힌다",
+    "구별된 유니온으로 상태 전이를 모델링한다",
+  ],
+  tags: ["typescript", "narrowing", "union"],
+  resources: [
+    {
+      title: "TypeScript - Narrowing",
+      url: "https://www.typescriptlang.org/docs/handbook/2/narrowing.html",
+    },
+    {
+      title: "TypeScript - Everyday types",
+      url: "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html",
+    },
+  ],
+};
+
+export const assignment = null;
+
+# 타입 좁히기와 구별된 유니온
+
+## 학습 경로
+
+이 레슨은 **개념 20분 → 따라 하기 20분 → 진단 연습 20분 → 독립 실습 25분**입니다. compiler 오류를 지우는 대신 불가능한 상태를 제거합니다.
+
+전체 과제를 시작할 때는 [5주차 실습 가이드](/learning/workshops/week-05)에서 준비 파일, 구현 순서, 정상·실패 결과와 제출 기록을 확인하세요.
+
+<ActivityLegend />
+
+## 개념 요약
+
+**먼저 풀어 읽기:** union은 여러 가능한 타입 중 하나인 값, discriminant는 그 종류를 구별하는 필드입니다. narrowing은 조건을 검사해 가능한 타입을 좁히는 작업입니다. `never`는 더 이상 올 수 있는 경우가 없다는 타입입니다.
+
+<GlossaryTerm id="type-narrowing">타입 좁히기</GlossaryTerm>는 runtime 조건으로
+가능한 타입을 줄이는 과정입니다.
+<GlossaryTerm id="discriminated-union">구별된 유니온</GlossaryTerm>은 공통 판별
+필드와 상태별 데이터를 묶어 누락을 compiler에 드러냅니다.
+
+TypeScript의 목적은 모든 값에 긴 타입을 붙이는 것이 아니라 잘못된 상태를 컴파일 단계에서 줄이는 것입니다. 외부에서 들어온 값은 `any`가 아니라 `unknown`으로 받고 `typeof`, `in`, 사용자 정의 type guard 또는 런타임 schema로 좁힙니다.
+
+상태마다 필요한 데이터가 다르면 선택적 속성을 가득 둔 객체보다 구별된 유니온이 명확합니다. `status`를 판별자로 사용하면 분기 안에서 필요한 값이 자동으로 좁혀지고, `never`를 이용해 새 상태 처리 누락도 발견할 수 있습니다.
+
+> 직접 설명해보기: `Assignment & { status: string }`보다 구별된 유니온이 상태별 불변식을 더 잘 표현하는 이유는 무엇인가요?
+
+## 핵심 예제
+
+다음 짧은 코드는 구조를 읽는 예시입니다. 생략된 함수·입력·컴포넌트가 있으므로 그대로 실행하는 명령이 아닙니다. 실행할 전체 예제와 파일 위치는 아래 **직접 실행할 준비와 첫 실험**에 있습니다.
+
+```ts
+type AssignmentState =
+  | { status: "assigned" }
+  | { status: "submitted"; submissionId: string }
+  | { status: "verified"; verifiedAt: string };
+```
+
+## 개념에서 자주 생기는 오해
+
+- 오류를 없애기 위해 `as`로 타입을 단언한다.
+- 모든 속성을 optional로 만들어 조합 폭발을 만든다.
+- enum 또는 union 추가 후 exhaustive 분기를 갱신하지 않는다.
+
+## 직접 실행할 준비와 첫 실험
+
+### 실행 위치와 입력
+
+학습 패키지 루트(`life-os/learning`)(package.json이 있는 폴더)에서 `mkdir -p .learning-labs`를 실행하고 아래를 `.learning-labs/result.ts`로 저장합니다. TypeScript 실행에는 프로젝트에 이미 설치된 tsx를 사용합니다.
+
+```ts
+type Result = { ok: true; minutes: number } | { ok: false; message: string };
+function describe(result: Result): string {
+  if (result.ok) return `${result.minutes}분 저장`;
+  return result.message;
+}
+console.log(describe({ ok: true, minutes: 25 }));
+console.log(describe({ ok: false, message: "시간을 입력하세요" }));
+function unreachable(value: never): never {
+  throw new Error("처리하지 않은 상태");
+}
+type State = "idle" | "saved";
+function label(state: State) {
+  switch (state) {
+    case "idle":
+      return "저장 전";
+    case "saved":
+      return "저장 완료";
+    default:
+      return unreachable(state);
+  }
+}
+console.log(label("saved"));
+```
+
+### 실행 순서와 예상 결과
+
+1. `pnpm exec tsx .learning-labs/result.ts`를 실행하면 `25분 저장`, `시간을 입력하세요`, `저장 완료`입니다.
+2. `pnpm exec tsc --noEmit --strict --target ES2022 --module nodenext --skipLibCheck .learning-labs/result.ts`를 실행합니다. 출력 없이 종료하면 타입 검사가 통과한 것입니다. tsx 실행 자체는 타입 검사가 아닙니다.
+
+### 일부러 바꾸고 복구하기
+
+`State`에 `| "failed"`를 추가하되 switch는 그대로 두고 타입 검사 명령을 반복합니다. never 자리에 failed가 올 수 있다는 오류가 납니다. `case "failed": return "저장 실패";`를 추가해 통과를 복구합니다. 프로젝트 전체 타입 오류와 혼동하지 않도록 위 파일 지정 명령을 사용합니다.
+
+### 혼자 해 볼 범위와 완료 기준
+
+Result에 `ok: false`인 입력을 한 개 더 만들어 그 메시지가 출력되는지 확인합니다. 상태 한 가지 추가 → 타입 오류 → 분기 구현 → 통과 네 결과가 아래 독립 실습의 최소 완료 증거입니다.
+
+## 실습 전 상태표
+
+과제 상태와 필요한 데이터를 구별된 유니온으로 다시 작성하고 불가능했던 조합을 나열하세요.
+
+첫 실험은 아래 따라 하기의 입력·코드·예상값을 제공하는 안내입니다. 별도의 추가 과제가 아닙니다. 아래 체크는 이 예제를 실행한 결과만 확인하며, 제품에 적용한 결과는 연결된 과제에서 따로 검증합니다.
+
+<LessonLab
+  guided={{
+    title: "제공된 예제를 실행하고 정상 결과 확인하기",
+    description:
+      "위 코드의 실제 결과를 먼저 확인한 다음 값을 바꾸며 원리를 설명합니다.",
+    preparation:
+      "학습 패키지 루트(`life-os/learning`)(package.json이 있는 폴더)에서 mkdir -p .learning-labs를 실행하고 아래를 .learning-labs/result.ts로 저장합니다. TypeScript 실행에는 프로젝트에 이미 설치된 tsx를 사용합니다.",
+    deliverable: "정상·실패 Result의 두 문구를 실행한 기록과 실행 입력",
+    steps: [
+      "pnpm exec tsx .learning-labs/result.ts를 실행하면 25분 저장, 시간을 입력하세요, 저장 완료입니다.",
+      "pnpm exec tsc --noEmit --strict --target ES2022 --module nodenext --skipLibCheck .learning-labs/result.ts를 실행합니다. 출력 없이 종료하면 타입 검사가 통과한 것입니다. tsx 실행 자체는 타입 검사가 아닙니다.",
+    ],
+    expected: [
+      "정상·실패 Result의 두 문구를 실행했다.",
+      "tsx 실행과 tsc 타입 검사를 각각 실행했다.",
+    ],
+    record: [
+      "정상·실패 Result의 두 문구를 실행했다.",
+      "tsx 실행과 tsc 타입 검사를 각각 실행했다.",
+    ],
+    example: {
+      claim:
+        '두 Result 입력은 각각 "25분 저장", "시간을 입력하세요"를 출력하고 label("saved")은 "저장 완료"를 출력한다.',
+      evidence:
+        "같은 result.ts를 tsx로 실행해 세 문구를 확인한 뒤, 파일 지정 tsc --noEmit 명령이 출력 없이 종료했다.",
+      interpretation:
+        "ok 값으로 분기한 union이 성공에는 minutes, 실패에는 message만 읽게 한다는 주장에 세 출력과 타입 검사가 근거가 된다. 이 예제는 서버에서 온 unknown 입력을 검사하지 않는다.",
+    },
+  }}
+  diagnostic={{
+    title: "같은 예제에서 한 조건을 바꾸고 복구하기",
+    description:
+      "앞의 정상 입력을 유지하고 아래에 지정한 조건 하나를 바꿔 결과 차이를 확인합니다.",
+    preparation: "위에서 실행한 예제 원본과 정상 출력 기록",
+    deliverable: "바꾼 조건·정상과 달라진 실제 결과·복구 뒤 결과",
+    steps: [
+      'State에 | "failed"를 추가하되 switch는 그대로 두고 타입 검사 명령을 반복합니다. never 자리에 failed가 올 수 있다는 오류가 납니다. case "failed": return "저장 실패";를 추가해 통과를 복구합니다. 프로젝트 전체 타입 오류와 혼동하지 않도록 위 파일 지정 명령을 사용합니다.',
+      "변경 전·후·복구의 실제 출력 또는 화면 결과를 같은 입력 조건으로 기록합니다.",
+    ],
+    expectedDifference: [
+      "failed 상태만 추가하면 never 검사에서 처리하지 않은 분기가 드러납니다.",
+    ],
+    recovery: "실패 Result 메시지를 하나 더 넣어 출력했다.",
+    commonFailures: [
+      "정상 출력을 실행하기 전에 결함부터 만들어 비교 기준을 잃는다.",
+      "아직 실행하지 않은 제품 연결이나 외부 서비스 검증까지 완료로 표시한다.",
+    ],
+  }}
+  independent={{
+    title: "설명한 범위에서 입력을 바꾸고 결과 기록하기",
+    description:
+      "Result에 ok: false인 입력을 한 개 더 만들어 그 메시지가 출력되는지 확인합니다. 상태 한 가지 추가 → 타입 오류 → 분기 구현 → 통과 네 결과가 아래 독립 실습의 최소 완료 증거입니다.",
+    preparation:
+      "위 예제와 정상·진단·복구 기록. 추가 대상이 필요한 경우 이 설명에 적힌 파일과 입력을 사용합니다.",
+    deliverable: "아래 여섯 자가 점검에 대응하는 실행·관찰 기록",
+    goal: "추가 상태·오류·구현·통과 네 단계를 기록했다.",
+    steps: [
+      "Result에 ok: false인 입력을 한 개 더 만들어 그 메시지가 출력되는지 확인합니다. 상태 한 가지 추가 → 타입 오류 → 분기 구현 → 통과 네 결과가 아래 독립 실습의 최소 완료 증거입니다.",
+      "기준에 적힌 입력·실행 위치·실제 결과를 함께 남깁니다. 수행하지 못한 부분에는 원인을 적고 체크를 비워 둡니다.",
+    ],
+    submission: [
+      "정상·실패 Result의 두 문구를 실행했다.",
+      "tsx 실행과 tsc 타입 검사를 각각 실행했다.",
+      "failed 상태 추가 뒤 never 오류를 확인했다.",
+      "failed 분기 구현 뒤 타입 검사가 통과했다.",
+      "실패 Result 메시지를 하나 더 넣어 출력했다.",
+      "추가 상태·오류·구현·통과 네 단계를 기록했다.",
+    ],
+    checklist: [
+      "정상·실패 Result의 두 문구를 실행했다.",
+      "tsx 실행과 tsc 타입 검사를 각각 실행했다.",
+      "failed 상태 추가 뒤 never 오류를 확인했다.",
+      "failed 분기 구현 뒤 타입 검사가 통과했다.",
+      "실패 Result 메시지를 하나 더 넣어 출력했다.",
+      "추가 상태·오류·구현·통과 네 단계를 기록했다.",
+    ],
+    example: {
+      claim:
+        'State에 "failed"만 추가하면 tsc가 unreachable에 failed를 넘길 수 없다고 실패하고, case "failed": return "저장 실패"를 추가하면 다시 출력 없이 통과한다.',
+      evidence:
+        '추가한 { ok: false, message: "네트워크 오류" } Result는 tsx에서 "네트워크 오류"를 출력했다.',
+      interpretation:
+        "새 State를 switch가 빠뜨리면 never 검사가 빌드에서 드러내고, Result의 실패 값은 message 분기로 처리된다는 근거다. 이 작은 union은 기본 과제의 모든 상태·전이 규칙을 정의하지 않는다.",
+      next: "작은 실험을 설명할 수 있으면 연결된 기본 과제 또는 현재 제품 적용으로 범위를 넓힙니다.",
+    },
+  }}
+/>
+
+## 공식 자료 읽기 가이드
+
+1. **Narrowing**에서 어떤 검사가 실제로 타입을 좁히는지 읽고, 좁히기에 실패했던 분기를 그 목록과 대조합니다.
+2. **Everyday types**에서 union과 literal type 표기를 확인하고, 상태표의 각 상태가 서로 배타적으로 표현됐는지 검토합니다.

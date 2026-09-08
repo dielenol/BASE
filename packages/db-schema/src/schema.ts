@@ -1,4 +1,5 @@
-import { sql } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
+import type { LearningAssignmentSpec, LearningFeedbackReport } from "./learning-types.js";
 import {
   AnyPgColumn,
   boolean,
@@ -1152,3 +1153,493 @@ export type TaskSeriesTemplateNode = {
   dueOffsetDays: number | null;
   children: TaskSeriesTemplateNode[];
 };
+
+// Learning is namespaced within the Life OS database; profile IDs are Life user UUIDs.
+export const learningLessonStatusEnum = pgEnum("learning_lesson_status", [
+  "not_started",
+  "in_progress",
+  "completed",
+  "skipped",
+]);
+
+export const learningAssignmentStatusEnum = pgEnum("learning_assignment_status", [
+  "assigned",
+  "in_progress",
+  "submitted",
+  "needs_revision",
+  "verified",
+]);
+
+export const learningAssignmentSourceEnum = pgEnum("learning_assignment_source", [
+  "template",
+  "ai",
+]);
+
+export const learningAiRunPurposeEnum = pgEnum("learning_ai_run_purpose", [
+  "assignment",
+  "hint",
+  "feedback",
+]);
+
+export const learningAiRunStatusEnum = pgEnum("learning_ai_run_status", [
+  "started",
+  "succeeded",
+  "failed",
+  "fallback",
+]);
+
+export const learningCodingTestResultEnum = pgEnum("learning_coding_test_result", [
+  "attempted",
+  "review_needed",
+  "solved",
+]);
+
+export const learningGlossaryRecallResultEnum = pgEnum("learning_glossary_recall_result", [
+  "again",
+  "recalled",
+]);
+
+export const learningProfiles = pgTable(
+  "learning_profiles",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    legacySourceUserId: text("legacy_source_user_id"),
+    displayName: text("display_name").notNull().default("Owner"),
+    primaryCurriculumId: text("primary_curriculum_id").notNull().default("frontend-career"),
+    weeklyGoalMinutes: integer("weekly_goal_minutes").notNull().default(900),
+    dailyAiLimit: integer("daily_ai_limit").notNull().default(20),
+    onboardingCompletedAt: timestamp("onboarding_completed_at", {
+      withTimezone: true,
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("learning_profile_legacy_source_user_uidx").on(table.legacySourceUserId)],
+);
+
+export const learningDiagnosticAttempts = pgTable(
+  "learning_diagnostic_attempts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => learningProfiles.id, { onDelete: "cascade" }),
+    scores: jsonb("scores").$type<Record<string, number>>().notNull(),
+    recommendedModuleId: text("recommended_module_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("learning_diagnostic_user_created_idx").on(table.userId, table.createdAt)],
+);
+
+export const learningLessonProgress = pgTable(
+  "learning_lesson_progress",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => learningProfiles.id, { onDelete: "cascade" }),
+    lessonId: text("lesson_id").notNull(),
+    status: learningLessonStatusEnum("status").notNull().default("not_started"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    reviewDueAt: timestamp("review_due_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("learning_lesson_progress_user_lesson_uidx").on(table.userId, table.lessonId),
+    index("learning_lesson_progress_user_status_idx").on(table.userId, table.status),
+  ],
+);
+
+export const learningLessonCheckAttempts = pgTable(
+  "learning_lesson_check_attempts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => learningProfiles.id, { onDelete: "cascade" }),
+    lessonId: text("lesson_id").notNull(),
+    answers: jsonb("answers").$type<Record<string, string>>().notNull(),
+    score: integer("score").notNull(),
+    passed: boolean("passed").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("learning_lesson_check_user_lesson_created_idx").on(
+      table.userId,
+      table.lessonId,
+      table.createdAt,
+    ),
+    index("learning_lesson_check_user_passed_idx").on(table.userId, table.passed),
+  ],
+);
+
+export const learningAssignmentInstances = pgTable(
+  "learning_assignment_instances",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => learningProfiles.id, { onDelete: "cascade" }),
+    templateId: text("template_id"),
+    lessonId: text("lesson_id").notNull(),
+    source: learningAssignmentSourceEnum("source").notNull(),
+    difficulty: text("difficulty").notNull(),
+    spec: jsonb("spec").$type<LearningAssignmentSpec>().notNull(),
+    status: learningAssignmentStatusEnum("status").notNull().default("assigned"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("learning_assignment_user_template_uidx").on(table.userId, table.templateId),
+    index("learning_assignment_user_lesson_idx").on(table.userId, table.lessonId),
+    index("learning_assignment_user_status_idx").on(table.userId, table.status),
+  ],
+);
+
+export const learningSubmissions = pgTable(
+  "learning_submissions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    assignmentInstanceId: uuid("assignment_instance_id")
+      .notNull()
+      .references(() => learningAssignmentInstances.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => learningProfiles.id, { onDelete: "cascade" }),
+    idempotencyKey: uuid("idempotency_key").notNull().defaultRandom(),
+    repositoryUrl: text("repository_url"),
+    commitUrl: text("commit_url"),
+    pullRequestUrl: text("pull_request_url"),
+    implementationSummary: text("implementation_summary").notNull(),
+    codeExcerpt: text("code_excerpt"),
+    testEvidence: text("test_evidence").notNull(),
+    reflection: text("reflection").notNull(),
+    criteriaChecks: jsonb("criteria_checks").$type<string[]>().notNull(),
+    aiFeedback: jsonb("ai_feedback").$type<LearningFeedbackReport>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("learning_submission_user_assignment_request_uidx").on(
+      table.userId,
+      table.assignmentInstanceId,
+      table.idempotencyKey,
+    ),
+    index("learning_submission_assignment_created_idx").on(
+      table.assignmentInstanceId,
+      table.createdAt,
+    ),
+    index("learning_submission_user_created_idx").on(table.userId, table.createdAt),
+  ],
+);
+
+export const learningStudySessions = pgTable(
+  "learning_study_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => learningProfiles.id, { onDelete: "cascade" }),
+    lessonId: text("lesson_id"),
+    activityType: text("activity_type").notNull(),
+    durationMinutes: integer("duration_minutes").notNull(),
+    note: text("note"),
+    studiedOn: date("studied_on", { mode: "string" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("learning_study_session_user_date_idx").on(table.userId, table.studiedOn)],
+);
+
+export const learningCodingTestAttempts = pgTable(
+  "learning_coding_test_attempts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => learningProfiles.id, { onDelete: "cascade" }),
+    unitId: text("unit_id").notNull(),
+    problemId: text("problem_id").notNull(),
+    idempotencyKey: uuid("idempotency_key").notNull(),
+    result: learningCodingTestResultEnum("result").notNull(),
+    language: text("language").notNull(),
+    durationMinutes: integer("duration_minutes").notNull(),
+    solutionUrl: text("solution_url"),
+    approach: text("approach").notNull(),
+    timeComplexity: text("time_complexity").notNull(),
+    spaceComplexity: text("space_complexity").notNull(),
+    testEvidence: text("test_evidence").notNull(),
+    reflection: text("reflection").notNull(),
+    reviewStage: integer("review_stage").notNull().default(0),
+    reviewDueAt: timestamp("review_due_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      "learning_coding_test_attempt_duration_check",
+      sql`${table.durationMinutes} between 1 and 720`,
+    ),
+    check(
+      "learning_coding_test_attempt_review_stage_check",
+      sql`${table.reviewStage} between 0 and 3`,
+    ),
+    index("learning_coding_test_attempt_user_problem_created_idx").on(
+      table.userId,
+      table.problemId,
+      table.createdAt,
+    ),
+    uniqueIndex("learning_coding_test_attempt_user_request_uidx").on(
+      table.userId,
+      table.idempotencyKey,
+    ),
+    index("learning_coding_test_attempt_user_result_idx").on(table.userId, table.result),
+    index("learning_coding_test_attempt_user_review_idx").on(table.userId, table.reviewDueAt),
+  ],
+);
+
+export const learningWeeklyReviews = pgTable(
+  "learning_weekly_reviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => learningProfiles.id, { onDelete: "cascade" }),
+    weekStart: date("week_start", { mode: "string" }).notNull(),
+    wins: text("wins").notNull(),
+    blockers: text("blockers").notNull(),
+    nextPlan: text("next_plan").notNull(),
+    energyScore: integer("energy_score").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("learning_weekly_review_user_week_uidx").on(table.userId, table.weekStart),
+  ],
+);
+
+export const learningAiRuns = pgTable(
+  "learning_ai_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => learningProfiles.id, { onDelete: "cascade" }),
+    purpose: learningAiRunPurposeEnum("purpose").notNull(),
+    modelId: text("model_id").notNull(),
+    promptVersion: text("prompt_version").notNull(),
+    status: learningAiRunStatusEnum("status").notNull(),
+    countsTowardLimit: boolean("counts_toward_limit").notNull().default(true),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    latencyMs: integer("latency_ms").notNull(),
+    errorCode: text("error_code"),
+    responseJson: jsonb("response_json").$type<unknown>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("learning_ai_run_user_created_idx").on(table.userId, table.createdAt)],
+);
+
+export const learningCareerStories = pgTable(
+  "learning_career_stories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => learningProfiles.id, { onDelete: "cascade" }),
+    promptId: text("prompt_id").notNull(),
+    situation: text("situation").notNull(),
+    alternatives: text("alternatives").notNull(),
+    decision: text("decision").notNull(),
+    evidence: text("evidence").notNull(),
+    outcome: text("outcome").notNull(),
+    remainingRisk: text("remaining_risk").notNull(),
+    sourceNote: text("source_note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("learning_career_story_user_prompt_uidx").on(table.userId, table.promptId),
+    index("learning_career_story_user_updated_idx").on(table.userId, table.updatedAt),
+  ],
+);
+
+export const learningGlossaryReviews = pgTable(
+  "learning_glossary_reviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => learningProfiles.id, { onDelete: "cascade" }),
+    termId: text("term_id").notNull(),
+    lastResult: learningGlossaryRecallResultEnum("last_result").notNull(),
+    reviewStage: integer("review_stage").notNull().default(0),
+    reviewDueAt: timestamp("review_due_at", { withTimezone: true }).notNull(),
+    recalledCount: integer("recalled_count").notNull().default(0),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check("learning_glossary_review_stage_check", sql`${table.reviewStage} between 0 and 4`),
+    uniqueIndex("learning_glossary_review_user_term_uidx").on(table.userId, table.termId),
+    index("learning_glossary_review_user_due_idx").on(table.userId, table.reviewDueAt),
+  ],
+);
+
+export const learningCompetencyEvidence = pgTable(
+  "learning_competency_evidence",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => learningProfiles.id, { onDelete: "cascade" }),
+    competencyId: text("competency_id").notNull(),
+    criteriaVersion: integer("criteria_version").notNull(),
+    demonstratedDepth: integer("demonstrated_depth").notNull(),
+    status: text("status").$type<"submitted" | "self_verified">().notNull(),
+    evidenceSummary: text("evidence_summary").notNull(),
+    evidenceUrl: text("evidence_url"),
+    evidenceFingerprint: text("evidence_fingerprint")
+      .notNull()
+      .default(
+        sql`replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '')`,
+      ),
+    completedAt: timestamp("completed_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      "learning_competency_evidence_criteria_version_check",
+      sql`${table.criteriaVersion} >= 1`,
+    ),
+    check(
+      "learning_competency_evidence_depth_check",
+      sql`${table.demonstratedDepth} between 1 and 4`,
+    ),
+    check(
+      "learning_competency_evidence_status_check",
+      sql`${table.status} in ('submitted', 'self_verified')`,
+    ),
+    check(
+      "learning_competency_evidence_summary_length_check",
+      sql`char_length(${table.evidenceSummary}) between 20 and 2000`,
+    ),
+    check(
+      "learning_competency_evidence_url_length_check",
+      sql`${table.evidenceUrl} is null or char_length(${table.evidenceUrl}) <= 2048`,
+    ),
+    check(
+      "learning_competency_evidence_url_protocol_check",
+      sql`${table.evidenceUrl} is null or ${table.evidenceUrl} ~ '^https?://'`,
+    ),
+    check(
+      "learning_competency_evidence_fingerprint_length_check",
+      sql`char_length(${table.evidenceFingerprint}) = 64`,
+    ),
+    uniqueIndex("learning_competency_evidence_owner_attempt_uidx").on(
+      table.userId,
+      table.competencyId,
+      table.criteriaVersion,
+      table.status,
+      table.evidenceFingerprint,
+    ),
+    index("learning_competency_evidence_user_competency_completed_idx").on(
+      table.userId,
+      table.competencyId,
+      table.completedAt,
+    ),
+  ],
+);
+
+export const learningCurriculumConditionActivations = pgTable(
+  "learning_curriculum_condition_activations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => learningProfiles.id, { onDelete: "cascade" }),
+    curriculumId: text("curriculum_id").notNull(),
+    requirementId: text("requirement_id").notNull(),
+    activatedAt: timestamp("activated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("learning_curriculum_condition_activation_owner_requirement_uidx").on(
+      table.userId,
+      table.curriculumId,
+      table.requirementId,
+    ),
+    index("learning_curriculum_condition_activation_owner_curriculum_idx").on(
+      table.userId,
+      table.curriculumId,
+    ),
+  ],
+);
+
+export const learningUsersRelations = relations(learningProfiles, ({ many }) => ({
+  lessonProgress: many(learningLessonProgress),
+  lessonCheckAttempts: many(learningLessonCheckAttempts),
+  assignments: many(learningAssignmentInstances),
+  submissions: many(learningSubmissions),
+  studySessions: many(learningStudySessions),
+  codingTestAttempts: many(learningCodingTestAttempts),
+  reviews: many(learningWeeklyReviews),
+  aiRuns: many(learningAiRuns),
+  careerStories: many(learningCareerStories),
+  glossaryReviews: many(learningGlossaryReviews),
+  competencyEvidence: many(learningCompetencyEvidence),
+  curriculumConditionActivations: many(learningCurriculumConditionActivations),
+}));
+
+export const learningCompetencyEvidenceRelations = relations(
+  learningCompetencyEvidence,
+  ({ one }) => ({
+    user: one(learningProfiles, {
+      fields: [learningCompetencyEvidence.userId],
+      references: [learningProfiles.id],
+    }),
+  }),
+);
+
+export const learningCurriculumConditionActivationRelations = relations(
+  learningCurriculumConditionActivations,
+  ({ one }) => ({
+    user: one(learningProfiles, {
+      fields: [learningCurriculumConditionActivations.userId],
+      references: [learningProfiles.id],
+    }),
+  }),
+);
+
+export const learningCodingTestAttemptRelations = relations(
+  learningCodingTestAttempts,
+  ({ one }) => ({
+    user: one(learningProfiles, {
+      fields: [learningCodingTestAttempts.userId],
+      references: [learningProfiles.id],
+    }),
+  }),
+);
+
+export const learningAssignmentRelations = relations(
+  learningAssignmentInstances,
+  ({ one, many }) => ({
+    user: one(learningProfiles, {
+      fields: [learningAssignmentInstances.userId],
+      references: [learningProfiles.id],
+    }),
+    submissions: many(learningSubmissions),
+  }),
+);
+
+export const learningSubmissionRelations = relations(learningSubmissions, ({ one }) => ({
+  assignment: one(learningAssignmentInstances, {
+    fields: [learningSubmissions.assignmentInstanceId],
+    references: [learningAssignmentInstances.id],
+  }),
+  user: one(learningProfiles, {
+    fields: [learningSubmissions.userId],
+    references: [learningProfiles.id],
+  }),
+}));

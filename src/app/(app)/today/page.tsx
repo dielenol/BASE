@@ -15,6 +15,7 @@ import { Suspense } from "react";
 
 import { EmptyState } from "@/components/empty-state";
 import { CalendarHealthBanner } from "@/components/calendar-health-banner";
+import { LearningOverviewCard } from "@/components/learning-overview-card";
 import { PageHeader } from "@/components/page-header";
 import { TaskList } from "@/components/task-list";
 import { TodayCheckIn } from "@/components/today-check-in";
@@ -131,6 +132,9 @@ export default async function TodayPage({ searchParams }: PageProps<"/today">) {
         <div className="order-3 grid gap-4">
           <Suspense fallback={null}>
             <TodayInbox tasksPromise={tasksPromise} />
+          </Suspense>
+          <Suspense fallback={<TodaySideCardSkeleton rows={2} />}>
+            <LearningOverviewCard userId={user.id} timeZone={user.timeZone} />
           </Suspense>
           <Suspense fallback={<TodaySideCardSkeleton rows={3} />}>
             <TodayEvents calendarPromise={calendarPromise} timeZone={user.timeZone} />

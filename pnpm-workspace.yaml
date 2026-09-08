@@ -1,6 +1,7 @@
 packages:
   - "apps/*"
   - "packages/*"
+  - "learning"
 
 onlyBuiltDependencies:
   - better-sqlite3

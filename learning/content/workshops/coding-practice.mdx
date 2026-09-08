@@ -1,0 +1,31 @@
+export const metadata = {
+  id: "coding-practice",
+  title: "코딩 테스트 실행 작업장",
+  summary:
+    "문제별 빈 풀이와 기준 풀이를 분리해 로컬에서 테스트하는 공통 절차입니다.",
+};
+
+# 코딩 테스트 실행 작업장
+
+## 목적과 개념
+
+문제 화면은 요구사항과 증거를 기록하는 곳이며 코드를 실행하지 않습니다. 실행은 프로젝트의 `learning-labs/coding`에서 합니다. `reference.ts`는 기준 입력을 통과하는 읽기용 풀이이고, `solution.ts`는 내가 채우는 파일입니다. 기준 풀이를 제출물로 복사하지 않습니다.
+
+## 준비와 시작 위치
+
+학습 패키지 루트(`life-os/learning`)에서 실행합니다. 예를 들어 첫 문제는 `learning-labs/coding/01-complexity` 폴더를 엽니다.
+
+## 순서
+
+1. `pnpm exec vitest run learning-labs/coding/01-complexity/reference.test.ts`를 실행해 기준 테스트가 통과하는지 확인합니다.
+2. `solution.ts`의 TODO를 직접 구현합니다.
+3. `pnpm exec vitest run --config vitest.practice.config.ts learning-labs/coding/01-complexity/solution.practice.ts`를 실행합니다. TODO가 남았다면 실패가 정상입니다.
+4. 빈 입력과 문제 화면의 example을 추가해 통과시킨 뒤 실행 명령과 출력 요약을 증거 폼에 적습니다.
+
+## 실패와 복구
+
+`Cannot find module`은 학습 패키지 루트(`life-os/learning`)에서 명령을 실행했는지와 폴더 이름을 확인합니다. reference test를 고치지 말고 solution test가 실패한 입력을 `solution.ts`에서 고칩니다.
+
+## 완료 증거
+
+문제마다 solution URL 또는 로컬 경로, 실행 명령, 정상/example/edge 결과, 시간·공간 복잡도, 막힌 뒤 바꾼 불변식을 기록합니다. 이 기록만으로 solved를 선택하지 말고 실제 테스트 통과를 먼저 확인합니다.

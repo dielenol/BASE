@@ -1,0 +1,226 @@
+export const metadata = {
+  id: "lesson-rsc-client-boundaries",
+  slug: "rsc-and-client-boundaries",
+  track: "nextjs",
+  module: "week-07",
+  order: 13,
+  title: "Server Component와 Client 경계",
+  summary:
+    "서버에서 읽을 데이터와 브라우저 상호작용을 분리해 번들, 보안, 데이터 흐름을 단순화합니다.",
+  estimatedMinutes: 95,
+  prerequisites: ["lesson-composition-forms-accessibility"],
+  outcomes: [
+    "Server와 Client Component의 책임을 구분한다",
+    "직렬화 가능한 최소 props만 경계를 넘긴다",
+  ],
+  tags: ["nextjs", "rsc", "client-components"],
+  resources: [
+    {
+      title: "Next.js - Server and Client Components",
+      url: "https://nextjs.org/docs/app/getting-started/server-and-client-components",
+    },
+    {
+      title: "React - Server Components",
+      url: "https://react.dev/reference/rsc/server-components",
+    },
+  ],
+};
+
+export const assignment = null;
+
+# Server Component와 Client 경계
+
+## 학습 경로
+
+이 레슨은 **개념 25분 → 따라 하기 25분 → 진단 연습 20분 → 독립 실습 25분**입니다. 파일 지시문보다 데이터 출처와 상호작용 책임을 먼저 그립니다.
+
+<ActivityLegend />
+
+## 필수 구현으로 이어지는 순서
+
+이 본문의 작은 실험으로 원리를 확인한 뒤 [Week 7 전체 구현 워크숍: MDX·DB 진도와 Next 오류 UI](/learning/workshops/week-07)을 순서대로 수행합니다. 전체 starter에서 두 자료 병렬 조회, Server Action 실제 저장·갱신, loading/not-found/error와 복구를 구현합니다. 준비 파일·첫 변경·기대 결과·복구·기본 과제 완료 증거가 모두 연결되어 있습니다. 작은 실험 체크만으로 해당 주차의 필수 구현까지 완료한 것으로 표시하지 않습니다.
+
+## 개념 요약
+
+**먼저 풀어 읽기:** 서버는 요청에 응답하는 Node 프로세스이고 클라이언트는 브라우저입니다. bundle은 브라우저에 보낼 코드 묶음, 직렬화는 값을 경계 너머로 전송 가능한 표현으로 바꾸는 일입니다. `use client`는 브라우저 상호작용 코드의 진입점을 표시합니다.
+
+<GlossaryTerm id="server-component">Server Component</GlossaryTerm>는 서버에서
+데이터와 UI를 계산하고 client bundle에 포함되지 않습니다.
+<GlossaryTerm id="client-component">Client Component</GlossaryTerm>는 브라우저
+상태·event·API가 필요한 경계이며,
+<GlossaryTerm id="hydration">hydration</GlossaryTerm>은 서버 HTML에 클라이언트
+동작을 연결하는 과정입니다.
+
+App Router의 page와 layout은 기본적으로 Server Component입니다. DB와 비밀 환경변수에 접근하고 HTML을 생성하지만 브라우저 state나 event handler는 사용할 수 없습니다. 상호작용이 필요한 가장 작은 하위 컴포넌트에만 `use client`를 둡니다.
+
+경계를 넘는 props는 React가 지원하는 직렬화 가능한 값이어야 합니다. 문자열·숫자·plain object뿐 아니라 Date와 Map도 지원하지만 임의의 class instance와 일반 함수는 전달할 수 없습니다. use server로 선언한 Server Function은 서버 호출을 위한 참조로 전달할 수 있어 일반 함수와 구분합니다. 이 첫 예제는 숫자만 사용해 경계의 역할에 집중합니다. 서버 데이터를 다시 내부 API로 요청하기보다 Server Component가 직접 읽고 필요한 화면 데이터만 Client Component에 전달합니다.
+
+> 직접 설명해보기: 전체 대시보드에 `use client`를 붙이는 것이 번들과 보안 경계를 어떻게 바꾸나요?
+
+## 핵심 예제
+
+다음 짧은 코드는 구조를 읽는 예시입니다. 생략된 함수·입력·컴포넌트가 있으므로 그대로 실행하는 명령이 아닙니다. 실행할 전체 예제와 파일 위치는 아래 **직접 실행할 준비와 첫 실험**에 있습니다.
+
+```tsx
+export default async function LessonPage() {
+  const progress = await getProgress();
+  return <ProgressButton status={progress.status} />;
+}
+```
+
+## 개념에서 자주 생기는 오해
+
+- event handler 하나 때문에 page 전체를 Client Component로 만든다.
+- Server Component에서 함수를 일반 prop으로 전달한다.
+- 내부 조회를 자기 앱의 Route Handler로 우회한다.
+
+## 별도 연습 앱 준비
+
+학습 패키지 루트(`life-os/learning`)에서 `pnpm exec tsx learning-labs/week-07/setup.ts 07`를 실행하고, 출력된 연습 폴더를 편집기에서 엽니다. 출력된 dev 명령으로 자신의 3217 서버를 시작합니다. 아래의 **연습 폴더**와 `app/practice/...`는 이 새 폴더를 뜻합니다. Life OS의 `learning/src/app`과 43117 서버를 바꾸지 않습니다. 이미 켠 3217 연습 서버가 있으면 자신이 켠 창에서 종료한 뒤 새 앱을 시작합니다.
+
+## 직접 실행할 준비와 첫 실험
+
+### 실행 위치와 입력
+
+Week6 연습을 마친 뒤 연습 폴더의 터미널에서 `mkdir -p app/practice/boundary-lab`을 실행합니다. 그 폴더에 `page.tsx`와 `Counter.tsx` 두 파일을 만듭니다. 이 연습 앱의 App Router는 app 아래 폴더 이름을 URL 경로로, page.tsx를 그 화면으로 연결하므로 이 예제의 주소는 `/practice/boundary-lab`입니다. page.tsx는 바로 아래 첫 코드, Counter.tsx는 두 번째 코드로 저장합니다.
+
+```tsx
+import Counter from "./Counter";
+export default function BoundaryLab() {
+  console.log("서버에서 화면 준비");
+  return (
+    <main>
+      <h1>서버와 버튼</h1>
+      <Counter initial={1} />
+    </main>
+  );
+}
+```
+
+### 실행 순서와 예상 결과
+
+두 번째 파일 `app/practice/boundary-lab/Counter.tsx`:
+
+```tsx
+"use client";
+import { useState } from "react";
+export default function Counter({ initial }: { initial: number }) {
+  const [count, setCount] = useState(initial);
+  return (
+    <button onClick={() => setCount((value) => value + 1)}>횟수 {count}</button>
+  );
+}
+```
+
+1. 개발 서버에서 `/practice/boundary-lab`을 열면 횟수 1 버튼이 보입니다. 클릭하면 2입니다.
+2. 서버 터미널에서 서버 로그를 찾습니다. 개발 도구가 서버 로그를 브라우저에 함께 표시할 수 있으므로 Console 위치만으로 경계를 단정하지 않습니다.
+3. 서버는 initial 숫자를 넘기고 브라우저는 count와 클릭을 처리한다는 파일별 역할을 적습니다.
+
+### 일부러 바꾸고 복구하기
+
+Counter.tsx 첫 줄의 `use client`만 제거하고 새로고침하면 useState를 쓰는 컴포넌트에 client 경계가 필요하다는 오류가 납니다. 지시문을 복구하면 다시 클릭 가능합니다. 여기서는 실제 오류가 재현되는 하위 경계 제거부터 하고, 상위로 경계를 옮기는 비교는 추가 실험으로 합니다.
+
+### 혼자 해 볼 범위와 완료 기준
+
+서버에서 initial을 5로 바꾸고 브라우저에서 전체 새로고침해 컴포넌트를 새로 만듭니다. 그 뒤 첫 표시5와 클릭 후6을 확인합니다. useState의 초기 인수는 첫 렌더에만 쓰이며 Fast Refresh는 기존 state를 보존할 수 있습니다. 파일 두 개·전달값·경계가 필요한 이유를 기록합니다. 두 파일의 부모·자식 관계와 각 파일이 맡은 역할을 한 줄씩 적습니다.
+
+## 실습 전 경계 지도
+
+방금 만든 BoundaryLab(page) → Counter 두 노드의 트리를 그립니다. page는 서버에서 initial을 만들고 Counter는 Client 경계에서 클릭·state를 처리합니다. 공용 숫자 계산 함수는 두 환경에서 사용 가능하지만 DB 접근은 서버에 둡니다. 다음 워크숍에서는 이 구분을 MDX·DB page와 Client 오류 UI에 적용합니다.
+
+첫 실험은 아래 따라 하기의 입력·코드·예상값을 제공하는 안내입니다. 별도의 추가 과제가 아닙니다. 아래 체크는 이 예제를 실행한 결과만 확인하며, 제품에 적용한 결과는 연결된 과제에서 따로 검증합니다.
+
+<LessonLab
+  guided={{
+    title: "제공된 예제를 실행하고 정상 결과 확인하기",
+    description:
+      "위 코드의 실제 결과를 먼저 확인한 다음 값을 바꾸며 원리를 설명합니다.",
+    preparation:
+      "Week6 연습을 마친 뒤 app/practice/boundary-lab/page.tsx에 아래 코드를 저장합니다. Counter.tsx는 바로 아래 두 번째 코드로 별도 저장합니다.",
+    deliverable: "만든 두 파일의 경로와 initial 값, 클릭 전후 화면 기록",
+    steps: [
+      "두 번째 파일 app/practice/boundary-lab/Counter.tsx:\n\n(파일 내용은 위 코드 블록을 사용합니다.)",
+      "개발 서버에서 /practice/boundary-lab을 열면 횟수 1 버튼이 보입니다. 클릭하면 2입니다.",
+      "서버 터미널에서 서버 로그를 찾습니다. 개발 도구가 서버 로그를 브라우저에 함께 표시할 수 있으므로 Console 위치만으로 경계를 단정하지 않습니다.",
+      "서버는 initial 숫자를 넘기고 브라우저는 count와 클릭을 처리한다는 파일별 역할을 적습니다.",
+    ],
+    expected: [
+      "page.tsx와 Counter.tsx 두 파일을 지정 경로에 만들었다.",
+      "initial=1의 표시와 클릭 후 2를 확인할 수 있습니다.",
+      "서버 입력과 브라우저 state의 역할을 구분했다.",
+    ],
+    record: [
+      "page.tsx와 Counter.tsx 두 파일을 지정 경로에 만들었다.",
+      "initial=1의 표시와 클릭 후 2를 확인했다.",
+      "서버 입력과 브라우저 state의 역할을 구분했다.",
+    ],
+    example: {
+      claim: "서버 입력을 받은 Client 버튼이 브라우저 state를 바꿨다.",
+      evidence:
+        "page.tsx의 initial=1, Counter.tsx의 useState(initial)로 시작해 횟수1을 표시했고 클릭 후 횟수2였다.",
+      interpretation:
+        "서버가 초기값을 전달하고 클릭 뒤 변화는 Client state가 맡는다.",
+    },
+  }}
+  diagnostic={{
+    title: "같은 예제에서 한 조건을 바꾸고 복구하기",
+    description:
+      "앞의 정상 입력을 유지하고 아래에 지정한 조건 하나를 바꿔 결과 차이를 확인합니다.",
+    preparation: "위에서 실행한 예제 원본과 정상 출력 기록",
+    deliverable: "바꾼 조건·정상과 달라진 실제 결과·복구 뒤 결과",
+    steps: [
+      "Counter.tsx 첫 줄의 use client만 제거하고 새로고침하면 useState를 쓰는 컴포넌트에 client 경계가 필요하다는 오류가 납니다. 지시문을 복구하면 다시 클릭 가능합니다. 여기서는 실제 오류가 재현되는 하위 경계 제거부터 하고, 상위로 경계를 옮기는 비교는 추가 실험으로 합니다.",
+      "변경 전·후·복구의 실제 출력 또는 화면 결과를 같은 입력 조건으로 기록합니다.",
+    ],
+    expectedDifference: [
+      "Counter의 client 지시문을 제거하면 useState를 사용할 경계가 없어 오류가 납니다.",
+    ],
+    recovery: "지시문 복구 후 클릭을 확인했다.",
+    commonFailures: [
+      "정상 출력을 실행하기 전에 결함부터 만들어 비교 기준을 잃는다.",
+      "아직 실행하지 않은 제품 연결이나 외부 서비스 검증까지 완료로 표시한다.",
+    ],
+  }}
+  independent={{
+    title: "설명한 범위에서 입력을 바꾸고 결과 기록하기",
+    description:
+      "서버에서 initial을 5로 바꾸고 브라우저에서 전체 새로고침해 컴포넌트를 새로 만듭니다. 그 뒤 첫 표시5와 클릭 후6을 확인합니다. useState의 초기 인수는 첫 렌더에만 쓰이며 Fast Refresh는 기존 state를 보존할 수 있습니다. 파일 두 개·전달값·경계가 필요한 이유를 기록합니다. 두 파일의 부모·자식 관계와 각 파일이 맡은 역할을 한 줄씩 적습니다.",
+    preparation:
+      "위 예제와 정상·진단·복구 기록. 추가 대상이 필요한 경우 이 설명에 적힌 파일과 입력을 사용합니다.",
+    deliverable: "아래 여섯 자가 점검에 대응하는 실행·관찰 기록",
+    goal: "initial=5에서 첫 표시5·클릭6을 확인했다.",
+    steps: [
+      "서버에서 initial을 5로 바꾸고 브라우저에서 전체 새로고침해 컴포넌트를 새로 만듭니다. 그 뒤 첫 표시5와 클릭 후6을 확인합니다. useState의 초기 인수는 첫 렌더에만 쓰이며 Fast Refresh는 기존 state를 보존할 수 있습니다. 파일 두 개·전달값·경계가 필요한 이유를 기록합니다. 두 파일의 부모·자식 관계와 각 파일이 맡은 역할을 한 줄씩 적습니다.",
+      "기준에 적힌 입력·실행 위치·실제 결과를 함께 남깁니다. 수행하지 못한 부분에는 원인을 적고 체크를 비워 둡니다.",
+    ],
+    submission: [
+      "page.tsx와 Counter.tsx 두 파일을 지정 경로에 만들었다.",
+      "initial=1의 표시와 클릭 후 2를 확인했다.",
+      "서버 입력과 브라우저 state의 역할을 구분했다.",
+      "use client 제거 시 오류를 직접 확인했다.",
+      "지시문 복구 후 클릭을 확인했다.",
+      "initial=5에서 첫 표시5·클릭6을 확인했다.",
+    ],
+    checklist: [
+      "page.tsx와 Counter.tsx 두 파일을 지정 경로에 만들었다.",
+      "initial=1의 표시와 클릭 후 2를 확인했다.",
+      "서버 입력과 브라우저 state의 역할을 구분했다.",
+      "use client 제거 시 오류를 직접 확인했다.",
+      "지시문 복구 후 클릭을 확인했다.",
+      "initial=5에서 첫 표시5·클릭6을 확인했다.",
+    ],
+    example: {
+      claim: "새 초기값은 컴포넌트를 새로 만들 때 사용된다.",
+      evidence:
+        "page의 initial을5로 바꾸고 전체 새로고침한 뒤 횟수5, 한 번 클릭한 뒤 횟수6이었다.",
+      interpretation:
+        "Fast Refresh가 기존 state를 보존할 수 있다. 초기 prop 변경만으로 사용 중인 state가 초기화되지는 않는다.",
+      next: "작은 실험을 설명할 수 있으면 연결된 기본 과제 또는 현재 제품 적용으로 범위를 넓힙니다.",
+    },
+  }}
+/>
+
+## 공식 자료 읽기 가이드
+
+1. **Server and Client Components**에서 각 컴포넌트가 실행되는 위치와 직렬화 제약을 읽고, 경계 지도에서 잘못 배치한 컴포넌트를 옮깁니다.
+2. **Server Components**에서 서버 전용 데이터가 클라이언트로 넘어가는 조건을 확인하고, props로 넘긴 값 중 노출되면 안 되는 것이 있는지 점검합니다.

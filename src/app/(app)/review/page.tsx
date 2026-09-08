@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { LearningOverviewCard } from "@/components/learning-overview-card";
 import { PageHeader } from "@/components/page-header";
 import { ReviewFlow } from "@/components/review-flow";
 import {
@@ -45,6 +46,11 @@ export default async function ReviewPage() {
         description="시스템을 정리한 뒤 이번 주 기록과 다음 주 집중 과제를 변경 불가능한 지표와 함께 남깁니다."
         guide={pageGuides.review}
       />
+      <div className="mb-6">
+        <Suspense fallback={null}>
+          <LearningOverviewCard userId={user.id} timeZone={user.timeZone} weekStart={previewWeekStart} />
+        </Suspense>
+      </div>
       <ReviewFlow
         key={`${reviewState.activeReview?.id ?? "none"}:${reviewState.activeReview?.updatedAt ?? "none"}`}
         steps={steps}

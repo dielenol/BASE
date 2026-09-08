@@ -1,7 +1,11 @@
 {
   "compilerOptions": {
     "target": "ES2017",
-    "lib": ["dom", "dom.iterable", "esnext"],
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
     "allowJs": true,
     "skipLibCheck": true,
     "strict": true,
@@ -19,7 +23,12 @@
       }
     ],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": [
+        "./src/*"
+      ],
+      "@learning/*": [
+        "./learning/src/*"
+      ]
     }
   },
   "include": [
@@ -32,5 +41,14 @@
     ".next-e2e/types/**/*.ts",
     ".next-e2e/dev/types/**/*.ts"
   ],
-  "exclude": ["node_modules", "apps", "packages"]
+  "exclude": [
+    "node_modules",
+    "apps",
+    "packages",
+    "learning/tests",
+    "learning/learning-labs",
+    "learning/scripts",
+    "data",
+    "reports"
+  ]
 }

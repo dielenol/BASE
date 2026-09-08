@@ -1,0 +1,134 @@
+export const metadata = {
+  id: "guided-activity-production-frontend-case-study",
+  title: "Production Frontend case study",
+  summary:
+    "접근 가능한 프론트엔드 흐름을 설계·구현·테스트·배포하고 성능·오류 복구·운영 근거로 품질을 설명한다.",
+};
+
+## 먼저 이해하기
+
+Case study는 결과 화면 소개에 더해 어떤 문제를 어떤 제약에서 해결했고 무엇으로 확인했는지 설명하는 사례 문서다. Production proof는 실제 배포된 코드·환경·운영 관찰의 근거다. 개발 화면 캡처만 있으면 로컬 구현 사례이고, 실제 배포 증거가 생기기 전까지 운영 사례로 이름 붙이지 않는다.
+
+## 준비와 시작 위치
+
+[Frontend 통합 흐름](/learning/workshops/guided-activity-frontend-core-integrated-flow)의 기능 하나를 선택하고 먼저 아래의 배포 전환 절을 수행한다. 그 준비가 끝난 같은 기능·배포에 [성능·SEO release](/learning/workshops/guided-activity-frontend-build-performance-seo), [운영 실습](/learning/workshops/guided-activity-production-operations)을 적용한다. 성능 활동 완료가 아래 배포 준비의 선수 조건은 아니다. 개인 문서 `case-study/frontend-production.md`를 만들고 실제 URL·commit·검증 결과를 모은다.
+
+## 같은 통합 앱을 Preview로 옮기는 실제 준비
+
+Week12의 배포 예시는 Learning OS 서비스 루트(`/learning`, `DATABASE_URL`, `OWNER_CLERK_USER_ID`, Drizzle migration)다. 여기서는 통합 실습이 만든 **독립 Next 앱**을 배포한다. 공개 경로는 `/`, 보호 경로는 `/dashboard`·`/learn/http`, API는 `/api/frontend-progress`이고 owner 변수는 `WORKSHOP_OWNER_USER_ID`다. 서비스 루트의 명령·변수를 이 앱에 그대로 섞지 않는다.
+
+### 1. 서버 인증과 DB adapter의 전환 지점
+
+먼저 통합 가이드의 `list → form → auth` 단계를 **같은 임시 앱**에 적용하고 로컬에서 실제 Clerk owner 저장을 확인한다. 원래 Week7의 `lib/database-url.ts`는 loopback의 연습 DB만 허용하므로 외부 Neon URL을 넣으면 거절한다. 이 규칙을 삭제하지 않는다.
+
+통합 단계가 추가한 `lib/frontend-database-url.ts`는 이 기능 전용 adapter다. `lib/frontend-store.ts`의 `postgres(frontendDatabaseUrl())`가 이를 호출한다. 기본 `WORKSHOP_DATABASE_MODE=local`은 기존 로컬 연습 DB 제한을 지킨다. Preview/Production은 별도 분기로 아래 조건을 **전부** 확인한다.
+
+```ts
+// 전체 실행 코드는 통합 앱의 lib/frontend-database-url.ts
+if (url.hostname !== allowedHost) throw new Error("DEPLOY_DB_HOST");
+if (url.pathname !== `/ax_frontend_${mode}`) {
+  throw new Error("DEDICATED_DEPLOY_DB_ONLY");
+}
+if (url.searchParams.get("sslmode") !== "verify-full") {
+  throw new Error("DEPLOY_DB_TLS_REQUIRED");
+}
+```
+
+전체 파일은 `mode=preview|production`, 정확한 Neon host, 환경별 DB 이름, 중복 없는 `sslmode=verify-full`만 허용한다. `ssl`, `host`, `database` 등의 query override도 거부한다. URL/비밀번호는 오류나 로그에 넣지 않는다. 원래 사용자 DB `ax_learning_os`나 기존 업무 DB를 지정할 수 없다. 이 예제의 지원 배포 DB는 Neon이며 다른 provider에는 해당 provider의 TLS·host 계약을 별도로 구현하고 검사해야 한다.
+
+### 2. 독립 Neon DB와 초기 테이블
+
+학습자가 실제 배포할 때 [Neon 데이터베이스 생성](https://neon.com/docs/manage/databases)의 Create a database를 따라 새 연습 프로젝트와 별도 Preview branch를 만들고 DB 이름을 **`ax_frontend_preview`**로 정한다. 기존 프로젝트/DB를 재사용하지 않는다. Connect에서 이 branch·database·role이 선택됐는지 확인한다. 서버에서 사용할 pooled URL과 정확한 host를 개인 비밀 저장소에서 관리한다. URL query는 `sslmode=verify-full`로 설정한다. [Neon 보안 설명](https://neon.com/docs/security/security-overview)의 Encryption in transit에서 verify-full 지원을 확인한다.
+
+비밀 저장소에서 현재 셸에 준비한 `PREVIEW_DATABASE_URL`, `PREVIEW_DB_HOST`를 사용한다. 값 자체를 명령 기록이나 교재에 붙이지 않는다. 다음 명령의 실행 위치는 **원래 학습 학습 패키지 루트(`life-os/learning`)**다.
+
+```bash
+WORKSHOP_DATABASE_MODE=preview WORKSHOP_DEPLOY_DB_HOST="$PREVIEW_DB_HOST" WORKSHOP_DATABASE_URL="$PREVIEW_DATABASE_URL" pnpm exec tsx learning-labs/guided/frontend-integration/init-deploy-db.ts
+```
+
+이 명령은 adapter 검사를 거쳐 이 실습의 `init.sql`만 적용한다. 출력은 `workshop_frontend_progress`의 행 수·mode이고 비밀은 없다. 첫 실행이면 rows0이다. Neon SQL Editor에서 선택한 branch/DB를 다시 확인하고 `SELECT count(*) FROM workshop_frontend_progress;`를 실행해 비교한다. 이 독립 앱에는 Drizzle journal이 없으므로 Week12의 `pnpm db:migrate`를 실행하지 않는다. 초기 SQL은 CREATE IF NOT EXISTS이며 이후 schema 변경까지 자동 해결하는 migration 도구가 아니다.
+
+### 3. 배포할 파일과 환경변수
+
+임시 앱 폴더의 코드를 본인이 관리하는 새 저장소로 보관한다. app/components/content/lib, `next.config.mjs`, `mdx-components.tsx`, auth 단계의 `proxy.ts`, package/tsconfig가 같은 기능의 산출물이다. `node_modules`는 원래 프로젝트를 가리키는 로컬 symlink이므로 Git에 넣지 않는다. `.env.local`·`.next`도 제외한다.
+
+이 **독립 앱의** `package.json`에 `"packageManager": "pnpm@10.32.1"`, `"engines": { "node": ">=24 <25" }`를 추가한다. 기존 `build: next build --webpack`, `typecheck: tsc --noEmit`은 유지한다. 독립 앱 폴더에서 다음을 실행한다.
+
+```bash
+pnpm install --lockfile-only
+pnpm typecheck
+pnpm build
+```
+
+새 `pnpm-lock.yaml`과 소스 파일만 새 저장소에 보관한다. 빌드 때도 Clerk 환경과 Next 공개 키가 필요하므로 auth 단계의 실제 값을 해당 환경에 준비한다. 키 없이 보호 화면이 설정 오류만 보이는 빌드는 기능 검증을 통과한 상태가 아니다.
+
+[Vercel Build 설정](https://vercel.com/docs/builds/configure-a-build)의 Root Directory·Build Command·Install Command를 읽고 이 독립 저장소를 Import한다. Root Directory는 **독립 앱의 package.json이 있는 폴더**, Install은 `pnpm install --frozen-lockfile`, Build는 `pnpm build`, Node는24다. 원래 학습 서비스 루트를 Import하지 않는다. 첫 Vercel 배포는 Production 배포일 수 있으므로 Week12의 첫 배포 구분을 읽고, 학습용 프로젝트만 만든 뒤 별도 branch의 Preview에서 먼저 기능을 확인한다.
+
+| 독립 앱 변수                                         | Preview 값                                                                  |
+| ---------------------------------------------------- | --------------------------------------------------------------------------- |
+| WORKSHOP_DATABASE_MODE                               | preview                                                                     |
+| WORKSHOP_DATABASE_URL                                | ax_frontend_preview의 verify-full URL·비밀                                  |
+| WORKSHOP_DEPLOY_DB_HOST                              | 그 URL과 정확히 같은 Neon host                                              |
+| NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY / CLERK_SECRET_KEY | Preview에서 사용할 동일 Clerk instance의 공개/비밀 키                       |
+| WORKSHOP_OWNER_USER_ID                               | 그 instance의 실제 owner ID                                                 |
+| NEXT_PUBLIC_CLERK_SIGN_IN_URL                        | /sign-in                                                                    |
+| WORKSHOP_ORIGIN                                      | 실제 Preview 주소의 origin, 예: https://본인-preview.example, 마지막 / 없음 |
+
+새 Preview URL이 정해지면 WORKSHOP_ORIGIN을 그 origin으로 바꾸고 재배포한다. `POST /api/frontend-progress`의 Origin 허용값이며 localhost:3217 기본값을 배포에 남기면 정상 POST도403이다. Clerk 도메인/redirect 설정도 그 환경의 실제 주소와 맞춘다. 환경변수 수정 전 배포를 다시 열어 통과했다고 기록하지 않는다.
+
+### 4. Preview에서 같은 흐름을 재검증하고 운영으로 옮기기
+
+1. 새 시크릿 창의 `/`는 공개 제목·설명·수업 목록 링크가 있는지 본다. `/dashboard`는 로그인으로, 익명 API GET/POST는401이어야 한다.503은 설정 누락이다.
+2. 타인 계정은 보호 페이지와 API가 거부되고, owner는 HTTP 카드→시간601 오류→25 저장→목록/상세/새로고침25분을 확인한다. 같은 값을 재제출하고 Neon SQL Editor에서 해당 owner+lesson 한 행과 version 불변을 확인한다.
+3. 자신의 Preview 화면에서 정상 POST의 Origin, 상태코드, response의 writes와 오류 fieldErrors를 확인한다. 위조 owner/없는 수업·잘못된 시간은 쓰기0이다. `scenario=db-error`는 이 Preview에서만 재현하고 복구 링크로 돌아가 저장값이 남는지 본다. 실제 사용자 운영 DB에 장애를 만들지 않는다.
+4. 이 동일한 URL·commit에 아래 성능·키보드·지원 브라우저·운영 관찰을 수행한다. 로컬 browser-check는 local-learner 전용이며 외부 URL로 바꿔 그대로 돌리는 검사가 아니다. 실제 계정 결과를 별도 표로 기록한다.
+5. 운영 공개가 필요하면 새 Production branch와 **`ax_frontend_production`** DB를 만들고 production mode·그 host/URL·운영 Clerk instance/owner·실제 운영 WORKSHOP_ORIGIN을 별도로 설정한다. init-deploy-db는 같은 방식에서 mode만production으로 지정한다. Preview의 데이터를 기존 사용자 DB에 복사하지 않는다. Week12의 백업·구버전 호환·배포/복구 순서를 적용한 뒤 같은 흐름을 다시 확인한다.
+
+이 교재의 로컬 자동 검사는 adapter의 유효/무효 URL·DB 선택·TLS 경계와 통합 앱 타입을 확인한다. 외부 계정 생성, Neon TLS 접속, 실제 Clerk·Preview·Production 검증은 학습자가 위 단계를 수행할 때 실행 증거가 생긴다. 이 구분은 배포를 생략하라는 뜻이 아니라 각 단계의 실행 위치와 결과를 정확히 남기라는 뜻이다.
+
+## 순서대로 완성
+
+1. 사용자·상황·완료 상태를 한 문장으로 정한다. 예: ‘학습자가 수업을 끝내고 진도를 저장하면 재방문에도 완료 상태를 확인한다.’ 범위를 검색·저장·재조회 한 흐름으로 제한한다.
+2. 구현 전에 완료 조건을 정상·빈 상태·오류·권한·키보드·좁은 화면으로 나눈다. 각 조건에 입력과 기대값을 적고 통합 가이드의 실제 파일에 연결한다.
+3. 통합 가이드의 `list → form → auth` 단계로 같은 임시 앱의 기능을 완성하고 Week11의 테스트 선택 표로 단위·통합·브라우저 검사를 고른다. 실행 명령·대상 commit·결과를 기록한다. 테스트 개수와 실제 보장 범위를 구분한다.
+4. 성능 가이드에서 동일 조건3회 전후 측정, 수동 키보드, 자동 접근성, 공개 metadata를 확인한다. 문제가 있다면 하나씩 고치고 영향받은 검사를 다시 실행한다.
+5. Week12의 CI·Preview·Production·복구 절차를 수행한다. 새 시크릿 창에서 공개 화면/보호 화면을 구분하고 실제 핵심 흐름을 사용한다. 배포된 commit과 측정한 commit이 같은지 확인한다.
+6. 운영 가이드의 실패 탐지·복구 연습을 수행하고 영향·판단·복구 시간·남은 위험을 기록한다. 실제 사용자에게 장애를 만들지 않도록 Preview에서 수행한 것임을 표시한다.
+7. 아래 사례 양식으로 설명하고, 다른 사람이 README만 보고 로컬 실행 또는 공개 URL의 핵심 흐름을 따라갈 수 있는지 확인한다. 공개하면 안 되는 회사 정보·사용자 기록·토큰을 제거한다.
+
+## 완성 예시 — 가상 설계 판단
+
+```text
+문제: 진도 저장 후 목록이 옛값으로 보임.
+대안A: 모든 화면을 매번 reload. 간단하지만 입력·초점·대기 비용 큼.
+대안B: Action 성공 후 관련 경로 갱신. 변경 범위를 추적해야 함.
+선택: B. 저장→목록/상세 재조회에서 같은 DB값을 확인.
+검증: 정상 저장·중복·잘못된 입력·DB실패·키보드7조건 실행.
+한계: Preview복구는 확인, 실제 월간 SLO는 아직 표본 없음.
+```
+
+## 직접 작성할 양식
+
+```text
+사용자 문제 / 범위 / 제약:
+구현·배포 URL 또는 실행 절차 / commit:
+component·server·DB 경계:
+대안 A·B / 선택 / 포기한 이점:
+정상·실패·권한·접근성 테스트의 실제 결과:
+성능 측정 조건·전후 수치 / 미측정:
+CI run / 배포 commit / 장애·복구 기록:
+내 기여 / 공개 가능한 근거 / 남은 위험:
+다른 사람이 따라갔을 때 발견한 문제와 수정:
+```
+
+## 결과 확인과 막혔을 때
+
+문장의 주장마다 파일·테스트·관찰 근거를 하나 이상 되짚는다. 배포 계정이 없으면 로컬 사례까지 먼저 완성하고 외부 배포 미실행을 명시한다. 실제 사용자 수·매출 영향처럼 측정하지 않은 값을 추가하지 않는다. 동일 기능에 여러 가이드의 증거를 연결할 수 있지만 서로 다른 기능의 수치를 같은 결과처럼 합치지 않는다.
+
+## 기록하고 다음으로 이동
+
+재현 가능한 URL 또는 실행 절차, 핵심 설계 결정, 테스트·접근성·성능 수치, 실패·복구 관찰, CI·배포 근거와 남은 위험을 한 case study로 요약한다.
+
+회사명, 동료·추천인 식별정보, 연락처, 비공개 코드, 원문 JD·오퍼·보상 수치는 저장하지 말고 비식별 요약과 본인이 관리하는 외부 문서 링크만 남기세요.
+
+작성한 원본은 본인이 관리하는 문서에 두고, 이 페이지 아래의 해당 커리큘럼 링크로 돌아가 관찰한 결과를 증거로 저장합니다. 예시 수치와 가상의 사례를 자신의 실제 성과로 저장하지 마세요. 아직 실행하지 않은 항목은 미실행으로 표시하고 다음 행동과 날짜를 남깁니다.

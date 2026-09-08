@@ -1,0 +1,277 @@
+export const metadata = {
+  id: "lesson-accessibility-complexity",
+  slug: "accessibility-and-complexity",
+  track: "web",
+  module: "week-02",
+  order: 4,
+  title: "접근성과 복잡도라는 제약",
+  summary:
+    "사용자의 다양한 입력 조건과 알고리즘 비용을 제품 설계의 사후 점검이 아닌 초기 제약으로 다룹니다.",
+  estimatedMinutes: 85,
+  prerequisites: ["lesson-responsive-layout"],
+  outcomes: [
+    "WCAG의 인식·운용 원칙으로 UI를 점검한다",
+    "시간·공간 복잡도로 구현 선택을 비교한다",
+  ],
+  tags: ["a11y", "wcag", "complexity"],
+  resources: [
+    {
+      title: "W3C - WCAG quick reference",
+      url: "https://www.w3.org/WAI/WCAG22/quickref/",
+    },
+    {
+      title: "MDN - Accessibility",
+      url: "https://developer.mozilla.org/en-US/docs/Web/Accessibility",
+    },
+    {
+      title: "MDN - Web APIs",
+      url: "https://developer.mozilla.org/en-US/docs/Web/API",
+    },
+    {
+      title: "MDN - Privacy on the web",
+      url: "https://developer.mozilla.org/en-US/docs/Web/Privacy",
+    },
+  ],
+};
+
+export const assignment = {
+  id: "assignment-week-02-responsive-roadmap",
+  lessonId: "lesson-accessibility-complexity",
+  type: "code",
+  difficulty: "foundation",
+  brief:
+    "16주 커리큘럼 카드 목록을 작은 화면부터 데스크톱까지 반응하도록 만들고, 키보드·대비·목록 탐색 비용을 함께 점검하세요.",
+  constraints: [
+    "320px에서 가로 스크롤이 없어야 한다",
+    "색만으로 상태를 구분하지 않는다",
+    "반복 조회에는 Map 또는 Set 사용을 검토한다",
+  ],
+  acceptanceCriteria: [
+    "세 기준 너비에서 정보가 잘리지 않는다",
+    "focus 순서가 시각 순서와 일치한다",
+    "상태에 텍스트 또는 아이콘 보조 표현이 있다",
+    "반복 탐색의 복잡도를 설명한다",
+  ],
+  testPlan: [
+    "320px, 768px, 1440px viewport를 확인한다",
+    "키보드와 200% 확대 상태를 확인한다",
+    "목록 조회 함수의 입력 크기별 비용을 기록한다",
+  ],
+  reflectionQuestions: [
+    "접근성 제약이 시각 설계를 어떻게 개선했는가?",
+    "데이터가 100배 늘면 가장 먼저 느려질 부분은 어디인가?",
+  ],
+  estimatedMinutes: 180,
+};
+
+# 접근성과 복잡도라는 제약
+
+## 학습 경로
+
+이 레슨은 **개념 20분 → 따라 하기 20분 → 진단 연습 20분 → 독립 실습 25분**으로 진행합니다. 접근성과 성능을 별도 체크리스트가 아니라 같은 사용자 흐름에 걸리는 설계 제약으로 다룹니다.
+
+이 레슨 시간과 **180분 연결 기본 과제는 별도**입니다. 레슨에서는 작은 관찰 한 묶음을 만들고, 전체 responsive roadmap 구현·검증은 과제에서 수행합니다.
+
+전체 과제를 시작할 때는 [2주차 실습 가이드](/learning/workshops/week-02)에서 준비 파일, 구현 순서, 정상·실패 결과와 제출 기록을 확인하세요.
+
+<ActivityLegend />
+
+## 개념 요약
+
+**먼저 풀어 읽기:** fixture는 실습마다 똑같이 넣는 예시 데이터입니다. `Map`은 이름표(key)로 값을 찾는 자료구조, `find`는 배열 앞에서부터 조건을 검사하는 함수입니다. O(n)은 입력 n개가 늘면 검사량도 그에 비례해 늘어난다는 뜻입니다.
+
+### 1. 접근성은 사람의 입력·인지 조건을 계약으로 만든다
+
+접근성과 성능은 완성 후 검사하는 옵션이 아니라 설계를 단순하게 만드는 제약입니다. <GlossaryTerm id="wcag">WCAG</GlossaryTerm>의 인식 가능, 운용 가능, 이해 가능, 견고함을 사용하면 특정 장애 유형을 외우는 대신 실제 결과를 점검할 수 있습니다.
+
+자동 도구는 name 누락이나 contrast 일부를 찾지만 “이 focus 순서가 작업 순서와 맞는가”, “오류 문구가 다음 행동을 설명하는가”는 사람의 keyboard·확대·맥락 관찰이 필요합니다.
+
+### 2. 복잡도는 입력이 커질 때의 비용 언어다
+
+작은 목록에서는 `find`가 충분하지만 같은 조회가 반복되면 Map을 한 번 구성하는 편이 낫습니다. <GlossaryTerm id="big-o">Big O</GlossaryTerm>는 정확한 millisecond를 예언하는 값이 아니라 입력이 커질 때 비용이 어떻게 증가하는지 비교하는 언어입니다.
+
+배열은 순서가 있는 순회에, Set은 중복 없는 membership에, Map은 key 조회에 적합합니다. 자료구조를 고를 때 평균 비용뿐 아니라 구축 비용, 메모리, 삽입 순서, 직렬화와 실제 호출 빈도를 함께 적습니다.
+
+| 흐름                    | 단순 구현                     | 반복될 때 확인할 비용          |
+| ----------------------- | ----------------------------- | ------------------------------ |
+| lesson id 한 번 찾기    | `lessons.find(...)`           | O(n), 한 번이면 충분할 수 있음 |
+| 모든 card의 status 연결 | card마다 `progress.find(...)` | O(n×m), Map 사전 구축과 비교   |
+| 완료 id membership      | array `includes`              | 반복 조회라면 Set과 비교       |
+
+### 3. browser API도 권한과 수명의 경계다
+
+DOM, Storage, Clipboard, Geolocation 같은 browser API는 서로 다른 수명과 권한을 가집니다. 필요한 데이터만 가장 짧게 보관하고 민감한 값은 localStorage에 두지 않으며, 권한 요청은 기능을 실제로 쓰는 시점에 이유와 함께 제시합니다.
+
+> 직접 설명해보기: 16개 카드에서는 차이가 없던 코드가 10,000개에서 문제가 되는 이유를 설명하세요.
+
+## 핵심 예제
+
+다음 짧은 코드는 구조를 읽는 예시입니다. 생략된 함수·입력·컴포넌트가 있으므로 그대로 실행하는 명령이 아닙니다. 실행할 전체 예제와 파일 위치는 아래 **직접 실행할 준비와 첫 실험**에 있습니다.
+
+```ts
+const progressByLesson = new Map(
+  progress.map((item) => [item.lessonId, item.status]),
+);
+```
+
+이 한 줄은 `lessons.map((lesson) => progress.find((item) => item.lessonId === lesson.id))`와 결과가 같지만 비용 구조가 다릅니다. `find` 버전은 card마다 progress 배열을 다시 훑으므로 두 목록이 함께 커질 때 비교 횟수가 곱으로 늘어납니다. Map 버전은 구축에 한 번 순회한 뒤 card마다 key 하나만 조회합니다. 대신 Map은 메모리를 더 쓰고 조회가 한 번뿐이면 구축 비용만 남으므로, 자료구조 선택은 “더 빠른 것”이 아니라 **이 흐름에서 같은 key를 몇 번 조회하는가**로 결정합니다.
+
+## 개념에서 자주 생기는 오해
+
+- 자동 접근성 검사를 통과하면 keyboard 흐름까지 검증됐다고 본다.
+- 상태를 색 하나로만 구분하고 text나 아이콘 보조 표현을 두지 않는다.
+- 현재 fixture 크기에서 빠르다는 이유로 중첩 순회를 그대로 둔다.
+- Map·Set으로 바꾸면서 구축 비용, 메모리, 삽입 순서 의존성은 기록하지 않는다.
+
+## 직접 실행할 준비와 첫 실험
+
+### 실행 위치와 입력
+
+학습 패키지 루트(`life-os/learning`)의 `learning-labs/week-02/ax-layout-lab.html`을 Chrome으로 열어 Tab·Enter 이동을 확인합니다. 비용 실험은 Chrome DevTools의 Console에 아래 코드를 한 번 실행합니다. JavaScript 문법을 아직 모르면 코드를 새로 작성할 필요 없이 `n`만 변경합니다.
+
+```js
+{
+  const n = 16;
+  const lessons = Array.from({ length: n }, (_, i) => ({ id: i }));
+  const progress = lessons.map(({ id }) => ({
+    lessonId: id,
+    status: "completed",
+  }));
+  let comparisons = 0;
+  const arrayResult = lessons.map(
+    ({ id }) =>
+      progress.find((item) => {
+        comparisons += 1;
+        return item.lessonId === id;
+      }).status,
+  );
+  const byId = new Map(progress.map((item) => [item.lessonId, item.status]));
+  const mapResult = lessons.map(({ id }) => byId.get(id));
+  console.log({
+    n,
+    comparisons,
+    mapBuild: n,
+    mapLookups: n,
+    same: JSON.stringify(arrayResult) === JSON.stringify(mapResult),
+  });
+}
+```
+
+### 실행 순서와 예상 결과
+
+1. `n = 16`으로 실행하면 비교 136회, Map 구축 16건·조회 16건, `same: true`입니다.
+2. `n`만 `10000`으로 바꿔 실행하면 비교 50,005,000회, 구축·조회 각각 10,000건입니다. 이는 Map 내부 CPU 명령 수 측정이 아니라 작성한 코드의 반복 횟수 비교입니다.
+3. HTML의 첫 링크로 Tab 이동하고, 보이는 이름과 Enter 후 `#result` 이동을 기록합니다.
+
+### 일부러 바꾸고 복구하기
+
+Console 코드에서 `byId.get(id)`를 `byId.get(id + 1)`로 바꾸면 마지막 key가 없어 `same: false`입니다. 원래 `id`로 돌려 `true`를 확인합니다. 속도보다 같은 결과를 내는지 먼저 검사해야 하는 이유입니다. `const` 중복 선언 오류를 피하려고 코드의 바깥 `{ ... }`까지 함께 실행합니다.
+
+### 혼자 해 볼 범위와 완료 기준
+
+n=16과 10000의 실제 비교 횟수 2행, 키보드 이동 3행을 남깁니다. 이 레슨에서는 배열 생성 문법을 외우지 않아도 됩니다. JavaScript 작성 원리는 Week3~5에서 다룹니다. 아래 10,000개 fixture 준비 지시는 이 코드가 제공하는 두 배열을 사용합니다.
+
+## 실습 전 비용·접근성 표
+
+같은 roadmap 흐름을 두 축으로 나눠 적으세요. 하나는 사용자가 pointer 없이 밟는 단계(요소 이름 → 누른 key → 결과 → 다음 focus), 다른 하나는 그 화면을 그리는 코드가 반복하는 조회(무엇을 몇 번 찾는가)입니다. 두 표를 먼저 만들어야 접근성과 복잡도를 별도 점검이 아니라 같은 흐름의 두 제약으로 다룰 수 있습니다.
+
+첫 실험은 아래 따라 하기의 입력·코드·예상값을 제공하는 안내입니다. 별도의 추가 과제가 아닙니다. 아래 체크는 이 예제를 실행한 결과만 확인하며, 제품에 적용한 결과는 연결된 과제에서 따로 검증합니다.
+
+<LessonLab
+  guided={{
+    title: "제공된 예제를 실행하고 정상 결과 확인하기",
+    description:
+      "위 코드의 실제 결과를 먼저 확인한 다음 값을 바꾸며 원리를 설명합니다.",
+    preparation:
+      "학습 패키지 루트(`life-os/learning`)의 learning-labs/week-02/ax-layout-lab.html을 Chrome으로 열어 Tab·Enter 이동을 확인합니다. 비용 실험은 Chrome DevTools의 Console에 아래 코드를 한 번 실행합니다. JavaScript 문법을 아직 모르면 코드를 새로 작성할 필요 없이 n만 변경합니다.",
+    deliverable: "n=16에서 find 비교 136회를 확인한 기록과 실행 입력",
+    steps: [
+      "n = 16으로 실행하면 비교 136회, Map 구축 16건·조회 16건, same: true입니다.",
+      "n만 10000으로 바꿔 실행하면 비교 50,005,000회, 구축·조회 각각 10,000건입니다. 이는 Map 내부 CPU 명령 수 측정이 아니라 작성한 코드의 반복 횟수 비교입니다.",
+      "HTML의 첫 링크로 Tab 이동하고, 보이는 이름과 Enter 후 #result 이동을 기록합니다.",
+    ],
+    expected: [
+      "n=16에서 find 비교 136회를 확인할 수 있습니다.",
+      "n=10000에서 비교 50005000회를 확인할 수 있습니다.",
+      "두 구현의 same=true를 확인할 수 있습니다.",
+    ],
+    record: [
+      "n=16에서 find 비교 136회를 확인했다.",
+      "n=10000에서 비교 50005000회를 확인했다.",
+      "두 구현의 same=true를 확인했다.",
+    ],
+    example: {
+      claim:
+        "같은 16개 fixture에서 배열 find는 136회 비교, Map은 구축 16·조회 16회이고 same=true였다.",
+      evidence:
+        "n=10000에서는 find 50,005,000회, Map 구축·조회 각각 10,000회, same=true였다.",
+      interpretation:
+        "반복 횟수는 배열 선형 탐색과 key 조회의 성장 차이를 뒷받침한다. 이는 browser CPU 시간 측정이 아니므로 실제 데이터 100배에서는 profiler로 확인한다.",
+    },
+  }}
+  diagnostic={{
+    title: "같은 예제에서 한 조건을 바꾸고 복구하기",
+    description:
+      "앞의 정상 입력을 유지하고 아래에 지정한 조건 하나를 바꿔 결과 차이를 확인합니다.",
+    preparation: "위에서 실행한 예제 원본과 정상 출력 기록",
+    deliverable: "바꾼 조건·정상과 달라진 실제 결과·복구 뒤 결과",
+    steps: [
+      "Console 코드에서 byId.get(id)를 byId.get(id + 1)로 바꾸면 마지막 key가 없어 same: false입니다. 원래 id로 돌려 true를 확인합니다. 속도보다 같은 결과를 내는지 먼저 검사해야 하는 이유입니다. const 중복 선언 오류를 피하려고 코드의 바깥 { ... }까지 함께 실행합니다.",
+      "변경 전·후·복구의 실제 출력 또는 화면 결과를 같은 입력 조건으로 기록합니다.",
+    ],
+    expectedDifference: [
+      "조회 key를 id+1로 바꾸면 두 결과 배열의 same 값이 false가 됩니다.",
+    ],
+    recovery: "id 복구 후 같은 결과로 돌아오는지 확인했다.",
+    commonFailures: [
+      "정상 출력을 실행하기 전에 결함부터 만들어 비교 기준을 잃는다.",
+      "아직 실행하지 않은 제품 연결이나 외부 서비스 검증까지 완료로 표시한다.",
+    ],
+  }}
+  independent={{
+    title: "설명한 범위에서 입력을 바꾸고 결과 기록하기",
+    description:
+      "n=16과 10000의 실제 비교 횟수 2행, 키보드 이동 3행을 남깁니다. 이 레슨에서는 배열 생성 문법을 외우지 않아도 됩니다. JavaScript 작성 원리는 Week3~5에서 다룹니다. 아래 10,000개 fixture 준비 지시는 이 코드가 제공하는 두 배열을 사용합니다.",
+    preparation:
+      "위 예제와 정상·진단·복구 기록. 추가 대상이 필요한 경우 이 설명에 적힌 파일과 입력을 사용합니다.",
+    deliverable: "아래 여섯 자가 점검에 대응하는 실행·관찰 기록",
+    goal: "Tab·Enter의 이름과 이동 결과를 기록했다.",
+    steps: [
+      "n=16과 10000의 실제 비교 횟수 2행, 키보드 이동 3행을 남깁니다. 이 레슨에서는 배열 생성 문법을 외우지 않아도 됩니다. JavaScript 작성 원리는 Week3~5에서 다룹니다. 아래 10,000개 fixture 준비 지시는 이 코드가 제공하는 두 배열을 사용합니다.",
+      "기준에 적힌 입력·실행 위치·실제 결과를 함께 남깁니다. 수행하지 못한 부분에는 원인을 적고 체크를 비워 둡니다.",
+    ],
+    submission: [
+      "n=16에서 find 비교 136회를 확인했다.",
+      "n=10000에서 비교 50005000회를 확인했다.",
+      "두 구현의 same=true를 확인했다.",
+      "id+1로 잘못 조회하면 same=false인 이유를 적었다.",
+      "id 복구 후 같은 결과로 돌아오는지 확인했다.",
+      "Tab·Enter의 이름과 이동 결과를 기록했다.",
+    ],
+    checklist: [
+      "n=16에서 find 비교 136회를 확인했다.",
+      "n=10000에서 비교 50005000회를 확인했다.",
+      "두 구현의 same=true를 확인했다.",
+      "id+1로 잘못 조회하면 same=false인 이유를 적었다.",
+      "id 복구 후 같은 결과로 돌아오는지 확인했다.",
+      "Tab·Enter의 이름과 이동 결과를 기록했다.",
+    ],
+    example: {
+      claim:
+        "첫 link의 보이는 이름은 긴 한국어 제목이고 Tab 뒤 Enter는 #result=이동 완료로 이동했다.",
+      evidence:
+        "같은 10,000개 fixture에서 find 50,005,000회와 Map 10,000회 조회가 same=true 결과를 냈다.",
+      interpretation:
+        "이 기록은 keyboard 흐름과 조회 결과 동등성을 한 fixture에서 보여 준다. screen reader name, 200% 확대, 실제 16주 데이터는 다음 과제에서 따로 검사한다.",
+      next: "실제 roadmap에서 세 viewport·200%·상태 텍스트·profile 결과를 같은 형식으로 기록합니다.",
+    },
+    assignmentMinutes: 180,
+  }}
+/>
+
+## 공식 자료 읽기 가이드
+
+1. **WCAG quick reference**에서 이번 화면에 해당하는 기준만 골라 읽고, 자동 검사로 확인한 항목과 수동으로만 확인 가능한 항목을 나눕니다.
+2. **Accessibility**에서 keyboard와 보조 기술이 요소를 인지하는 방식을 확인하고, 6단계 keyboard 기록의 name·role 표기를 교정합니다.
+3. **Web APIs**에서 사용한 browser API의 권한과 수명을 확인하고, 저장 위치와 보관 기간 판단을 다시 적습니다.
+4. **Privacy on the web**에서 어떤 값이 민감한지 확인하고, localStorage에 두지 않기로 한 데이터의 이유를 기록에 남깁니다.

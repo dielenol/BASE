@@ -1,0 +1,21 @@
+{
+  "name": "@life-os/learning",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Life OS 안에서 실행하는 AX Learning OS 콘텐츠·실습 패키지",
+  "scripts": {
+    "validate:content": "tsx scripts/validate-content.ts && tsx scripts/check-hardware-content.ts && tsx scripts/validate-workshops.ts",
+    "typecheck": "tsc --noEmit",
+    "test:unit": "vitest run --config vitest.config.ts",
+    "test": "pnpm test:unit && pnpm test:labs",
+    "test:labs": "tsx scripts/check-learning-labs.ts",
+    "test:labs:browser": "tsx scripts/check-learning-browsers.ts",
+    "test:practice": "vitest run --config vitest.practice.config.ts",
+    "check": "pnpm validate:content && pnpm typecheck && pnpm test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@10.13.1"
+}

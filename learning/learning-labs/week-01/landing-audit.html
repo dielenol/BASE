@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>학습 landing audit</title>
+    <link rel="stylesheet" href="site.css" />
+    <script defer src="site.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="#main">본문으로 건너뛰기</a>
+      <nav aria-label="주요 메뉴">
+        <a href="#roadmap">커리큘럼</a><a href="#support">도움말</a>
+      </nav>
+    </header>
+    <main id="main">
+      <h1>AX Learning OS</h1>
+      <section id="roadmap" aria-labelledby="roadmap-heading">
+        <h2 id="roadmap-heading">학습 경로</h2>
+        <p>첫 주차의 요청과 문서 구조를 확인합니다.</p>
+        <a href="#support">학습 시작</a>
+      </section>
+      <section id="support" aria-labelledby="support-heading">
+        <h2 id="support-heading">도움말</h2>
+        <form>
+          <label for="email">알림 이메일</label
+          ><input id="email" name="email" type="email" /><button type="submit">
+            알림 신청
+          </button>
+        </form>
+        <button type="button" id="details">학습 시간 보기</button>
+        <p id="result" aria-live="polite"></p>
+      </section>
+    </main>
+    <footer><a href="#main">맨 위로</a></footer>
+  </body>
+</html>

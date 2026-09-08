@@ -1,0 +1,61 @@
+export const metadata = {
+  id: "week-01",
+  title: "Week 1: 요청과 문서 관찰",
+  summary:
+    "URL 요청과 semantic fixture를 같은 기록으로 확인하는 첫 주차 작업장입니다.",
+};
+
+## 목적과 개념
+
+이번 주에는 브라우저가 URL을 요청해 문서를 받고 화면으로 보이는 과정을 관찰합니다. `curl`은 터미널에서 URL에 요청을 보내는 도구이고, DevTools Network는 브라우저가 보낸 요청의 상태·형식·순서를 보여 줍니다. 둘은 같은 응답을 다른 방식으로 보여 줍니다.
+
+## 준비와 시작 위치
+
+학습 패키지 루트(`life-os/learning`)에서 터미널을 열고 Chrome을 준비합니다. 개인정보는 쓰지 않습니다. semantic fixture는 `http://127.0.0.1:43117/learning/practice/week-1-semantics`입니다.
+
+## 순서
+
+1. `curl -sS -D - -o /dev/null https://example.com`을 실행합니다.
+2. `HTTP/... 200`과 `content-type: text/html`을 찾아 기록합니다. body가 출력되지 않는 것이 정상입니다.
+3. Chrome에서 `http://127.0.0.1:43117/learning/practice/week-1-semantics`를 열고 Tab, Enter, Space를 각각 한 번씩 사용합니다.
+4. DevTools Elements의 Accessibility 영역에서 link, button, email input의 name과 role을 기록합니다.
+
+## 실패와 복구
+
+curl에 `Could not resolve host`가 나오면 URL 철자와 네트워크를 확인합니다. fixture를 DevTools에서 바꿨다면 새로고침하면 원래 HTML로 돌아옵니다.
+
+## 완료 증거와 과제 연결
+
+URL·status·content-type 한 줄과 요소 이름→key→결과 세 줄을 남깁니다. 이는 Week 1 기본 과제에서 landing page의 request·문서 구조를 점검할 때 사용할 정상 기준입니다.
+
+## 기본 과제 전체 구현·검사
+
+`learning-labs/week-01`의 `landing-audit.html`·`site.css`·`site.js`는 과제의 전체 시작 코드다. `server.mjs`는 document/CSS/JS를 각각 올바른 Content-Type으로 내보내 Network 관찰도 가능하게 한다.
+
+```sh
+node learning-labs/week-01/server.mjs
+node --test learning-labs/week-01/landing-audit.test.mjs
+```
+
+Chrome에서 `http://127.0.0.1:4051`을 연다. Elements Accessibility tree에서 header/nav/main/footer, h1→h2, link/button/input label 이름을 기록한다. Tab과 Shift+Tab으로 skip link부터 footer까지 순서를, Enter는 link, Space/Enter는 button을 실행한다. 390px·200%에서 focus outline과 잘림을 확인하고 Network에서 document, `site.css`, `site.js`의 200·Content-Type·Initiator를 적는다. form이 있으므로 label click 뒤 input focus도 확인한다.
+
+가상 관찰 예시: “390px/200%에서 scrollWidth=clientWidth=390, Tab은 skip→nav 2개→학습 시작→email→신청→시간 보기→footer였다. Network는 HTML/CSS/JS 모두 200과 각각 text/html,text/css,text/javascript였다. 이 값은 이 fixture의 layout·요청만 뒷받침하므로 실제 landing 변경 뒤 다시 측정한다.”
+
+## 직접 만드는 제출물과 기록 양식
+
+참조 화면을 확인한 뒤 `landing-audit.html`, `site.css`, `site.js`, `server.mjs`를 개인 연습 폴더에 함께 복사한다. 그 폴더에서 `node server.mjs`를 실행하면 복사본을 제공한다. 기존4051 연습 서버는 그 터미널에서 Ctrl+C로 끝낸다.
+
+1. h1은 프로젝트의 한 문장 주제로, 두 h2는 ‘무엇을 배우는가’와 ‘어떻게 시작하는가’에 맞는 자신의 문구로 바꾼다. h1 하나와 header/nav/main/footer 구조는 유지한다.
+2. nav와 각 링크의 href가 실제 section id로 이동하도록 바꾼다. 이동을 button으로 만들지 않는다. ‘학습 시간 보기’ 동작은 button과 연결된 script로 남긴다.
+3. form의 label 문구를 바꾸고 for와 input id가 같은지 확인한다. form을 없애기로 했다면 control0개인 DOM 검색 결과를 N/A 근거로 남긴다.
+4. 자신의 문구가 길어져도390px과200%에서 잘리지 않는지 확인하고 필요한 CSS를 고친다. 양의 tabindex를 넣어 순서를 덮지 않는다.
+5. 원본 검증은 `node learning-labs/week-01/browser-check.mjs`로 실행한다. 복사본은 같은 키보드·Network·Accessibility 절차로 다시 검증한다. 이 자동 검사는195px 폭을 포함한 reflow 근사도 확인하지만 실제 브라우저200%확대 조작을 대신하지 않는다.
+
+```text
+변경 파일과 문구 / 해당 요소를 선택한 이유:
+landmark·heading 순서 / 이름·role·form label 결과:
+Tab·Shift+Tab·Enter·Space 실행 순서와 결과:
+390px·200% 조건 / 잘림·초점 관찰 / 수정 후 결과:
+HTML·CSS·JS status / Content-Type / Initiator:
+원본 검사와 자신의 구현 검사 구분 / 남은 문제:
+```

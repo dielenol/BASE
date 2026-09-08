@@ -1,0 +1,25 @@
+type Candidate = { name: string; score: number; age: number };
+export function rankCandidates(items: Candidate[]) {
+  return [...items]
+    .sort((a, b) => b.score - a.score || a.age - b.age)
+    .map(({ name }) => name);
+}
+export function minimumCapacity(jobs: number[], servers: number) {
+  let left = Math.max(...jobs),
+    right = jobs.reduce((sum, value) => sum + value, 0);
+  while (left < right) {
+    const mid = left + Math.floor((right - left) / 2);
+    let used = 1,
+      sum = 0;
+    for (const job of jobs) {
+      if (sum + job > mid) {
+        used += 1;
+        sum = 0;
+      }
+      sum += job;
+    }
+    if (used <= servers) right = mid;
+    else left = mid + 1;
+  }
+  return left;
+}

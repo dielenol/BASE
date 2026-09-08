@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>스트리밍 힌트 실습</title>
+    <style>
+      body {
+        font: 18px system-ui;
+        max-width: 45rem;
+        margin: 2rem auto;
+        padding: 1rem;
+      }
+      button,
+      select {
+        font: inherit;
+        margin: 0.5rem;
+      }
+      pre {
+        white-space: pre-wrap;
+      }
+      :focus-visible {
+        outline: 3px solid #1264a3;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>생성 중에도 멈출 수 있는 힌트</h1>
+      <p>서버에서 150ms 간격으로 전송하는 고정 힌트입니다.</p>
+      <label for="level">힌트 수준</label
+      ><select id="level">
+        <option value="1">1 개념</option>
+        <option value="2">2 접근</option>
+        <option value="3">3 의사코드</option>
+      </select>
+      <label for="mode">응답 조건</label
+      ><select id="mode">
+        <option value="normal">정상</option>
+        <option value="empty">빈 응답</option>
+        <option value="error">오류</option>
+      </select>
+      <p>
+        <button id="start">힌트 요청</button
+        ><button id="cancel" disabled>생성 중단</button>
+      </p>
+      <p id="status" role="status">준비</p>
+      <pre id="output" aria-label="받은 힌트"></pre>
+      <a href="#basic">기본 과제로 계속하기</a>
+      <section id="basic">
+        <h2>기본 과제</h2>
+        <p>입력 9와 10의 경계를 표로 적고 테스트를 작성하세요.</p>
+      </section>
+    </main>
+    <script type="module">
+      const byId = (id) => document.getElementById(id);
+      let controller;
+      byId("cancel").addEventListener("click", () => controller?.abort());
+      byId("start").addEventListener("click", async () => {
+        controller = new AbortController();
+        byId("start").disabled = true;
+        byId("cancel").disabled = false;
+        byId("status").textContent = "생성 중";
+        byId("output").textContent = "";
+        let failed = false;
+        let done = false;
+        try {
+          const response = await fetch(
+            "/hints?level=" +
+              byId("level").value +
+              "&mode=" +
+              byId("mode").value,
+            { signal: controller.signal },
+          );
+          if (!response.ok || !response.body) throw new Error("HTTP");
+          const reader = response.body
+            .pipeThrough(new TextDecoderStream())
+            .getReader();
+          let buffer = "";
+          try {
+            while (true) {
+              const chunk = await reader.read();
+              if (chunk.done) break;
+              buffer += chunk.value;
+              let boundary;
+              while ((boundary = buffer.indexOf("\n")) >= 0) {
+                const event = JSON.parse(buffer.slice(0, boundary));
+                buffer = buffer.slice(boundary + 1);
+                if (event.type === "delta")
+                  byId("output").textContent += event.text;
+                if (event.type === "error") {
+                  failed = true;
+                  byId("status").textContent = event.message;
+                }
+                if (event.type === "done") done = true;
+              }
+            }
+          } finally {
+            reader.releaseLock();
+          }
+          if (!done || buffer) throw new Error("INCOMPLETE_STREAM");
+          if (!failed)
+            byId("status").textContent = byId("output").textContent
+              ? "완료"
+              : "빈 응답입니다. 다시 요청하거나 기본 과제로 계속하세요.";
+        } catch (error) {
+          byId("status").textContent =
+            error.name === "AbortError"
+              ? "중단됨 — 받은 부분은 미완성입니다"
+              : "연결 오류입니다. 다시 요청하거나 기본 과제로 계속하세요.";
+        } finally {
+          byId("start").disabled = false;
+          byId("cancel").disabled = true;
+        }
+      });
+    </script>
+  </body>
+</html>

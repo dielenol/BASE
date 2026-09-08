@@ -1,0 +1,74 @@
+export const metadata = {
+  id: "guided-activity-server-state-cache",
+  title: "Server state·cache 일관성",
+  summary:
+    "client state와 server state를 구분하고 optimistic update, pagination과 invalidation을 실패·경쟁 상황에서도 일관되게 설계한다.",
+};
+
+## 먼저 이해하기
+
+Client state는 입력값·열린 메뉴처럼 화면이 소유한 상태이고, server state는 서버가 최종값을 가진 자료다. cache는 이전 응답을 재사용하는 저장소다. cache key는 ‘어떤 요청의 자료인가’를 구분한다. 검색어와 페이지가 다르면 다른 key여야 한다. optimistic update는 서버 성공 전에 화면을 먼저 바꾸는 방법이며 실패하면 rollback(원상 복구)이 필요하다. invalidation은 오래된 캐시를 더 이상 신뢰하지 않도록 무효화하는 일이다.
+
+## 준비와 시작 위치
+
+[Week 6](/learning/workshops/week-06)의 상태 소유권과 [브라우저 실습](/learning/workshops/guided-activity-browser-platform)의 취소·이력을 먼저 수행한다. 학습 패키지 루트(`life-os/learning`)에서 다음 명령으로 독립 예제를 열고 `http://127.0.0.1:3340`으로 이동한다.
+
+```bash
+node learning-labs/guided/frontend-platform/server.mjs
+```
+
+이 예제의 서버 자료는 메모리에 있어 **서버 재시작 시** 초기화된다. 새로고침은 서버를 재시작하지 않으므로 저장한 값이 남는다. 영구 DB 저장은 [Week 7](/learning/workshops/week-07)에서 별도로 수행한다.
+
+## 코드와 화면을 연결해 수행
+
+1. `ui.html`의 `page`, `rows`, `cache`, `saving`을 찾는다. 검색어·page·saving은 화면 상태, rows는 서버 응답의 사본, cache는 요청별 응답 사본으로 표를 만든다.
+2. 검색어를 비우고 다음 페이지→이전 페이지로 이동한다. 기록에 `cache hit ["",1]`이 나타나는지 확인한다. key는 `JSON.stringify([q,page])`다. q만 썼다면 두 페이지가 같은 자료로 보이는 이유를 설명한다.
+3. ‘저장 실패 주입’을 켜고 HTTP 완료 상태를 바꾼다. 서버 응답 전 ‘완료’가 먼저 보이고, HTTP503 후 ‘학습 전’으로 복구되어야 한다. 저장 중 버튼은 비활성이라 중복 변경을 막는다.
+4. 실패 주입을 끄고 다시 조회한 뒤 저장한다. 성공하면 목록 계열 캐시를 모두 비우고 재조회한다. HTTP 검색과 전체 목록 모두 같은 행을 포함할 수 있으므로 현재 페이지 key만 지우면 다른 목록이 오래된 상태로 남는다.
+5. 브라우저 탭을 두 개 연다. 앞 단계에서 저장해 현재 version은 이미2일 수 있다. 두 탭이 동시에 읽은 실제 값을 v로 기록하고(초기화가 필요하면 자신의3340서버만 Ctrl+C 후 재시작) 같은 version v인 HTTP 행을 조회한 뒤 첫 탭에서 저장한다. 두 번째 탭이 이전 version으로 저장하면409가 발생하고 복구 안내가 보인다. 두 번째 탭에서 다시 조회 후 저장하면 성공한다. 서버가 version을 비교하기 때문에 먼저 저장한 변경을 조용히 덮지 않는다.
+6. DevTools Network를 Offline으로 바꾸고 ‘다시 조회’를 누른다. 캐시만 보여 주는 클릭과 강제 재조회의 차이를 확인한다. Online으로 되돌리고 재조회해 복구한다.
+
+## 직접 수정할 범위
+
+예제는 기본 pageSize2이며 GET 응답에 `pageSize`를 포함한다. `server.mjs`의 `matches.slice((page - 1) * pageSize, page * pageSize)`와 `ui.html`의 `page * pageSize >= total`, `pageSize = result.pageSize`를 찾는다. API가 페이지 크기를 결정하고 클라이언트는 그 응답을 사용한다. 네 수업에서 크기2의 2페이지는 ID `[3,4]`, 크기3의 2페이지는 `[4]`다.
+
+직접 변경: 자신의3340서버를 Ctrl+C로 종료하고 학습 패키지 루트(`life-os/learning`)에서 다음 명령으로 페이지 크기3을 선택한다. 서버 재시작은 연습 메모리 상태도 초기화한다.
+
+```bash
+LAB_PAGE_SIZE=3 node learning-labs/guided/frontend-platform/server.mjs
+```
+
+검색을 비우고 Enter로 확정한 뒤 다음 페이지를 누른다. JavaScript 상태만 있어야 하고, CSS 배치는 첫 페이지에 있다. 다음 버튼은2페이지에서 비활성이다. 사본에서 UI의 계산만 `page * 4 >= total`로 잠시 바꿔 첫 페이지에서 다음 버튼이 일찍 비활성화되어 마지막 수업을 못 여는 반례를 관찰한다. 아래 검사는 API 크기2/3을 각각 별도 서버로 실행하므로 환경변수와 관계없이 양쪽을 확인한다. 조건별 기대값은 `checks.mjs`와 `browser-check.mjs` 양쪽에 있다. 잘못된 UI를 복구하고 다시 실행한다.
+
+```bash
+node --test learning-labs/guided/frontend-platform/checks.mjs
+node learning-labs/guided/frontend-platform/browser-check.mjs
+```
+
+API 검사는 크기2→`[3,4]`, 크기3→`[4]`와 응답 pageSize, 동시에 같은 version을 저장한 요청 하나200·하나409를 확인한다. 브라우저 검사는 크기2의 다음 페이지 CSS, 크기3의 다음 페이지 JavaScript와 CSS 부재, rollback·성공 후 새로고침·오프라인 복구를 확인한다. 양쪽 테스트가 새 계약을 검증하므로 올바른 크기3 수정 뒤 옛 CSS 기대값 때문에 실패하지 않는다. 사본 수정 시 두 검사에서 서버 import도 사본으로 옮긴다. 끝나면 자신의 서버를 종료하고 환경변수 없이 시작해 기본 크기2로 돌아간다.
+
+## 완성 예시와 직접 작성할 양식
+
+```text
+예시: 목록 key=[q,page], 수정 후 목록계열 전체 무효화.
+실패: done false→화면 true→503→false. 서버 false 유지.
+경쟁: 두 요청 version v→200/409, 서버 version v+1. 재조회 후 재시도 성공.
+
+상태 이름 / 최종 소유자 / cache key:
+정상·실패의 화면값과 서버값:
+pagination 경계 / 무효화할 key 범위:
+두 탭 경쟁 입력→상태코드→최종version:
+오프라인·복구 / 허용한 stale 범위 / 남은 제약:
+```
+
+## 막혔을 때
+
+경쟁에서 둘 다 성공했다면 두 번째가 저장 후 새 version을 조회했는지 확인한다. 실패 후 화면만 복구되고 서버가 바뀌었다면 요청 응답과 서버 GET을 따로 기록해 부분 성공을 진단한다. 이 예제는 서버 적용 전에503을 발생시킨다. 응답 유실 후 실제 적용 여부가 불확실한 경우는 [Week 10 멱등성](/learning/workshops/week-10)으로 이어진다.
+
+## 기록하고 다음으로 이동
+
+상태 소유권과 cache key, optimistic/rollback 흐름, pagination·invalidation 규칙, 경쟁·오프라인 테스트 결과와 일관성 trade-off를 요약한다.
+
+회사명, 동료·추천인 식별정보, 연락처, 비공개 코드, 원문 JD·오퍼·보상 수치는 저장하지 말고 비식별 요약과 본인이 관리하는 외부 문서 링크만 남기세요.
+
+작성한 원본은 본인이 관리하는 문서에 두고, 이 페이지 아래의 해당 커리큘럼 링크로 돌아가 관찰한 결과를 증거로 저장합니다. 예시 수치와 가상의 사례를 자신의 실제 성과로 저장하지 마세요. 아직 실행하지 않은 항목은 미실행으로 표시하고 다음 행동과 날짜를 남깁니다.

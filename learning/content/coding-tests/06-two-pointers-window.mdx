@@ -1,0 +1,150 @@
+export const metadata = {
+  id: "coding-unit-two-pointers",
+  slug: "two-pointers-and-sliding-window",
+  order: 6,
+  title: "Two pointers·Sliding window",
+  summary:
+    "정렬 또는 구간의 단조성을 이용해 되돌아가지 않는 두 경계로 탐색량을 줄입니다.",
+  estimatedMinutes: 170,
+  recommendedWeeks: [4, 5],
+  prerequisites: ["coding-unit-sorting-search", "coding-unit-hash-prefix"],
+  relatedLessonIds: [
+    "lesson-accessibility-complexity",
+    "lesson-errors-unit-testing",
+  ],
+  outcomes: [
+    "두 포인터가 이동하는 조건과 종료 조건을 설명한다",
+    "고정·가변 sliding window 상태를 O(1)에 갱신한다",
+  ],
+  tags: ["two-pointers", "sliding-window", "interval"],
+  resources: [
+    {
+      title: "MIT OCW 6.006 · Introduction to Algorithms",
+      url: "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/",
+    },
+  ],
+};
+
+export const problems = [
+  {
+    id: "coding-problem-distinct-pair-sum",
+    slug: "distinct-pair-sum",
+    title: "서로 다른 목표 합 쌍",
+    summary: "정렬된 양끝 포인터로 중복 값 쌍을 한 번만 셉니다.",
+    difficulty: "standard",
+    estimatedMinutes: 45,
+    functionSignature:
+      "function countDistinctPairs(values: number[], target: number): number",
+    prompt:
+      "정수 배열에서 서로 다른 두 값 a < b의 합이 target이 되는 값 쌍의 개수를 반환하세요. 같은 값 쌍 (x, x)은 세지 않고, 같은 값 쌍이 여러 인덱스에서 만들어져도 한 번만 셉니다.",
+    constraints: ["0 <= values.length <= 200,000", "정수 범위의 값과 target"],
+    examples: [
+      {
+        input: "values = [1, 1, 2, 3, 3, 4], target = 5",
+        output: "2",
+        explanation: "서로 다른 값 쌍은 (1,4), (2,3)입니다.",
+      },
+    ],
+    edgeCases: [
+      "중복만 존재",
+      "음수 포함",
+      "[2, 2], target=4는 0 (같은 값 쌍 제외)",
+    ],
+    acceptanceCriteria: [
+      "같은 값 쌍을 중복 집계하지 않는다",
+      "정렬 뒤 포인터가 뒤로 이동하지 않는다",
+      "시간 O(n log n), 추가 탐색 O(n)을 설명한다",
+    ],
+    hints: [
+      "정렬한 뒤 left와 right 합을 target과 비교하세요.",
+      "합을 찾은 뒤 같은 값을 모두 건너뛰어야 중복 쌍을 막을 수 있습니다.",
+      "sum이 작으면 left++, 크면 right--; 같으면 answer++ 후 양쪽 중복 값을 skip합니다.",
+    ],
+    reflectionQuestions: [
+      "인덱스 쌍을 세는 문제라면 중복 처리 방식이 어떻게 달라지나요?",
+    ],
+  },
+  {
+    id: "coding-problem-shortest-study-streak",
+    slug: "shortest-study-streak",
+    title: "목표 시간을 채운 최단 연속 학습",
+    summary: "양수 구간 합의 단조성을 이용해 가변 window를 줄입니다.",
+    difficulty: "standard",
+    estimatedMinutes: 50,
+    functionSignature:
+      "function shortestStreak(minutes: number[], target: number): number",
+    prompt:
+      "날짜별 양의 학습 시간이 주어집니다. 합이 target 이상인 가장 짧은 연속 날짜 수를 반환하세요. 가능한 구간이 없으면 0을 반환합니다.",
+    constraints: [
+      "0 <= minutes.length <= 200,000",
+      "1 <= minutes[i], target <= 1,000,000",
+    ],
+    examples: [
+      {
+        input: "minutes = [20, 10, 30, 40], target = 60",
+        output: "2",
+        explanation: "30분과 40분의 연속 이틀이 가장 짧습니다.",
+      },
+    ],
+    edgeCases: ["빈 배열", "한 원소가 target 이상", "가능한 구간 없음"],
+    acceptanceCriteria: [
+      "각 포인터가 최대 n번만 이동한다",
+      "조건을 만족하는 동안 왼쪽을 반복해 줄인다",
+      "양수 조건이 필요한 이유를 설명한다",
+    ],
+    hints: [
+      "right를 늘리며 현재 window 합을 누적하세요.",
+      "합이 target 이상인 동안 left를 옮겨 더 짧은 구간을 찾을 수 있습니다.",
+      "right마다 더한 뒤 while (sum >= target)에서 길이를 갱신하고 minutes[left++]를 뺍니다.",
+    ],
+    reflectionQuestions: [
+      "배열에 음수가 있으면 left 이동의 단조성이 왜 깨지나요?",
+    ],
+  },
+];
+
+# Two pointers·Sliding window
+
+## 개념 요약
+
+Two pointers는 두 인덱스가 같은 배열이나 두 배열을 되돌아가지 않고 이동하는 패턴입니다. 정렬된 합 비교, 병합, 구간 축소처럼 한쪽 이동이 후보를 안전하게 제거할 때 사용합니다.
+
+Sliding window는 연속 구간의 상태를 매번 다시 계산하지 않고 오른쪽에서 추가하고 왼쪽에서 제거합니다. window에 저장하는 값이 합, 빈도, 서로 다른 값 수처럼 O(1)에 갱신 가능한지 확인하세요. 가변 window는 조건의 단조성이 있어야 합니다.
+
+> 직접 설명해보기: 포인터 하나를 이동했을 때 버린 후보가 다시 답이 될 수 없는 이유는 무엇인가요?
+
+## 최소 예제
+
+```ts
+let left = 0;
+let sum = 0;
+
+for (let right = 0; right < values.length; right += 1) {
+  sum += values[right];
+  while (windowCanShrink(sum)) {
+    sum -= values[left++];
+  }
+}
+```
+
+## 흔한 실패
+
+- 정렬하지 않은 값 합 문제에 양끝 포인터를 적용한다.
+- 중복 값을 건너뛸 때 범위 검사를 놓친다.
+- window를 줄이기 전에 답을 기록하지 않는다.
+- 음수 때문에 단조성이 깨지는 문제에 가변 window를 사용한다.
+
+## 실습
+
+포인터가 이동하는 각 분기에서 “어떤 후보를 버렸고 왜 안전한가”를 한 문장으로 적으세요.
+
+## 실행 작업장과 완료 증거
+
+문제 화면은 요구사항과 기록 양식이고 코드를 실행하지 않습니다. 먼저 [코딩 테스트 실행 작업장](/learning/workshops/coding-practice)을 읽고 학습 패키지 루트(`life-os/learning`)에서 아래 명령을 실행하세요. `중복 건너뛰기와 양수 window의 단조성을 테스트로 확인합니다.`
+
+```bash
+pnpm exec vitest run learning-labs/coding/06-two-pointers/reference.test.ts
+pnpm exec vitest run --config vitest.practice.config.ts learning-labs/coding/06-two-pointers/solution.practice.ts
+```
+
+`reference.test.ts`의 통과는 제공된 기준 풀이가 example·경계 입력에서 맞는지 확인하는 단계입니다. `solution.practice.ts`는 `solution.ts`의 TODO를 직접 구현하기 전에는 실패하는 것이 정상입니다. 구현 뒤 두 번째 명령을 다시 실행해 통과한 명령, example 하나, edge case 하나, 시간·공간 복잡도를 풀이 증거에 남깁니다. 기준 풀이를 제출물로 복사하지 않습니다.

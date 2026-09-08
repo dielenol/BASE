@@ -5,6 +5,8 @@ import path from "node:path";
 import dotenv from "dotenv";
 import { Client } from "pg";
 
+import { allTables, cloneTables, excludedTables } from "./lib/clone-table-plan";
+
 type Row = Record<string, unknown>;
 type ColumnDefinition = {
   name: string;
@@ -15,77 +17,6 @@ type ColumnCatalog = Map<string, ColumnDefinition[]>;
 
 const SOURCE_ENV_PATH = path.resolve(".env.production-source.local");
 const TARGET_ENV_PATH = path.resolve(".env.local");
-
-const allTables = [
-  "areas",
-  "available_items",
-  "backups",
-  "blob_assets",
-  "calendar_mutation_queue",
-  "calendar_sync_channels",
-  "card_syncs",
-  "collection_records",
-  "collections",
-  "documents",
-  "external_calendars",
-  "external_events",
-  "games",
-  "google_connections",
-  "ledger_classification_history",
-  "ledger_duplicate_candidates",
-  "ledger_entries",
-  "ledger_import_tombstones",
-  "ledger_settings",
-  "notification_deliveries",
-  "notion_imports",
-  "projects",
-  "push_subscriptions",
-  "side_projects",
-  "tags",
-  "task_series",
-  "task_tags",
-  "tasks",
-  "time_blocks",
-  "users",
-  "weekly_reviews",
-] as const;
-
-const cloneTables = [
-  "users",
-  "areas",
-  "blob_assets",
-  "games",
-  "projects",
-  "task_series",
-  "tags",
-  "external_calendars",
-  "ledger_entries",
-  "ledger_settings",
-  "card_syncs",
-  "ledger_import_tombstones",
-  "ledger_duplicate_candidates",
-  "ledger_classification_history",
-  "available_items",
-  "side_projects",
-  "notion_imports",
-  "documents",
-  "collections",
-  "tasks",
-  "external_events",
-  "collection_records",
-  "task_tags",
-  "time_blocks",
-  "weekly_reviews",
-] as const;
-
-const excludedTables = [
-  "google_connections",
-  "calendar_sync_channels",
-  "calendar_mutation_queue",
-  "push_subscriptions",
-  "notification_deliveries",
-  "backups",
-] as const;
 
 type CloneTable = (typeof cloneTables)[number];
 
@@ -227,7 +158,7 @@ async function readUserRows(
     const projection = columns.map((column) => `t.${quoteIdentifier(column.name)}`).join(", ");
     let query: string;
 
-    if (table === "users") {
+    if (table === "users" || table === "learning_profiles") {
       query = `SELECT ${projection} FROM ${quoteIdentifier(table)} t WHERE t.id = $1`;
     } else if (table === "task_tags") {
       query = `SELECT ${projection}

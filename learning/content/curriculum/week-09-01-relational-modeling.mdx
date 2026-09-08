@@ -1,0 +1,217 @@
+export const metadata = {
+  id: "lesson-relational-modeling",
+  slug: "relational-modeling",
+  track: "database",
+  module: "week-09",
+  order: 17,
+  title: "관계 모델과 데이터 무결성",
+  summary:
+    "화면 모양이 아니라 데이터의 정체성, 관계, 불변식을 테이블과 제약으로 표현합니다.",
+  estimatedMinutes: 95,
+  prerequisites: ["lesson-authentication-authorization"],
+  outcomes: [
+    "엔티티와 관계를 키와 제약으로 모델링한다",
+    "정규화와 JSONB 사용 경계를 설명한다",
+  ],
+  tags: ["postgresql", "schema", "constraints"],
+  resources: [
+    {
+      title: "PostgreSQL tutorial",
+      url: "https://www.postgresql.org/docs/current/tutorial.html",
+    },
+    {
+      title: "PostgreSQL constraints",
+      url: "https://www.postgresql.org/docs/current/ddl-constraints.html",
+    },
+  ],
+};
+
+export const assignment = null;
+
+# 관계 모델과 데이터 무결성
+
+## 학습 경로
+
+이 레슨은 **개념 25분 → 따라 하기 25분 → 진단 연습 20분 → 독립 실습 25분**입니다. 화면 필드가 아니라 데이터 정체성과 불변식을 먼저 모델링합니다.
+
+<ActivityLegend />
+
+## 필수 구현으로 이어지는 순서
+
+이 본문의 작은 실험으로 원리를 확인한 뒤 [Week 9 전체 구현 워크숍: Drizzle 생성·적용·보정 migration](/learning/workshops/week-09)을 순서대로 수행합니다. 6개 표의 schema를 만들고 실제 SQL 생성·검토·빈 연습 DB 적용, LEFT JOIN과 후속 변경·복구를 실행합니다. 준비 파일·첫 변경·기대 결과·복구·기본 과제 완료 증거가 모두 연결되어 있습니다. 작은 실험 체크만으로 해당 주차의 필수 구현까지 완료한 것으로 표시하지 않습니다.
+
+## 개념 요약
+
+**먼저 풀어 읽기:** table은 같은 구조의 행을 저장하는 표, PK(기본키)는 행을 구별하는 값, FK(외래키)는 다른 표에 실제 존재하는 행을 가리키도록 하는 규칙입니다. unique는 같은 조합의 중복을 금지하며 cardinality는 한 사용자에 진도 행이 몇 개 연결되는지 뜻합니다.
+
+<GlossaryTerm id="primary-key">기본 키</GlossaryTerm>는 행의 안정된 정체성을,
+<GlossaryTerm id="foreign-key">외래 키</GlossaryTerm>는 테이블 사이 참조
+무결성을 보장합니다.
+<GlossaryTerm id="unique-constraint">고유 제약</GlossaryTerm>은 비즈니스상 한
+번만 존재해야 하는 값이나 조합을 모든 쓰기 경로에서 지킵니다. 앱 코드의 if문과
+DB 제약은 대체 관계가 아니라 서로 다른 진입 경계를 지키는 방어선입니다.
+
+관계형 모델은 객체를 그대로 저장하는 방식이 아니라 정체성과 관계, 허용되는 값을 선언하는 방식입니다. primary key는 행의 정체성을, foreign key는 관계의 유효성을, unique와 check constraint는 애플리케이션 밖에서도 지켜야 할 불변식을 보장합니다.
+
+SQL의 기본은 `INSERT`, `SELECT`, `UPDATE`, `DELETE`이지만, 항상 대상 행을 확인하고 transaction 경계를 의식해야 합니다. `UPDATE`와 `DELETE`는 먼저 같은 `WHERE` 조건으로 `SELECT`해 대상을 검토하고, 운영 변경에서는 영향을 받은 행 수와 rollback 방법을 기록합니다. `NULL`은 빈 문자열이나 0이 아니라 “알 수 없거나 해당 없음”이므로 비교에는 `IS NULL`을 사용합니다.
+
+진도, 과제, 제출처럼 검색과 관계가 중요한 값은 정규화합니다. 반대로 모델별로 세부 모양이 달라질 수 있지만 schema로 검증된 AI 응답은 JSONB가 실용적입니다. JSONB가 관계 설계를 피하는 탈출구가 되어서는 안 됩니다.
+
+> 직접 설명해보기: `lesson_progress`에 lesson 제목까지 복사해 넣지 않는 이유와 예외 상황을 말해보세요.
+
+## 핵심 모델
+
+다음 짧은 코드는 구조를 읽는 예시입니다. 생략된 함수·입력·컴포넌트가 있으므로 그대로 실행하는 명령이 아닙니다. 실행할 전체 예제와 파일 위치는 아래 **직접 실행할 준비와 첫 실험**에 있습니다.
+
+```sql
+unique (user_id, lesson_id)
+foreign key (user_id) references users(id)
+```
+
+## 개념에서 자주 생기는 오해
+
+- 모든 테이블에 의미 없는 auto increment ID만 두고 자연스러운 unique 제약을 빼먹는다.
+- 앱 검증이 있으므로 DB 제약은 필요 없다고 생각한다.
+- 변경될 모든 데이터를 하나의 JSONB에 넣는다.
+- `NULL`과 빈 값을 구분하지 않거나 UPDATE/DELETE의 영향 행 수를 확인하지 않는다.
+
+## 연습 DB 준비
+
+학습 패키지 루트(`life-os/learning`)에서 `docker compose ps postgres`로 healthy를 확인하고 `docker compose exec -T postgres createdb -U ax_owner ax_learning_workshop_migrations`를 실행합니다. 이미 존재하는 같은 연습 DB라는 오류이면 재사용합니다. 다른 오류는 아래 SQL을 실행하기 전에 해결합니다. 서비스의 ax_learning_os에는 연결하지 않습니다.
+
+## 직접 실행할 준비와 첫 실험
+
+### 실행 위치와 입력
+
+Week0의 PostgreSQL 시작 확인을 먼저 마칩니다. 학습 패키지 루트(`life-os/learning`)에서 `docker compose exec postgres psql -U ax_owner -d ax_learning_workshop_migrations`로 SQL 입력 화면을 엽니다. 아래 실험은 `TEMP` 임시 테이블만 사용해 기존 학습 데이터를 바꾸지 않습니다. SQL은 이 화면에 붙이고, 끝나면 `\q`로 종료합니다. 서비스 이름은 `postgres`입니다.
+
+```sql
+CREATE TEMP TABLE lab_users (id text PRIMARY KEY);
+CREATE TEMP TABLE lab_progress (
+  user_id text NOT NULL REFERENCES lab_users(id),
+  lesson_id text NOT NULL,
+  status text NOT NULL,
+  UNIQUE(user_id, lesson_id)
+);
+INSERT INTO lab_users VALUES ('alice');
+INSERT INTO lab_progress VALUES ('alice', 'lesson-1', 'completed');
+SELECT * FROM lab_progress;
+INSERT INTO lab_progress VALUES ('alice', 'lesson-1', 'completed');
+INSERT INTO lab_progress VALUES ('missing', 'lesson-2', 'completed');
+INSERT INTO lab_progress VALUES (NULL, 'lesson-2', 'completed');
+SELECT count(*) FROM lab_progress;
+```
+
+### 실행 순서와 예상 결과
+
+1. 처음 SELECT에 alice/lesson-1/completed 한 행이 나옵니다.
+2. 다음 INSERT는 unique 위반, 그 다음은 foreign key 위반, NULL user_id는 not-null 위반 오류가 예상 결과입니다. 오류를 고치려고 제약을 삭제하지 않습니다.
+3. 마지막 count는 여전히 1입니다. 이 예제는 명시적 BEGIN 밖에서 실행하므로 각 실패 문장 다음 SELECT를 계속 실행할 수 있습니다.
+
+### 일부러 바꾸고 복구하기
+
+별도 입력으로 `BEGIN; ALTER TABLE lab_progress DROP CONSTRAINT lab_progress_user_id_fkey; INSERT INTO lab_progress VALUES ('missing', 'lesson-2', 'completed'); SELECT count(*) FROM lab_progress; ROLLBACK; SELECT count(*) FROM lab_progress;`를 실행합니다. count는 2였다가 rollback 후 1입니다. transaction은 여러 변경을 하나로 묶고 rollback은 그 묶음을 취소합니다. 오류로 입력창이 `=!>`가 되면 ROLLBACK부터 입력합니다.
+
+### 혼자 해 볼 범위와 완료 기준
+
+같은 alice에 lesson-2를 추가하면 2행이 되는지 확인합니다. 중복은 사용자 하나가 아니라 사용자+레슨 조합 기준임을 설명합니다. 아래 삭제 영향은 `BEGIN; DELETE FROM lab_users WHERE id='alice'; ROLLBACK;`로 FK 거부를 확인하는 범위부터 시작합니다.
+
+## 실습 전 관계도
+
+먼저 이 예제의 lab_users 1 → N lab_progress 관계와 user_id NOT NULL·FK·사용자+레슨 UNIQUE를 표시합니다. 필수 과제의 6개 표 관계는 워크숍의 schema.ts 전체 정의를 사용해 확장합니다.
+
+첫 실험은 아래 따라 하기의 입력·코드·예상값을 제공하는 안내입니다. 별도의 추가 과제가 아닙니다. 아래 체크는 이 예제를 실행한 결과만 확인하며, 제품에 적용한 결과는 연결된 과제에서 따로 검증합니다.
+
+<LessonLab
+  guided={{
+    title: "제공된 예제를 실행하고 정상 결과 확인하기",
+    description:
+      "위 코드의 실제 결과를 먼저 확인한 다음 값을 바꾸며 원리를 설명합니다.",
+    preparation:
+      "Week0의 PostgreSQL 시작 확인을 먼저 마칩니다. 학습 패키지 루트(`life-os/learning`)에서 docker compose exec postgres psql -U ax_owner -d ax_learning_workshop_migrations로 SQL 입력 화면을 엽니다. 아래 실험은 TEMP 임시 테이블만 사용해 기존 학습 데이터를 바꾸지 않습니다. SQL은 이 화면에 붙이고, 끝나면 \\q로 종료합니다. 서비스 이름은 postgres입니다.",
+    deliverable: "정상 alice 진도 한 행을 조회한 기록과 실행 입력",
+    steps: [
+      "처음 SELECT에 alice/lesson-1/completed 한 행이 나옵니다.",
+      "다음 INSERT는 unique 위반, 그 다음은 foreign key 위반, NULL user_id는 not-null 위반 오류가 예상 결과입니다. 오류를 고치려고 제약을 삭제하지 않습니다.",
+      "마지막 count는 여전히 1입니다. 이 예제는 명시적 BEGIN 밖에서 실행하므로 각 실패 문장 다음 SELECT를 계속 실행할 수 있습니다.",
+    ],
+    expected: [
+      "정상 alice 진도 한 행을 조회했다.",
+      "사용자·레슨 조합 중복 오류를 확인할 수 있습니다.",
+      "없는 사용자 참조의 FK 오류를 확인할 수 있습니다.",
+    ],
+    record: [
+      "정상 alice 진도 한 행을 조회했다.",
+      "사용자·레슨 조합 중복 오류를 확인했다.",
+      "없는 사용자 참조의 FK 오류를 확인했다.",
+    ],
+    example: {
+      claim: "유효한 사용자·레슨 진도 한 행을 저장했다.",
+      evidence:
+        "alice를 먼저 추가한 후 alice/lesson-1/completed를 INSERT했다. SELECT 결과는 해당 조합1행이었다.",
+      interpretation:
+        "user_id 참조가 존재하고 필수 식별자가 있으므로 정상 저장된다.",
+    },
+  }}
+  diagnostic={{
+    title: "같은 예제에서 한 조건을 바꾸고 복구하기",
+    description:
+      "앞의 정상 입력을 유지하고 아래에 지정한 조건 하나를 바꿔 결과 차이를 확인합니다.",
+    preparation: "위에서 실행한 예제 원본과 정상 출력 기록",
+    deliverable: "바꾼 조건·정상과 달라진 실제 결과·복구 뒤 결과",
+    steps: [
+      "별도 입력으로 BEGIN; ALTER TABLE lab_progress DROP CONSTRAINT lab_progress_user_id_fkey; INSERT INTO lab_progress VALUES ('missing', 'lesson-2', 'completed'); SELECT count(*) FROM lab_progress; ROLLBACK; SELECT count(*) FROM lab_progress;를 실행합니다. count는 2였다가 rollback 후 1입니다. transaction은 여러 변경을 하나로 묶고 rollback은 그 묶음을 취소합니다. 오류로 입력창이 =!>가 되면 ROLLBACK부터 입력합니다.",
+      "변경 전·후·복구의 실제 출력 또는 화면 결과를 같은 입력 조건으로 기록합니다.",
+    ],
+    expectedDifference: [
+      "FK가 없으면 없는 사용자를 참조하는 고아 행이 추가되어 count가2가 됩니다.",
+    ],
+    recovery: "ROLLBACK 후 행 수1을 확인했다.",
+    commonFailures: [
+      "정상 출력을 실행하기 전에 결함부터 만들어 비교 기준을 잃는다.",
+      "아직 실행하지 않은 제품 연결이나 외부 서비스 검증까지 완료로 표시한다.",
+    ],
+  }}
+  independent={{
+    title: "설명한 범위에서 입력을 바꾸고 결과 기록하기",
+    description:
+      "같은 alice에 lesson-2를 추가하면 2행이 되는지 확인합니다. 중복은 사용자 하나가 아니라 사용자+레슨 조합 기준임을 설명합니다. 아래 삭제 영향은 BEGIN; DELETE FROM lab_users WHERE id='alice'; ROLLBACK;로 FK 거부를 확인하는 범위부터 시작합니다.",
+    preparation:
+      "위 예제와 정상·진단·복구 기록. 추가 대상이 필요한 경우 이 설명에 적힌 파일과 입력을 사용합니다.",
+    deliverable: "아래 여섯 자가 점검에 대응하는 실행·관찰 기록",
+    goal: "다른 레슨 추가 허용과 사용자 삭제 거부를 확인했다.",
+    steps: [
+      "같은 alice에 lesson-2를 추가하면 2행이 되는지 확인합니다. 중복은 사용자 하나가 아니라 사용자+레슨 조합 기준임을 설명합니다. 아래 삭제 영향은 BEGIN; DELETE FROM lab_users WHERE id='alice'; ROLLBACK;로 FK 거부를 확인하는 범위부터 시작합니다.",
+      "기준에 적힌 입력·실행 위치·실제 결과를 함께 남깁니다. 수행하지 못한 부분에는 원인을 적고 체크를 비워 둡니다.",
+    ],
+    submission: [
+      "정상 alice 진도 한 행을 조회했다.",
+      "사용자·레슨 조합 중복 오류를 확인했다.",
+      "없는 사용자 참조의 FK 오류를 확인했다.",
+      "FK 제거 transaction에서 고아 행 수2를 확인했다.",
+      "ROLLBACK 후 행 수1을 확인했다.",
+      "다른 레슨 추가 허용과 사용자 삭제 거부를 확인했다.",
+    ],
+    checklist: [
+      "정상 alice 진도 한 행을 조회했다.",
+      "사용자·레슨 조합 중복 오류를 확인했다.",
+      "없는 사용자 참조의 FK 오류를 확인했다.",
+      "FK 제거 transaction에서 고아 행 수2를 확인했다.",
+      "ROLLBACK 후 행 수1을 확인했다.",
+      "다른 레슨 추가 허용과 사용자 삭제 거부를 확인했다.",
+    ],
+    example: {
+      claim: "조합이 다른 진도는 허용하고 참조 중인 사용자 삭제는 거부한다.",
+      evidence:
+        "alice/lesson-2 INSERT 후 count2. BEGIN 안에서 alice DELETE는23503, ROLLBACK 후 users의 alice와 progress2행이 남았다.",
+      interpretation:
+        "유일성은 사용자+레슨 조합이고 FK의 기본 삭제 정책은 참조 중인 사용자 삭제를 막는다.",
+      next: "작은 실험을 설명할 수 있으면 연결된 기본 과제 또는 현재 제품 적용으로 범위를 넓힙니다.",
+    },
+  }}
+/>
+
+## 공식 자료 읽기 가이드
+
+1. **PostgreSQL tutorial**에서 테이블과 관계의 기본 표현을 읽고, 내가 그린 관계도의 카디널리티를 다시 확인합니다.
+2. **Constraints**에서 어떤 무결성 규칙을 DB가 보장할 수 있는지 확인하고, 애플리케이션 코드로 막고 있던 규칙 중 제약으로 옮길 것을 고릅니다.

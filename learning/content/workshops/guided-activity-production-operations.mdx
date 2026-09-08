@@ -1,0 +1,59 @@
+export const metadata = {
+  id: "guided-activity-production-operations",
+  title: "재현 가능한 배포·운영",
+  summary:
+    "서비스를 재현 가능하게 배포하고 로그·metric·trace와 SLI/SLO로 관측하며 rollback과 incident 대응을 실행한다.",
+};
+
+## 먼저 이해하기
+
+로그는 요청에서 일어난 사건의 기록, metric은 여러 사건을 수치로 집계한 값, trace는 한 요청이 거친 작업과 시간을 연결한 기록이다. SLI는 실제 측정값, SLO는 일정 기간 지키려는 목표다. 예를 들어 ‘최근 30일 정상 응답 비율99.5%’에서 정상 응답 비율이 SLI,99.5%가 SLO다. 실패 요청을 로그에서 지워 성공률을 높일 수는 없다.
+
+## 준비물과 시작 위치
+
+[Week 12 배포·복구](/learning/workshops/week-12)의 CI/환경변수/Preview 절차를 먼저 수행한다. 로컬 관측은 외부 계정 없이 아래 코드로 시작할 수 있다. 운영 배포는 별도 계정·권한과 실제 실행이 있어야 완료로 기록한다.
+
+```bash
+node learning-labs/guided/operations.mjs
+node --test learning-labs/guided/operations-checks.mjs
+```
+
+첫 명령은 자신의 임시 포트에서 실제 HTTP 요청30건을 보내고 종료한다. 각 로그의 traceId는 응답 `x-request-id`와 같고 `read-fixture` span은 실제 타이머 대기 시간이다. 외부 DB/분산 서비스 trace가 아닌 로컬 관측 연습이다. 예상 집계는 INCIDENT의20건 중5건503, 성공률0.75/alert=true, RECOVERY_WINDOW의 새10건 성공률1/alert=false다.
+
+## 순서대로 수행
+
+1. `operations.mjs`의 요청 로그 하나에서 상태·전체 시간·span 시간을 찾는다. 전체 시간이 내부 작업 시간보다 짧지 않은지 확인한다. 쿠키·입력 원문·키가 없음을 확인한다.
+2. `summarize`가 p95를 정렬한 값의95백분위 위치에서 고르는 방식을 손으로 작은 배열에 적용한다. `[1,2,3,4,100]`에서는 p95=100이다. 평균3이라고 결론내리지 않는다.
+3. 로컬 경보 기준은 최소10건·성공률95%미만이다. 실패5건을 포함한 첫 창과 복구 후 새10건을 별도로 적는다. 복구했다고 과거 장애가 없어진 것은 아니다. 최소 표본이 없는 창의 값과 실제 월간 SLO를 혼동하지 않는다.
+4. Week12의 Preview 배포를 수행하고 Deployments에서 commit·Ready·URL을 확인한다. `/learning`의 익명 요청, owner의 핵심 흐름을 실행한다. Vercel Logs에서 해당 시각·route·status를 찾아 브라우저 응답과 대응시킨다.
+5. 실제 앱의 세부 trace가 필요하면 연습 프로젝트에 `pnpm add @vercel/otel @opentelemetry/sdk-logs @opentelemetry/api-logs @opentelemetry/instrumentation` 후 루트 또는 src 구조에 맞는 `src/instrumentation.ts`를 추가한다. `import { registerOTel } from '@vercel/otel'; export function register() { registerOTel({ serviceName: 'learning-workshop' }); }`로 등록하고 새 배포를 만든다. Vercel의 해당 프로젝트 Observability에서 요청 trace가 수집되는지 확인한다. 계정의 기능·수집 설정이 없으면 로그만 확인한 상태로 기록한다. 비밀·사용자 제출 원문을 span 속성으로 넣지 않는다.
+6. Week11의 로컬 실패 주입 절차로 제출 오류를 재현해 입력 보존→복구를 확인한다. 실제 공유 운영 DB를 고의로 중단하지 않는다. Preview에서만 같은 실패를 재현하고 경보 기준·알림 경로를 설정할 권한이 있으면 테스트 알림을 확인한다.
+7. Week12의 ‘이전 앱과 DB 호환’ 조건을 확인한 뒤 Preview의 새 버전에 장애를 주입하고 이전 정상 배포로 복구하는 절차를 수행한다. 탐지 시각·판단·조치·정상 확인 시각을 기록한다. 앱 rollback으로 DB 변경도 되돌아간다고 쓰지 않는다.
+
+## 사고 기록 예시와 빈 양식
+
+```text
+가상 예시: 14:00 Preview 제출503 관찰,14:02 route 로그 확인,
+14:05 이전 정상 앱으로 복구,14:07 제출·재조회 성공. 복구 소요7분.
+원인: 입력 분기에서 의도적 오류. DB는 이전 앱과 호환. 후속=실패 분기 테스트 추가.
+
+환경·commit·배포 URL / 관측 시간창:
+SLI 정의·분모 / SLO 목표·기간 / 경보 최소 표본:
+request ID / 로그 / metric / trace 위치와 수집 범위:
+장애 입력 / 탐지 / 영향 / 복구 결정 / 실제 복구 시간:
+앱·DB 호환 조건 / 정상 확인 / 후속 개선과 담당:
+```
+
+## 막혔을 때
+
+로그가 없으면 배포 URL·시간대·필터를 확인한다. trace가 없으면 instrumentation 등록과 수집 환경을 확인하고 로그를 trace라고 바꿔 부르지 않는다. 복구 후 한 번 성공한 것만으로 정상이라고 결론내리지 말고 정한 요청 수와 사용자 흐름을 다시 실행한다.
+
+[OpenTelemetry Traces](https://opentelemetry.io/docs/concepts/signals/traces/)의 Spans와 Span context를 읽고 traceId와 내부 작업의 관계를 그린다. Next 설치 문서 `node_modules/next/dist/docs/01-app/02-guides/open-telemetry.md`에서 instrumentation 등록·배포 환경 부분을 현재 버전과 대조한다.
+
+## 기록하고 다음으로 이동
+
+배포 재현 절차, CI·secret 경계, SLI/SLO, 관측 화면, 주입한 장애, alert·rollback·복구 시간, postmortem 후 개선을 요약한다.
+
+회사명, 동료·추천인 식별정보, 연락처, 비공개 코드, 원문 JD·오퍼·보상 수치는 저장하지 말고 비식별 요약과 본인이 관리하는 외부 문서 링크만 남기세요.
+
+작성한 원본은 본인이 관리하는 문서에 두고, 이 페이지 아래의 해당 커리큘럼 링크로 돌아가 관찰한 결과를 증거로 저장합니다. 예시 수치와 가상의 사례를 자신의 실제 성과로 저장하지 마세요. 아직 실행하지 않은 항목은 미실행으로 표시하고 다음 행동과 날짜를 남깁니다.

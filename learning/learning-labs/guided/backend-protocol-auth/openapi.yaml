@@ -1,0 +1,114 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Opaque server session lab", "version": "2.0.0" },
+  "servers": [{ "url": "http://127.0.0.1:4041" }],
+  "paths":
+    {
+      "/sessions":
+        {
+          "post":
+            {
+              "requestBody":
+                {
+                  "required": true,
+                  "content":
+                    {
+                      "application/json":
+                        {
+                          "schema":
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": ["username", "password"],
+                              "properties":
+                                {
+                                  "username": { "type": "string" },
+                                  "password":
+                                    { "type": "string", "maxLength": 100 },
+                                },
+                            },
+                        },
+                    },
+                },
+              "responses":
+                {
+                  "201":
+                    {
+                      "description": "Set-Cookie sid (HttpOnly, SameSite Strict), JSON csrf and expiresInMs",
+                    },
+                  "400": { "description": "Malformed JSON" },
+                  "401": { "description": "Invalid credentials" },
+                  "413": { "description": "Body over 1024 bytes" },
+                  "422": { "description": "Invalid shape / role injection" },
+                },
+            },
+        },
+      "/admin/reports":
+        {
+          "get":
+            {
+              "security": [{ "sessionCookie": [] }],
+              "responses":
+                {
+                  "200": { "description": "Admin report" },
+                  "401":
+                    { "description": "Invalid, expired, or revoked session" },
+                  "403": { "description": "Member role" },
+                },
+            },
+        },
+      "/documents/{documentId}":
+        {
+          "get":
+            {
+              "security": [{ "sessionCookie": [] }],
+              "responses":
+                {
+                  "200": { "description": "Owned document" },
+                  "401": { "description": "Invalid session" },
+                  "403": { "description": "Different owner" },
+                  "404": { "description": "Missing document" },
+                },
+              "parameters":
+                [
+                  {
+                    "name": "documentId",
+                    "in": "path",
+                    "required": true,
+                    "schema": { "type": "string" },
+                  },
+                ],
+            },
+        },
+      "/logout":
+        {
+          "post":
+            {
+              "security": [{ "sessionCookie": [] }],
+              "parameters":
+                [
+                  {
+                    "name": "X-CSRF-Token",
+                    "in": "header",
+                    "required": true,
+                    "schema": { "type": "string" },
+                  },
+                ],
+              "responses":
+                {
+                  "204":
+                    { "description": "Session revoked and cookie expired" },
+                  "401": { "description": "Invalid session" },
+                  "403": { "description": "CSRF mismatch" },
+                },
+            },
+        },
+    },
+  "components":
+    {
+      "securitySchemes":
+        {
+          "sessionCookie": { "type": "apiKey", "in": "cookie", "name": "sid" },
+        },
+    },
+}

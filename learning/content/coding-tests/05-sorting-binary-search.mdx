@@ -1,0 +1,149 @@
+export const metadata = {
+  id: "coding-unit-sorting-search",
+  slug: "sorting-and-binary-search",
+  order: 5,
+  title: "정렬과 이분 탐색",
+  summary:
+    "정렬로 순서를 만든 뒤 값 또는 가능한 답의 경계를 로그 시간에 찾습니다.",
+  estimatedMinutes: 180,
+  recommendedWeeks: [4, 5],
+  prerequisites: ["coding-unit-complexity", "coding-unit-arrays-strings"],
+  relatedLessonIds: [
+    "lesson-errors-unit-testing",
+    "lesson-type-narrowing-unions",
+  ],
+  outcomes: [
+    "정렬 comparator와 원본 변경 여부를 검증한다",
+    "단조 조건에서 이분 탐색의 경계를 정의한다",
+  ],
+  tags: ["sorting", "binary-search", "parametric-search"],
+  resources: [
+    {
+      title: "Princeton Algorithms · Sorting",
+      url: "https://algs4.cs.princeton.edu/20sorting/",
+    },
+    {
+      title: "MDN · Array.prototype.sort",
+      url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/sort",
+    },
+  ],
+};
+
+export const problems = [
+  {
+    id: "coding-problem-stable-ranking",
+    slug: "stable-ranking",
+    title: "지원자 안정 순위",
+    summary: "복수 정렬 기준과 동률의 원래 순서를 comparator로 표현합니다.",
+    difficulty: "foundation",
+    estimatedMinutes: 35,
+    functionSignature:
+      "function rankCandidates(items: { name: string; score: number; age: number }[]): string[]",
+    prompt:
+      "지원자를 score 내림차순, age 오름차순으로 정렬하세요. 두 값이 모두 같으면 입력 순서를 유지하고 이름 배열을 반환하세요. 원본 배열은 변경하지 마세요.",
+    constraints: ["0 <= items.length <= 200,000", "name은 중복되지 않음"],
+    examples: [
+      {
+        input: "[{name:'A',score:90,age:30},{name:'B',score:90,age:25}]",
+        output: "['B', 'A']",
+        explanation: "점수가 같으므로 나이가 어린 B가 먼저입니다.",
+      },
+    ],
+    edgeCases: ["빈 배열", "모든 기준 동률", "점수 음수"],
+    acceptanceCriteria: [
+      "모든 정렬 기준을 우선순위대로 적용한다",
+      "원본 배열을 변경하지 않는다",
+      "comparator가 0을 반환하는 조건을 테스트한다",
+    ],
+    hints: [
+      "첫 기준이 다르면 그 차이만 반환하세요.",
+      "첫 기준이 같을 때만 두 번째 기준을 비교합니다.",
+      "items.toSorted((a, b) => b.score - a.score || a.age - b.age)를 출발점으로 삼으세요.",
+    ],
+    reflectionQuestions: [
+      "comparator의 부호가 각 기준에서 의미하는 것은 무엇인가요?",
+    ],
+  },
+  {
+    id: "coding-problem-minimum-server-capacity",
+    slug: "minimum-server-capacity",
+    title: "최소 서버 처리량",
+    summary: "가능 여부가 단조롭게 바뀌는 답의 경계를 이분 탐색합니다.",
+    difficulty: "stretch",
+    estimatedMinutes: 70,
+    functionSignature:
+      "function minimumCapacity(jobs: number[], servers: number): number",
+    prompt:
+      "순서가 고정된 작업량 배열을 연속 구간으로 나눠 servers대에 배정합니다. 각 서버의 총 작업량 최댓값이 최소가 되는 값을 반환하세요. 빈 서버 구간은 허용하지 않습니다.",
+    constraints: [
+      "1 <= servers <= jobs.length <= 200,000",
+      "1 <= jobs[i] <= 1,000,000",
+    ],
+    examples: [
+      {
+        input: "jobs = [7, 2, 5, 10, 8], servers = 2",
+        output: "18",
+        explanation: "[7,2,5]와 [10,8]로 나누면 최대 작업량이 18입니다.",
+      },
+    ],
+    edgeCases: ["서버 한 대", "서버 수와 작업 수가 같음", "큰 합"],
+    acceptanceCriteria: [
+      "탐색 하한과 상한을 근거와 함께 정한다",
+      "capacity 가능 여부를 O(n)에 판정한다",
+      "정수 경계에서 무한 반복이 발생하지 않는다",
+    ],
+    hints: [
+      "답은 가장 큰 단일 작업 이상, 전체 작업 합 이하입니다.",
+      "capacity가 커질수록 필요한 서버 수는 같거나 줄어드는 단조성이 있습니다.",
+      "mid로 순서대로 묶어 필요한 구간 수를 세고, 가능하면 right를 mid로 줄입니다.",
+    ],
+    reflectionQuestions: [
+      "값을 직접 찾는 이분 탐색과 답을 찾는 이분 탐색의 차이는 무엇인가요?",
+    ],
+  },
+];
+
+# 정렬과 이분 탐색
+
+## 개념 요약
+
+정렬은 이후 탐색에 사용할 순서를 만드는 비용입니다. JavaScript의 기본 `sort()`는 문자열 기준이고 원본 배열을 변경하므로 숫자 comparator와 복사 여부를 명시해야 합니다. 비교 함수는 음수·0·양수의 의미가 일관되어야 합니다.
+
+이분 탐색은 정렬된 값뿐 아니라 `false ... false, true ... true`처럼 가능 여부가 한 번만 바뀌는 답의 공간에도 적용할 수 있습니다. `[left, right)`인지 `[left, right]`인지 먼저 정하고, 반복마다 답이 포함된 구간이 유지되는지 설명하세요.
+
+> 직접 설명해보기: 현재 탐색 구간에 정답이 반드시 남아 있다는 사실을 어떻게 보장하나요?
+
+## 최소 예제
+
+```ts
+let left = 0;
+let right = values.length;
+
+while (left < right) {
+  const mid = left + Math.floor((right - left) / 2);
+  if (predicate(values[mid])) right = mid;
+  else left = mid + 1;
+}
+```
+
+## 흔한 실패
+
+- 숫자 배열을 comparator 없이 정렬한다.
+- sort가 원본을 변경한다는 사실을 놓친다.
+- 이분 탐색 구간 정의를 반복 중에 바꾼다.
+- 가능 여부 함수가 단조로운지 증명하지 않는다.
+
+## 실습
+
+이분 탐색 문제는 코드 전에 하한, 상한, `predicate(mid)`의 의미와 종료 후 left가 나타내는 값을 네 줄로 적으세요.
+
+## 실행 작업장과 완료 증거
+
+문제 화면은 요구사항과 기록 양식이고 코드를 실행하지 않습니다. 먼저 [코딩 테스트 실행 작업장](/learning/workshops/coding-practice)을 읽고 학습 패키지 루트(`life-os/learning`)에서 아래 명령을 실행하세요. `정렬 원본 보존과 탐색 경계를 테스트로 확인합니다.`
+
+```bash
+pnpm exec vitest run learning-labs/coding/05-sorting-search/reference.test.ts
+pnpm exec vitest run --config vitest.practice.config.ts learning-labs/coding/05-sorting-search/solution.practice.ts
+```
+
+`reference.test.ts`의 통과는 제공된 기준 풀이가 example·경계 입력에서 맞는지 확인하는 단계입니다. `solution.practice.ts`는 `solution.ts`의 TODO를 직접 구현하기 전에는 실패하는 것이 정상입니다. 구현 뒤 두 번째 명령을 다시 실행해 통과한 명령, example 하나, edge case 하나, 시간·공간 복잡도를 풀이 증거에 남깁니다. 기준 풀이를 제출물로 복사하지 않습니다.

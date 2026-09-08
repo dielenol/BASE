@@ -1,0 +1,66 @@
+export const metadata = {
+  id: "guided-activity-end-to-end-capstone",
+  title: "End-to-end Fullstack + AX capstone",
+  summary:
+    "frontend, API, database, infra, observability, AI를 한 production 흐름으로 연결하고 운영 증거와 기술 판단을 공개 가능한 case study로 설명한다.",
+};
+
+## 먼저 이해하기
+
+Capstone은 배운 기술을 하나의 사용자 문제 해결에 통합한 최종 프로젝트다. ADR은 중요한 설계 결정의 문제·대안·선택·결과를 남긴 기록이다. 이 활동은 학습 목록에 새 항목을 더하는 대신 같은 사용자 흐름이 화면·API·DB·인프라·AI·운영을 통과하게 만든다.
+
+## 준비와 한 기능의 범위
+
+[Frontend 사례](/learning/workshops/guided-activity-production-frontend-case-study), [Backend API](/learning/workshops/guided-activity-backend-api), [데이터 신뢰성](/learning/workshops/guided-activity-data-reliability), [Applied AI](/learning/workshops/guided-activity-applied-ai), [클라우드 IaC](/learning/workshops/guided-activity-cloud-iac)의 실제 산출물을 준비한다. 완료하지 않은 선수 활동은 해당 링크의 단계부터 진행한다.
+
+제공 시작 흐름은 ‘수업 선택→과제 수행→근거 제출→AI 피드백 초안→사람 검증→진도 재조회’다. Learning OS 코드를 참고 구현으로 사용하고 별도 연습 배포·계정·DB를 사용한다. 개인 폴더 `capstone/`에 README, architecture, decisions, evidence, incidents 문서를 만든다.
+
+## 순서대로 완성
+
+1. 실제 사용할 사람1명 또는 자신이 반복해서 겪는 문제를 인터뷰 형식으로 기록한다. 현재 방식·불편한 순간·완료 기준을 적는다. 다른 사람의 답변을 받았다면 공개 가능 범위를 확인하고 식별정보를 제거한다.
+2. 화면→API→DB→AI→사람→저장의 경계 그림을 그린다. 각 화살표에 데이터·권한·실패를 적는다. 정상 입력 하나를 끝까지 추적하고 최종 DB값을 확인한다.
+3. 기능별 가이드를 순서대로 적용한다. React/Next 화면은 frontend 통합, API 입력·세션·인가·한도는 backend API, 중복·경쟁·복구는 data reliability, 근거·도구·승인은 [Applied AI](/learning/workshops/guided-activity-applied-ai)의 citation→proposal→approval→execute→조회 계약으로 구현한다. capstone에서는 proposal DTO, 승인자 판정, version·만료·single-use를 자체 API·DB에 다시 만들고 실제 UI에서 write 전후를 조회한다. 서로 다른 연습 DB와 local fixture의 성공 결과를 통합 서비스 결과로 합치지 않는다.
+4. 설계 결정3개를 ADR로 남긴다. 예: SQL 대문서DB, 단순 조회 대cache, AI 직접쓰기 대사람 승인. 각 대안의 장단점과 현재 트래픽·데이터 제약을 연결한다.
+5. 아래 출시 표를 최종 commit에 적용한다. CI·Preview·Production과 IaC state/plan은 각각 해당 가이드로 준비하고 실제 URL·계정 경계를 확인한다. 배포할 때 원래 학습 기록을 테스트 데이터로 재사용하지 않는다.
+6. Preview에서 의도적 실패1개를 주입해 탐지→영향 파악→복구→재발 방지 기록을 쓴다. 사용자 제출 원문·비밀을 캡처에 넣지 않는다. 복구 시간과 데이터 일치 여부를 따로 확인한다.
+7. 사용자에게 실제 흐름을 써 보게 하고 막힌 단계1개를 개선한다(개선1). 운영/테스트/성능 또는 eval의 실제 결함1개를 개선한다(개선2). 결함을 찾지 못하면 미측정 위험의 실험을 수행하고 결과에 맞춰 변경 여부를 결정한다.
+8. README만 보고 새 환경에서 재현한다. 공개 사례에는 문제·내 기여·대안·실행 근거·남은 한계와 다음90일 투자 결정을 남긴다.
+
+## 출시 확인 표
+
+| 경계   | 확인할 입력·실패               | 최종 증거                 |
+| ------ | ------------------------------ | ------------------------- |
+| 화면   | 정상·빈 상태·오류·키보드·375px | 실제 브라우저 결과        |
+| API    | 잘못된 입력·익명·타인·한도     | 상태코드와 쓰기 여부      |
+| DB     | 중복·경쟁·중간 실패            | 행 수·제약·rollback       |
+| AI     | 근거 없음·공격·취소·두 번 실패 | eval·fallback·상태 미변경 |
+| 인프라 | 설정 재현·drift·비밀 경계      | plan/apply·관측·회수 방법 |
+| 운영   | 배포 실패·복구·이전 앱 호환    | CI·배포 commit·복구 시간  |
+
+## 완성 예시와 직접 작성할 양식
+
+```text
+가상 예시: 과제 제출 후 입력이 사라져 재시도할 수 없는 문제 발견.
+개선1=실패 시 입력 보존, 동일 실패 재현 후 보존 확인.
+개선2=동시 제출 중복 발견, UNIQUE+멱등키 적용 후 두 요청·한 행 확인.
+한계=실제 대규모 트래픽·월간 SLO는 미검증. 다음90일 실험에 배정.
+
+사용자 문제·피드백 / 완료 흐름 / 최종 commit·URL:
+architecture / ADR3개와 실제 제약:
+출시 표 각 경계의 실행 결과 / 미검증:
+incident 시각·영향·판단·복구·후속:
+개선1의 전후 근거 / 개선2의 전후 근거:
+새 환경 재현 결과 / 공개 범위 / 다음90일 투자 결정:
+```
+
+## 막혔을 때
+
+통합 중 오류가 나면 화면·요청·서버 로그·DB값 중 어디까지 성공했는지 한 요청 ID로 좁힌다. 전부 다시 생성하거나 테스트 기대값을 성공한 값으로 바꾸지 않는다. 외부 배포를 아직 하지 않았다면 로컬 capstone과 운영 capstone의 상태를 구분해 저장한다.
+
+## 기록하고 다음으로 이동
+
+사용자 문제와 피드백, 공개 URL 또는 재현 절차, architecture·ADR, 보안·eval·운영 gate, incident/postmortem, 두 번의 개선과 다음 분기 투자 결정을 요약한다.
+
+회사명, 동료·추천인 식별정보, 연락처, 비공개 코드, 원문 JD·오퍼·보상 수치는 저장하지 말고 비식별 요약과 본인이 관리하는 외부 문서 링크만 남기세요.
+
+작성한 원본은 본인이 관리하는 문서에 두고, 이 페이지 아래의 해당 커리큘럼 링크로 돌아가 관찰한 결과를 증거로 저장합니다. 예시 수치와 가상의 사례를 자신의 실제 성과로 저장하지 마세요. 아직 실행하지 않은 항목은 미실행으로 표시하고 다음 행동과 날짜를 남깁니다.

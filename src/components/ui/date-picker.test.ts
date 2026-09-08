@@ -53,6 +53,17 @@ describe("DatePicker minimum date", () => {
   });
 });
 
+describe("DatePicker required date", () => {
+  it("announces the requirement with valid button ARIA and prevents clearing", () => {
+    render(createElement(DatePicker, { ariaLabel: "필수 계획일", required: true, defaultValue: "2026-07-28" }));
+    const trigger = screen.getByRole("button", { name: "필수 계획일" });
+    expect(trigger).toHaveAttribute("aria-description", "필수 날짜");
+    expect(trigger).not.toHaveAttribute("aria-required");
+    fireEvent.click(trigger);
+    expect(screen.queryByRole("button", { name: "날짜 지우기" })).not.toBeInTheDocument();
+  });
+});
+
 describe("DatePicker calendar navigation", () => {
   it("jumps directly to a selected year and month", () => {
     render(createElement(DatePicker, { ariaLabel: "거래일", defaultValue: "2026-07-28" }));

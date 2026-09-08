@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: life_os_e2e
+          POSTGRES_USER: life_os
+          POSTGRES_PASSWORD: life_os
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U life_os -d life_os_e2e"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://life_os:life_os@127.0.0.1:5432/life_os_e2e
+      TEST_DATABASE_URL: postgresql://life_os:life_os@127.0.0.1:5432/life_os_e2e
+      AUTH_SECRET: ci-only-not-a-production-secret-please-change
+      AUTH_DEV_BYPASS: "true"
+      AUTH_DEV_EMAIL: ci@life-os.local
+      ALLOWED_GOOGLE_EMAIL: ci@life-os.local
+      TOKEN_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      BACKUP_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      APP_URL: http://127.0.0.1:43118
+      E2E_PORT: "43118"
+      APP_TIME_ZONE: Asia/Seoul
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.13.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm drizzle-kit migrate
+      - run: pnpm check
+      - run: pnpm tsx scripts/seed.ts
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm learning:test:browser
+      - run: pnpm test:e2e

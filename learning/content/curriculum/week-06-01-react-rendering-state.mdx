@@ -1,0 +1,238 @@
+export const metadata = {
+  id: "lesson-react-rendering-state",
+  slug: "react-rendering-and-state",
+  track: "react",
+  module: "week-06",
+  order: 11,
+  title: "React 렌더링과 상태",
+  summary:
+    "UI를 상태의 스냅샷으로 이해하고 최소 상태와 안정된 컴포넌트 정체성을 설계합니다.",
+  estimatedMinutes: 90,
+  prerequisites: ["lesson-generics-runtime-validation"],
+  outcomes: [
+    "렌더링과 commit 단계를 구분한다",
+    "파생 값을 중복 상태로 저장하지 않는다",
+  ],
+  tags: ["react", "rendering", "state"],
+  resources: [
+    {
+      title: "React - Render and commit",
+      url: "https://react.dev/learn/render-and-commit",
+    },
+    {
+      title: "React - Choosing state structure",
+      url: "https://react.dev/learn/choosing-the-state-structure",
+    },
+  ],
+};
+
+export const assignment = null;
+
+# React 렌더링과 상태
+
+## 학습 경로
+
+이 레슨은 **개념 25분 → 따라 하기 20분 → 진단 연습 20분 → 독립 실습 25분**입니다. state를 늘리기 전에 값의 소유자와 계산 시점을 관찰합니다.
+
+<ActivityLegend />
+
+## 필수 구현으로 이어지는 순서
+
+이 본문의 작은 실험으로 원리를 확인한 뒤 [Week 6 전체 구현 워크숍: React 카드 조합과 학습 시간 폼](/learning/workshops/week-06)을 순서대로 수행합니다. Card의 children/footer, MinutesField 추출, 실제 대시보드 입력·오류·빈 상태를 구현합니다. 준비 파일·첫 변경·기대 결과·복구·기본 과제 완료 증거가 모두 연결되어 있습니다. 작은 실험 체크만으로 해당 주차의 필수 구현까지 완료한 것으로 표시하지 않습니다.
+
+## 개념 요약
+
+**먼저 풀어 읽기:** props는 부모가 내려 준 입력, state는 컴포넌트가 다음 렌더에도 기억할 값, render는 그 값으로 화면 모양을 계산하는 과정입니다. effect는 렌더 계산 뒤 외부 대상과 맞추는 작업으로, 단순 합계를 저장하는 데 필요하지 않습니다.
+
+<GlossaryTerm id="react-render">React 렌더링</GlossaryTerm>은 현재 props와
+state로 다음 UI 스냅샷을 계산하는 과정입니다.
+<GlossaryTerm id="derived-state">파생 상태</GlossaryTerm>는 기존 값으로 계산할
+수 있으므로 별도 state에 복제하면 두 진실이 생깁니다.
+
+React 컴포넌트는 특정 시점의 props와 state로 UI 스냅샷을 계산합니다. 렌더링은 DOM 변경 자체가 아니며, 계산 결과가 달라진 부분을 commit 단계에서 반영합니다. 렌더 함수는 같은 입력에 같은 결과를 내는 순수 함수처럼 작성해야 합니다.
+
+상태는 사용자가 바꿀 수 있고 다음 렌더에 기억되어야 하는 최소 정보만 저장합니다. 완료 개수처럼 기존 배열에서 계산 가능한 값은 렌더 중 파생합니다. 객체와 배열은 직접 변경하지 않고 새 값을 만들어 React가 변화를 올바르게 인식하도록 합니다.
+
+> 직접 설명해보기: `completedCount`를 state에 따로 저장할 때 어떤 동기화 버그가 생길 수 있나요?
+
+## 핵심 예제
+
+다음 짧은 코드는 구조를 읽는 예시입니다. 생략된 함수·입력·컴포넌트가 있으므로 그대로 실행하는 명령이 아닙니다. 실행할 전체 예제와 파일 위치는 아래 **직접 실행할 준비와 첫 실험**에 있습니다.
+
+```tsx
+const completedCount = lessons.filter(
+  (lesson) => lesson.status === "completed",
+).length;
+```
+
+## 개념에서 자주 생기는 오해
+
+- props에서 계산 가능한 값을 effect로 state에 복사한다.
+- 배열을 `push`한 뒤 같은 참조로 setState한다.
+- key에 배열 index를 사용해 항목 정체성이 바뀐다.
+
+## 별도 연습 앱 준비
+
+학습 패키지 루트(`life-os/learning`)에서 `pnpm exec tsx learning-labs/week-07/setup.ts 06`를 실행하고, 출력된 연습 폴더를 편집기에서 엽니다. 출력된 dev 명령으로 자신의 3217 서버를 시작합니다. 아래의 **연습 폴더**와 `app/practice/...`는 이 새 폴더를 뜻합니다. Life OS의 `learning/src/app`과 43117 서버를 바꾸지 않습니다. 이미 켠 3217 연습 서버가 있으면 자신이 켠 창에서 종료한 뒤 새 앱을 시작합니다.
+
+## 직접 실행할 준비와 첫 실험
+
+### 실행 위치와 입력
+
+Week5 타입 오류 구분을 마친 뒤 연습 폴더의 터미널에서 mkdir -p app/practice/state-lab을 실행합니다. mkdir -p는 없는 중간 폴더도 함께 만듭니다. 그 다음 새 연습 파일 `app/practice/state-lab/page.tsx`를 아래 내용으로 만듭니다. 이 URL이 이미 있으면 새 이름을 고릅니다. 파일 경로가 맞는데도 404가 계속되면 직접 켜 둔 개발 서버 터미널에서 Ctrl+C로 종료하고 출력된 dev 명령으로 다시 시작해 새 경로를 읽게 합니다. 출력된 3217 개발 서버 명령을 실행한 뒤 `/practice/state-lab`을 엽니다.
+
+```tsx
+"use client";
+import { useState } from "react";
+export default function StateLab() {
+  const [done, setDone] = useState([false, true]);
+  const [onlyDone, setOnlyDone] = useState(false);
+  const count = done.filter(Boolean).length;
+  console.log("render", { done, count, onlyDone });
+  return (
+    <main>
+      <h1>완료 {count}개</h1>
+      <label>
+        <input
+          type="checkbox"
+          checked={onlyDone}
+          onChange={(e) => setOnlyDone(e.target.checked)}
+        />
+        완료만 보기
+      </label>
+      <ul>
+        {done.map(
+          (value, index) =>
+            (!onlyDone || value) && (
+              <li key={index}>
+                <button
+                  onClick={() =>
+                    setDone((previous) =>
+                      previous.map((item, i) => (i === index ? !item : item)),
+                    )
+                  }
+                >
+                  학습 {index + 1}: {value ? "완료" : "미완료"}
+                </button>
+              </li>
+            ),
+        )}
+      </ul>
+    </main>
+  );
+}
+```
+
+### 실행 순서와 예상 결과
+
+1. 처음에는 완료 1개, 목록 2개입니다. 첫 학습 버튼을 누르면 완료 2개가 됩니다.
+2. 완료만 보기를 켜고 학습 1을 다시 누르면 그 항목이 목록에서 사라지고 완료 1개입니다.
+3. Console의 done과 count를 비교합니다. 개발 모드 Strict Mode는 렌더 로그를 반복할 수 있으므로 정확한 총 렌더 횟수 대신 한 로그 안의 값 일치 여부를 봅니다.
+
+### 일부러 바꾸고 복구하기
+
+진단용으로 import에 useEffect를 추가하고 count 계산 줄을 `const [count, setCount] = useState(1); useEffect(() => setCount(done.filter(Boolean).length), [done]);`로 바꿉니다. 토글 때 Console에 done과 옛 count가 함께 찍힌 중간 렌더가 생깁니다. effect와 복제 count 상태를 제거해 원래 계산식으로 복구합니다.
+
+### 혼자 해 볼 범위와 완료 기준
+
+필터 on/off와 완료 토글 두 동작의 전후 값을 적습니다. 정답 출력과 설명을 확인한 뒤 아래 상태 지도에 done·onlyDone·count를 각각 원본·사용자 선택·계산값으로 분류합니다. 실습을 마치면 자신이 만든 연습 파일만 삭제하거나 학습용으로 보관합니다.
+
+## 실습 전 상태 분류
+
+지금 실행한 done=[false,true], onlyDone=false, count=done.filter(Boolean).length를 원본 상태·사용자 선택·계산값으로 나눕니다. 이 작은 예제에는 서버 데이터가 없습니다. 대시보드 입력은 워크숍의 learning-labs/week-06/dashboard.ts의 startingRecords를 사용합니다.
+
+첫 실험은 아래 따라 하기의 입력·코드·예상값을 제공하는 안내입니다. 별도의 추가 과제가 아닙니다. 아래 체크는 이 예제를 실행한 결과만 확인하며, 제품에 적용한 결과는 연결된 과제에서 따로 검증합니다.
+
+<LessonLab
+  guided={{
+    title: "제공된 예제를 실행하고 정상 결과 확인하기",
+    description:
+      "위 코드의 실제 결과를 먼저 확인한 다음 값을 바꾸며 원리를 설명합니다.",
+    preparation:
+      "Week5 타입 오류 구분을 마친 뒤 연습 폴더의 터미널에서 mkdir -p app/practice/state-lab을 실행합니다. mkdir -p는 없는 중간 폴더도 함께 만듭니다. 그 다음 새 연습 파일 app/practice/state-lab/page.tsx를 아래 내용으로 만듭니다. 이 URL이 이미 있으면 새 이름을 고릅니다. 파일 경로가 맞는데도 404가 계속되면 직접 켜 둔 개발 서버 터미널에서 Ctrl+C로 종료하고 출력된 dev 명령으로 다시 시작해 새 경로를 읽게 합니다. 출력된 3217 개발 서버 명령을 실행한 뒤 /practice/state-lab을 엽니다.",
+    deliverable: "처음 완료 1개와 목록 2개를 확인한 기록과 실행 입력",
+    steps: [
+      "처음에는 완료 1개, 목록 2개입니다. 첫 학습 버튼을 누르면 완료 2개가 됩니다.",
+      "완료만 보기를 켜고 학습 1을 다시 누르면 그 항목이 목록에서 사라지고 완료 1개입니다.",
+      "Console의 done과 count를 비교합니다. 개발 모드 Strict Mode는 렌더 로그를 반복할 수 있으므로 정확한 총 렌더 횟수 대신 한 로그 안의 값 일치 여부를 봅니다.",
+    ],
+    expected: [
+      "처음 완료 1개와 목록 2개를 확인할 수 있습니다.",
+      "첫 항목 완료 뒤 완료 2개를 확인할 수 있습니다.",
+      "완료만 보기에서 미완료로 바꾼 항목이 사라졌다.",
+    ],
+    record: [
+      "처음 완료 1개와 목록 2개를 확인했다.",
+      "첫 항목 완료 뒤 완료 2개를 확인했다.",
+      "완료만 보기에서 미완료로 바꾼 항목이 사라졌다.",
+    ],
+    example: {
+      claim: "초기 배열에서 완료 개수를 계산했다.",
+      evidence:
+        "done=[false,true], onlyDone=false에서 화면 완료 1개와 학습 1·2 버튼 두 개를 확인했다.",
+      interpretation:
+        "완료 개수는 done.filter(Boolean)의 결과이며 별도 state가 아니다.",
+    },
+  }}
+  diagnostic={{
+    title: "같은 예제에서 한 조건을 바꾸고 복구하기",
+    description:
+      "앞의 정상 입력을 유지하고 아래에 지정한 조건 하나를 바꿔 결과 차이를 확인합니다.",
+    preparation: "위에서 실행한 예제 원본과 정상 출력 기록",
+    deliverable: "바꾼 조건·정상과 달라진 실제 결과·복구 뒤 결과",
+    steps: [
+      "진단용으로 import에 useEffect를 추가하고 count 계산 줄을 const [count, setCount] = useState(1); useEffect(() => setCount(done.filter(Boolean).length), [done]);로 바꿉니다. 토글 때 Console에 done과 옛 count가 함께 찍힌 중간 렌더가 생깁니다. effect와 복제 count 상태를 제거해 원래 계산식으로 복구합니다.",
+      "변경 전·후·복구의 실제 출력 또는 화면 결과를 같은 입력 조건으로 기록합니다.",
+    ],
+    expectedDifference: [
+      "effect로 count를 복제하면 done과 옛 count가 같은 렌더 로그에 나타납니다.",
+    ],
+    recovery: "계산식 복구 후 done과 count의 일치를 확인했다.",
+    commonFailures: [
+      "정상 출력을 실행하기 전에 결함부터 만들어 비교 기준을 잃는다.",
+      "아직 실행하지 않은 제품 연결이나 외부 서비스 검증까지 완료로 표시한다.",
+    ],
+  }}
+  independent={{
+    title: "설명한 범위에서 입력을 바꾸고 결과 기록하기",
+    description:
+      "필터 on/off와 완료 토글 두 동작의 전후 값을 적습니다. 정답 출력과 설명을 확인한 뒤 아래 상태 지도에 done·onlyDone·count를 각각 원본·사용자 선택·계산값으로 분류합니다. 실습을 마치면 자신이 만든 연습 파일만 삭제하거나 학습용으로 보관합니다.",
+    preparation:
+      "위 예제와 정상·진단·복구 기록. 추가 대상이 필요한 경우 이 설명에 적힌 파일과 입력을 사용합니다.",
+    deliverable: "아래 여섯 자가 점검에 대응하는 실행·관찰 기록",
+    goal: "done·onlyDone·count의 원천을 분류했다.",
+    steps: [
+      "필터 on/off와 완료 토글 두 동작의 전후 값을 적습니다. 정답 출력과 설명을 확인한 뒤 아래 상태 지도에 done·onlyDone·count를 각각 원본·사용자 선택·계산값으로 분류합니다. 실습을 마치면 자신이 만든 연습 파일만 삭제하거나 학습용으로 보관합니다.",
+      "기준에 적힌 입력·실행 위치·실제 결과를 함께 남깁니다. 수행하지 못한 부분에는 원인을 적고 체크를 비워 둡니다.",
+    ],
+    submission: [
+      "처음 완료 1개와 목록 2개를 확인했다.",
+      "첫 항목 완료 뒤 완료 2개를 확인했다.",
+      "완료만 보기에서 미완료로 바꾼 항목이 사라졌다.",
+      "effect로 복제한 count의 중간 불일치 로그를 찾았다.",
+      "계산식 복구 후 done과 count의 일치를 확인했다.",
+      "done·onlyDone·count의 원천을 분류했다.",
+    ],
+    checklist: [
+      "처음 완료 1개와 목록 2개를 확인했다.",
+      "첫 항목 완료 뒤 완료 2개를 확인했다.",
+      "완료만 보기에서 미완료로 바꾼 항목이 사라졌다.",
+      "effect로 복제한 count의 중간 불일치 로그를 찾았다.",
+      "계산식 복구 후 done과 count의 일치를 확인했다.",
+      "done·onlyDone·count의 원천을 분류했다.",
+    ],
+    example: {
+      claim: "원본 상태·사용자 선택·파생 값을 구분했다.",
+      evidence:
+        "done=[true,true]에서 onlyDone=true로 바꿔도 count=2였다. 학습1을 미완료로 바꾸자 done=[false,true], count=1이고 목록에는 학습2만 남았다.",
+      interpretation:
+        "done은 학습 상태, onlyDone은 표시 선택, count는 done으로 계산한 값이다.",
+      next: "작은 실험을 설명할 수 있으면 연결된 기본 과제 또는 현재 제품 적용으로 범위를 넓힙니다.",
+    },
+  }}
+/>
+
+## 공식 자료 읽기 가이드
+
+1. **Render and commit**에서 렌더 트리거와 commit 단계의 구분을 읽고, 불필요한 재렌더 관찰 기록의 원인 판정을 교정합니다.
+2. **Choosing state structure**에서 중복 상태와 파생 값을 다루는 기준을 확인하고, 상태 분류표에서 파생으로 옮길 항목을 정리합니다.

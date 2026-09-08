@@ -1,0 +1,235 @@
+export const metadata = {
+  id: "lesson-resilient-error-states",
+  slug: "resilient-error-states",
+  track: "quality",
+  module: "week-11",
+  order: 22,
+  title: "복구 가능한 오류 상태",
+  summary:
+    "정상 경로뿐 아니라 빈 상태, 지연, 부분 실패와 재시도 경험을 제품의 일부로 구현합니다.",
+  estimatedMinutes: 90,
+  prerequisites: ["lesson-test-pyramid"],
+  outcomes: [
+    "오류를 사용자 행동으로 연결한다",
+    "부분 실패와 전체 실패의 UI 경계를 설계한다",
+  ],
+  tags: ["testing", "errors", "resilience"],
+  resources: [
+    {
+      title: "Next.js error handling",
+      url: "https://nextjs.org/docs/app/getting-started/error-handling",
+    },
+    {
+      title: "React Suspense",
+      url: "https://react.dev/reference/react/Suspense",
+    },
+  ],
+};
+
+export const assignment = {
+  id: "assignment-week-11-core-flow-tests",
+  lessonId: "lesson-resilient-error-states",
+  type: "project",
+  difficulty: "stretch",
+  brief:
+    "로그인부터 lesson 시작, 제출, 검증, dashboard 반영까지 Core MVP를 통합하고 정상·빈 상태·DB 실패 테스트를 추가하세요.",
+  constraints: [
+    "AI 없이 전체 학습 루프가 가능해야 한다",
+    "테스트마다 독립된 데이터 상태를 사용한다",
+    "오류 UI에 사용자가 취할 다음 행동을 제공한다",
+  ],
+  acceptanceCriteria: [
+    "Core MVP 핵심 E2E가 통과한다",
+    "빈 진도와 빈 제출 화면이 설계되어 있다",
+    "DB 오류가 비밀 정보 없이 표시된다",
+    "재시도 후 정상 복구된다",
+  ],
+  testPlan: [
+    "owner 로그인 핵심 흐름을 실행한다",
+    "DB 저장 실패를 주입한다",
+    "새 사용자 빈 상태를 확인한다",
+    "존재하지 않는 lesson이 404인지 확인한다",
+  ],
+  reflectionQuestions: [
+    "가장 가치가 높았던 테스트와 이유는 무엇인가?",
+    "사용자가 스스로 복구할 수 없는 오류는 어떻게 다뤘는가?",
+  ],
+  estimatedMinutes: 300,
+};
+
+# 복구 가능한 오류 상태
+
+## 학습 경로
+
+이 레슨은 **개념 20분 → 따라 하기 25분 → 진단 연습 20분 → 독립 실습 25분**입니다. 상태 한 묶음만 완성하며 전체 핵심 흐름 테스트인 **300분 기본 과제는 별도**입니다.
+
+<ActivityLegend />
+
+이 레슨의 전체 시작 파일과 과제까지의 필수 절차는 [Week 11 필수 구현 워크숍](/learning/workshops/week-11)에 있습니다. 이 페이지에서 개념을 읽은 뒤 워크숍 4~5단계를 순서대로 수행하세요. 뒤 체크는 그 절차의 관찰값을 확인하는 것이며 사전 능력 평가가 아닙니다.
+
+## 개념 요약
+
+**먼저 풀어 읽기:** empty는 정상 조회했지만 자료가 없음, loading은 아직 응답 대기, validation error는 사용자가 입력을 고칠 수 있는 실패, 장애는 의존 서비스나 코드가 정상 동작하지 않는 상황입니다. 일부는 일시적이지만 재시도로 해결되지 않는 것도 있으므로 오류 유형을 구분합니다. retry 상한은 실패할 때 무한 요청하지 않도록 정한 최대 횟수입니다.
+
+<GlossaryTerm id="error-state">오류 상태</GlossaryTerm>는 실패 사실뿐 아니라
+사용자가 이해할 맥락과 다음 행동을 제공합니다. 일시 장애 재시도에는
+<GlossaryTerm id="exponential-backoff">지수 백오프</GlossaryTerm>와 상한을 두고,
+입력 오류·빈 결과·부분 실패는 서로 다른 UI 경계로 다룹니다.
+
+빈 상태는 오류가 아니라 첫 사용 경험이며, loading은 기다리는 이유와 범위를 알려야 합니다. 오류 메시지는 기술 원인만 말하지 않고 재시도, 이전 화면 이동, 설정 확인처럼 사용자가 취할 행동을 제공합니다.
+
+서로 독립적인 데이터 영역은 Suspense와 error boundary를 나눠 한 영역의 지연이나 실패가 전체 대시보드를 막지 않게 할 수 있습니다. 하지만 복잡도를 늘리기 전에 실제로 독립적으로 복구할 가치가 있는지 판단합니다.
+
+> 직접 설명해보기: “문제가 발생했습니다”라는 메시지에 어떤 정보와 행동이 빠져 있나요?
+
+## 핵심 흐름
+
+다음 짧은 코드는 구조를 읽는 예시입니다. 생략된 함수·입력·컴포넌트가 있으므로 그대로 실행하는 명령이 아닙니다. 실행할 전체 예제와 파일 위치는 아래 **직접 실행할 준비와 첫 실험**에 있습니다.
+
+```tsx
+"use client";
+
+import { useEffect } from "react";
+import { Button } from "@/components/ui/button";
+
+export default function AppError({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  useEffect(() => {
+    console.error("app_render_error", { digest: error.digest });
+  }, [error]);
+
+  return (
+    <div>
+      <h1>학습 데이터를 불러오지 못했습니다</h1>
+      <p>
+        잠시 후 다시 시도하세요. 로컬 환경이라면 PostgreSQL 실행 여부와
+        DATABASE_URL을 확인해 주세요.
+      </p>
+      <Button onClick={reset}>다시 시도</Button>
+    </div>
+  );
+}
+```
+
+이 파일 하나가 네 가지를 동시에 정합니다. **실패 범위**는 이 route segment로 한정되고, **사용자가 아는 사실**은 무엇이 실패했는지이며, **다음 행동**은 `reset()` 재시도이고, **운영이 아는 사실**은 원문 오류가 아니라 `digest`입니다. 사용자에게는 스택 추적이나 DB 문자열이 아니라 다음 행동을 주고, 재현에 필요한 식별자는 로그에 남기는 분리가 핵심입니다.
+
+주의할 경계도 함께 읽으세요. `reset()`은 같은 segment를 다시 렌더링할 뿐이므로 일시 장애에만 의미가 있고, 권한 없음이나 잘못된 URL 같은 영구 실패에는 다른 경로가 필요합니다. 그리고 “테스트 증거를 입력하세요” 같은 **예상 가능한 validation 오류는 여기까지 오면 안 됩니다**. 그런 오류는 form 안에서 입력 옆에 표시해야 사용자가 무엇을 고쳐야 하는지 알 수 있습니다.
+
+## 개념에서 자주 생기는 오해
+
+- loading에서 layout이 크게 바뀌어 화면이 흔들린다.
+- 예상 가능한 validation 오류를 전역 error boundary로 보낸다.
+- 무한 재시도 버튼으로 영구 오류를 숨긴다.
+
+## 직접 실행할 준비와 첫 실험
+
+학습 패키지 루트(`life-os/learning`)에서 learning-labs/week-11/를 엽니다. Week11 ui.html/service.mjs와 Chromium, 실제 제품 연결에 사용할 로컬 DB. 전체 코드는 저장소에 포함되어 있습니다. 파일을 찾을 수 없으면 현재 checkout과 루트 위치를 먼저 확인합니다.
+
+[Week 11 필수 구현 워크숍](/learning/workshops/week-11)의 4~5단계에는 수정할 정확한 줄/조건, 전체 입력, 실행 순서, 예상 결과와 실패 복구가 있습니다. 먼저 명령만 복사하지 말고 해당 단계의 개념과 준비물을 읽으세요.
+
+```bash
+node learning-labs/week-11/browser-check.mjs
+```
+
+진도 실패 중에도 수업이 보이고, 복구 요청은 progress만 추가됩니다. 저장 실패 후 입력을 고쳐 다시 저장할 수 있습니다. 추가 실험은 워크숍 4단계의 실패 URL에서 수업 유지·진도만 재시도·저장 입력 보존·두 번 재시도 한도를 관찰합니다. 5-가에서 실제 제품의 한 제출에만 DB 오류를 주입합니다.
+
+## 실습 전 관찰 계약
+
+이번에 확인할 주장은 “진도 조회만 복구했고 성공한 수업은 다시 읽지 않았다.”입니다. 실행 전에 `입력: __ / 실제 경계: __ / 기대: __ / 결과: __ / 실패와 복구: __`를 적을 칸을 만듭니다. empty·일시 실패·영구 실패·입력 오류의 다음 행동을 다르게 적고 워크숍 5-나의 없는 lesson 테스트를 직접 추가합니다.
+
+<LessonLab
+  guided={{
+    title: "복구 가능한 오류 상태의 실제 입력과 결과",
+    description:
+      "워크숍 4단계의 실패 URL에서 수업 유지·진도만 재시도·저장 입력 보존·두 번 재시도 한도를 관찰합니다. 5-가에서 실제 제품의 한 제출에만 DB 오류를 주입합니다.",
+    preparation:
+      "학습 패키지 루트(`life-os/learning`)에서 learning-labs/week-11/를 엽니다. Week11 ui.html/service.mjs와 Chromium, 실제 제품 연결에 사용할 로컬 DB",
+    deliverable: "입력·명령·관찰값을 연결한 기록",
+    steps: [
+      "Week 11 필수 구현 워크숍(/learning/workshops/week-11)의 4~5단계를 열고 준비물을 확인합니다.",
+      "워크숍 4단계의 실패 URL에서 수업 유지·진도만 재시도·저장 입력 보존·두 번 재시도 한도를 관찰합니다. 5-가에서 실제 제품의 한 제출에만 DB 오류를 주입합니다.",
+      "위 명령을 실행하고 다음 예상 결과와 비교합니다.",
+    ],
+    expected: [
+      "진도 실패 중에도 수업이 보이고, 복구 요청은 progress만 추가됩니다. 저장 실패 후 입력을 고쳐 다시 저장할 수 있습니다.",
+    ],
+    record: [
+      "실행한 입력과 명령",
+      "진도 조회만 복구했고 성공한 수업은 다시 읽지 않았다.",
+      "오류가 있었다면 실제 오류와 복구 결과",
+    ],
+    example: {
+      claim: "진도 조회만 복구했고 성공한 수업은 다시 읽지 않았다.",
+      evidence:
+        "최초 progress=503, 수업=200. 재시도 뒤 lesson 요청 1회, progress 요청 2회.",
+      interpretation:
+        "독립된 데이터 영역을 따로 복구했다. 실제 DB 저장 실패는 워크숍 5-가의 별도 결과로 확인한다.",
+    },
+  }}
+  diagnostic={{
+    title: "한 조건을 바꾸어 계약의 실패 확인하기",
+    description:
+      'ui.html의 진도 재시도 클릭 처리에 fetch("/api/lesson")을 한 번 추가합니다.',
+    preparation:
+      "정상 실행 기록과 위에서 제공한 전체 코드. 바꿀 조건 이외에는 그대로 유지합니다.",
+    deliverable: "변경 전/후/복구의 같은 입력 결과",
+    steps: [
+      'ui.html의 진도 재시도 클릭 처리에 fetch("/api/lesson")을 한 번 추가합니다.',
+      "같은 검사를 다시 실행하고 기대와 실제의 차이를 읽습니다.",
+    ],
+    expectedDifference: [
+      "browser-check의 retry must not reload the successful lesson assertion이 실제 lesson 2회 / 기대 1회로 실패합니다.",
+    ],
+    recovery:
+      "추가한 lesson fetch만 제거하고 같은 브라우저 검사를 통과시킵니다.",
+    commonFailures: [
+      "실제 출력 대신 안내의 예상 결과를 자신의 증거로 복사한다.",
+      "원인 코드를 복구하지 않고 기대값이나 기준을 낮춰 통과시킨다.",
+    ],
+  }}
+  independent={{
+    title: "새 입력을 검사하고 과제 기준으로 연결하기",
+    description:
+      "empty·일시 실패·영구 실패·입력 오류의 다음 행동을 다르게 적고 워크숍 5-나의 없는 lesson 테스트를 직접 추가합니다.",
+    preparation:
+      "학습 패키지 루트(`life-os/learning`)에서 learning-labs/week-11/를 엽니다. Week11 ui.html/service.mjs와 Chromium, 실제 제품 연결에 사용할 로컬 DB",
+    deliverable: "자신이 추가한 입력/검사와 과제 기준별 증거",
+    goal: "진도 조회만 복구했고 성공한 수업은 다시 읽지 않았다.",
+    steps: [
+      "empty·일시 실패·영구 실패·입력 오류의 다음 행동을 다르게 적고 워크숍 5-나의 없는 lesson 테스트를 직접 추가합니다.",
+      "워크숍 끝의 과제 매핑 표에 해당 결과를 넣습니다. 외부 계정/운영에서 아직 하지 않은 결과는 체크하지 않습니다.",
+    ],
+    submission: [
+      "최초 progress=503, 수업=200. 재시도 뒤 lesson 요청 1회, progress 요청 2회.",
+      "자신이 추가한 입력과 실제 결과",
+      "과제 기준별 완료/미완료와 근거",
+    ],
+    checklist: [
+      "전체 시작 파일과 입력의 위치를 확인했다.",
+      "진도 조회만 복구했고 성공한 수업은 다시 읽지 않았다.",
+      "실제 명령과 관찰 결과를 함께 기록했다.",
+      "지정한 한 조건의 실패를 재현했다.",
+      "원래 조건을 복구하고 결과를 다시 확인했다.",
+      "필수 워크숍의 과제 기준마다 증거 또는 정확한 미실행 원인을 적었다.",
+    ],
+    example: {
+      claim: "진도 조회만 복구했고 성공한 수업은 다시 읽지 않았다.",
+      evidence:
+        "최초 progress=503, 수업=200. 재시도 뒤 lesson 요청 1회, progress 요청 2회.",
+      interpretation:
+        "독립된 데이터 영역을 따로 복구했다. 실제 DB 저장 실패는 워크숍 5-가의 별도 결과로 확인한다.",
+      next: "필수 워크숍의 제품 연결 단계까지 수행하고 실제 과제의 합격 기준을 각각 확인합니다.",
+    },
+    assignmentMinutes: 300,
+  }}
+/>
+
+## 공식 자료 읽기 가이드
+
+1. Error handling에서 Handling expected errors와 Handling uncaught exceptions를 읽고 503 상태 반환과 error.tsx 렌더링 예외를 나눕니다.
+2. Suspense에서 Revealing content together at once와 Revealing nested content as it loads를 읽고 수업/진도의 대기 범위를 그립니다. Suspense가 이벤트 저장 실패까지 잡는지 답합니다.

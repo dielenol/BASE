@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@source "../../learning/src";
+@source "../../learning/content";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@blocknote/shadcn/style.css";
@@ -69,7 +71,7 @@ body:has([data-slot="sheet-content"][data-state="open"]) [data-quick-add] {
   --secondary: oklch(0.94 0.015 85);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.95 0.008 85);
-  --muted-foreground: oklch(0.556 0 0);
+  --muted-foreground: oklch(0.50 0 0);
   --accent: oklch(0.93 0.035 285);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>카드 폭 실험</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      padding: 16px;
+      font: 16px system-ui;
+    }
+    .roadmap-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+      gap: 16px;
+    }
+    article {
+      padding: 16px;
+      border: 1px solid;
+      overflow-wrap: anywhere;
+    }
+    a:focus-visible {
+      outline: 3px solid blue;
+      outline-offset: 3px;
+    }
+  </style>
+  <main class="roadmap-grid">
+    <article>
+      <h1>첫 번째 학습</h1>
+      <p>상태: 진행 중</p>
+      <a href="#result">긴 한국어 제목을 읽고 다음 학습으로 이동</a>
+    </article>
+    <article>
+      <h2>두 번째 학습</h2>
+      <p>상태: 예정</p>
+      <a href="#result">학습 열기</a>
+    </article>
+    <article>
+      <h2>세 번째 학습</h2>
+      <p>상태: 완료</p>
+      <a href="#result">학습 열기</a>
+    </article>
+  </main>
+  <p id="result">이동 완료</p>
+</html>

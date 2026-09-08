@@ -1,0 +1,132 @@
+export const metadata = {
+  id: "week-11",
+  title: "같은 제출 기능을 테스트하고 부분 실패에서 복구하기",
+  summary:
+    "단위·DB·HTTP·브라우저 검사를 직접 바꾸고, 수업은 유지한 채 진도와 저장 실패를 복구합니다.",
+};
+
+이 워크숍은 두 레슨과 Core MVP 과제 사이의 구현 절차입니다. Week 10의 트랜잭션과 Week 8의 owner 인증을 먼저 실습하세요. 수업의 따라 하기·진단·독립 실습 시간에 1~4단계를 하고, 300분 기본 과제 시간에 5단계를 수행합니다. 명령 통과와 제품 과제 완료는 아래 증거 표에서 각각 확인합니다.
+
+## 1. 무엇을 테스트하는지 먼저 정하기
+
+공개 계약은 사용자가 관찰할 수 있는 입력과 결과입니다. `submissions`라는 내부 배열 이름이 아니라 “9자는 거부되고 저장 건수가 늘지 않는다”가 계약입니다. 단위 테스트는 함수 하나, 통합 테스트는 실제 연결된 경계 둘 이상, 브라우저 테스트는 버튼부터 결과 화면까지 검사합니다. DB 함수를 가짜 함수로 바꾼 테스트는 PostgreSQL의 제약을 검증하지 못합니다.
+
+| 같은 제출 기능의 위험         | 입력과 기대 결과                   | 배치할 검사          |
+| ----------------------------- | ---------------------------------- | -------------------- |
+| 길이 경계가 틀림              | 9자 false, 10자 true               | 순수 함수 단위       |
+| 실패했는데 일부 증거가 저장됨 | 중복 키 오류 뒤 0행, 재시도 뒤 1행 | 실제 PostgreSQL 통합 |
+| 진도 실패가 수업도 숨김       | 진도 HTTP 503, 수업 HTTP 200       | HTTP 통합 + 브라우저 |
+| 다시 제출할 때 입력이 사라짐  | 저장 실패 뒤 같은 textarea 값 유지 | 브라우저             |
+
+테스트 격리는 각 테스트가 자기 시작 상태를 만드는 것입니다. 앞 테스트가 남긴 배열·계정·행에 기대면 하나만 실행하거나 순서를 바꿀 때 실패합니다. spy는 실제 함수 대신 호출 횟수와 인자를 관찰하는 함수입니다. 여기서는 `requests`가 실제 HTTP 처리 횟수를 기록합니다. 값을 임의로 증가시켜 “실제 요청이 갔다”고 주장하지 않습니다.
+
+## 2. 준비물과 전체 시작 코드
+
+Week 0에서 설치한 Node.js·pnpm, 저장소 의존성, Chromium, 로컬 PostgreSQL을 사용합니다. 모든 명령의 위치는 `package.json`이 보이는 학습 패키지 루트(`life-os/learning`)입니다.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+node --test learning-labs/week-11/checks.mjs
+```
+
+전체 코드는 이미 저장소에 있습니다. 편집기로 `learning-labs/week-11/service.mjs`, `ui.html`, `checks.mjs`, `browser-check.mjs`, `database-check.mjs`를 여세요. `service.mjs`는 검증 함수·저장소·HTTP 서버, `ui.html`은 화면, `checks.mjs`는 4개 테스트입니다. 복사하다 빠진 파일을 만들 필요가 없습니다. 로컬 서버는 교육용 메모리 저장소이며 로그인 제품을 대신하지 않습니다. 실제 DB 검사는 다음 단계에 있습니다.
+
+예상: 4 tests, 4 pass. `ERR_MODULE_NOT_FOUND`이면 루트와 `pnpm install`을 확인합니다. `EADDRINUSE`이면 현재 작업이 시작한 서버인지 확인한 뒤 `LAB_PORT=3411 node learning-labs/week-11/service.mjs`로 다른 포트를 사용합니다.
+
+## 3. 테스트를 직접 추가하고 실패 원인 구분하기
+
+`checks.mjs` 맨 아래에 다음 전체 테스트를 추가합니다. 빈칸이 있어도 길이만 10이면 통과시키는 구현을 잡는 목적입니다.
+
+```js
+// 기존 checks.mjs의 test/assert/validateSubmission import를 사용합니다.
+test("공백 10자는 제출 증거가 아니다", () => {
+  assert.equal(validateSubmission("          "), false);
+});
+```
+
+1. `node --test learning-labs/week-11/checks.mjs`를 실행합니다. 이제 5개가 통과해야 합니다.
+2. `service.mjs`의 `text.trim().length`를 `text.length`로 바꿉니다. 같은 명령에서 방금 추가한 테스트만 true/false 불일치로 실패해야 합니다. 이 실패는 검증할 위험을 실제로 잡은 증거입니다.
+3. `trim()`을 복구합니다. 다시 5개 통과를 확인합니다. assertion의 기대값을 true로 바꾸면 결함을 숨기므로 복구가 아닙니다.
+4. `node --test --test-name-pattern='공백 10자' learning-labs/week-11/checks.mjs`로 그 테스트 하나도 통과하는지 확인합니다.
+
+DB 실행 전 Week 0의 Docker PostgreSQL이 켜져 있어야 합니다. 다음 주소는 이 저장소의 **로컬 실습 DB**입니다. 실제 운영 주소로 바꾸지 마세요. 스크립트도 외부 DB를 거부합니다.
+
+```bash
+DATABASE_URL=postgresql://ax_owner:ax_local_password@localhost:54329/ax_learning_os pnpm exec tsx learning-labs/week-11/database-check.mjs
+```
+
+예상: `failed savepoint=0 rows; retry=1 row`. TEMP table은 현재 연결에만 존재하며 연결 종료 때 사라집니다. savepoint는 트랜잭션 안의 복구 지점입니다. 중복 키 `23505`가 나면 그 지점의 변경을 취소하고 다음 저장을 진행합니다. `ECONNREFUSED`는 DB 연결 환경 문제이지 assertion 실패가 아닙니다. Week 0의 `docker compose ps`와 DB 시작 절차로 복구하세요.
+
+## 4. 부분 실패·빈 상태·재시도를 화면에서 구현하고 관찰하기
+
+```bash
+node learning-labs/week-11/service.mjs
+```
+
+터미널을 유지하고 `http://127.0.0.1:3311/?mode=failure`를 엽니다. 수업 내용은 보이고 진도만 오류 안내가 나옵니다. `ui.html`의 `loadProgress`를 읽으세요. HTTP 실패를 잡아 진도 영역만 바꾸며 성공한 수업 요청은 다시 보내지 않습니다.
+
+1. 개발자 도구 Network를 열고 `진도 다시 불러오기`를 누릅니다. `/api/progress`만 추가되고 `/api/lesson`은 최초 1회입니다. 성공 후 “아직 제출이 없습니다”가 보입니다.
+2. 구현 요약에 `키보드와 복구 흐름을 검증했습니다`를 쓰고 `저장 실패 주입`을 켠 뒤 제출합니다. 503 안내와 같은 입력이 남아야 합니다.
+3. 실패 주입을 끄고 다시 제출합니다. 저장 완료와 제출 1건을 확인합니다. 임의 재시도는 중복 저장 위험이 있으므로 실제 제품 쓰기에는 Week 10의 요청 식별 키를 함께 사용합니다.
+4. `/?mode=failure&persistent=1`을 엽니다. 두 번 재시도 후 버튼이 비활성화되고 나중에 돌아오라는 안내가 나옵니다. 재시도 한도는 “계속 누르면 언젠가 된다”는 보장이 아닙니다. 권한 거부·잘못된 입력처럼 같은 요청으로 고쳐지지 않는 실패는 자동 재시도하지 않습니다.
+5. 별도 터미널에서 `node learning-labs/week-11/browser-check.mjs`를 실행합니다. 부분 실패·범위가 제한된 재시도·입력 보존·재시도 한도를 실제 Chromium에서 확인하고 서버와 브라우저를 닫습니다. 수동 서버는 사용 후 Ctrl+C로 닫습니다.
+
+자동 재시도를 쓰는 읽기에는 지수 백오프를 적용합니다. 첫 실패 뒤 100ms, 둘째 뒤 200ms처럼 대기 간격을 늘리는 방식입니다. `service.mjs`의 `retryRead`는 5xx 읽기만 최대 세 번 시도하고 4xx는 즉시 반환합니다. `checks.mjs`의 read retry 테스트는 호출 3회·대기 [100,200]과 403 요청 1회를 검사합니다. 네트워크 예외나 쓰기 작업을 무조건 재시도하는 함수가 아닙니다. 기본 wait는 실제 setTimeout이며 테스트는 기다리는 시간을 기록하는 함수로 바꿔 긴 대기를 피합니다. 화면의 수동 재시도 한도와 자동 백오프는 다른 정책입니다.
+
+React의 `Suspense`는 대기 중인 영역의 fallback을, Next의 `error.tsx`는 처리하지 못한 렌더링 예외의 복구 UI를 담당합니다. 위 HTTP 503은 예상 가능한 결과로 상태에 넣었습니다. `error.tsx`의 `reset()`을 부른다고 원인이 해결되거나 DB가 되살아나는 것은 아닙니다. 저장 이벤트 안의 오류는 그 이벤트에서 처리해야 합니다.
+
+## 5. Core MVP 과제에 같은 검사를 옮기기
+
+실제 구현·검증 시작점은 `learning/src/lib/domain/assignment-status.ts`, `learning/src/lib/actions/learning.ts`, `learning/src/lib/db/queries.ts`, `learning/src/app/app/error.tsx`, `learning/tests/e2e/learning-flow.spec.ts`, `learning/tests/components/error-recovery.test.tsx`입니다. 파일에서 아래 이름을 검색하면 이미 있는 전체 테스트를 읽고 한 계약씩 추가할 수 있습니다. 개인 운영 DB가 아닌 로컬 테스트 DB에서 진행합니다.
+
+1. `learning/tests/e2e/learning-flow.spec.ts`의 `owner completes the evidence-driven assignment loop`를 읽습니다. 수업 열기 → 확인 문제 → 기본 과제 → 증거 입력 → 제출 → 사람의 검증이 어떤 `getByRole/getByLabel`과 연결되는지 옆에 적습니다. `learning/tests/e2e/global-setup.ts`가 테스트 사용자·DB를 준비하는 범위도 읽습니다. 로컬 AUTH_BYPASS는 실제 Clerk 로그인 성공의 증거가 아닙니다.
+2. 루트에서 `pnpm exec playwright test tests/e2e/learning-flow.spec.ts --grep 'owner completes' --workers=1`로 현재 핵심 흐름을 실행합니다. 이 명령은 테스트 서버를 시작하므로 다른 전체 E2E와 동시에 실행하지 않습니다.
+3. 빈 화면은 `learning/tests/e2e/curriculum-routes.spec.ts`와 `learning/tests/e2e/site-health.spec.ts`의 방문 경로, 실제 `learning/src/app/app/page.tsx`의 빈 상태 문구를 찾아 확인합니다. 새 로컬 사용자 ID는 `AUTH_BYPASS_USER_ID=week11-empty`로 별도 서버에서만 쓰고, 기존 사용자 데이터를 지워 빈 상태를 만들지 않습니다. `/learning`과 `/learning/assignments`의 안내, 기본 과제 시작 링크를 기록합니다.
+4. `learning/tests/components/error-recovery.test.tsx`를 실행하고 오류 컴포넌트가 복구 함수를 한 번 호출하는지 읽습니다. `pnpm exec vitest run tests/components/error-recovery.test.tsx`를 사용합니다. 실제 DB 실패와 복구 증거는 3단계, 화면의 입력 보존은 4단계 결과와 구분해 기록합니다. 실제 앱의 검증 실패 뒤 입력 보존 사례는 `learning/tests/e2e/learning-flow.spec.ts`에서 잘못된 GitHub URL을 넣는 부분입니다. DB 저장 실패는 아래 5-가 절차로 별도로 주입합니다.
+5. 아래 5-나의 없는 lesson 테스트를 새 파일에 추가하고 실행합니다. 정상 lesson 전체 경로의 렌더링 검사는 `pnpm exec playwright test tests/e2e/curriculum-routes.spec.ts --workers=1`로 따로 실행합니다.
+6. 실제 Clerk 로그인은 Week 12의 테스트 계정과 Preview 설정 뒤 로그인한 브라우저에서 동일 흐름을 한 번 수행합니다. 로컬 인증 우회 통과와 실제 로그인 결과를 각각 남깁니다.
+
+### 5-가. 실제 앱의 DB 실패를 한 제출에만 주입하기
+
+`learning/src/lib/actions/learning.ts`의 `saveSubmissionAction`에서 입력 parse 직후, `submitAssignmentEvidence` 호출 직전에 아래 코드를 잠시 넣습니다. `getDb`와 `sql`은 이 파일에 이미 import되어 있습니다. 로컬 실습에서 특정 입력일 때만 PostgreSQL에 0으로 나누기를 요청하므로 다른 사용자의 데이터나 DB 프로세스를 끄지 않습니다.
+
+```ts
+if (
+  process.env.NODE_ENV !== "production" &&
+  input.implementationSummary.startsWith("[DB_FAILURE]")
+) {
+  await getDb().execute(sql`SELECT 1 / 0`);
+}
+```
+
+실행 중인 로컬 서비스에서 새 기본 과제를 시작하고 합격 기준을 체크합니다. 구현 요약은 `[DB_FAILURE] 데이터베이스 오류가 나도 작성한 증거를 보존합니다`, 테스트 증거는 `로컬 실패와 복구를 확인하는 실습입니다`, 회고는 `오류 메시지와 원문 입력 보존 여부를 다시 확인하겠습니다`로 입력합니다. 제출하면 사용자용 오류 안내가 보이고 입력이 유지되어야 합니다. DB의 원문 오류·연결 주소가 화면에 보이면 실패입니다. 접두사만 지우고 다시 제출하면 정상 저장됩니다. 같은 과제에 실패한 증거가 저장되지 않았는지도 화면의 제출 이력으로 확인합니다. 실습 후 위 분기만 제거하고 기존 테스트를 실행합니다. 이것은 실제 DB 오류를 읽기 요청으로 주입한 실험이며 DB 서버 전체 중단 실험은 아닙니다.
+
+### 5-나. 없는 수업의 공개 계약을 테스트로 추가하기
+
+`learning/tests/e2e/week11-missing-lesson.spec.ts`를 새로 만들고 다음을 저장합니다. 기존 공용 설정을 그대로 쓰며 테스트 데이터는 쓰지 않습니다.
+
+```ts
+import { expect, test } from "@playwright/test";
+test("없는 lesson은 찾을 수 없음 화면을 보여준다", async ({ page }) => {
+  await page.goto("/learning/learn/week11-does-not-exist");
+  await expect(
+    page.getByRole("heading", { name: "lesson을 찾을 수 없습니다" }),
+  ).toBeVisible();
+});
+```
+
+`pnpm exec playwright test tests/e2e/week11-missing-lesson.spec.ts --workers=1`을 실행합니다. App Router 스트리밍이 이미 시작된 경우 응답 HTTP 상태만으로 404 UI를 판정하지 않고 `not-found.tsx`의 안내를 함께 봅니다.
+
+## 과제 완료 기준과 제출할 결과
+
+| 과제 기준             | 배운 절차                               | 제출할 관찰                         |
+| --------------------- | --------------------------------------- | ----------------------------------- |
+| Core MVP 핵심 E2E     | 5단계의 실제 제품 테스트                | 실행 명령·pass/fail·commit          |
+| 빈 진도와 빈 제출     | 4단계 0건 + 5단계 새 사용자             | 각 화면과 시작 행동                 |
+| DB 오류에 비밀 미노출 | DB 23505 복구 + 오류 컴포넌트/저장 실패 | 사용자 안내와 서버 오류 코드의 분리 |
+| 재시도 후 정상 복구   | 부분 영역 재시도·입력 보존·DB savepoint | 전후 HTTP 상태·요청 횟수·행 수      |
+
+기록 양식: `위험: __ / 입력: __ / 테스트 수준: __ / 실행 명령: __ / 실패한 assertion: __ / 수정한 코드: __ / 복구 결과: __ / 아직 미검증인 실제 경계: __`.
+
+완성 예: “진도 조회만 503인 조건에서 수업은 유지됐다. 재시도 뒤 lesson 요청은 1회, progress는 2회였다. 이 결과는 부분 HTTP 복구를 증명하며 실제 로그인과 운영 DB 가용성은 별도 확인한다.”

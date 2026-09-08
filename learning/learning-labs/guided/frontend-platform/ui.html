@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>학습 목록 · 브라우저 실습</title>
+    <meta
+      name="description"
+      content="검색 취소, 기록, 캐시와 접근 가능한 UI를 관찰하는 독립 연습 화면"
+    />
+    <style>
+      @layer tokens, base, components, utilities;
+      @layer tokens {
+        :root {
+          --ink: #192c26;
+          --paper: #f5faf7;
+          --accent: #125c43;
+          --line: #677e71;
+          --gap: 1rem;
+          --surface: white;
+          --on-accent: white;
+          --focus: #9d3a00;
+        }
+      }
+      @layer tokens {
+        :root[data-theme="dark"] {
+          --ink: #edf7f2;
+          --paper: #111c17;
+          --surface: #20372b;
+          --accent: #a6e2c7;
+          --on-accent: #10291c;
+          --line: #a1b5a9;
+          --focus: #ffd39b;
+        }
+      }
+      @layer base {
+        * {
+          box-sizing: border-box;
+        }
+        body {
+          margin: 0;
+          padding: 1.5rem;
+          font: 1rem/1.7 system-ui;
+          color: var(--ink);
+          background: var(--paper);
+        }
+        main {
+          max-width: 60rem;
+          margin: auto;
+        }
+        button,
+        input {
+          font: inherit;
+        }
+        input[type="search"] {
+          width: 100%;
+          padding: 0.5rem;
+          border: 1px solid var(--line);
+          color: var(--ink);
+          background: var(--surface);
+        }
+        button {
+          color: var(--on-accent);
+          background: var(--accent);
+          border: 2px solid transparent;
+          border-radius: 0.4rem;
+          padding: 0.45rem 0.8rem;
+          cursor: pointer;
+        }
+        button:disabled {
+          opacity: 0.65;
+          cursor: default;
+        }
+        :focus-visible {
+          outline: 3px solid var(--focus);
+          outline-offset: 3px;
+        }
+      }
+      @layer components {
+        .workspace {
+          container: workspace / inline-size;
+        }
+        .results {
+          display: grid;
+          gap: var(--gap);
+          list-style: none;
+          padding: 0;
+        }
+        .card {
+          padding: var(--gap);
+          border: 1px solid var(--line);
+          border-radius: 0.5rem;
+          background: var(--surface);
+          min-width: 0;
+          overflow-wrap: anywhere;
+        }
+        @container workspace (min-width: 36rem) {
+          .results {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
+        .controls {
+          display: flex;
+          flex-wrap: wrap;
+          gap: var(--gap);
+          align-items: center;
+          margin-block: var(--gap);
+        }
+        #log {
+          min-height: 6rem;
+          padding: 0.75rem;
+          border: 1px solid var(--line);
+          white-space: pre-wrap;
+          overflow-wrap: anywhere;
+        }
+      }
+      @layer utilities {
+        .workspace[data-narrow="true"] {
+          max-width: 25rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>학습 목록</h1>
+      <p>
+        검색어를 바꾸고 요청 취소·저장·이전 페이지 이동을 관찰하세요. 이 화면의
+        자료는 연습용입니다.
+      </p>
+      <form id="search-form">
+        <label for="search">수업 검색</label>
+        <input
+          id="search"
+          type="search"
+          autocomplete="off"
+          aria-describedby="search-help"
+        />
+        <button type="submit">검색 확정</button>
+        <p id="search-help">
+          입력 중 결과를 미리 봅니다. Enter 또는 검색 확정으로 주소와 뒤로 가기
+          이력에 남깁니다.
+        </p>
+      </form>
+      <div class="controls">
+        <button id="retry" type="button">다시 조회</button>
+        <button id="narrow" type="button" aria-pressed="false">
+          좁은 컨테이너
+        </button>
+        <button id="theme" type="button" aria-pressed="false">
+          어두운 테마
+        </button>
+        <label><input id="long-title" type="checkbox" /> 긴 제목 콘텐츠</label>
+        <label><input id="fail" type="checkbox" /> 저장 실패 주입</label>
+        <label><input id="race" type="checkbox" /> 오래된 응답 방어 끄기</label>
+      </div>
+      <p id="status" role="status" aria-live="polite"></p>
+      <div id="workspace" class="workspace">
+        <ul id="results" class="results" aria-label="수업 검색 결과"></ul>
+      </div>
+      <div class="controls">
+        <button id="previous" type="button">이전 페이지</button>
+        <span id="page-label"></span>
+        <button id="next" type="button">다음 페이지</button>
+      </div>
+      <h2>실행 기록</h2>
+      <pre id="log" tabindex="0" aria-label="요청과 이벤트 기록"></pre>
+    </main>
+    <script type="module">
+      const $ = (id) => document.getElementById(id);
+      const cache = new Map(); // key: [query, page], value: most recent successful response
+      let page = 1,
+        rows = [],
+        total = 0,
+        pageSize = 2,
+        sequence = 0,
+        controller,
+        saving = false;
+      const log = (message) => {
+        $("log").textContent = `${message}\n${$("log").textContent}`.slice(
+          0,
+          1800,
+        );
+      };
+      function restore() {
+        const params = new URL(location.href).searchParams;
+        $("search").value = params.get("q") ?? "";
+        page = Math.max(1, Number(params.get("page")) || 1);
+      }
+      function remember() {
+        const params = new URLSearchParams({
+          q: $("search").value,
+          page: String(page),
+        });
+        if (location.search !== `?${params}`)
+          history.pushState(null, "", `?${params}`);
+        try {
+          localStorage.setItem("lab:last-search", $("search").value);
+        } catch {
+          log("storage unavailable: search continues without persistence");
+        }
+      }
+      function render() {
+        $("results").replaceChildren(
+          ...rows.map((item) => {
+            const li = document.createElement("li");
+            li.className = "card";
+            const title = document.createElement("h2");
+            title.textContent = $("long-title").checked
+              ? `${item.title} ${"VeryLongUnbrokenTitle".repeat(8)} 한국어와 English 제목`
+              : item.title;
+            const state = document.createElement("p");
+            state.textContent = item.done ? "완료" : "학습 전";
+            li.append(title, state);
+            if (item.id === 1) {
+              const button = document.createElement("button");
+              button.type = "button";
+              button.textContent = saving
+                ? "저장 중…"
+                : "HTTP 완료 상태 바꾸기";
+              button.disabled = saving;
+              button.addEventListener("click", () => save(item, button));
+              li.append(button);
+            }
+            return li;
+          }),
+        );
+        $("page-label").textContent = `${page}페이지 · ${total}개`;
+        $("previous").disabled = page <= 1;
+        $("next").disabled = page * pageSize >= total;
+      }
+      async function load(force = false) {
+        const guarded = !$("race").checked;
+        if (guarded) controller?.abort();
+        controller = new AbortController();
+        const current = ++sequence,
+          q = $("search").value;
+        const key = JSON.stringify([q, page]);
+        $("status").textContent = "불러오는 중";
+        try {
+          let result = !force && cache.get(key);
+          if (result) log(`cache hit ${key}`);
+          else {
+            const started = performance.now();
+            const response = await fetch(
+              `/api/items?q=${encodeURIComponent(q)}&page=${page}`,
+              { signal: controller.signal },
+            );
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            result = await response.json();
+            log(`response ${key} ${Math.round(performance.now() - started)}ms`);
+          }
+          if (guarded && current !== sequence) return;
+          cache.set(key, result);
+          rows = result.items;
+          total = result.total;
+          pageSize = result.pageSize;
+          render();
+          $("status").textContent = total
+            ? `${total}개 결과`
+            : "검색 결과 없음";
+        } catch (error) {
+          if (error.name === "AbortError") {
+            log(`aborted ${key}`);
+            return;
+          }
+          if (guarded && current !== sequence) return;
+          rows = [];
+          total = 0;
+          render();
+          $("status").textContent =
+            `조회 실패: ${error.message}. 다시 조회를 누르세요.`;
+        }
+      }
+      async function save(item) {
+        if (saving) return;
+        saving = true;
+        const old = { ...item };
+        const next = !item.done;
+        rows = rows.map((row) =>
+          row.id === item.id ? { ...row, done: next } : row,
+        );
+        render();
+        $("status").textContent = "화면 먼저 변경 · 서버 저장 중";
+        try {
+          const response = await fetch(
+            `/api/items/1?fail=${$("fail").checked ? 1 : 0}`,
+            {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ done: next, version: old.version }),
+            },
+          );
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          cache.clear(); // Every query/page may contain a changed row: invalidate the whole list family.
+          await load(true);
+          log("saved: all list cache keys invalidated");
+        } catch (error) {
+          rows = rows.map((row) => (row.id === old.id ? old : row));
+          cache.clear();
+          $("status").textContent =
+            `저장 실패: ${error.message}. 이전 상태로 복구했습니다. 다시 조회 후 재시도하세요.`;
+          log(`rollback ${old.id}`);
+        } finally {
+          saving = false;
+          render();
+          const button = [...$("results").querySelectorAll("button")][0];
+          button?.focus();
+        }
+      }
+      $("search").addEventListener("input", () => {
+        page = 1;
+        load(); // Draft input previews results; only a submitted search creates history.
+      });
+      $("search-form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        remember();
+        load();
+      });
+      $("retry").addEventListener("click", () => load(true));
+      $("previous").addEventListener("click", () => {
+        page--;
+        remember();
+        load();
+      });
+      $("next").addEventListener("click", () => {
+        page++;
+        remember();
+        load();
+      });
+      $("narrow").addEventListener("click", () => {
+        const narrow = $("workspace").dataset.narrow !== "true";
+        $("workspace").dataset.narrow = String(narrow);
+        $("narrow").setAttribute("aria-pressed", String(narrow));
+      });
+      $("theme").addEventListener("click", () => {
+        const dark = document.documentElement.dataset.theme !== "dark";
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        $("theme").setAttribute("aria-pressed", String(dark));
+      });
+      $("long-title").addEventListener("change", render);
+      $("results").addEventListener("click", (event) =>
+        log(`bubble: ${event.target.tagName} → results`),
+      );
+      window.addEventListener("popstate", () => {
+        restore();
+        load();
+      });
+      restore();
+      load();
+    </script>
+  </body>
+</html>

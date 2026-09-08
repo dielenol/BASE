@@ -134,6 +134,13 @@
       "when": 1787798143634,
       "tag": "0018_striped_shard",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1788847617042,
+      "tag": "0019_learning_module",
+      "breakpoints": true
     }
   ]
 }

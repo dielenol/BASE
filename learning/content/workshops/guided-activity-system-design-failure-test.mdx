@@ -1,0 +1,69 @@
+export const metadata = {
+  id: "guided-activity-system-design-failure-test",
+  title: "System design·failure test",
+  summary:
+    "용량 가정과 failure mode를 실제 loopback HTTP 실험으로 연결하고, 개선 전후의 cache·timeout·retry 행동을 수치와 한계로 기록한다.",
+};
+
+## 먼저 이해하기
+
+System design은 “서버를 크게 만든다”가 아니라 사용자 흐름을 **가정한 수치, 데이터 일관성 선택, 실패 때의 사용자 행동, 이를 확인할 실험**으로 바꾸는 일입니다. QPS는 초당 요청 수, p95는 느린 5%를 제외한 요청의 상한 지연입니다. cache는 원본의 복사본이라 오래된 값을 줄 수 있고, queue는 나중에 처리할 작업 줄입니다. GET 읽기에서 오래된 cache를 반환하는 것과 쓰기 성공을 추측하는 것은 다릅니다.
+
+이 lab의 흐름은 `GET /catalog → upstream dependency → live 응답 또는 stale cache/503`입니다. upstream timeout은 60ms, 재시도 budget은 최초+한 번뿐이고 stale cache는 최대 60초만 허용됩니다. POST 같은 쓰기를 성공으로 꾸며 반환하지 않습니다. [AWS Reliability](https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html)의 recovery와 failure-management 질문을 읽고 아래 가정표와 연결합니다.
+
+## 준비·파일·완성 예 실행
+
+학습 패키지 루트(`life-os/learning`)에서 시작합니다. `capacity.mjs`는 가정 계산, `server.mjs`는 loopback upstream과 catalog server, `load-test.mjs`는 제한된 요청 수·동시성의 관찰자, `server.test.mjs`는 정상/실패 계약입니다. 외부 트래픽이나 DB를 만들지 않습니다.
+
+```sh
+node --test learning-labs/guided/system-design-failure-test/server.test.mjs
+node learning-labs/guided/system-design-failure-test/capacity.mjs
+```
+
+정상 원본에서는 test 3개가 통과합니다. 기본 가정의 출력은 평균 약 `2.3148 QPS`, peak 약 `23.1481 QPS`, storage 약 `8.5831 GiB`입니다. 이는 `10,000 users × 20 requests/day ÷ 86,400 × peak factor 10`, `100,000 rows/day × 1,024 bytes × 30 days × copies 3`의 **계산 결과**이지 Mac에서 측정한 처리량이 아닙니다.
+
+다음은 server를 계속 켜 두는 완성 예입니다. 첫 terminal의 JSON `TARGET` 값을 복사해 두 번째 terminal의 `<TARGET>` 자리에 넣습니다. `load-test.mjs`는 target을 추측하지 않으므로 `TARGET` 없이 실행하면 입력 오류가 맞습니다.
+
+```sh
+node learning-labs/guided/system-design-failure-test/server.mjs
+# 예: {"TARGET":"http://127.0.0.1:49152/catalog","resilient":true}
+```
+
+```sh
+TARGET="<TARGET>" REQUESTS=40 CONCURRENCY=8 node learning-labs/guided/system-design-failure-test/load-test.mjs
+TARGET="<TARGET>" REQUESTS=40 CONCURRENCY=8 FAIL_MODE=dependency node learning-labs/guided/system-design-failure-test/load-test.mjs
+TARGET="<TARGET>" REQUESTS=4 CONCURRENCY=2 FAIL_MODE=slow node learning-labs/guided/system-design-failure-test/load-test.mjs
+```
+
+첫 출력은 `statusCounts: {"200":40}`, `sources: {"live":40}`입니다. dependency 출력은 `503` 40건이며 cold cache는 결과를 발명하지 않습니다. slow 출력은 60ms deadline과 한 번 재시도 때문에 `503` 4건, upstream call 8회가 됩니다. p50/p95/QPS는 현재 CPU에 따라 달라지는 관찰값입니다.
+
+## 개인 사본에서 직접 구현하기
+
+원본은 참고용 완성 예입니다. 기본 CI를 깨지 않게 같은 깊이에 개인 사본과 `.practice.mjs` 검사본을 만듭니다.
+
+```sh
+practice_dir="$(mktemp -d "learning-labs/guided/system-design-failure-test-practice.XXXXXX")"
+cp "learning-labs/guided/system-design-failure-test/server.mjs" "$practice_dir/server.mjs"
+cp "learning-labs/guided/system-design-failure-test/load-test.mjs" "$practice_dir/load-test.mjs"
+cp "learning-labs/guided/system-design-failure-test/capacity.mjs" "$practice_dir/capacity.mjs"
+cp "learning-labs/guided/system-design-failure-test/server.test.mjs" "$practice_dir/solution.practice.mjs"
+node --test "$practice_dir/solution.practice.mjs"
+```
+
+1. `capacity.mjs`에서 `users`, `requestsPerUser`, `peakFactor`, row bytes, retention, copies를 모두 양의 유한 수로 검사합니다. average QPS와 peak QPS, GiB를 같은 단위로 섞지 않습니다.
+2. `server.mjs`의 dependency에서 normal은 catalog JSON, `dependency`는 503, `slow`는 deadline보다 늦은 응답을 만듭니다. `/catalog` 이외는 404로 끝냅니다.
+3. fetch에 60ms `AbortSignal.timeout`을 넣고 실패한 GET만 한 번 더 시도합니다. 재시도 횟수와 upstream call 수를 metrics에 남깁니다. timeout을 없애거나 무한 retry로 통과시키지 않습니다.
+4. 성공한 live 값만 `{ value, at }` cache에 저장합니다. dependency 실패 시 cold cache는 503, 60초 이내 cache는 `source: "stale-cache"`, 만료 cache는 다시 503이어야 합니다. `Retry-After: 1`도 확인합니다.
+5. `load-test.mjs`에서 `TARGET`을 loopback `http://127.0.0.1` 또는 `localhost`로 제한하고 total 1..1000, concurrency 1..32를 검사합니다. status count와 p50/p95, achieved QPS를 숫자로 반환합니다.
+6. 매 단계 뒤 개인 `solution.practice.mjs`를 실행합니다. dependency branch를 잠시 200으로 바꾸면 dependency count가 200으로 바뀌는 반례를 기록하고 503으로 복구합니다. 개인 사본은 마친 뒤 삭제합니다.
+
+## 설계 판단·복구·결과물
+
+| 질문            | 이 lab에서 확인할 값                                         | 제품에 적용하기 전 남는 판단                                         |
+| --------------- | ------------------------------------------------------------ | -------------------------------------------------------------------- |
+| 처리량          | capacity의 `23.1481 peak QPS` 가정, load의 achieved QPS 관찰 | 실제 peak·payload·connection pool·DB 비용을 측정한다.                |
+| 읽기 일관성     | stale 60초 안에서는 200 + `stale-cache`, 그 밖은 503         | 사용자가 60초 오래된 가격을 받아도 되는지 결정한다.                  |
+| dependency 실패 | cold/expired는 503, slow는 1 retry 뒤 503                    | timeout·retry budget과 circuit breaker를 실제 dependency별로 정한다. |
+| 쓰기 안전       | 이 lab은 GET만 다룸                                          | queue/idempotency key와 정확히 한 번의 사용자 효과를 별도 구현한다.  |
+
+완료 기록에는 QPS·storage의 **가정과 근거**, 정상/dependency/slow JSON, 변경 전후 status count, stale 허용 시간과 사용자 fallback, 다음 부하 실험을 적습니다. 공개 서비스, real database, multi-node cache, queue, 실제 saturation은 이 loopback 성공으로 검증되지 않았다고 분리합니다.

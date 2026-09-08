@@ -1,0 +1,31 @@
+import { getTableName, isTable } from "drizzle-orm";
+import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
+import { describe, expect, it } from "vitest";
+
+import * as schema from "@/db/schema";
+import { allTables, cloneTables, excludedTables } from "../../../scripts/lib/clone-table-plan";
+
+const tables = Object.values(schema).filter(isTable) as PgTable[];
+
+describe("database clone table plan", () => {
+  it("accounts for every application table exactly once", () => {
+    expect([...allTables].sort()).toEqual(tables.map(getTableName).sort());
+    const planned = [...cloneTables, ...excludedTables];
+    expect(planned).toHaveLength(new Set(planned).size);
+    expect(planned.toSorted()).toEqual([...allTables].sort());
+  });
+
+  it("copies all 14 learning tables and places their parents before children", () => {
+    const learningTables = tables.filter((table) => getTableName(table).startsWith("learning_"));
+    expect(learningTables).toHaveLength(14);
+    const ordered: readonly string[] = cloneTables;
+    for (const table of learningTables) {
+      expect(ordered).toContain(getTableName(table));
+      for (const foreignKey of getTableConfig(table).foreignKeys) {
+        expect(ordered.indexOf(getTableName(foreignKey.reference().foreignTable))).toBeLessThan(
+          ordered.indexOf(getTableName(table)),
+        );
+      }
+    }
+  });
+});

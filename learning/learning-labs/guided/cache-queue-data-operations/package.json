@@ -1,0 +1,13 @@
+{
+  "name": "cache-queue-operations-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "verify": "node scripts/queue-drill.mjs"
+  },
+  "dependencies": {
+    "amqplib": "2.0.1",
+    "redis": "6.2.1",
+    "postgres": "3.4.9"
+  }
+}

@@ -94,6 +94,7 @@ jobs:
         run: pnpm check
       - run: pnpm tsx scripts/seed.ts
       - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm learning:test:browser
       - run: pnpm test:e2e
 
   deploy-worker:

@@ -1,0 +1,50 @@
+export const metadata = {
+  id: "week-04",
+  title: "Week 4: 재시도 계약 전체",
+  summary:
+    "주입된 task·sleep과 fake timer로 성공·retry·비retry·소진·상한 정책을 결정적으로 검증합니다.",
+};
+
+## 목적과 개념
+
+재시도는 transient failure만 다시 실행하는 제한된 loop다. `attempts`는 task를 포함한 총 시도 수다. `sleep`을 주입하면 실제 시간 없이 대기를 관찰할 수 있고 fake timer는 그 Promise timer를 즉시 진행한다. 마지막 오류를 던져 caller가 실패를 구분하게 한다.
+
+예제 파일의 `.ts`는 JavaScript에 타입 표기를 덧붙인 TypeScript다. 이번 실행에 필요한 표기는 `Task<T>`=“T형 결과를 Promise로 반환하는 작업 함수”, `Sleep`=“밀리초를 받아 대기 완료 Promise를 반환하는 함수”다. `<T>`는 호출한 작업과 반환 결과의 타입을 같게 연결하는 이름이다. 다음 주에 타입 자체를 자세히 배우며, 지금은 이 표기가 재시도 횟수나 실행 순서를 바꾸지 않는다는 점을 확인한다. `vi`는 Vitest가 제공하는 테스트 도구이고 `useFakeTimers`는 테스트 안의 타이머 시계를 제어한다.
+
+## 준비와 시작 위치
+
+```sh
+pnpm exec vitest run learning-labs/week-04/retry.test.ts
+```
+
+`retry.ts`가 시작 코드, `retry.test.ts`가 과제 test plan 전체다. 다섯 test가 통과해야 한다.
+
+## 순서
+
+1. `Task<T>`와 `Sleep` type을 읽는다. 실제 fetch/`setTimeout`을 함수 안에서 만들지 않고 호출자가 전달한다.
+2. `attempts`가 1 이상 정수가 아니면 `RangeError`로 즉시 거부한다. task 호출 수는 0이어야 한다.
+3. try에서 첫 성공을 즉시 return한다. `RetryableError`가 아니거나 마지막 시도면 같은 error를 throw한다.
+4. retry 가능하고 남은 시도가 있을 때만 `await sleep(delayMs)` 뒤 다음 loop를 돈다. 그래서 `attempts:3`의 두 실패 뒤 성공은 task 3회, sleep 2회다.
+5. fake timer test에서 `vi.useFakeTimers()` 뒤 result Promise를 만들고 `await vi.runAllTimersAsync()`를 실행한다. 실제 100ms를 기다렸다면 constraint 위반이다.
+6. `instanceof RetryableError`를 `true`로 바꿔 non-retryable test가 task를 3회 호출하는 실패를 확인하고 복구한다.
+
+## 실패와 복구
+
+timer test가 멈추면 result를 await하기 전에 timer를 진행했는지 확인한다. sleep 호출 횟수만 맞추려고 마지막 실패 뒤 sleep을 호출하면 소진 조건을 어긴다. production에서는 HTTP status, idempotency, jitter/backoff, 사용자 메시지를 별도 정책으로 정하며 이 lab이 network 호출을 대신하지 않는다.
+
+## 완료 증거와 과제 연결
+
+| 과제 조건/test plan | test 입력 → 관찰 값                                  |
+| ------------------- | ---------------------------------------------------- |
+| 즉시 성공           | `saved` → task 1, sleep 0                            |
+| 두 retry 뒤 성공    | retryable×2→saved → task 3, sleep 2                  |
+| 복구 불가           | `Error` → 같은 error, task 1                         |
+| 상한 소진           | retryable, attempts 2 → 마지막 error, task 2/sleep 1 |
+| 제한 정책           | attempts 0 → RangeError, task 0                      |
+
+```text
+retry 가능한 오류 기준 / attempts 의미:
+각 test의 task·sleep 호출 순서와 결과:
+fake timer 명령·출력:
+실제 network 없이 검증한 이유 / production에 남은 정책:
+```

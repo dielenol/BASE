@@ -1,0 +1,243 @@
+export const metadata = {
+  id: "lesson-closure-prototype-modules",
+  slug: "closure-prototype-and-modules",
+  track: "javascript",
+  module: "week-03",
+  order: 6,
+  title: "클로저·프로토타입·모듈",
+  summary:
+    "상태 은닉, 객체 위임, 모듈 경계를 서로 다른 책임으로 구분해 사용합니다.",
+  estimatedMinutes: 90,
+  prerequisites: ["lesson-execution-context-scope"],
+  outcomes: [
+    "클로저가 보존하는 환경을 설명한다",
+    "프로토타입 위임과 ES module 경계를 구분한다",
+  ],
+  tags: ["javascript", "closure", "prototype", "modules"],
+  resources: [
+    {
+      title: "MDN - Closures",
+      url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Closures",
+    },
+    {
+      title: "MDN - JavaScript modules",
+      url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Modules",
+    },
+    {
+      title: "MDN - Memory management",
+      url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Memory_management",
+    },
+  ],
+};
+
+export const assignment = {
+  id: "assignment-week-03-progress-machine",
+  lessonId: "lesson-closure-prototype-modules",
+  type: "code",
+  difficulty: "standard",
+  brief:
+    "과제 상태 전이를 외부 상태에 의존하지 않는 순수 함수로 구현하고 허용되지 않은 전이를 명시적으로 거부하세요.",
+  constraints: [
+    "입력 객체를 직접 변경하지 않는다",
+    "상태별 허용 전이를 하나의 모듈에서 관리한다",
+    "알 수 없는 상태를 조용히 무시하지 않는다",
+  ],
+  acceptanceCriteria: [
+    "정상 전이가 새 상태를 반환한다",
+    "역방향 또는 건너뛰기 전이가 거부된다",
+    "함수 결과가 같은 입력에 대해 결정적이다",
+    "모듈의 공개 API가 최소화되어 있다",
+  ],
+  testPlan: [
+    "assigned에서 in_progress 전이를 확인한다",
+    "assigned에서 verified로 직접 전이할 때 실패하는지 확인한다",
+    "원본 객체가 변경되지 않았는지 확인한다",
+  ],
+  reflectionQuestions: [
+    "클로저가 필요한 상태와 단순 인자가 더 나은 상태를 어떻게 구분했는가?",
+    "모듈 경계가 잘못된 전이를 어떻게 줄였는가?",
+  ],
+  estimatedMinutes: 150,
+};
+
+# 클로저·프로토타입·모듈
+
+## 학습 경로
+
+이 레슨은 **개념 25분 → 따라 하기 20분 → 진단 연습 20분 → 독립 실습 25분**입니다. 레슨에서는 작은 모듈의 상태 수명만 검증하고, 상태 전이 전체 구현인 **150분 기본 과제는 별도**입니다.
+
+전체 과제를 시작할 때는 [3주차 실습 가이드](/learning/workshops/week-03)에서 준비 파일, 구현 순서, 정상·실패 결과와 제출 기록을 확인하세요.
+
+<ActivityLegend />
+
+## 개념 요약
+
+**먼저 풀어 읽기:** module은 공개할 이름을 `export`로 고르는 파일입니다. closure는 함수가 만들어진 때의 바깥 변수에 계속 접근하는 성질, prototype은 객체에 없는 속성을 대신 찾을 대상입니다. API는 다른 코드가 사용할 공개 함수·입력·출력의 약속입니다.
+
+클로저는 함수와 그 함수가 선언된 렉시컬 환경의 결합입니다. 콜백이 나중에 실행되어도 선언 당시의 변수를 사용할 수 있어 private state나 설정된 함수를 만들 수 있습니다. 다만 오래 유지되는 클로저가 큰 객체를 붙잡으면 메모리 수명도 길어집니다.
+
+<GlossaryTerm id="closure">클로저</GlossaryTerm>는 상태 수명을,
+<GlossaryTerm id="prototype">프로토타입</GlossaryTerm>은 속성 위임을,
+<GlossaryTerm id="es-module">ES module</GlossaryTerm>은 파일의 공개 계약을
+다룹니다. 세 책임을 “재사용” 하나로 뭉치지 않습니다.
+
+프로토타입은 객체가 다른 객체에 속성 조회를 위임하는 메커니즘입니다. `class` 문법도 이 모델 위에 놓입니다. ES module은 파일 단위 의존성과 공개 API를 표현합니다. 세 개념을 모두 “재사용”으로 뭉치지 말고 상태 수명, 객체 동작, 코드 경계라는 책임으로 구분하세요.
+
+운영체제 수준에서는 프로세스가 독립된 주소 공간과 자원을 가지고, 스레드는 한 프로세스 안의 실행 흐름을 공유합니다. JavaScript 호출 스택은 OS 스레드와 같은 개념이 아니며, 브라우저와 Node 런타임이 네트워크·타이머 작업을 맡아 완료 신호를 큐로 돌려줍니다. 객체의 도달 가능성이 사라지면 garbage collector가 회수할 수 있지만, listener·timer·closure가 참조를 붙잡으면 의도보다 오래 살아남습니다.
+
+> 직접 설명해보기: factory 함수의 클로저와 class instance가 상태를 보존하는 방식은 어떻게 다른가요?
+
+## 핵심 예제
+
+다음 짧은 코드는 구조를 읽는 예시입니다. 생략된 함수·입력·컴포넌트가 있으므로 그대로 실행하는 명령이 아닙니다. 실행할 전체 예제와 파일 위치는 아래 **직접 실행할 준비와 첫 실험**에 있습니다.
+
+```js
+export function createCounter() {
+  let value = 0;
+  return { next: () => ++value };
+}
+```
+
+## 개념에서 자주 생기는 오해
+
+- 클로저를 단순히 “함수 안의 함수”라고 정의한다.
+- prototype chain을 객체 복사로 이해한다.
+- 편의를 위해 모든 내부 함수를 export한다.
+- listener와 timer 해제를 빼먹고 클로저가 큰 객체를 계속 참조하게 둔다.
+
+## 직접 실행할 준비와 첫 실험
+
+### 실행 위치와 입력
+
+터미널에서 `mkdir -p /tmp/ax-counter-lab`을 실행합니다. 아래 코드를 `/tmp/ax-counter-lab/counter.mjs`로 저장합니다. `.mjs`는 Node가 JavaScript 모듈로 읽는 확장자입니다.
+
+```js
+export function createCounter() {
+  const state = { value: 0 };
+  return { next: () => ++state.value };
+}
+const a = createCounter();
+const b = createCounter();
+console.log(a.next(), a.next(), b.next());
+console.log(Object.keys(a));
+console.log(Object.getPrototypeOf(a) === Object.prototype);
+console.log(Object.hasOwn(a, "toString"), typeof a.toString);
+```
+
+### 실행 순서와 예상 결과
+
+1. `node /tmp/ax-counter-lab/counter.mjs`를 실행합니다. 출력은 `1 2 1`, `["next"]`, `true`, `false function`입니다.
+2. 별도 터미널 명령 `node --input-type=module -e "import('/tmp/ax-counter-lab/counter.mjs').then(m => console.log(Object.keys(m)))"`으로 마지막 줄 `["createCounter"]`를 확인합니다. 위쪽 출력은 모듈 안의 실행 코드가 한 번 평가돼 나타난 것입니다.
+3. a의 next는 직접 가진 속성이고 toString은 Object.prototype에서 찾았습니다.
+
+### 일부러 바꾸고 복구하기
+
+`return { next: ... }`를 `return { state, next: () => ++state.value };`로 바꾸고 첫 console.log 위에 `a.state.value = 99;`를 넣습니다. 출력은 `100 101 1`이 됩니다. 노출한 state를 제거하고 소비자 변경 줄도 지워 `1 2 1`로 복구합니다. 함수 내부 `state`를 파일 최상단에서 export할 수는 없으므로 공개 객체를 통해 누출을 재현합니다.
+
+### 혼자 해 볼 범위와 완료 기준
+
+독립 실습은 학습 패키지 루트(`life-os/learning`)의 `learning-labs/week-03/transition.mjs`에 있는 `transition(status)`를 사용합니다. `node --test learning-labs/week-03/transition.test.mjs`를 실행하면 `assigned → in_progress` 성공과 `verified → 금지된 전이` 오류, 두 테스트가 통과합니다. 조건을 잠시 `status !== "verified"`로 바꿔 실패를 본 뒤 원래 assigned 조건으로 복구하고 다시 실행합니다. 순수 함수란 입력을 바꾸지 않고 같은 입력에 같은 결과를 주는 함수입니다.
+
+## 실습 전 설계 메모
+
+학습 상태 전이 규칙을 별도 module로 만들고 외부에서 수정할 수 있는 표면을 최소화하세요.
+
+첫 실험은 아래 따라 하기의 입력·코드·예상값을 제공하는 안내입니다. 별도의 추가 과제가 아닙니다. 아래 체크는 이 예제를 실행한 결과만 확인하며, 제품에 적용한 결과는 연결된 과제에서 따로 검증합니다.
+
+<LessonLab
+  guided={{
+    title: "제공된 예제를 실행하고 정상 결과 확인하기",
+    description:
+      "위 코드의 실제 결과를 먼저 확인한 다음 값을 바꾸며 원리를 설명합니다.",
+    preparation:
+      "터미널에서 mkdir -p /tmp/ax-counter-lab을 실행합니다. 아래 코드를 /tmp/ax-counter-lab/counter.mjs로 저장합니다. .mjs는 Node가 JavaScript 모듈로 읽는 확장자입니다.",
+    deliverable: "a와 b의 출력 1·2·1을 확인한 기록과 실행 입력",
+    steps: [
+      '1. node /tmp/ax-counter-lab/counter.mjs를 실행합니다. 출력은 1 2 1, ["next"], true, false function입니다.',
+      '2. 별도 터미널 명령 node --input-type=module -e "import(\'/tmp/ax-counter-lab/counter.mjs\').then(m => console.log(Object.keys(m)))"으로 마지막 줄 ["createCounter"]를 확인합니다. 위쪽 출력은 모듈 안의 실행 코드가 한 번 평가돼 나타난 것입니다.',
+      "a의 next는 직접 가진 속성이고 toString은 Object.prototype에서 찾았습니다.",
+    ],
+    expected: [
+      "a와 b의 출력 1·2·1을 확인할 수 있습니다.",
+      "모듈의 공개 이름 createCounter를 확인할 수 있습니다.",
+      "직접 소유한 next와 위임한 toString을 구분했다.",
+    ],
+    record: [
+      "a와 b의 출력 1·2·1을 확인했다.",
+      "모듈의 공개 이름 createCounter를 확인했다.",
+      "직접 소유한 next와 위임한 toString을 구분했다.",
+    ],
+    example: {
+      claim:
+        'a.next(), a.next(), b.next()는 1 2 1이고 Object.keys(a)는 ["next"]다.',
+      evidence:
+        '같은 실행에서 Object.hasOwn(a, "toString")은 false, typeof a.toString은 function이며 import한 모듈의 Object.keys는 ["createCounter"]였다.',
+      interpretation:
+        "a와 b가 각각 1부터 세는 값은 factory마다 닫힌 state가 따로 있다는 근거이고, next와 toString·createCounter 결과는 own property, prototype 위임, module 공개 API를 구분한다. 이 관찰은 상태 전이 규칙을 검증한 것은 아니다.",
+    },
+  }}
+  diagnostic={{
+    title: "같은 예제에서 한 조건을 바꾸고 복구하기",
+    description:
+      "앞의 정상 입력을 유지하고 아래에 지정한 조건 하나를 바꿔 결과 차이를 확인합니다.",
+    preparation: "위에서 실행한 예제 원본과 정상 출력 기록",
+    deliverable: "바꾼 조건·정상과 달라진 실제 결과·복구 뒤 결과",
+    steps: [
+      "return { next: ... }를 return { state, next: () => ++state.value };로 바꾸고 첫 console.log 위에 a.state.value = 99;를 넣습니다. 출력은 100 101 1이 됩니다. 노출한 state를 제거하고 소비자 변경 줄도 지워 1 2 1로 복구합니다. 함수 내부 state를 파일 최상단에서 export할 수는 없으므로 공개 객체를 통해 누출을 재현합니다.",
+      "변경 전·후·복구의 실제 출력 또는 화면 결과를 같은 입력 조건으로 기록합니다.",
+    ],
+    expectedDifference: [
+      "내부 state를 노출하면 소비자가 직접 수정해 출력이 100·101·1로 바뀝니다.",
+    ],
+    recovery: "state 노출과 외부 변경을 제거해 1·2·1을 복구했다.",
+    commonFailures: [
+      "정상 출력을 실행하기 전에 결함부터 만들어 비교 기준을 잃는다.",
+      "아직 실행하지 않은 제품 연결이나 외부 서비스 검증까지 완료로 표시한다.",
+    ],
+  }}
+  independent={{
+    title: "설명한 범위에서 입력을 바꾸고 결과 기록하기",
+    description:
+      '독립 실습은 export function transition(status) { if (status !== "assigned") throw new Error("금지된 전이"); return "in_progress"; }를 새 모듈에 작성해 assigned 성공과 verified 오류를 각각 실행하는 범위입니다. 순수 함수란 입력을 바꾸지 않고 같은 입력에 같은 결과를 주는 함수입니다. 완성 후 연습 파일은 보관하거나 직접 삭제할 수 있습니다.',
+    preparation:
+      "위 예제와 정상·진단·복구 기록. 추가 대상이 필요한 경우 이 설명에 적힌 파일과 입력을 사용합니다.",
+    deliverable: "아래 여섯 자가 점검에 대응하는 실행·관찰 기록",
+    goal: "assigned 전이 성공과 verified 전이 거부를 실행했다.",
+    steps: [
+      '독립 실습은 export function transition(status) { if (status !== "assigned") throw new Error("금지된 전이"); return "in_progress"; }를 새 모듈에 작성해 assigned 성공과 verified 오류를 각각 실행하는 범위입니다. 순수 함수란 입력을 바꾸지 않고 같은 입력에 같은 결과를 주는 함수입니다. 완성 후 연습 파일은 보관하거나 직접 삭제할 수 있습니다.',
+      "기준에 적힌 입력·실행 위치·실제 결과를 함께 남깁니다. 수행하지 못한 부분에는 원인을 적고 체크를 비워 둡니다.",
+    ],
+    submission: [
+      "a와 b의 출력 1·2·1을 확인했다.",
+      "모듈의 공개 이름 createCounter를 확인했다.",
+      "직접 소유한 next와 위임한 toString을 구분했다.",
+      "state 노출 뒤 100·101·1로 변한 결과를 기록했다.",
+      "state 노출과 외부 변경을 제거해 1·2·1을 복구했다.",
+      "assigned 전이 성공과 verified 전이 거부를 실행했다.",
+    ],
+    checklist: [
+      "a와 b의 출력 1·2·1을 확인했다.",
+      "모듈의 공개 이름 createCounter를 확인했다.",
+      "직접 소유한 next와 위임한 toString을 구분했다.",
+      "state 노출 뒤 100·101·1로 변한 결과를 기록했다.",
+      "state 노출과 외부 변경을 제거해 1·2·1을 복구했다.",
+      "assigned 전이 성공과 verified 전이 거부를 실행했다.",
+    ],
+    example: {
+      claim:
+        'transition({ id: "a", status: "assigned" }, "start")는 새 { id: "a", status: "in_progress" }를 반환하고, 같은 assigned 입력의 "verify"는 "금지된 전이" 오류를 던진다.',
+      evidence:
+        "node --test learning-labs/week-03/transition.test.mjs에서 다섯 허용 전이, 거부·원본 불변·결정성 검사, public API 검사까지 7개 테스트가 통과했다.",
+      interpretation:
+        "허용된 상태·이벤트만 새 객체로 전이하고 건너뛰기는 거부하며 입력은 바뀌지 않는다는 주장에 이 값과 테스트가 근거가 된다. 이 결과는 각 UI·DB 호출의 통합 동작까지 검증하지는 않는다.",
+      next: "작은 실험을 설명할 수 있으면 연결된 기본 과제 또는 현재 제품 적용으로 범위를 넓힙니다.",
+    },
+    assignmentMinutes: 150,
+  }}
+/>
+
+## 공식 자료 읽기 가이드
+
+1. **Closures**에서 함수가 기억하는 환경의 범위를 읽고, 내가 만든 counter나 listener가 무엇을 붙잡고 있는지 다시 확인합니다.
+2. **JavaScript modules**에서 module scope와 단일 평가 규칙을 확인하고, 모듈 상태를 공유했을 때의 결과 예측을 교정합니다.
+3. **Memory management**에서 참조가 남는 조건을 읽고, 해제하지 않은 listener·timer 기록에 수명 근거를 덧붙입니다.

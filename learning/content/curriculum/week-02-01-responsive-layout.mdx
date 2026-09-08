@@ -1,0 +1,271 @@
+export const metadata = {
+  id: "lesson-responsive-layout",
+  slug: "responsive-layout",
+  track: "web",
+  module: "week-02",
+  order: 3,
+  title: "반응형 레이아웃을 시스템으로 보기",
+  summary:
+    "고정 화면을 축소하는 대신 콘텐츠 제약과 공간 분배 규칙으로 반응형 인터페이스를 설계합니다.",
+  estimatedMinutes: 80,
+  prerequisites: ["lesson-semantic-html"],
+  outcomes: [
+    "Grid와 Flexbox의 역할을 구분한다",
+    "콘텐츠 중심 breakpoint와 유동 크기를 설계한다",
+  ],
+  tags: ["css", "responsive", "layout"],
+  resources: [
+    {
+      title: "MDN - CSS layout",
+      url: "https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/CSS_layout",
+    },
+    {
+      title: "MDN - Responsive design",
+      url: "https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/CSS_layout/Responsive_Design",
+    },
+    {
+      title: "MDN - Cascade and inheritance",
+      url: "https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/Styling_basics/Handling_conflicts",
+    },
+  ],
+};
+
+export const assignment = null;
+
+# 반응형 레이아웃을 시스템으로 보기
+
+## 학습 경로
+
+이 레슨은 **개념 20분 → 따라 하기 20분 → 진단 연습 15분 → 독립 실습 25분**으로 진행합니다. 화면을 세 크기로 찍어 보는 데서 끝나지 않고, 콘텐츠가 깨지는 경계를 찾아 레이아웃 규칙으로 설명합니다.
+
+완료할 때는 “모바일이라 한 열”이 아니라 **어떤 콘텐츠 제약이 어떤 CSS 규칙과 breakpoint를 요구했는지** 실제 측정값으로 설명할 수 있어야 합니다.
+
+전체 과제를 시작할 때는 [2주차 실습 가이드](/learning/workshops/week-02)에서 준비 파일, 구현 순서, 정상·실패 결과와 제출 기록을 확인하세요.
+
+<ActivityLegend />
+
+## 개념 요약
+
+**먼저 풀어 읽기:** viewport는 브라우저가 문서를 보여 주는 영역, overflow는 내용이 그 영역 밖으로 넘침, track은 Grid의 한 행 또는 열입니다. DevTools는 브라우저의 개발자 도구이며 Computed는 최종 적용된 CSS 값입니다.
+
+### 1. 레이아웃은 공간 분배 규칙이다
+
+반응형 설계의 핵심은 기기 이름이 아니라 콘텐츠가 견딜 수 있는 공간입니다. <GlossaryTerm id="css-grid">CSS Grid</GlossaryTerm>는 행과 열의 2차원 관계에, Flexbox는 한 축의 분배에 적합합니다. `minmax`, `clamp`, `min()` 같은 함수를 사용하면 임의의 media query 수를 줄이고 레이아웃이 자연스럽게 반응하도록 만들 수 있습니다.
+
+Grid는 “카드가 몇 개냐”보다 **각 카드가 읽을 수 있는 최소 폭과 남는 공간을 어떻게 공유하느냐**를 표현합니다. Flexbox는 navigation이나 button group처럼 한 축의 항목 순서·정렬·줄바꿈에 더 자연스럽습니다.
+
+### 2. breakpoint는 콘텐츠가 결정한다
+
+<GlossaryTerm id="breakpoint">breakpoint</GlossaryTerm>는 320px, tablet,
+desktop이라는 기기 이름이 아니라 제목 줄바꿈, control 겹침, 표 overflow처럼 현재
+규칙이 더는 정보를 보존하지 못하는 경계입니다. 먼저 작은 화면에서 정보
+우선순위를 확정하고, 공간이 늘어날 때 보조 정보와 열을 추가합니다.
+
+viewport 전체가 아니라 component 자신의 폭에 따라 규칙이 달라져야 하면 container query를 검토합니다. 200% 확대는 CSS pixel 기준 가용 폭을 줄이므로 작은 viewport와 같은 유형의 결함을 드러낼 수 있습니다.
+
+### 3. computed style이 적용 이유를 보여 준다
+
+레이아웃 속성만 외우기 전에 cascade, specificity, inheritance, box model을 함께 읽어야 합니다. “왜 이 스타일이 적용됐는가”는 selector 우선순위와 source order를 DevTools의 Computed panel에서 추적하고, `box-sizing: border-box`가 선언한 폭과 실제 폭의 관계를 어떻게 바꾸는지 직접 계산합니다.
+
+| 관찰 대상      | 확인할 값                         | 실패 신호                        |
+| -------------- | --------------------------------- | -------------------------------- |
+| grid container | track 수, `minmax`, gap           | 최소 track보다 viewport가 좁아짐 |
+| card           | content width, padding, min-width | 제목·button이 잘리거나 밀어냄    |
+| page           | `scrollWidth`, `clientWidth`      | 의도하지 않은 가로 overflow      |
+| cascade        | matched rule, source order        | 높은 specificity로 임시 덮어쓰기 |
+
+> 직접 설명해보기: `display: grid`와 `display: flex` 중 하나를 고르는 판단 기준을 실제 카드 목록으로 설명하세요.
+
+## 핵심 예제
+
+다음 짧은 코드는 구조를 읽는 예시입니다. 생략된 함수·입력·컴포넌트가 있으므로 그대로 실행하는 명령이 아닙니다. 실행할 전체 예제와 파일 위치는 아래 **직접 실행할 준비와 첫 실험**에 있습니다.
+
+```css
+.roadmap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+  gap: clamp(1rem, 2vw, 1.5rem);
+}
+```
+
+한 선언에 세 가지 결정이 들어 있습니다. `auto-fit`은 열 개수를 기기 구간이 아니라 남은 공간이 정하게 하고, `minmax(min(18rem, 100%), 1fr)`은 카드가 읽을 수 있는 최소 폭 18rem을 지키되 가용 폭이 그보다 좁으면 100%로 물러나 가로 overflow를 막습니다. `clamp`는 간격을 폭에 따라 연속으로 바꿉니다. media query가 하나도 없는데 열 수가 바뀌므로 breakpoint를 기기 이름이 아니라 직접 측정한 폭으로 설명할 수 있습니다.
+
+## 개념에서 자주 생기는 오해
+
+- 기기 이름으로 breakpoint를 정하고 그 사이 폭은 확인하지 않는다.
+- 열 수만 세고 각 카드의 content minimum은 측정하지 않는다.
+- 가로 overflow를 `overflow-x: hidden`으로 덮어 원인 기록을 남기지 않는다.
+- 시각 순서를 맞추려고 `order`나 절대 위치를 써서 DOM 읽기 순서와 어긋나게 한다.
+
+## 직접 실행할 준비와 첫 실험
+
+### 실행 위치와 입력
+
+학습 패키지 루트(`life-os/learning`)에서 Finder로 `learning-labs/week-02/ax-layout-lab.html`을 Chrome에 끌어 놓습니다. Week1에서 저장한 파일은 필요하지 않습니다. 아래 코드는 그 고정 파일의 전체 내용이며, 실제 서비스 CSS 대신 같은 입력으로 실험합니다.
+
+```html
+<!doctype html>
+<html lang="ko">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>카드 폭 실험</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      padding: 16px;
+      font: 16px system-ui;
+    }
+    .roadmap-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+      gap: 16px;
+    }
+    article {
+      padding: 16px;
+      border: 1px solid;
+      overflow-wrap: anywhere;
+    }
+    a:focus-visible {
+      outline: 3px solid blue;
+      outline-offset: 3px;
+    }
+  </style>
+  <main class="roadmap-grid">
+    <article>
+      <h1>첫 번째 학습</h1>
+      <a href="#result">긴 한국어 제목을 읽고 다음 학습으로 이동</a>
+    </article>
+    <article>
+      <h2>두 번째 학습</h2>
+      <a href="#result">학습 열기</a>
+    </article>
+    <article>
+      <h2>세 번째 학습</h2>
+      <a href="#result">학습 열기</a>
+    </article>
+  </main>
+  <p id="result">이동 완료</p>
+</html>
+```
+
+### 실행 순서와 예상 결과
+
+1. Mac에서 `⌥⌘I`로 개발자 도구를 열고 장치 모양 버튼(기기 도구 모음)을 누릅니다. 너비 입력칸에 `1440`, `768`, `320`을 차례로 입력합니다.
+2. Elements에서 `.roadmap-grid`를 선택하고 Computed의 `grid-template-columns`를 읽습니다. 0px로 접힌 빈 트랙을 제외한 픽셀 값의 개수가 실제 표시 열 수입니다. 1440px에서는 0px 트랙이 함께 보일 수 있습니다.
+3. Console에 `document.documentElement.scrollWidth === document.documentElement.clientWidth`를 입력합니다. 세 폭 모두 `true`여야 합니다. 카드 열 수는 기본 글꼴 16px에서 3, 2, 1입니다.
+4. Tab으로 첫 링크에 파란 테두리가 보이는지 확인한 뒤 Enter를 눌러 `#result`의 `이동 완료`로 이동했는지 기록합니다.
+
+### 일부러 바꾸고 복구하기
+
+`320px`에서 DevTools Styles의 `min(18rem, 100%)`만 `24rem`으로 바꿉니다. 문서 내부 가용 폭 288px보다 최소 열 384px이 커져 위 비교가 `false`가 됩니다. 페이지 새로고침으로 임시 수정을 버리고 `true` 복구를 확인합니다. 규칙을 못 찾으면 서비스 페이지가 아니라 이 HTML 파일을 열었는지 확인하세요.
+
+### 혼자 해 볼 범위와 완료 기준
+
+이 HTML의 링크 문구 하나를 더 길게 바꿉니다. 세 폭의 열 수·가로 넘침·Tab 테두리 3행을 직접 기록하면 첫 실습 완료입니다. 아래 활동에서 “roadmap grid”는 우선 이 예제를 뜻하며, 서비스 `/learning/roadmap`과의 비교는 그 다음에 합니다.
+
+## 실습 전 측정 계획
+
+DevTools를 열기 전에 관찰할 viewport 세 개와 각 폭에서 기록할 값을 표로 먼저 적으세요. 최소한 track 수, 가장 좁은 card의 content width, `scrollWidth`와 `clientWidth`, keyboard focus 위치를 포함합니다. 측정 항목을 정하고 관찰해야 “그냥 깨져 보인다” 대신 어느 공간 계약이 깨졌는지 남길 수 있습니다.
+
+첫 실험은 아래 따라 하기의 입력·코드·예상값을 제공하는 안내입니다. 별도의 추가 과제가 아닙니다. 아래 체크는 이 예제를 실행한 결과만 확인하며, 제품에 적용한 결과는 연결된 과제에서 따로 검증합니다.
+
+<LessonLab
+  guided={{
+    title: "제공된 예제를 실행하고 정상 결과 확인하기",
+    description:
+      "위 코드의 실제 결과를 먼저 확인한 다음 값을 바꾸며 원리를 설명합니다.",
+    preparation:
+      "학습 패키지 루트(`life-os/learning`)에서 Finder로 learning-labs/week-02/ax-layout-lab.html을 Chrome에 끌어 놓습니다. Week1에서 저장한 파일은 필요하지 않습니다. 아래 코드는 그 고정 파일의 전체 내용이며, 실제 서비스 CSS 대신 같은 입력으로 실험합니다.",
+    deliverable:
+      "1440·768·320px에서 0px 트랙을 제외한 표시 열 수를 기록한 기록과 실행 입력",
+    steps: [
+      "Mac에서 ⌥⌘I로 개발자 도구를 열고 장치 모양 버튼(기기 도구 모음)을 누릅니다. 너비 입력칸에 1440, 768, 320을 차례로 입력합니다.",
+      "Elements에서 .roadmap-grid를 선택하고 Computed의 grid-template-columns를 읽습니다. 0px로 접힌 빈 트랙을 제외한 픽셀 값의 개수가 실제 표시 열 수입니다. 1440px에서는 0px 트랙이 함께 보일 수 있습니다.",
+      "Console에 document.documentElement.scrollWidth === document.documentElement.clientWidth를 입력합니다. 세 폭 모두 true여야 합니다. 카드 열 수는 기본 글꼴 16px에서 3, 2, 1입니다.",
+      "Tab으로 첫 링크에 파란 테두리가 보이는지 확인한 뒤 Enter를 눌러 #result의 이동 완료로 이동했는지 기록합니다.",
+    ],
+    expected: [
+      "1440·768·320px에서 0px 트랙을 제외한 표시 열 수를 기록합니다.",
+      "세 폭에서 scrollWidth와 clientWidth를 비교했다.",
+      "Tab으로 링크의 파란 테두리와 Enter 이동을 확인할 수 있습니다.",
+    ],
+    record: [
+      "1440·768·320px에서 0px 트랙을 제외한 표시 열 수를 기록했다.",
+      "세 폭에서 scrollWidth와 clientWidth를 비교했다.",
+      "Tab으로 링크의 파란 테두리와 Enter 이동을 확인했다.",
+    ],
+    example: {
+      claim: "16px 기본 글꼴에서 1440·768·320px은 각각 3·2·1 표시 열이었다.",
+      evidence:
+        "세 폭에서 scrollWidth === clientWidth가 true였고, 320px의 값은 320px/320px이었다.",
+      interpretation:
+        "이 고정 3-card 입력에서는 최소 폭 규칙이 가로 넘침을 막는다는 근거다. 글꼴·카드 수가 다른 제품에는 같은 수치를 일반화하지 않고 다시 측정한다.",
+    },
+  }}
+  diagnostic={{
+    title: "같은 예제에서 한 조건을 바꾸고 복구하기",
+    description:
+      "앞의 정상 입력을 유지하고 아래에 지정한 조건 하나를 바꿔 결과 차이를 확인합니다.",
+    preparation: "위에서 실행한 예제 원본과 정상 출력 기록",
+    deliverable: "바꾼 조건·정상과 달라진 실제 결과·복구 뒤 결과",
+    steps: [
+      "320px에서 DevTools Styles의 min(18rem, 100%)만 24rem으로 바꿉니다. 문서 내부 가용 폭 288px보다 최소 열 384px이 커져 위 비교가 false가 됩니다. 페이지 새로고침으로 임시 수정을 버리고 true 복구를 확인합니다. 규칙을 못 찾으면 서비스 페이지가 아니라 이 HTML 파일을 열었는지 확인하세요.",
+      "변경 전·후·복구의 실제 출력 또는 화면 결과를 같은 입력 조건으로 기록합니다.",
+    ],
+    expectedDifference: [
+      "최소 폭24rem에서는 320px 화면에 가로 넘침이 생기고 원래 선언에서는 사라집니다.",
+    ],
+    recovery: "새로고침 뒤 320px 넘침이 사라졌는지 확인했다.",
+    commonFailures: [
+      "정상 출력을 실행하기 전에 결함부터 만들어 비교 기준을 잃는다.",
+      "아직 실행하지 않은 제품 연결이나 외부 서비스 검증까지 완료로 표시한다.",
+    ],
+  }}
+  independent={{
+    title: "설명한 범위에서 입력을 바꾸고 결과 기록하기",
+    description:
+      "이 HTML의 링크 문구 하나를 더 길게 바꿉니다. 세 폭의 열 수·가로 넘침·Tab 테두리 3행을 직접 기록하면 첫 실습 완료입니다. 아래 활동에서 “roadmap grid”는 우선 이 예제를 뜻하며, 서비스 /learning/roadmap과의 비교는 그 다음에 합니다.",
+    preparation:
+      "위 예제와 정상·진단·복구 기록. 추가 대상이 필요한 경우 이 설명에 적힌 파일과 입력을 사용합니다.",
+    deliverable: "아래 여섯 자가 점검에 대응하는 실행·관찰 기록",
+    goal: "긴 링크 문구를 바꾼 세 폭 결과를 남겼다.",
+    steps: [
+      "이 HTML의 링크 문구 하나를 더 길게 바꿉니다. 세 폭의 열 수·가로 넘침·Tab 테두리 3행을 직접 기록하면 첫 실습 완료입니다. 아래 활동에서 “roadmap grid”는 우선 이 예제를 뜻하며, 서비스 /learning/roadmap과의 비교는 그 다음에 합니다.",
+      "기준에 적힌 입력·실행 위치·실제 결과를 함께 남깁니다. 수행하지 못한 부분에는 원인을 적고 체크를 비워 둡니다.",
+    ],
+    submission: [
+      "1440·768·320px에서 0px 트랙을 제외한 표시 열 수를 기록했다.",
+      "세 폭에서 scrollWidth와 clientWidth를 비교했다.",
+      "Tab으로 링크의 파란 테두리와 Enter 이동을 확인했다.",
+      "최소 폭 24rem에서 넘침이 생긴 실제 값을 기록했다.",
+      "새로고침 뒤 320px 넘침이 사라졌는지 확인했다.",
+      "긴 링크 문구를 바꾼 세 폭 결과를 남겼다.",
+    ],
+    checklist: [
+      "1440·768·320px에서 0px 트랙을 제외한 표시 열 수를 기록했다.",
+      "세 폭에서 scrollWidth와 clientWidth를 비교했다.",
+      "Tab으로 링크의 파란 테두리와 Enter 이동을 확인했다.",
+      "최소 폭 24rem에서 넘침이 생긴 실제 값을 기록했다.",
+      "새로고침 뒤 320px 넘침이 사라졌는지 확인했다.",
+      "긴 링크 문구를 바꾼 세 폭 결과를 남겼다.",
+    ],
+    example: {
+      claim:
+        "긴 링크로 바꾼 뒤에도 1440·768·320px은 3·2·1열, 각 폭의 scrollWidth===clientWidth는 true였다.",
+      evidence:
+        "320px에서 Tab focus outline이 보이고 Enter 뒤 #result의 텍스트가 이동 완료였다.",
+      interpretation:
+        "긴 문구도 이 fixture에서는 줄바꿈되어 overflow와 keyboard 흐름을 깨지 않았다. 실제 카드의 번역·아이콘·데이터량은 포함하지 않으므로 다음 적용에서 200% 확대도 측정한다.",
+      next: "같은 표로 실제 roadmap의 세 폭·200%·focus 순서를 기록합니다.",
+    },
+  }}
+/>
+
+## 공식 자료 읽기 가이드
+
+1. **CSS layout**에서 Grid와 Flexbox가 각각 어떤 축의 관계를 표현하는지 읽고, 내가 고른 카드 목록에 어느 쪽이 맞는지 근거를 다시 씁니다.
+2. **Responsive design**에서 콘텐츠 기준 breakpoint와 유동 단위 설명을 확인하고, 관찰 표에 적은 열 전환 폭이 기기 이름이 아니라 content minimum에서 나왔는지 검토합니다.
+3. **Cascade and inheritance**에서 어떤 규칙이 이겼는지 판단하는 방법을 읽고, Computed panel에서 기록한 적용 rule의 근거를 보완합니다.

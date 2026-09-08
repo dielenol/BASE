@@ -1,0 +1,289 @@
+export const metadata = {
+  id: "lesson-joins-migrations",
+  slug: "joins-and-migrations",
+  track: "database",
+  module: "week-09",
+  order: 18,
+  title: "JOIN과 버전 관리되는 migration",
+  summary:
+    "필요한 관계를 SQL로 조회하고 schema 변경을 재현 가능한 migration으로 관리합니다.",
+  estimatedMinutes: 100,
+  prerequisites: ["lesson-relational-modeling"],
+  outcomes: [
+    "INNER와 LEFT JOIN의 결과 차이를 설명한다",
+    "schema 변경을 migration으로 생성하고 검토한다",
+  ],
+  tags: ["sql", "joins", "migrations", "drizzle"],
+  resources: [
+    {
+      title: "PostgreSQL table expressions",
+      url: "https://www.postgresql.org/docs/current/queries-table-expressions.html",
+    },
+    {
+      title: "Drizzle migrations",
+      url: "https://orm.drizzle.team/docs/migrations",
+    },
+    {
+      title: "PostgreSQL - Aggregate functions",
+      url: "https://www.postgresql.org/docs/current/functions-aggregate.html",
+    },
+    {
+      title: "PostgreSQL - Window functions",
+      url: "https://www.postgresql.org/docs/current/tutorial-window.html",
+    },
+  ],
+};
+
+export const assignment = {
+  id: "assignment-week-09-learning-schema",
+  lessonId: "lesson-joins-migrations",
+  type: "project",
+  difficulty: "standard",
+  brief:
+    "학습 앱의 핵심 테이블을 Drizzle로 정의하고 SQL migration을 생성한 뒤, 대시보드에 필요한 JOIN 또는 집계 쿼리를 작성하세요.",
+  constraints: [
+    "migration 파일을 Git에 포함한다",
+    "user와 lesson 진도 중복을 DB unique 제약으로 막는다",
+    "AI payload 외 핵심 상태를 JSONB에 숨기지 않는다",
+  ],
+  acceptanceCriteria: [
+    "빈 DB에 migration을 적용할 수 있다",
+    "foreign key와 삭제 정책이 명시되어 있다",
+    "사용자별 완료 개수와 학습 시간을 조회한다",
+    "migration SQL을 직접 검토한 기록이 있다",
+  ],
+  testPlan: [
+    "새 DB에 migration을 적용한다",
+    "중복 lesson progress insert가 실패하는지 확인한다",
+    "LEFT JOIN에서 진도가 없는 lesson을 다루는 방법을 설명한다",
+  ],
+  reflectionQuestions: [
+    "ORM이 숨기는 SQL 중 직접 이해해야 했던 부분은 무엇인가?",
+    "DB 제약이 방지한 애플리케이션 버그는 무엇인가?",
+  ],
+  estimatedMinutes: 270,
+};
+
+# JOIN과 버전 관리되는 migration
+
+## 학습 경로
+
+이 레슨은 **개념 25분 → 따라 하기 25분 → 진단 연습 20분 → 독립 실습 30분**입니다. 작은 SQL 원리를 확인하고 연결된 워크숍에서 실제 Drizzle 생성·적용·보정까지 수행하여 **270분 기본 과제**로 이어갑니다.
+
+<ActivityLegend />
+
+## 필수 구현으로 이어지는 순서
+
+이 본문의 작은 실험으로 원리를 확인한 뒤 [Week 9 전체 구현 워크숍: Drizzle 생성·적용·보정 migration](/learning/workshops/week-09)을 순서대로 수행합니다. 6개 표의 schema를 만들고 실제 SQL 생성·검토·빈 연습 DB 적용, LEFT JOIN과 후속 변경·복구를 실행합니다. 준비 파일·첫 변경·기대 결과·복구·기본 과제 완료 증거가 모두 연결되어 있습니다. 작은 실험 체크만으로 해당 주차의 필수 구현까지 완료한 것으로 표시하지 않습니다.
+
+## 개념 요약
+
+**먼저 풀어 읽기:** JOIN은 관계 조건을 만족하는 행을 함께 조회하는 연산입니다. migration은 DB 표 구조의 변경을 파일로 남겨 같은 순서로 적용하는 작업입니다. expand는 새 구조 추가, backfill은 기존 행의 새 값을 채우기, contract는 이전 구조 의존을 없애고 제약을 강화하는 단계입니다.
+
+<GlossaryTerm id="join">JOIN</GlossaryTerm>은 관계 조건으로 여러 테이블 행을
+결합하며 INNER와 LEFT는 보존하는 기준 집합이 다릅니다.
+<GlossaryTerm id="migration">migration</GlossaryTerm>은 schema 변경을
+순서·코드·검증 가능한 기록으로 만듭니다.
+
+JOIN은 테이블을 물리적으로 합치는 동작이 아니라 관계 조건에 따라 결과 행을 구성합니다. INNER JOIN은 양쪽이 모두 있는 행만, LEFT JOIN은 왼쪽 행을 유지합니다. 집계 전에 JOIN으로 행이 늘어나는지 확인해야 중복 합계를 피할 수 있습니다.
+
+`GROUP BY` 집계는 여러 행을 그룹당 한 행으로 줄이고, window function은 `OVER` 절로 관련 행을 보면서도 원래 행을 유지합니다. 주간 합계에는 집계를, 학습 기록별 누적 시간이나 순위에는 window를 검토하세요. 빈 집합의 `sum`은 0이 아니라 `NULL`일 수 있으므로 제품이 기대하는 기본값을 `coalesce`로 명시합니다.
+
+schema 변경은 운영 환경에서 순서대로 재현되어야 합니다. 개발 DB에 직접 `push`하는 습관보다 migration SQL을 생성하고 검토한 뒤 적용합니다. 데이터 손실 가능성이 있는 변경은 두 단계 migration과 backfill을 고려합니다.
+
+> 직접 설명해보기: 컬럼명을 한 번에 바꾸는 migration이 배포 중인 이전 코드와 충돌할 수 있는 이유는 무엇인가요?
+
+## 핵심 예제
+
+다음 짧은 코드는 구조를 읽는 예시입니다. 생략된 함수·입력·컴포넌트가 있으므로 그대로 실행하는 명령이 아닙니다. 실행할 전체 예제와 파일 위치는 아래 **직접 실행할 준비와 첫 실험**에 있습니다.
+
+```sql
+-- 이 앱에 lessons 테이블은 없다. lesson 목록의 원본은 MDX registry이므로
+-- 왼쪽 집합은 코드가 넘긴 lesson id 배열($2)이다.
+select l.lesson_id,
+       coalesce(p.status, 'not_started')    as status,
+       coalesce(sum(s.duration_minutes), 0) as studied_minutes
+  from unnest($2::text[]) as l(lesson_id)
+  left join lesson_progress p
+         on p.lesson_id = l.lesson_id
+        and p.user_id = $1          -- on 절: 왼쪽 행을 유지한다
+  left join study_sessions s
+         on s.lesson_id = l.lesson_id
+        and s.user_id = $1
+ group by l.lesson_id, p.status
+ order by l.lesson_id;
+```
+
+세 곳이 이 쿼리의 핵심입니다. 첫째, **왼쪽 집합이 테이블이 아닙니다.** 이 앱의 lesson 정의는 `content/curriculum`의 MDX와 registry가 원본이고 DB에는 `lesson_progress.lesson_id`라는 문자열만 있습니다. “아직 진도가 없는 lesson도 보여 준다”를 만들려면 기준 집합을 코드가 공급해야 하며, 그래서 registry의 id 배열을 `unnest`로 펼쳐 왼쪽에 둡니다. 콘텐츠와 사용자 상태를 서로 다른 저장소에 두기로 한 설계가 쿼리 모양까지 결정하는 지점입니다.
+
+둘째, 사용자 조건을 `where`가 아니라 **`on` 절에 두었습니다.** `where p.user_id = $1`로 쓰면 진도가 없는 lesson의 `p.user_id`가 `NULL`이라 조건에서 탈락하고, LEFT JOIN이 사실상 INNER JOIN으로 바뀝니다. 셋째, `coalesce`로 두 종류의 `NULL`에 제품 기본값을 명시했습니다. 진도가 없으면 `'not_started'`, 학습 기록이 하나도 없으면 `sum`이 0이 아니라 `NULL`이므로 `0`으로 바꿉니다.
+
+집계 전에 행 수를 확인하는 습관도 여기서 나옵니다. `lesson_progress`에는 `(user_id, lesson_id)` unique 제약이 있어 최대 한 행이지만 `study_sessions`에는 없습니다. 한 lesson에 학습 기록이 3개면 JOIN 직후 행이 3배로 늘고, 이 상태에서 다른 컬럼까지 `sum`하면 조용히 3배가 됩니다. `group by` 전후의 행 수를 먼저 세어 보세요.
+
+## 개념에서 자주 생기는 오해
+
+- JOIN 후 행 수를 확인하지 않고 sum한다.
+- 생성된 migration을 검토하지 않는다.
+- 운영 DB schema를 수동으로 바꾼다.
+- window의 `ORDER BY`와 frame을 확인하지 않고 누적 값을 해석한다.
+
+## 연습 DB 준비
+
+학습 패키지 루트(`life-os/learning`)에서 `docker compose ps postgres`로 healthy를 확인하고 `docker compose exec -T postgres createdb -U ax_owner ax_learning_workshop_migrations`를 실행합니다. 이미 존재하는 같은 연습 DB라는 오류이면 재사용합니다. 다른 오류는 아래 SQL을 실행하기 전에 해결합니다. 서비스의 ax_learning_os에는 연결하지 않습니다.
+
+## 직접 실행할 준비와 첫 실험
+
+### 실행 위치와 입력
+
+Week0의 PostgreSQL 시작 확인을 먼저 마칩니다. 학습 패키지 루트(`life-os/learning`)에서 `docker compose exec postgres psql -U ax_owner -d ax_learning_workshop_migrations`로 SQL 입력 화면을 엽니다. 아래 JOIN과 구조 변경은 `TEMP` 임시 테이블만 사용해 기존 학습 데이터를 바꾸지 않습니다. SQL은 이 화면에 붙이고, 끝나면 `\q`로 종료합니다. 서비스 이름은 `postgres`입니다.
+
+```sql
+CREATE TEMP TABLE lab_lessons (id text PRIMARY KEY);
+CREATE TEMP TABLE lab_progress (lesson_id text UNIQUE, minutes integer);
+INSERT INTO lab_lessons VALUES ('lesson-1'), ('lesson-2'), ('lesson-3');
+INSERT INTO lab_progress VALUES ('lesson-1', 25), ('lesson-2', 10);
+SELECT l.id, p.minutes FROM lab_lessons l INNER JOIN lab_progress p ON p.lesson_id = l.id ORDER BY l.id;
+SELECT l.id, p.minutes FROM lab_lessons l LEFT JOIN lab_progress p ON p.lesson_id = l.id ORDER BY l.id;
+BEGIN;
+ALTER TABLE lab_lessons ADD COLUMN title text;
+UPDATE lab_lessons SET title = '제목: ' || id;
+SELECT count(*) AS missing_titles FROM lab_lessons WHERE title IS NULL;
+ALTER TABLE lab_lessons ALTER COLUMN title SET NOT NULL;
+SELECT * FROM lab_lessons ORDER BY id;
+ROLLBACK;
+SELECT column_name FROM information_schema.columns
+ WHERE table_name = 'lab_lessons' AND table_schema LIKE 'pg_temp_%';
+```
+
+### 실행 순서와 예상 결과
+
+1. INNER 결과는 2행, LEFT 결과는 3행이며 lesson-3의 minutes는 NULL(보통 빈칸 표시)입니다.
+2. 새 title을 추가하고 기존 3행을 채우면 missing_titles는 0입니다. 그 다음 NOT NULL 제약을 적용할 수 있습니다.
+3. ROLLBACK 뒤 컬럼 조회에 id만 남습니다. 이것은 아직 commit하지 않은 SQL 묶음의 되돌림입니다. 이미 배포된 migration에 자동 undo 명령이 있다는 뜻은 아닙니다.
+
+### 집계와 누적 값을 같은 입력에서 비교
+
+같은 psql 세션에서 아래 전체 SQL을 실행합니다. GROUP BY 없는 SUM은 세 행을 합계35 한 행으로 줄입니다. window SUM은 날짜별 행을 남겨 25→35→35를 보여 줍니다. `ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`는 첫 행부터 현재 행까지를 누적 범위로 정합니다.
+
+```sql
+CREATE TEMP TABLE lab_sessions (day integer PRIMARY KEY, minutes integer NOT NULL);
+INSERT INTO lab_sessions VALUES (1,25),(2,10),(3,0);
+SELECT sum(minutes) AS total FROM lab_sessions;
+SELECT day, minutes, sum(minutes) OVER (
+  ORDER BY day ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+) AS running_minutes FROM lab_sessions ORDER BY day;
+```
+
+### 일부러 바꾸고 복구하기
+
+같은 psql 세션에서 두 번째 SELECT 문을 복사하고 LEFT JOIN만 INNER JOIN으로 바꿔 실행합니다. 앞서 저장한 LEFT 결과 3행과 비교해 lesson-3이 사라진 2행을 확인합니다. INNER를 LEFT로 복구한 SELECT를 다시 실행해 3행과 lesson-3의 minutes NULL을 확인합니다. CREATE TEMP TABLE부터 다시 실행하지 않습니다.
+
+추가 구조 변경 연습을 원하면 UPDATE를 생략한 BEGIN부터 NOT NULL 전환까지 실행해 NULL 때문에 거부되는지 확인합니다. 실패 후에는 ROLLBACK을 먼저 실행합니다. 정상 복구는 BEGIN부터 title 추가·UPDATE·검사·NOT NULL 전환·ROLLBACK 부분만 다시 실행합니다. 파일 전체를 반복하려면 먼저 `\q`로 세션을 종료하고 새 psql 세션을 엽니다.
+
+### 혼자 해 볼 범위와 완료 기준
+
+SQL의 세 구조 변경 단계를 문장과 실행 결과로 연결합니다. 제품 쿼리의 $1/$2 같은 기호는 실행할 때 전달할 값의 자리입니다. 이 실험 SQL에는 실제 입력값이 모두 들어 있으므로 별도 값을 준비하지 않아도 됩니다. 바로 연결된 Week9 워크숍에서 prepare.ts로 전체 schema를 준비하고 generate → SQL 검토 → migrate를 실제 실행합니다. 이어서 note 추가와 새 보정 migration까지 수행합니다.
+
+## 실습 전 결과 집합 예측
+
+아래 lab_lessons의 lesson-1/2/3과 lab_progress의25/10을 그대로 사용해 INNER2행·LEFT3행을 먼저 예측합니다. 사용자별 실제 SQL과 Drizzle 적용은 Week9 워크숍의 verify.ts·schema.ts로 이어갑니다.
+
+첫 실험은 아래 따라 하기의 입력·코드·예상값을 제공하는 안내입니다. 별도의 추가 과제가 아닙니다. 아래 체크는 이 예제를 실행한 결과만 확인하며, 제품에 적용한 결과는 연결된 과제에서 따로 검증합니다.
+
+<LessonLab
+  guided={{
+    title: "제공된 예제를 실행하고 정상 결과 확인하기",
+    description:
+      "위 코드의 실제 결과를 먼저 확인한 다음 값을 바꾸며 원리를 설명합니다.",
+    preparation:
+      "Week0의 PostgreSQL 시작 확인을 먼저 마칩니다. 학습 패키지 루트(`life-os/learning`)에서 docker compose exec postgres psql -U ax_owner -d ax_learning_workshop_migrations로 SQL 입력 화면을 엽니다. 아래 JOIN과 구조 변경은 TEMP 임시 테이블만 사용해 기존 학습 데이터를 바꾸지 않습니다. SQL은 이 화면에 붙이고, 끝나면 \\q로 종료합니다. 서비스 이름은 postgres입니다.",
+    deliverable: "INNER 2행과 LEFT 3행을 직접 비교한 기록과 실행 입력",
+    steps: [
+      "INNER 결과는 2행, LEFT 결과는 3행이며 lesson-3의 minutes는 NULL(보통 빈칸 표시)입니다.",
+      "새 title을 추가하고 기존 3행을 채우면 missing_titles는 0입니다. 그 다음 NOT NULL 제약을 적용할 수 있습니다.",
+      "ROLLBACK 뒤 컬럼 조회에 id만 남습니다. 이것은 아직 commit하지 않은 SQL 묶음의 되돌림입니다. 이미 배포된 migration에 자동 undo 명령이 있다는 뜻은 아닙니다.",
+    ],
+    expected: [
+      "INNER 2행과 LEFT 3행을 직접 비교했다.",
+      "lesson-3의 minutes가 NULL임을 확인할 수 있습니다.",
+      "title 추가·기존 행 채우기·NOT NULL의 순서를 실행했다.",
+    ],
+    record: [
+      "INNER 2행과 LEFT 3행을 직접 비교했다.",
+      "lesson-3의 minutes가 NULL임을 확인했다.",
+      "title 추가·기존 행 채우기·NOT NULL의 순서를 실행했다.",
+    ],
+    example: {
+      claim: "LEFT JOIN은 진도가 없는 레슨도 남긴다.",
+      evidence:
+        "INNER는 lesson-1/25, lesson-2/10의2행; LEFT는 이2행과 lesson-3/NULL의3행이었다.",
+      interpretation:
+        "왼쪽 레슨 목록이 결과 기준이므로 아직 시작하지 않은 레슨이 사라지지 않는다.",
+    },
+  }}
+  diagnostic={{
+    title: "같은 예제에서 한 조건을 바꾸고 복구하기",
+    description:
+      "앞의 정상 입력을 유지하고 아래에 지정한 조건 하나를 바꿔 결과 차이를 확인합니다.",
+    preparation: "위에서 실행한 예제 원본과 정상 출력 기록",
+    deliverable: "바꾼 조건·정상과 달라진 실제 결과·복구 뒤 결과",
+    steps: [
+      "같은 psql 세션에서 두 번째 SELECT 문을 복사하고 LEFT JOIN만 INNER JOIN으로 바꿔 실행합니다. 앞서 저장한 LEFT 결과 3행과 비교해 lesson-3이 사라진 2행을 확인합니다. INNER를 LEFT로 복구한 SELECT를 다시 실행해 3행과 lesson-3의 minutes NULL을 확인합니다. CREATE TEMP TABLE부터 다시 실행하지 않습니다.",
+      "변경 전·후·복구의 실제 출력 또는 화면 결과를 같은 입력 조건으로 기록합니다.",
+    ],
+    expectedDifference: [
+      "정상 LEFT는 3행과 lesson-3의 NULL을 유지하지만 INNER로 바꾸면 lesson-3이 빠져 2행이 됩니다.",
+    ],
+    recovery:
+      "같은 SELECT에서 LEFT JOIN을 복구하면 3행이며 lesson-3의 minutes가 NULL이어야 합니다.",
+    commonFailures: [
+      "정상 출력을 실행하기 전에 결함부터 만들어 비교 기준을 잃는다.",
+      "아직 실행하지 않은 제품 연결이나 외부 서비스 검증까지 완료로 표시한다.",
+    ],
+  }}
+  independent={{
+    title: "설명한 범위에서 입력을 바꾸고 결과 기록하기",
+    description:
+      "SQL의 세 구조 변경 단계를 문장과 실행 결과로 연결합니다. 제품 쿼리의 $1/$2 같은 기호는 실행할 때 전달할 값의 자리입니다. 이 실험 SQL에는 실제 입력값이 모두 들어 있으므로 별도 값을 준비하지 않아도 됩니다. 바로 연결된 Week9 워크숍에서 prepare.ts로 전체 schema를 준비하고 generate → SQL 검토 → migrate를 실제 실행합니다. 이어서 note 추가와 새 보정 migration까지 수행합니다.",
+    preparation:
+      "위 예제와 정상·진단·복구 기록. 추가 대상이 필요한 경우 이 설명에 적힌 파일과 입력을 사용합니다.",
+    deliverable: "아래 여섯 자가 점검에 대응하는 실행·관찰 기록",
+    goal: "배포된 migration은 미커밋 transaction 취소와 다름을 설명했다.",
+    steps: [
+      "SQL의 세 구조 변경 단계를 문장과 실행 결과로 연결합니다. 제품 쿼리의 $1/$2 같은 기호는 실행할 때 전달할 값의 자리입니다. 이 실험 SQL에는 실제 입력값이 모두 들어 있으므로 별도 값을 준비하지 않아도 됩니다. 바로 연결된 Week9 워크숍에서 prepare.ts로 전체 schema를 준비하고 generate → SQL 검토 → migrate를 실제 실행합니다. 이어서 note 추가와 새 보정 migration까지 수행합니다.",
+      "기준에 적힌 입력·실행 위치·실제 결과를 함께 남깁니다. 수행하지 못한 부분에는 원인을 적고 체크를 비워 둡니다.",
+    ],
+    submission: [
+      "INNER 2행과 LEFT 3행을 직접 비교했다.",
+      "lesson-3의 minutes가 NULL임을 확인했다.",
+      "title 추가·기존 행 채우기·NOT NULL의 순서를 실행했다.",
+      "backfill 뒤 NULL 수0을 확인했다.",
+      "ROLLBACK 뒤 id 컬럼만 남음을 확인했다.",
+      "배포된 migration은 미커밋 transaction 취소와 다름을 설명했다.",
+    ],
+    checklist: [
+      "INNER 2행과 LEFT 3행을 직접 비교했다.",
+      "lesson-3의 minutes가 NULL임을 확인했다.",
+      "title 추가·기존 행 채우기·NOT NULL의 순서를 실행했다.",
+      "backfill 뒤 NULL 수0을 확인했다.",
+      "ROLLBACK 뒤 id 컬럼만 남음을 확인했다.",
+      "배포된 migration은 미커밋 transaction 취소와 다름을 설명했다.",
+    ],
+    example: {
+      claim: "미커밋 변경 취소와 적용한 migration 복구를 구분한다.",
+      evidence:
+        "TEMP 실험은 title 추가·3행 채움·NOT NULL 뒤 ROLLBACK하여 id만 남았다. 워크숍은0001 적용 후0002 보정 SQL을 새로 적용해 note 열을 제거했다.",
+      interpretation:
+        "이미 적용된 migration 파일을 덮어쓰지 않고 이력을 유지한다. 워크숍의 note는 값0건을 확인한 뒤에만 삭제했다.",
+      next: "작은 실험을 설명할 수 있으면 연결된 기본 과제 또는 현재 제품 적용으로 범위를 넓힙니다.",
+    },
+    assignmentMinutes: 270,
+  }}
+/>
+
+## 공식 자료 읽기 가이드
+
+1. **Table expressions**에서 JOIN 종류별 결과 집합 정의를 읽고, 예측표에서 틀린 행이 `on`과 `where` 중 어느 조건 때문이었는지 분류합니다.
+2. **Drizzle migrations**에서 생성·적용 절차를 확인하고, 만든 migration SQL을 직접 읽은 기록을 남깁니다.
+3. **Aggregate functions**에서 빈 집합의 반환값을 확인하고, `coalesce`로 명시한 기본값의 근거를 적습니다.
+4. **Window functions**에서 `OVER`의 `ORDER BY`와 frame이 결과를 바꾸는 방식을 읽고, 누적 값 해석을 교정합니다.

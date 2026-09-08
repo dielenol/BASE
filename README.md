@@ -1,6 +1,6 @@
 # Life OS
 
-개인 작업, 가족 일정, 시간 블록, 가계 현황, 게임 지식과 로컬 도구를 한곳에서 운영하는 단일 사용자용 웹/PWA입니다. 일정의 공식 원본은 Google Calendar이며 TimeTree 연동은 제공하지 않습니다.
+개인 작업, 가족 일정, 시간 블록, 가계 현황, 게임 지식, 학습과 로컬 도구를 한곳에서 운영하는 단일 사용자용 웹/PWA입니다. 일정의 공식 원본은 Google Calendar이며 TimeTree 연동은 제공하지 않습니다.
 
 ## 기술 구성
 
@@ -59,6 +59,12 @@ pnpm ledger:verify -- --source ../household-ledger/data/ledger.sqlite
 
 마이그레이션은 원본 ID와 날짜를 보존하며 동일 원본을 재실행해도 중복되지 않습니다. 검증 보고서가 레코드 수와 월별 집계 차이를 모두 0으로 확인한 뒤에만 기존 앱을 읽기 전용으로 전환하세요.
 
+## 학습 통합
+
+AX Learning OS의 수업, 주차별 실습, 코딩 테스트, 과제와 회고는 `/learning`에서 실행합니다. Life OS의 로그인·화면·DB를 공유하며, 수업에서 학습 계획을 할 일에 추가하고 오늘/주간 회고에서 학습 시간을 확인합니다.
+
+학습 콘텐츠와 독립 실습은 `learning/` 패키지에 있습니다. 앱 실행·DB migration은 이 저장소 루트에서 진행합니다. 기존 학습 기록 이전과 복구는 [학습 통합 운영 안내](docs/learning-integration.md)를 따르세요.
+
 ## 품질 게이트
 
 통합/E2E 테스트는 실제 개인 데이터를 건드리지 않도록 이름이 `_test` 또는 `_e2e`로 끝나는 별도 PostgreSQL DB만 허용합니다. 해당 DB에 migration과 seed를 먼저 적용하세요.
@@ -68,11 +74,8 @@ export TEST_DATABASE_URL=postgresql://life_os:life_os@127.0.0.1:55432/life_os_te
 DATABASE_URL=$TEST_DATABASE_URL pnpm drizzle-kit migrate
 DATABASE_URL=$TEST_DATABASE_URL pnpm tsx scripts/seed.ts
 
-pnpm lint
-pnpm typecheck
-pnpm test:coverage
-pnpm build
-pnpm test:integration
+pnpm check
+pnpm learning:test:browser
 pnpm test:e2e
 ```
 

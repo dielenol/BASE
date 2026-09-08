@@ -1,0 +1,3 @@
+ALTER TABLE "competency_evidence" ADD COLUMN "evidence_fingerprint" text DEFAULT replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '') NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "competency_evidence_owner_attempt_uidx" ON "competency_evidence" USING btree ("user_id","competency_id","criteria_version","status","evidence_fingerprint");--> statement-breakpoint
+ALTER TABLE "competency_evidence" ADD CONSTRAINT "competency_evidence_fingerprint_length_check" CHECK (char_length("competency_evidence"."evidence_fingerprint") = 64);

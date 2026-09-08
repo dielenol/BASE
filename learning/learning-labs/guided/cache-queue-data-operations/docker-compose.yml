@@ -1,0 +1,38 @@
+services:
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    ports: ["127.0.0.1:56379:6379"]
+  rabbit:
+    image: rabbitmq:4-management-alpine
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+    environment: { RABBITMQ_DEFAULT_USER: lab, RABBITMQ_DEFAULT_PASS: lab }
+    ports: ["127.0.0.1:55672:5672", "127.0.0.1:55673:15672"]
+  postgres:
+    image: postgres:16-alpine
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    environment:
+      {
+        POSTGRES_USER: lab,
+        POSTGRES_PASSWORD: lab,
+        POSTGRES_DB: operations_lab,
+      }
+    ports: ["127.0.0.1:55442:5432"]
+    volumes:
+      [
+        "./sql:/docker-entrypoint-initdb.d:ro",
+        "operations-data:/var/lib/postgresql/data",
+      ]
+volumes: { operations-data: {} }

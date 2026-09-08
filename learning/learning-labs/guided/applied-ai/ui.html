@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Applied AI 승인 연습</title>
+    <style>
+      body {
+        max-width: 720px;
+        margin: 40px auto;
+        padding: 0 16px;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      button,
+      input {
+        font: inherit;
+        padding: 8px;
+        margin: 6px 4px 6px 0;
+      }
+      input {
+        width: min(100%, 460px);
+      }
+      .card {
+        border: 1px solid #999;
+        border-radius: 8px;
+        padding: 16px;
+        margin-top: 16px;
+      }
+      .error {
+        color: #a40000;
+      }
+      .ok {
+        color: #006b36;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>근거 있는 다음 학습 제안</h1>
+    <p id="plan" aria-live="polite">계획을 불러오는 중</p>
+    <label for="question">질문</label><br />
+    <input id="question" value="스코프" maxlength="300" />
+    <button id="create" type="button">근거 포함 제안 만들기</button>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <a id="fallback" href="#basic-path" hidden>기본 학습 경로로 계속하기</a>
+    <section id="proposal" class="card" hidden>
+      <h2>제안</h2>
+      <p id="answer"></p>
+      <p id="citation"></p>
+      <p id="change"></p>
+      <button id="approve" type="button">제안을 승인하기</button>
+      <button id="reject" type="button">제안을 거절하기</button>
+      <button id="execute" type="button" hidden>승인된 변경 실행하기</button>
+    </section>
+    <section id="basic-path">
+      <h2>기본 학습 경로: 스코프</h2>
+      <p>
+        스코프는 코드가 이름을 찾을 수 있는 범위입니다. 근거가 없는 질문에서는
+        계획을 바꾸지 않고 이 고정 예제로 이름이 선언된 위치를 먼저 확인합니다.
+      </p>
+      <pre><code>const outer = "바깥";
+function read() {
+  const inner = "안쪽";
+  return [outer, inner];
+}
+console.log(read());</code></pre>
+      <p>예상 출력: <code>["바깥", "안쪽"]</code></p>
+      <p>
+        직접 확인: <code>outer</code>를 <code>"학습"</code>으로만 바꾸고 다시
+        실행합니다. 첫 값만 <code>"학습"</code>으로 바뀌는 이유를 한 문장으로
+        기록합니다.
+      </p>
+    </section>
+    <script>
+      const state = { proposal: null, approvalId: null };
+      const $ = (id) => document.getElementById(id);
+      async function request(path, options = {}) {
+        const response = await fetch(path, {
+          headers: { "content-type": "application/json" },
+          ...options,
+        });
+        return { response, body: await response.json() };
+      }
+      async function loadPlan() {
+        const { body } = await request("/api/plan");
+        $("plan").textContent =
+          `현재 계획: ${body.plan.status}, version ${body.plan.version}, 변경 ${body.writes}건`;
+      }
+      function notice(text, error = false) {
+        $("notice").textContent = text;
+        $("notice").className = error ? "error" : "ok";
+      }
+      $("create").onclick = async () => {
+        const { response, body } = await request("/api/proposals", {
+          method: "POST",
+          body: JSON.stringify({ question: $("question").value }),
+        });
+        if (!response.ok) {
+          $("proposal").hidden = true;
+          $("fallback").hidden = false;
+          return notice(
+            `제안을 만들지 않았습니다: ${body.error}. 계획은 바뀌지 않았습니다.`,
+            true,
+          );
+        }
+        state.proposal = body.proposal;
+        state.approvalId = null;
+        $("fallback").hidden = true;
+        $("answer").textContent = `답: ${body.proposal.suggestion.answer}`;
+        const source = body.proposal.suggestion.citations[0];
+        $("citation").textContent =
+          `근거: ${source.id} v${source.version}, “${source.quote}”`;
+        $("change").textContent =
+          `승인 대상: ${body.proposal.change.target}, 변경: ${body.proposal.change.value}, version: ${body.proposal.change.version}`;
+        $("execute").hidden = true;
+        $("proposal").hidden = false;
+        notice("근거와 정확한 변경을 확인한 뒤 승인하거나 거절하세요.");
+      };
+      $("approve").onclick = async () => {
+        const { response, body } = await request(
+          `/api/proposals/${state.proposal.id}/approve`,
+          { method: "POST", body: "{}" },
+        );
+        if (!response.ok)
+          return notice(`승인이 거절됐습니다: ${body.error}`, true);
+        state.approvalId = body.approval.id;
+        $("execute").hidden = false;
+        notice(
+          `승인을 기록했습니다. version ${body.approval.version}, 만료 ${new Date(body.approval.expiresAt).toLocaleTimeString()}`,
+        );
+      };
+      $("reject").onclick = async () => {
+        const { response, body } = await request(
+          `/api/proposals/${state.proposal.id}/reject`,
+          { method: "POST", body: "{}" },
+        );
+        if (!response.ok) return notice(`거절 처리 실패: ${body.error}`, true);
+        $("proposal").hidden = true;
+        notice("제안을 거절했습니다. 계획은 바뀌지 않았습니다.");
+        await loadPlan();
+      };
+      $("execute").onclick = async () => {
+        const { response, body } = await request(
+          `/api/approvals/${state.approvalId}/execute`,
+          { method: "POST", body: "{}" },
+        );
+        if (!response.ok)
+          return notice(
+            `변경하지 않았습니다: ${body.error}. 최신 계획을 다시 확인하세요.`,
+            true,
+          );
+        notice(
+          `변경 완료: ${body.plan.status}, version ${body.plan.version}, 쓰기 ${body.writes}건`,
+        );
+        await loadPlan();
+      };
+      async function start() {
+        const { response, body } = await request("/api/session", {
+          method: "POST",
+          body: JSON.stringify({ user: "alice" }),
+        });
+        if (!response.ok)
+          return notice(
+            `local demo session을 만들지 못했습니다: ${body.error}`,
+            true,
+          );
+        await loadPlan();
+      }
+      start();
+    </script>
+  </body>
+</html>

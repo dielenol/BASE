@@ -1,0 +1,200 @@
+import type { Track } from "./schemas";
+
+export type LearningPhase = "foundation" | "frontend" | "fullstack" | "ax";
+
+export type CurriculumModule = {
+  id: `week-${string}`;
+  week: number;
+  title: string;
+  shortTitle: string;
+  summary: string;
+  phase: LearningPhase;
+  track: Track;
+  milestone: string;
+};
+
+export const curriculumModules = [
+  {
+    id: "week-01",
+    week: 1,
+    title: "웹은 어떻게 동작하는가",
+    shortTitle: "Web Foundations",
+    summary: "DNS부터 HTTP, 브라우저 렌더링과 시맨틱 HTML까지 연결합니다.",
+    phase: "foundation",
+    track: "web",
+    milestone: "접근 가능한 공개 랜딩 페이지",
+  },
+  {
+    id: "week-02",
+    week: 2,
+    title: "CSS·접근성·문제 해결",
+    shortTitle: "Interface Systems",
+    summary: "레이아웃과 반응형 설계, 접근성, 복잡도 사고를 익힙니다.",
+    phase: "foundation",
+    track: "web",
+    milestone: "반응형 커리큘럼 정보 구조",
+  },
+  {
+    id: "week-03",
+    week: 3,
+    title: "JavaScript 실행 모델",
+    shortTitle: "JavaScript Core",
+    summary: "스코프, 클로저, 프로토타입과 모듈을 실행 관점에서 이해합니다.",
+    phase: "foundation",
+    track: "javascript",
+    milestone: "순수 함수 기반 진도 상태 모델",
+  },
+  {
+    id: "week-04",
+    week: 4,
+    title: "비동기와 테스트",
+    shortTitle: "Async & Testing",
+    summary: "이벤트 루프와 Promise, 오류 경계, 단위 테스트를 연결합니다.",
+    phase: "foundation",
+    track: "javascript",
+    milestone: "상태 전이와 콘텐츠 검증 테스트",
+  },
+  {
+    id: "week-05",
+    week: 5,
+    title: "TypeScript로 경계 세우기",
+    shortTitle: "Type Systems",
+    summary: "타입 좁히기, 제네릭, 구별된 유니온과 런타임 검증을 익힙니다.",
+    phase: "foundation",
+    track: "typescript",
+    milestone: "학습 도메인과 Zod 스키마",
+  },
+  {
+    id: "week-06",
+    week: 6,
+    title: "React 인터페이스 설계",
+    shortTitle: "React UI",
+    summary: "렌더링, 상태, 폼, 합성과 접근 가능한 상호작용을 설계합니다.",
+    phase: "frontend",
+    track: "react",
+    milestone: "대시보드와 로드맵 UI",
+  },
+  {
+    id: "week-07",
+    week: 7,
+    title: "Next.js 서버 우선 설계",
+    shortTitle: "Next.js App Router",
+    summary: "RSC, Client 경계, 라우팅, 로딩과 오류 UI를 다룹니다.",
+    phase: "frontend",
+    track: "nextjs",
+    milestone: "MDX 학습 화면과 콘텐츠 registry",
+  },
+  {
+    id: "week-08",
+    week: 8,
+    title: "백엔드·인증·인가",
+    shortTitle: "Backend Boundaries",
+    summary: "서버 실행 환경, 입력 검증, 인증과 리소스별 인가를 구현합니다.",
+    phase: "fullstack",
+    track: "backend",
+    milestone: "Clerk 소유자 전용 앱 shell",
+  },
+  {
+    id: "week-09",
+    week: 9,
+    title: "SQL과 관계 모델",
+    shortTitle: "Relational Data",
+    summary: "테이블, 키, 제약, JOIN과 migration을 실습합니다.",
+    phase: "fullstack",
+    track: "database",
+    milestone: "진도와 학습 세션 영속화",
+  },
+  {
+    id: "week-10",
+    week: 10,
+    title: "트랜잭션과 데이터 무결성",
+    shortTitle: "Reliable Data Flow",
+    summary: "트랜잭션, 인덱스, 동시성과 멱등성을 제품 흐름에 적용합니다.",
+    phase: "fullstack",
+    track: "database",
+    milestone: "과제 instance와 제출 workflow",
+  },
+  {
+    id: "week-11",
+    week: 11,
+    title: "통합 테스트와 복구",
+    shortTitle: "Quality Engineering",
+    summary: "단위·통합·E2E 테스트와 예측 가능한 오류 복구를 만듭니다.",
+    phase: "fullstack",
+    track: "quality",
+    milestone: "AI 없이 동작하는 Core MVP",
+  },
+  {
+    id: "week-12",
+    week: 12,
+    title: "보안·CI/CD·운영",
+    shortTitle: "Production Readiness",
+    summary: "OWASP, 비밀 관리, Docker, CI와 운영 배포를 다룹니다.",
+    phase: "fullstack",
+    track: "quality",
+    milestone: "Neon·Vercel 운영 배포",
+  },
+  {
+    id: "week-13",
+    week: 13,
+    title: "LLM과 구조화 생성",
+    shortTitle: "AI Foundations",
+    summary: "컨텍스트, 프롬프트, 구조화 출력과 평가의 기본을 익힙니다.",
+    phase: "ax",
+    track: "ai",
+    milestone: "맞춤 과제 생성과 fallback",
+  },
+  {
+    id: "week-14",
+    week: 14,
+    title: "스트리밍·피드백·관측",
+    shortTitle: "AI Product UX",
+    summary: "단계별 힌트, 루브릭 피드백, 사용량과 실패를 관측합니다.",
+    phase: "ax",
+    track: "ai",
+    milestone: "AI MVP와 eval fixture",
+  },
+  {
+    id: "week-15",
+    week: 15,
+    title: "AX 워크플로와 신뢰 경계",
+    shortTitle: "Grounded AI",
+    summary: "RAG·도구 호출·human-in-the-loop와 prompt injection을 다룹니다.",
+    phase: "ax",
+    track: "ax",
+    milestone: "신뢰된 lesson 문맥 기반 답변",
+  },
+  {
+    id: "week-16",
+    week: 16,
+    title: "릴리스와 포트폴리오",
+    shortTitle: "Ship the System",
+    summary: "성능, 접근성, 운영 점검과 기술 의사결정 전달을 마무리합니다.",
+    phase: "ax",
+    track: "ax",
+    milestone: "v1 release와 최종 회고",
+  },
+] as const satisfies readonly CurriculumModule[];
+
+export const moduleById = new Map<string, CurriculumModule>(
+  curriculumModules.map((module) => [module.id, module]),
+);
+
+export const milestoneAssignmentIdByModule = {
+  "week-01": "assignment-week-01-landing-audit",
+  "week-02": "assignment-week-02-responsive-roadmap",
+  "week-03": "assignment-week-03-progress-machine",
+  "week-04": "assignment-week-04-retry-tests",
+  "week-05": "assignment-week-05-domain-schemas",
+  "week-06": "assignment-week-06-dashboard-ui",
+  "week-07": "assignment-week-07-lesson-route",
+  "week-08": "assignment-week-08-owner-auth",
+  "week-09": "assignment-week-09-learning-schema",
+  "week-10": "assignment-week-10-idempotent-submission",
+  "week-11": "assignment-week-11-core-flow-tests",
+  "week-12": "assignment-week-12-production-deploy",
+  "week-13": "assignment-week-13-ai-assignment-generator",
+  "week-14": "assignment-week-14-hint-feedback-eval",
+  "week-15": "assignment-week-15-grounding-security-eval",
+  "week-16": "assignment-week-16-v1-release",
+} as const satisfies Record<(typeof curriculumModules)[number]["id"], string>;
