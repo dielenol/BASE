@@ -61,6 +61,33 @@ describe("Week 1~5 workshop learning contract", () => {
   });
 });
 
+describe("Life OS runtime command contract", () => {
+  it("runs learning tests with the config and working directory that collect them", async () => {
+    const week11 = await source("content/workshops/week-11.mdx");
+    const week14 = await source("content/workshops/week-14.mdx");
+    const week15 = await source("content/workshops/week-15.mdx");
+    const week16 = await source("content/workshops/week-16.mdx");
+
+    expect(week11).toContain(
+      "pnpm exec playwright test learning/tests/e2e/learning-flow.spec.ts",
+    );
+    expect(week11).toContain(
+      "pnpm --dir learning exec vitest run tests/components/error-recovery.test.tsx",
+    );
+    expect(week11).toContain("AUTH_DEV_EMAIL=week11-empty@life-os.local");
+    expect(week11).not.toContain("AUTH_BYPASS_USER_ID=week11-empty");
+    expect(week14).toContain(
+      "pnpm --dir learning exec vitest run tests/unit/hint-stream.test.ts",
+    );
+    expect(week15).toContain(
+      "pnpm --dir learning exec vitest run tests/unit/ai-contracts.test.ts",
+    );
+    expect(week16).toContain(
+      "pnpm exec playwright test learning/tests/e2e/learning-flow.spec.ts",
+    );
+  });
+});
+
 describe("coding practice learning contract", () => {
   it("provides a reference, blank solution, and tests for every unit", async () => {
     for (let unit = 1; unit <= 10; unit += 1) {

@@ -71,10 +71,10 @@ pnpm exec tsx --input-type=module -e "import {feedback} from './learning-labs/we
 
 전체 제품 시작점은 `learning/src/components/assignments/hint-panel.tsx`, `learning/src/app/api/ai/hints/route.ts`, `learning/src/lib/ai/hint-stream.ts`, `learning/src/app/api/ai/feedback/route.ts`입니다. 제품 API는 로컬 NDJSON과 달리 text stream을 사용하므로 JSON 파서를 그대로 붙이지 않습니다. `TextDecoder.decode(value, {stream:true})`와 마지막 decoder flush를 확인하세요.
 
-제품에서 request.signal은 SDK의 abortSignal로, SDK onEnd/onError/onAbort는 ai_runs 종료 기록으로 연결됩니다. 한 실행을 두 번 종료하지 않도록 finalizeRun이 보호합니다. `learning/tests/unit/hint-stream.test.ts`, `learning/tests/components/hint-panel.test.tsx`, `learning/tests/components/feedback-panel.test.tsx`를 읽고 다음을 실행합니다.
+제품에서 request.signal은 SDK의 abortSignal로, SDK onEnd/onError/onAbort는 ai_runs 종료 기록으로 연결됩니다. 한 실행을 두 번 종료하지 않도록 finalizeRun이 보호합니다. `learning/tests/unit/hint-stream.test.ts`, `learning/tests/components/hint-panel.test.tsx`, `learning/tests/components/feedback-panel.test.tsx`를 읽고 **Life OS 루트**(`life-os`)에서 다음을 실행합니다. 앞 단계의 학습 패키지 터미널에 있다면 먼저 `cd ..`로 이동합니다.
 
 ```bash
-pnpm exec vitest run tests/unit/hint-stream.test.ts tests/components/hint-panel.test.tsx tests/components/feedback-panel.test.tsx
+pnpm --dir learning exec vitest run tests/unit/hint-stream.test.ts tests/components/hint-panel.test.tsx tests/components/feedback-panel.test.tsx
 ```
 
 현재 화면의 탐색 이탈 취소에 더해 학습자가 누르는 중단 버튼을 구현하는 순서는 다음과 같습니다. `AssignmentHintPanel` 함수 안에서 `requestHint` 앞에 이 함수를 추가합니다.
