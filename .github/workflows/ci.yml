@@ -52,7 +52,8 @@ jobs:
 
   quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The combined app runs the learning labs and the full browser suite too.
+    timeout-minutes: 35
     env:
       DATABASE_URL: postgresql://life_os:life_os@127.0.0.1:5432/life_os_e2e
       TEST_DATABASE_URL: postgresql://life_os:life_os@127.0.0.1:5432/life_os_e2e
@@ -95,7 +96,18 @@ jobs:
       - run: pnpm tsx scripts/seed.ts
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm learning:test:browser
-      - run: pnpm test:e2e
+      - name: Run full browser suite
+        run: pnpm test:e2e
+        # Leave time to upload traces before the outer job deadline.
+        timeout-minutes: 20
+      - name: Preserve browser failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-failures-${{ github.run_id }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
 
   deploy-worker:
     name: Deploy life-os-worker

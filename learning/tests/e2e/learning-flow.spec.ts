@@ -243,7 +243,7 @@ test("owner links coding-test concepts, practice evidence, and review", async ({
   await expect(page.getByText(/해결 1 \/ 20/)).toBeVisible();
 });
 
-test("owner explicitly switches the primary route and records distinct shared evidence", async ({
+test("owner explicitly switches and persists the primary route", async ({
   page,
 }) => {
   await page.goto("/learning/settings");
@@ -277,10 +277,17 @@ test("owner explicitly switches the primary route and records distinct shared ev
       .getByRole("radiogroup", { name: "주력 커리큘럼" })
       .getByRole("radio", { name: /^장기 생존/ }),
   ).toBeChecked();
-
   await page.goto("/learning/roadmap?route=frontend-career");
   await expect(
     page.getByRole("button", { name: "단기 이직을 주력으로 설정" }),
+  ).toBeVisible();
+});
+
+test("owner preserves duplicate evidence input and saves a distinct revision", async ({ page }) => {
+  // The route is explicit: this scenario also runs without the route-switch test.
+  await page.goto("/learning/roadmap?route=frontend-career");
+  await expect(
+    page.getByRole("heading", { name: "Frontend Career", level: 2 }),
   ).toBeVisible();
 
   const requirement = page.locator("#requirement-fe-target-jd-matrix");

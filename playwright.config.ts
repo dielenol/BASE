@@ -20,7 +20,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? "github" : "list",
+  reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: {
     baseURL,
     trace: "retain-on-failure",
@@ -31,7 +31,14 @@ export default defineConfig({
     { name: "mobile-chromium", use: { ...devices["Galaxy S24"] } },
   ],
   webServer: {
-    command: `E2E_DIST_DIR=.next-e2e pnpm exec next dev --hostname 127.0.0.1 --port ${port}`,
+    // Next dev restarts at 80% of its V8 heap limit. Give this combined app a
+    // bounded 4 GiB heap and avoid Node's development source-map retention;
+    // Leave room for Chromium and PostgreSQL on the CI runner.
+    command: `E2E_DIST_DIR=.next-e2e pnpm exec next dev --disable-source-maps --hostname 127.0.0.1 --port ${port}`,
+    env: {
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --max-old-space-size=4096`.trim(),
+    },
+    stdout: process.env.CI ? "pipe" : "ignore",
     url: `${baseURL}/today`,
     reuseExistingServer: false,
     timeout: 120_000,

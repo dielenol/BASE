@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { availableParallelism } from "node:os";
 
 import { defineConfig } from "vitest/config";
 
@@ -11,6 +12,9 @@ export default defineConfig({
     },
   },
   test: {
+    // Many simultaneous jsdom instances can exhaust the 5s interaction budget
+    // on developer machines; do not oversubscribe smaller CI runners either.
+    maxWorkers: Math.min(4, availableParallelism()),
     environment: "node",
     include: ["src/**/*.test.ts"],
     coverage: {

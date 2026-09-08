@@ -458,6 +458,9 @@ test("creates a one-day all-day event without losing its draft to the backdrop",
 
 test("asks for duration after dropping an unestimated task", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Pointer drag is covered in the desktop project.");
+  // Keep 10:30 away from the viewport edge: DnD auto-scroll moves a cached
+  // target coordinate while the pointer is traveling on the shorter viewport.
+  await page.setViewportSize({ width: 1280, height: 1000 });
   const stamp = `${testInfo.project.name}_${Date.now()}`;
   const title = `DND_${Date.now().toString().slice(-9)}`;
   const creation = await page.request.post("/api/v1/tasks", {
@@ -506,6 +509,7 @@ test("asks for duration after dropping an unestimated task", async ({ page }, te
     await page.mouse.down();
     await page.mouse.move(sourceBox!.x + sourceBox!.width / 2 + 10, sourceBox!.y + sourceBox!.height / 2, { steps: 3 });
     await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height / 2, { steps: 15 });
+    await expect(dropSlot).toHaveClass(/bg-violet-100/);
     await page.mouse.up();
 
     const durationDialog = page.getByRole("dialog", { name: "소요 시간을 선택" });

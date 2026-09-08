@@ -1,4 +1,5 @@
 import path from "node:path";
+import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 
 import { configDefaults, defineConfig } from "vitest/config";
@@ -14,6 +15,8 @@ export default defineConfig({
     },
   },
   test: {
+    // Bound simultaneous jsdom instances so interaction tests keep CPU time.
+    maxWorkers: Math.min(4, availableParallelism()),
     environment: "jsdom",
     setupFiles: ["./tests/setup.ts"],
     include: [
