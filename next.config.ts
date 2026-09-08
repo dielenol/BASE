@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   experimental: {
     optimizePackageImports: ["lucide-react"],
+    // E2E starts a fresh server and never restores this cache in CI. Avoid
+    // expensive disk-cache writes competing with browser interaction checks.
+    turbopackFileSystemCacheForDev: process.env.E2E_DIST_DIR ? false : undefined,
   },
   headers: async () => [
     {

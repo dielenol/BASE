@@ -53,7 +53,7 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     # The combined app runs the learning labs and the full browser suite too.
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       DATABASE_URL: postgresql://life_os:life_os@127.0.0.1:5432/life_os_e2e
       TEST_DATABASE_URL: postgresql://life_os:life_os@127.0.0.1:5432/life_os_e2e
@@ -99,7 +99,7 @@ jobs:
       - name: Run full browser suite
         run: pnpm test:e2e
         # Leave time to upload traces before the outer job deadline.
-        timeout-minutes: 20
+        timeout-minutes: 30
       - name: Preserve browser failure evidence
         if: failure()
         uses: actions/upload-artifact@v4
