@@ -1,3 +1,7 @@
+import { packageManager } from "../../../package.json";
+
+const pnpmVersion = packageManager.split("@")[1];
+
 export type OnboardingStep = {
   id: string;
   title: string;
@@ -62,13 +66,13 @@ export const onboardingLessons: OnboardingLesson[] = [
         title: "도구가 설치되어 있는지 확인하기",
         where: "프로젝트 터미널",
         instruction:
-          "--version은 설치된 버전을 출력합니다. 학습 패키지는 Node.js 22 이상과 pnpm 10.32.1을 사용합니다. Git은 2.28 이상이어야 아래의 switch와 --initial-branch 명령을 쓸 수 있습니다. Docker와 Compose v2는 다음 DB 실습에 필요합니다. Docker Desktop은 설치 후 실행까지 해 둡니다.",
+          `--version은 설치된 버전을 출력합니다. Life OS의 CI·배포와 같은 Node.js 24.x와 pnpm ${pnpmVersion}을 사용합니다. Git은 2.28 이상이어야 아래의 switch와 --initial-branch 명령을 쓸 수 있습니다. Docker와 Compose v2는 다음 DB 실습에 필요합니다. Docker Desktop은 설치 후 실행까지 해 둡니다.`,
         command:
           "node --version\npnpm --version\ngit --version\ndocker --version\ndocker compose version",
         expected:
-          "다섯 명령 모두 버전 번호를 출력합니다. Node.js는 v22 이상, pnpm은 10.32.1, Git은 2.28 이상, Compose는 v2인지 비교하세요.",
+          `다섯 명령 모두 버전 번호를 출력합니다. Node.js는 v24.x, pnpm은 ${pnpmVersion}, Git은 2.28 이상, Compose는 v2인지 비교하세요.`,
         recovery:
-          "command not found이거나 필요한 버전보다 낮으면 아래 공식 설치 자료에서 해당 도구를 설치·업데이트하고 터미널을 다시 여세요. pnpm만 없고 Node.js가 준비되었다면 npm install --global pnpm@10.32.1을 사용할 수 있습니다. 권한 오류가 나면 sudo를 덧붙이지 말고 pnpm 설치 문서의 사용자 설치 방법을 확인하세요.",
+          `command not found이거나 필요한 버전보다 낮으면 아래 공식 설치 자료에서 해당 도구를 설치·업데이트하고 터미널을 다시 여세요. pnpm만 없고 Node.js가 준비되었다면 npm install --global pnpm@${pnpmVersion}을 사용할 수 있습니다. 권한 오류가 나면 sudo를 덧붙이지 말고 pnpm 설치 문서의 사용자 설치 방법을 확인하세요.`,
       },
       {
         id: "install",
@@ -95,7 +99,7 @@ export const onboardingLessons: OnboardingLesson[] = [
       },
     ],
     evidence:
-      "개인 메모에 현재 프로젝트 경로와 Node.js/pnpm 버전, 설치 성공 여부를 적습니다. 예: ‘Node v24.x / pnpm 10.32.1 / install 종료 / 로컬 설정 준비’. 설정 파일 자체를 붙여 넣지 않습니다.",
+      `개인 메모에 현재 프로젝트 경로와 Node.js/pnpm 버전, 설치 성공 여부를 적습니다. 예: ‘Node v24.x / pnpm ${pnpmVersion} / install 종료 / 로컬 설정 준비’. 설정 파일 자체를 붙여 넣지 않습니다.`,
     resources: [
       {
         title: "Node.js 설치",
@@ -107,7 +111,7 @@ export const onboardingLessons: OnboardingLesson[] = [
         title: "pnpm 설치",
         url: "https://pnpm.io/installation",
         reading:
-          "Using npm 절에서 설치 방법을 확인하되 이 저장소의 버전 10.32.1을 사용합니다.",
+          `Using npm 절에서 설치 방법을 확인하되 이 저장소의 버전 ${pnpmVersion}을 사용합니다.`,
       },
       {
         title: "Git 설치",
@@ -403,7 +407,7 @@ SQL`,
           "pnpm lint는 ESLint라는 도구로 코드 규칙을 검사합니다. 성공하면 별다른 출력 없이 끝날 수도 있습니다. 오류가 있으면 파일 이름, 줄 번호, 규칙 이름을 읽습니다.",
         command: "pnpm lint",
         expected:
-          "error가 없고 명령이 정상 종료됩니다. warning은 별도 안내이므로 메모에 남기고 error와 구분합니다.",
+          "error와 warning 없이 명령이 정상 종료됩니다. 이 프로젝트는 --max-warnings=0으로 경고도 실패로 처리하므로 warning만 있어도 아직 통과가 아닙니다.",
         recovery:
           "처음 받은 코드에서 오류가 나면 그 파일과 첫 error를 기록해 도움을 요청하세요. 아직 배우지 않은 코드를 무작정 수정하거나 규칙을 끄지 않아도 됩니다. 이때 준비 완료로 체크하지 않고 해당 단계에서 멈춥니다.",
       },
@@ -424,12 +428,12 @@ SQL`,
         title: "입력과 예상 결과를 자동으로 비교하기",
         where: "프로젝트 터미널 B",
         instruction:
-          "pnpm learning:test는 learning/의 Vitest 단위 테스트(작은 함수), 컴포넌트 테스트(화면 조각)를 실행하고, 통과하면 학습용 Node 예제 검사(test:labs)를 이어 실행합니다. Vitest의 Test Files·Tests 요약과 Node의 tests·pass·fail·skipped 요약을 각각 읽습니다. 이 명령만 실행해 DATABASE_URL이 전달되지 않으면 DB 통합 테스트는 skipped로 표시됩니다. Week 0에서는 그 차이를 읽는 것이 목표이고 전체 DB·브라우저 자동 검증은 Week 11에서 확장합니다.",
+          "pnpm learning:test는 먼저 learning/의 TypeScript 검사를 하고, Vitest 단위 테스트(작은 함수), 컴포넌트 테스트(화면 조각)를 실행하고, 통과하면 학습용 Node 예제 검사(test:labs)를 이어 실행합니다. Vitest의 Test Files·Tests 요약과 Node의 tests·pass·fail·skipped 요약을 각각 읽습니다. 이 명령에는 Life OS DB 통합 테스트와 브라우저 검사가 포함되지 않습니다. DATABASE_URL을 설정해도 검사 범위가 늘어나지 않습니다. Week 0에서는 실행한 범위를 읽는 것이 목표이고 DB·브라우저 자동 검증은 Week 11에서 확장합니다.",
         command: "pnpm learning:test",
         expected:
-          "실행된 테스트가 passed이며 failed가 없습니다. skipped가 있다면 건너뛴 검사도 함께 기록합니다. 통합 테스트가 생략됐는데 ‘DB 검사까지 전부 통과’라고 적지 않습니다.",
+          "실행된 테스트가 passed이며 failed가 없습니다. skipped가 있다면 건너뛴 검사도 함께 기록합니다. 이 명령의 통과를 ‘DB·브라우저 검사까지 전부 통과’라고 적지 않습니다.",
         recovery:
-          "FAIL 아래의 Expected(기대한 값)와 Received(실제 값)를 한 쌍 기록합니다. Docker를 켜도 DATABASE_URL 전달 없이 DB 통합 테스트가 생략되는 것은 별개의 설정 문제입니다. 배우지 않은 테스트를 삭제해 초록색으로 만들지 않습니다.",
+          "FAIL 아래의 Expected(기대한 값)와 Received(실제 값)를 한 쌍 기록합니다. DB·브라우저 검사는 Week 11에서 별도 명령과 전용 테스트 DB를 준비해 실행합니다. 배우지 않은 테스트를 삭제해 초록색으로 만들지 않습니다.",
       },
       {
         id: "build",

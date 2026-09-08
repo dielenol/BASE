@@ -11,6 +11,7 @@ permissions:
 jobs:
   quality:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17-alpine
@@ -48,8 +49,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm drizzle-kit migrate
-      - run: pnpm check
+      - name: Run shared quality gate
+        run: pnpm check
       - run: pnpm tsx scripts/seed.ts
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm learning:test:browser
-      - run: pnpm test:e2e
+      - name: Run full browser suite
+        run: pnpm test:e2e
+        timeout-minutes: 30

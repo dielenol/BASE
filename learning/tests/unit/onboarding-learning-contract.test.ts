@@ -43,6 +43,25 @@ function withFirstCommand(command: string) {
 }
 
 describe("Week 0 learning contract", () => {
+  it("uses the same tool versions as the CI workflow and its runnable example", () => {
+    const versionStep = onboardingLessons
+      .find((lesson) => lesson.id === "environment")!
+      .steps.find((step) => step.id === "versions")!;
+    const nodeMajor = versionStep.expected.match(/Node\.js는 v(\d+)\.x/)?.[1];
+    const pnpmVersion = versionStep.expected.match(/pnpm은 ([\d.]+)/)?.[1];
+    expect(nodeMajor).toBeDefined();
+    expect(pnpmVersion).toBeDefined();
+    for (const filename of [
+      ".github/workflows/ci.yml",
+      "learning/learning-labs/week-12/ci.example.yml",
+    ]) {
+      const workflow = readFileSync(path.join(applicationRoot, filename), "utf8");
+      expect(workflow.match(/node-version: (\d+)/)?.[1], filename).toBe(nodeMajor);
+      expect(workflow.match(/version: ([\d.]+)\n/)?.[1], filename).toBe(pnpmVersion);
+    }
+    expect(versionStep.recovery).toContain(`npm install --global pnpm@${pnpmVersion}`);
+  });
+
   it("connects each readiness check to taught procedures and real project commands", () => {
     expect(() => validateOnboardingGuide(guide())).not.toThrow();
   });

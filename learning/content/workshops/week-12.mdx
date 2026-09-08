@@ -24,8 +24,8 @@ Origin은 scheme·host·port의 조합입니다. `http://127.0.0.1:3312`와 다�
 Life OS 루트에서 `learning/learning-labs/week-12/security.mjs`, `checks.mjs`, `xss-check.mjs`를 여세요. `sessionFor`는 테스트 세션을 만드는 내부 함수이며 공개 로그인 API가 아닙니다. 실제 앱 인증은 `learning/src/lib/auth/owner.ts` → `src/modules/auth/session.ts`의 Life OS Auth.js/Google 세션에서 사용자 ID를 얻습니다. 이 랩의 cookie 문자열을 실제 서비스 요청에 복사하지 않습니다.
 
 ```bash
-node --test learning-labs/week-12/checks.mjs
-node learning-labs/week-12/xss-check.mjs
+node --test learning/learning-labs/week-12/checks.mjs
+node learning/learning-labs/week-12/xss-check.mjs
 ```
 
 예상: 보안 테스트 4개 통과. Chromium 검사는 위험한 innerHTML에서만 fixture 코드가 실행되고 textContent에서는 문자 그대로 남았다고 출력합니다. 실제 키·원격 공격 대상은 쓰지 않습니다.
@@ -50,7 +50,7 @@ rg -n --fixed-strings 'DUMMY_SECRET_WEEK12' .next/static
 rg -n 'NEXT_PUBLIC_.*(SECRET|DATABASE|GATEWAY)' .env.example
 ```
 
-가짜 값을 넣지 않은 정상 빌드는 첫 검색 결과가 없어야 합니다. `rg`의 exit 1은 “일치 없음”이며 빌드 실패가 아닙니다. 양성 대조군도 만듭니다: 로컬 임시 파일 `learning-labs/week-12/public-fixture.js`에 `console.log('DUMMY_SECRET_WEEK12')`를 적고 그 파일을 검색하면 1줄이 나옵니다. 검사 후 그 임시 파일을 지웁니다. 이것은 검색기가 유출을 찾는지 확인하며 실제 배포 파일이 안전하다는 증거는 `.next/static`의 별도 결과입니다.
+가짜 값을 넣지 않은 정상 빌드는 첫 검색 결과가 없어야 합니다. `rg`의 exit 1은 “일치 없음”이며 빌드 실패가 아닙니다. 양성 대조군도 만듭니다: 로컬 임시 파일 `learning/learning-labs/week-12/public-fixture.js`에 `console.log('DUMMY_SECRET_WEEK12')`를 적고 그 파일을 검색하면 1줄이 나옵니다. 검사 후 그 임시 파일을 지웁니다. 이것은 검색기가 유출을 찾는지 확인하며 실제 배포 파일이 안전하다는 증거는 `.next/static`의 별도 결과입니다.
 
 로그 쪽은 `safeLog` 검사를 실행하고 `learning/src/lib/ai/config.ts`의 `safeAiErrorCode`와 `learning/src/lib/http/api-error-response.ts`를 읽습니다. 코드·상태·소요 시간만 기록하고 입력 원문이나 `error.message` 전체를 무조건 기록하지 않는 이유를 적습니다.
 
@@ -58,7 +58,7 @@ rg -n 'NEXT_PUBLIC_.*(SECRET|DATABASE|GATEWAY)' .env.example
 
 CI는 commit마다 같은 검사를 실행하는 자동 작업이고, CD는 그 검증 결과를 배포에 연결하는 과정입니다. job은 실행 환경 하나, step은 그 안의 명령 하나입니다. 이전 step의 실패는 뒤 step을 멈추게 합니다. 코드의 `for` 반복문을 실행한 결과는 GitHub CI의 증거가 아닙니다.
 
-전체 workflow는 `learning-labs/week-12/ci.example.yml`에 있습니다. GitHub는 **`.github/workflows/ci.yml`**만 자동 실행하므로 두 파일을 비교하세요. 이 프로젝트에는 이미 실제 파일이 있습니다. 별도 복제 프로젝트에서 시작한다면 예제를 그 경로로 복사합니다. 기존 파일을 무작정 덮어쓰지 말고 필요한 누락 step만 반영합니다.
+전체 workflow는 `learning/learning-labs/week-12/ci.example.yml`에 있습니다. GitHub는 **`.github/workflows/ci.yml`**만 자동 실행하므로 두 파일을 비교하세요. 이 프로젝트에는 이미 실제 파일이 있습니다. 별도 복제 프로젝트에서 시작한다면 예제를 그 경로로 복사합니다. 기존 파일을 무작정 덮어쓰지 말고 필요한 누락 step만 반영합니다.
 
 ```bash
 cat learning/learning-labs/week-12/ci.example.yml
@@ -68,7 +68,7 @@ pnpm check
 
 YAML을 위에서 읽으면 checkout → pnpm/Node 설치 → lockfile 고정 설치 → CI 전용 PostgreSQL 준비·migration → `pnpm check`(공유 검사, Life OS lint·typecheck·테스트, learning validate·test, build) → seed → Chromium·학습 브라우저 검사·E2E 순서입니다. `services.postgres`의 health check가 접속 준비를 기다립니다. 여기의 DATABASE_URL과 TEST_DATABASE_URL은 매 job 새로 생기는 **일회성 `life_os_e2e` DB**입니다. 운영 DB migration을 PR마다 자동 실행하지 않습니다. 실제 YAML 형식은 [GitHub PostgreSQL service 예제](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers)와 대조합니다.
 
-학습 저장소에서 작업 branch를 push하고 PR을 만듭니다. PR의 Checks에서 `CI / quality` job을 열어 각 step을 확인합니다. 새 branch에서 단위 테스트 기대값 하나를 일부러 틀리게 해 push합니다. `pnpm test` step은 빨간색, 이후 build/E2E는 skipped여야 합니다. 원래 기대값을 복구한 commit을 push하여 녹색으로 바뀐 실행 링크를 남깁니다. 저장소 Settings의 branch protection/ruleset에서 이 check를 필수로 지정해야 실패 PR의 merge를 막습니다. 이 설정 권한이 없으면 관리자에게 check 이름과 실패 링크를 전달하고 아직 강제되지 않는다고 기록합니다.
+학습 저장소에서 작업 branch를 push하고 PR을 만듭니다. PR의 Checks에서 `CI / quality` job을 열어 각 step을 확인합니다. 새 branch에서 단위 테스트 기대값 하나를 일부러 틀리게 해 push합니다. `Run shared quality gate` (`pnpm check`) step이 빨간색이어야 합니다. 이 명령 안의 뒤쪽 빌드는 실행되지 않고, 이후 seed·브라우저 step은 skipped여야 합니다. 원래 기대값을 복구한 commit을 push하여 녹색으로 바뀐 실행 링크를 남깁니다. 저장소 Settings의 branch protection/ruleset에서 이 check를 필수로 지정해야 실패 PR의 merge를 막습니다. 이 설정 권한이 없으면 관리자에게 check 이름과 실패 링크를 전달하고 아직 강제되지 않는다고 기록합니다.
 
 ## 5. Neon·Google OAuth·Vercel 준비를 순서대로 하기
 
@@ -76,8 +76,8 @@ YAML을 위에서 읽으면 checkout → pnpm/Node 설치 → lockfile 고정 �
 
 1. Neon Console에서 프로젝트 이름·리전·PostgreSQL 버전을 선택합니다. Vercel 함수 리전과 가까운 리전을 고릅니다. 운영과 Preview를 다른 DB branch로 구분합니다. Connect 창에서 branch·role·database를 선택한 뒤 direct URL과 pooled URL을 각각 개인 비밀 저장소에 보관합니다. URL의 host만으로 어느 branch인지 추측하지 않습니다. branch 이름·용도를 별도 표에 적습니다. [Neon의 Vercel 연결 절차](https://neon.com/docs/guides/vercel-manual), [connection pooling](https://neon.com/docs/connect/connection-pooling)
 2. Google Cloud Console에서 Life OS Preview와 Production URL을 각각 OAuth redirect URI로 등록합니다. 이 앱의 Auth.js callback은 `https://각-배포-도메인/api/auth/callback/google`입니다. `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`은 해당 OAuth client 값이고, `ALLOWED_GOOGLE_EMAIL`에는 접근을 허용할 본인 Google 이메일 하나를 넣습니다. 실제 user ID를 브라우저나 환경변수에서 owner 판정값으로 쓰지 않습니다. 로그인 뒤 Auth.js가 이메일을 확인해 Life OS user ID를 만듭니다.
-3. Vercel에서 저장소를 Import합니다. Framework Next.js, 루트 `.`, Node 버전은 CI와 같은 24, Install은 `pnpm install --frozen-lockfile`, Build는 `pnpm build`로 확인합니다. 아래 환경변수를 Preview와 Production 각각 맞는 값으로 설정합니다. Production에 로컬 `AUTH_DEV_BYPASS=true`를 넣지 않습니다.
-4. 초기 Vercel 프로젝트의 **첫 배포는 Production 배포**라는 점을 확인합니다. 첫 배포 전에 보호 경로와 환경 설정을 끝내고 공개되는 landing을 검토하세요. 그 이후 비운영 branch push가 Preview를 만듭니다. [Vercel 환경과 첫 배포 규칙](https://vercel.com/docs/deployments/environments)
+3. Vercel에서 저장소를 Import합니다. Framework Next.js, 루트 `.`, Node 버전은 CI와 같은 24, Install은 `pnpm install --frozen-lockfile`, Build는 저장소 `vercel.json`의 `pnpm run db:migrate:vercel && pnpm run build`가 적용되는지 확인합니다. 이 명령은 Production에서만 DB migration을 먼저 적용하고 빌드합니다. Preview의 DB는 6단계에서 따로 준비합니다. 아래 환경변수를 Preview와 Production 각각 맞는 값으로 설정합니다. Production에 로컬 `AUTH_DEV_BYPASS=true`를 넣지 않습니다.
+4. 초기 Vercel 프로젝트의 **첫 배포는 Production 배포**라는 점을 확인합니다. 첫 배포 전에 보호 경로와 환경 설정을 끝내고 공개되는 landing을 검토하세요. 기존 운영 DB를 연결한다면 6단계의 백업·복구 확인도 먼저 끝냅니다. 빌드 시작 시 migration이 실행되므로 Ready를 기다린 뒤 백업하면 늦습니다. 그 이후 비운영 branch push가 Preview를 만듭니다. [Vercel 환경과 첫 배포 규칙](https://vercel.com/docs/deployments/environments)
 
 | 이름                              | Preview                    | Production                | 공개 여부           |
 | --------------------------------- | -------------------------- | ------------------------- | ------------------- |
@@ -85,11 +85,14 @@ YAML을 위에서 읽으면 checkout → pnpm/Node 설치 → lockfile 고정 �
 | AUTH_SECRET                       | Preview 전용 16자 이상 값  | 운영 전용 16자 이상 값    | 비밀                |
 | AUTH_GOOGLE_ID                    | Preview OAuth client ID    | 운영 OAuth client ID      | 비밀                |
 | AUTH_GOOGLE_SECRET                | Preview OAuth secret       | 운영 OAuth secret         | 비밀                |
+| TOKEN_ENCRYPTION_KEY              | Preview 전용 32바이트 키   | 운영 전용 32바이트 키     | 비밀                |
 | ALLOWED_GOOGLE_EMAIL              | 허용할 본인 이메일         | 허용할 운영 owner 이메일  | 서버 설정           |
 | APP_URL                           | Preview 배포 URL           | 운영 배포 URL             | 서버 설정           |
 | AUTH_DEV_BYPASS                   | false                      | false                     | 로컬 우회 사용 금지 |
 | AI_MODEL / AI_GATEWAY_API_KEY     | 처음엔 비워 기본 과제 확인 | AI 활성화 때 해당 모델/키 | 키는 비밀           |
 | AI_DAILY_REQUEST_LIMIT            | 예: 2                      | 운영자가 정한 한도        | 서버 설정           |
+
+`TOKEN_ENCRYPTION_KEY`는 Google 토큰을 암호화하는 키입니다. 새 환경의 키는 로컬 터미널에서 `openssl rand -base64 32`로 만들고 출력은 비밀 저장소에 보관합니다. 기존 DB를 연결할 때는 그 DB에 쓰던 키를 유지해야 저장된 토큰을 복호화할 수 있습니다. 전체 설정 견본은 Life OS 루트 `.env.example`과 대조합니다.
 
 환경변수 변경은 이미 만들어진 배포를 자동 수정하지 않습니다. 새 배포를 만든 뒤 그 배포의 설정·URL을 검사합니다. 실패 로그에 전체 연결 URL을 출력해서 확인하지 말고 branch, 변수 존재 여부, 오류 코드로 찾습니다.
 
@@ -114,7 +117,7 @@ pg_restore --no-owner --no-acl --dbname="$RESTORE_DATABASE_URL" "$BACKUP_FILE"
 
 복구한 DB에서 주요 테이블의 행 수와 과제 한 건을 SQL Editor로 읽고 백업 전 결과와 비교합니다. 운영 DB에 덮어쓰는 연습이 아닙니다. 실패하면 새 연습 DB의 연결 대상·버전·권한을 확인하고, 부분 복구된 DB를 재사용하지 않고 새 빈 연습 DB에서 다시 복구합니다.
 
-검증된 변경만 운영 DB에 migration하고 Vercel에서 해당 commit을 배포합니다. Deployments에서 Ready 상태와 commit을 확인합니다. 새 배포의 오류가 크면 이전 정상 Deployment의 Rollback을 사용합니다. DB가 구버전 앱과 호환될 때만 앱 롤백이 안전합니다. 데이터 변경이 호환되지 않으면 쓰기 기능을 중지하고 forward fix 또는 검증한 복구 절차를 택합니다. [Vercel의 운영 롤백](https://vercel.com/docs/deployments/rollback-production-deployment)
+검증된 변경만 운영 DB에 migration하고 Vercel에서 해당 commit을 배포합니다. Deployments에서 Ready 상태와 commit을 확인하고, GitHub `quality` 및 Vercel Deployment Checks가 통과했는지 확인합니다. Ready는 빌드 성공을 뜻하며 운영 도메인 전환까지 보장하지 않습니다. 운영 URL이 그 commit을 가리키는지도 확인합니다. 새 배포의 오류가 크면 이전 정상 Deployment의 Rollback을 사용합니다. DB가 구버전 앱과 호환될 때만 앱 롤백이 안전합니다. 데이터 변경이 호환되지 않으면 쓰기 기능을 중지하고 forward fix 또는 검증한 복구 절차를 택합니다. [Vercel의 운영 롤백](https://vercel.com/docs/deployments/rollback-production-deployment)
 
 ## 7. 실제 배포 확인과 완료 기준
 
@@ -122,10 +125,10 @@ pg_restore --no-owner --no-acl --dbname="$RESTORE_DATABASE_URL" "$BACKUP_FILE"
 
 ```bash
 curl -i "$DEPLOYMENT_URL/learning"
-curl -i -X POST "$DEPLOYMENT_URL/api/ai/assignments" -H 'Content-Type: application/json' --data '{}'
+curl -i -X POST "$DEPLOYMENT_URL/api/learning/ai/assignments" -H 'Content-Type: application/json' --data '{}'
 ```
 
-보호 page는 로그인 redirect, AI API는 인증이 설정된 상태에서 401이어야 합니다. 503은 인증 설정이 빠진 상태이므로 “잘 보호됐으니 완료”가 아닙니다. Vercel Deployment Protection 자체의 로그인과 앱의 Auth.js/Google allowlist 거부도 구분합니다. 허용한 Google 계정으로 로그인하여 Week 11의 실제 학습 흐름을 수행하고 Vercel Logs에서 같은 시각의 오류·상태를 확인합니다.
+보호 page는 로그인 redirect, AI API는 인증이 설정된 상태에서 401이어야 합니다. 503은 설정·DB 등 서비스 준비 상태를 확인해야 하는 실패이므로 “잘 보호됐으니 완료”가 아닙니다. Vercel Deployment Protection 자체의 로그인과 앱의 Auth.js/Google allowlist 거부도 구분합니다. 허용한 Google 계정으로 로그인하여 Week 11의 실제 학습 흐름을 수행하고 Vercel Logs에서 같은 시각의 오류·상태를 확인합니다.
 
 | 과제 합격 기준          | 구현/실행 단계 | 증거                                              |
 | ----------------------- | -------------- | ------------------------------------------------- |

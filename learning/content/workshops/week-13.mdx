@@ -71,7 +71,7 @@ curl -i http://127.0.0.1:3313/assignments -H 'Content-Type: application/json' --
 
 실제 Next Route Handler의 전체 코드는 `learning/src/app/api/ai/assignments/route.ts`입니다. Week 8에서 배운 `POST(request: Request)`와 `Response.json`에 방금 구현한 생성 경계를 연결합니다. 다음 순서로 파일을 읽고 각 분기 옆에 자신의 검증 사례를 적습니다.
 
-1. `requireOwnerResource`가 먼저 실행됩니다. cookie 없는 요청은 401, owner가 아닌 사용자는 403입니다. 클라이언트가 보낸 userId를 사용하지 않습니다.
+1. `requireOwnerResource`가 먼저 실행됩니다. 유효한 Life OS 세션이 없는 요청은 401입니다. 허용하지 않은 Google 계정은 로그인 단계에서 거부됩니다. 클라이언트가 보낸 userId를 사용하지 않습니다.
 2. `requestSchema`가 lessonSlug/difficulty/recentMistakes를 검사하고 registry에서 실제 lesson을 찾습니다. 없는 lesson은 404입니다. 기존 레슨 slug는 `structured-output-and-evals`입니다.
 3. 키·모델이 없으면 `fallbackSpec` → `createAssignment`로 기본 MDX 과제를 생성합니다. AI 상태는 fallback으로 기록되며 검증 완료 상태를 바꾸지 않습니다.
 4. 한도가 있으면 `reserveAiRun`으로 원자적으로 사용량을 예약합니다. 동시에 들어온 요청도 한도를 넘지 않게 하는 구현은 Week 10의 원자성 경계와 같습니다. `getServerAiLimit`과 사용자 설정 중 작은 값을 적용합니다.
@@ -80,7 +80,7 @@ curl -i http://127.0.0.1:3313/assignments -H 'Content-Type: application/json' --
 로컬 서비스에서 AI 키를 비운 상태로 로그인한 뒤 수업의 기본 과제/AI 생성 흐름을 사용합니다. 브라우저 Network에서 이 API의 응답 source와 assignmentId를 확인하고 반환된 과제 화면을 여세요. 요청 테스트를 직접 하려면 로그인한 **같은 서비스 탭의 Console**에서 아래를 실행합니다. 다른 Origin에서 쿠키를 복사하지 않습니다.
 
 ```js
-await fetch("/api/ai/assignments", {
+await fetch("/api/learning/ai/assignments", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({
