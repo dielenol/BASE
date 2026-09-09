@@ -45,7 +45,7 @@ function requirements(
 
 const frontendCareer: CurriculumDefinition = {
   id: "frontend-career",
-  version: 2,
+  version: 3,
   title: "Frontend Career",
   shortTitle: "단기 이직",
   summary:
@@ -82,7 +82,7 @@ const frontendCareer: CurriculumDefinition = {
       id: "ax",
       title: "AX 증거",
       summary:
-        "AI-assisted SDLC와 측정 가능한 AI 기능을 안전한 검증 루프와 함께 만듭니다.",
+        "AI를 활용한 개발·검증은 공통으로 익히고, AI 제품 사례는 목표 JD가 요구할 때 조건부로 확장합니다.",
     },
   ],
   stages: [
@@ -191,7 +191,7 @@ const frontendCareer: CurriculumDefinition = {
       title: "C2. Production Frontend·인접 인프라·AX",
       summary:
         "서버 신뢰 경계, 보안·배포·관측과 선택한 AI 패턴을 공개 가능한 production case study로 묶습니다.",
-      gate: "재현 가능한 production case study와 AI eval을 만든 뒤 우선순위 회사 지원 cycle을 최소 두 번 실행해 실제 피드백을 연결해야 합니다.",
+      gate: "재현 가능한 frontend 사례와 AI 활용 개발 증거를 준비하고 지원 cycle을 최소 두 번 실행합니다. AI 제품 JD라면 조건부 AI 기능을 활성화해 eval·채용 문서까지 연결합니다.",
       requirements: requirements("fe", [
         [
           "competency-server-boundaries-validation",
@@ -234,12 +234,12 @@ const frontendCareer: CurriculumDefinition = {
         ["competency-transactions-concurrency", "frontend-core", "optional", 2],
         ["competency-indexes-idempotency", "frontend-core", "optional", 2],
         ["competency-llm-context-prompts", "ax", "required", 2],
-        ["competency-structured-output-evals", "ax", "required", 3],
+        ["competency-structured-output-evals", "ax", "optional", 3],
         ["competency-ai-assisted-sdlc", "ax", "required", 3],
         [
           "competency-measurable-ai-feature",
           "ax",
-          "required",
+          "conditional",
           3,
           ["competency-structured-output-evals", "competency-ai-assisted-sdlc"],
         ],
@@ -254,7 +254,7 @@ const frontendCareer: CurriculumDefinition = {
       title: "C3. 코딩 테스트·프론트엔드 실기",
       summary:
         "기본 알고리즘 7개 단원과 timed mock, 프론트엔드 practical을 전 기간 병렬로 반복합니다.",
-      gate: "목표 회사 형식의 timed mock을 반복 통과하고 풀이·복잡도·반례를 말로 전달하며 프론트엔드 구현을 제한 시간 안에 검증해야 합니다.",
+      gate: "사전에 정한 형식으로 코딩 mock을 두 번 수행하고 최소 한 번 기준을 통과해야 합니다. 프론트엔드 실기도 시간·필수 조건을 충족해야 하며 자기보고 평가와 실제 채용 합격은 다릅니다.",
       requirements: requirements("fe", [
         ["competency-complexity", "coding", "required", 2],
         [
@@ -323,8 +323,15 @@ const frontendCareer: CurriculumDefinition = {
       title: "C4. 인터뷰 준비",
       summary:
         "경력 증거, 기술 답변, 프론트엔드 시스템 디자인과 라이브 코딩을 루브릭 기반 mock으로 검증합니다.",
-      gate: "기술·행동·설계·라이브 코딩 mock을 통과하고 핵심 주장을 실제 증거 카드와 비식별 reference 준비 계획에 연결해야 합니다.",
+      gate: "회사별 HR·동기·역질문을 준비하고 기술·행동 mock을 두 번 수행해 최소 한 번 기준을 통과합니다. 실제 경험과 공백을 구분하고 주장·reference를 증거에 연결합니다.",
       requirements: requirements("fe", [
+        [
+          "competency-company-interview-pack",
+          "career-execution",
+          "required",
+          3,
+          ["competency-resume-portfolio"],
+        ],
         [
           "competency-evidence-bank",
           "career-execution",
@@ -369,6 +376,7 @@ const frontendCareer: CurriculumDefinition = {
             "competency-frontend-system-design",
             "competency-live-coding-protocol",
             "competency-question-index",
+            "competency-company-interview-pack",
           ],
         ],
         [
@@ -410,12 +418,18 @@ const frontendCareer: CurriculumDefinition = {
       summary:
         "Frontend 필수 묶음, 통합 artifact와 market pilot→production 지원→reference→offer lifecycle을 증거 gate로 보강했습니다.",
     },
+    {
+      version: 3,
+      date: "2026-09-09",
+      summary:
+        "행동 사례·회사별 HR 준비·모의평가 기준을 보강하고 AI 제품 사례를 JD 조건부로 분리했습니다. 변경된 평가 기준의 이전 증거는 보존하고 재검토합니다.",
+    },
   ],
 };
 
 const fullstackAx: CurriculumDefinition = {
   id: "fullstack-ax",
-  version: 2,
+  version: 3,
   title: "Fullstack + AX",
   shortTitle: "장기 생존",
   summary:
@@ -654,6 +668,13 @@ const fullstackAx: CurriculumDefinition = {
         ["competency-web-security-secrets", "core", "required", 3],
         ["competency-cicd-observability", "core", "required", 4],
         [
+          "competency-security-data-lifecycle",
+          "core",
+          "required",
+          3,
+          ["competency-web-security-secrets", "competency-data-reliability"],
+        ],
+        [
           "competency-cloud-iac",
           "core",
           "required",
@@ -691,6 +712,13 @@ const fullstackAx: CurriculumDefinition = {
             "competency-cache-queue-data-operations",
           ],
         ],
+        [
+          "competency-distributed-failure-semantics",
+          "core",
+          "optional",
+          3,
+          ["competency-system-design-failure-test"],
+        ],
       ]),
     },
     {
@@ -717,6 +745,13 @@ const fullstackAx: CurriculumDefinition = {
             "competency-tools-human-security",
           ],
         ],
+        [
+          "competency-ai-release-lifecycle",
+          "core",
+          "required",
+          3,
+          ["competency-applied-ai"],
+        ],
       ]),
     },
     {
@@ -727,11 +762,18 @@ const fullstackAx: CurriculumDefinition = {
       gate: "개발 workflow 하나를 AX로 재설계하고 전후 리드타임·결함·사람 검토 비용과 회귀 대응을 비교해야 합니다.",
       requirements: requirements("fs", [
         [
-          "competency-ax-workflow",
+          "competency-agent-runtime",
           "core",
           "required",
           3,
           ["competency-applied-ai"],
+        ],
+        [
+          "competency-ax-workflow",
+          "core",
+          "required",
+          3,
+          ["competency-applied-ai", "competency-agent-runtime"],
         ],
       ]),
     },
@@ -743,6 +785,13 @@ const fullstackAx: CurriculumDefinition = {
       gate: "서비스 운영 case study를 설명하고 120일 이내의 분기 route review 증거로 다음 역량 투자·보류 결정을 갱신해야 합니다.",
       requirements: requirements("fs", [
         [
+          "competency-product-collaboration",
+          "core",
+          "required",
+          3,
+          ["competency-production-frontend-case-study"],
+        ],
+        [
           "competency-end-to-end-capstone",
           "core",
           "required",
@@ -751,6 +800,9 @@ const fullstackAx: CurriculumDefinition = {
             "competency-production-frontend-case-study",
             "competency-system-design-failure-test",
             "competency-ax-workflow",
+            "competency-product-collaboration",
+            "competency-ai-release-lifecycle",
+            "competency-security-data-lifecycle",
           ],
         ],
         [
@@ -780,6 +832,12 @@ const fullstackAx: CurriculumDefinition = {
       date: "2026-08-24",
       summary:
         "OS·runtime·network, protocol·auth, data operations, cloud·IaC와 120일 분기 갱신 gate를 추가했습니다.",
+    },
+    {
+      version: 3,
+      date: "2026-09-09",
+      summary:
+        "Agent 재개·AI 출시와 복구·제품 판단·공급망과 데이터 수명주기를 필수 실습에 연결하고 분산 실패 의미론은 선택 심화로 추가했습니다.",
     },
   ],
 };

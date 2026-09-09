@@ -134,9 +134,11 @@ export default async function RoadmapPage({
       demonstratedDepth: masteryDepthSchema.parse(row.demonstratedDepth),
       status: row.status,
       completedAt: row.completedAt.toISOString(),
+      assessment: row.assessment,
       contentFingerprint: createEvidenceFingerprint(
         row.evidenceSummary,
         row.evidenceUrl,
+        row.assessment,
       ),
     })),
   });
@@ -161,6 +163,7 @@ export default async function RoadmapPage({
       status: row.status,
       evidenceSummary: row.evidenceSummary,
       evidenceUrl: safeHttpUrl(row.evidenceUrl),
+      assessment: row.assessment,
       completedAtLabel: completedAtFormatter.format(row.completedAt),
     }),
   );

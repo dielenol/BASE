@@ -25,6 +25,9 @@ import {
   saveCompetencyEvidenceAction,
 } from "@learning/lib/actions/curricula";
 import { initialActionState } from "@learning/lib/actions/action-state";
+import { assessmentKindForCompetency, type CompetencyAssessment } from "@learning/lib/curricula/assessment";
+
+import { AssessmentFields, AssessmentHistory, emptyAssessmentDraft } from "./assessment-fields";
 
 const depthRubrics = {
   1: "핵심 개념, 선택 이유와 대표 trade-off를 자기 말로 설명한다.",
@@ -41,6 +44,7 @@ export type CompetencyEvidenceHistoryItem = {
   evidenceSummary: string;
   evidenceUrl: string | null;
   completedAtLabel: string;
+  assessment?: CompetencyAssessment | null;
 };
 
 type CompetencyEvidencePanelProps = {
@@ -80,11 +84,14 @@ function EvidencePanel({
 }: CompetencyEvidencePanelProps) {
   const formRef = usePreservedForm();
   const [draft, setDraft] = useState(() => emptyEvidenceDraft(targetDepth));
+  const [assessmentDraft, setAssessmentDraft] = useState(emptyAssessmentDraft);
+  const assessmentKind = assessmentKindForCompetency(competencyId);
   const [state, action, pending] = useActionState(
     async (previous: typeof initialActionState, formData: FormData) => {
       const result = await saveCompetencyEvidenceAction(previous, formData);
       if (result.status === "success") {
         setDraft(emptyEvidenceDraft(targetDepth));
+        setAssessmentDraft(emptyAssessmentDraft());
       }
       return result;
     },
@@ -234,6 +241,8 @@ function EvidencePanel({
               </p>
             </div>
 
+            {assessmentKind ? <AssessmentFields kind={assessmentKind} disabled={pending} draft={assessmentDraft} setDraft={setAssessmentDraft} /> : null}
+
             <fieldset className="space-y-2 rounded-lg border border-border/80 p-3">
               <legend className="px-1 text-xs font-medium">
                 깊이별 증거 체크
@@ -309,6 +318,7 @@ function EvidencePanel({
                   모든 체크가 있고 현재 기준·목표 깊이를 충족해야 필수 증거
                   충족률에 반영됩니다. 체크하지 않으면 “제출됨” 기록으로만
                   남습니다.
+                  {assessmentKind ? " 이 연습은 구조화 평가 기록이 필요하며 미통과 시도만으로 완료되지 않습니다. 자기검증 체크는 결과를 직접 확인했다는 뜻으로, 연습 통과 여부는 별도로 계산합니다." : null}
                 </span>
               </span>
             </label>
@@ -332,6 +342,7 @@ function EvidencePanel({
                   item={item}
                   curriculumId={curriculumId}
                   currentCriteriaVersion={criteriaVersion}
+                  competencyId={competencyId}
                 />
               ))}
             </div>
@@ -375,10 +386,12 @@ function EvidenceHistoryRow({
   item,
   curriculumId,
   currentCriteriaVersion,
+  competencyId,
 }: {
   item: CompetencyEvidenceHistoryItem;
   curriculumId: string;
   currentCriteriaVersion: number;
+  competencyId: string;
 }) {
   const outdated = item.criteriaVersion !== currentCriteriaVersion;
 
@@ -406,6 +419,7 @@ function EvidenceHistoryRow({
       <p className="mt-2 whitespace-pre-wrap leading-5 text-muted-foreground">
         {item.evidenceSummary}
       </p>
+      {assessmentKindForCompetency(competencyId) ? <AssessmentHistory competencyId={competencyId} value={item.assessment} /> : null}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         {item.evidenceUrl ? (
           <a
@@ -449,6 +463,7 @@ function DeleteEvidenceForm({
       <SubmitButton
         size="xs"
         variant="destructive"
+        className="text-red-700 dark:text-red-400"
         aria-label="이 증거 삭제 (복구할 수 없음)"
         title="삭제한 증거는 복구할 수 없습니다."
         pendingLabel="삭제 중"

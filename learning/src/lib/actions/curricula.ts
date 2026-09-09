@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { requireOwnerResource } from "@learning/lib/auth/owner";
+import { assessmentKindForCompetency, evaluateAssessment, parseAssessmentSubmission } from "@learning/lib/curricula/assessment";
 import {
   competencyEvidenceInputSchema,
   createEvidenceFingerprint,
@@ -98,6 +99,9 @@ export async function saveCompetencyEvidenceAction(
 
     const evidenceUrl = parseOptionalEvidenceHttpUrl(input.evidenceUrl);
     validateConfirmedDepthCriteria(input);
+    const assessment = parseAssessmentSubmission(formData.get("assessment"), competency.id);
+    if (input.rubricConfirmed && assessmentKindForCompetency(competency.id) && !assessment)
+      throw userFacingError("이 역량은 시간·점수·필수 항목의 평가 기록을 작성해야 자기검증으로 저장할 수 있습니다. 초안은 기록 없이 보관할 수 있습니다.");
     const status = input.rubricConfirmed ? "self_verified" : "submitted";
     const evidenceAttempt: NewCompetencyEvidenceAttempt = {
       userId,
@@ -107,9 +111,11 @@ export async function saveCompetencyEvidenceAction(
       status,
       evidenceSummary: input.evidenceSummary,
       evidenceUrl,
+      assessment,
       evidenceFingerprint: createEvidenceFingerprint(
         input.evidenceSummary,
         evidenceUrl,
+        assessment,
       ),
     };
     const routeRequirement = findCurriculumRequirementByCompetency(
@@ -147,7 +153,9 @@ export async function saveCompetencyEvidenceAction(
     revalidateCurriculumPaths();
     return actionSuccess(
       input.rubricConfirmed
-        ? "자기검증 증거를 저장했습니다."
+        ? assessment
+          ? `자기검증 증거를 저장했습니다. ${evaluateAssessment(competency.id, assessment).label}. 미통과 시도는 통과 기준을 대신하지 않습니다.`
+          : "자기검증 증거를 저장했습니다."
         : "증거 초안을 저장했습니다.",
     );
   } catch (error) {

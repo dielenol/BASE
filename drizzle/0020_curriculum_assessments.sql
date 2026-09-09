@@ -1,0 +1,1 @@
+ALTER TABLE "learning_competency_evidence" ADD COLUMN "assessment" jsonb;

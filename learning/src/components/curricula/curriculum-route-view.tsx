@@ -849,7 +849,7 @@ function describeCompletionRule(
     return `경력 증거 카드 ${rule.minimumStories}개`;
   }
   if (rule.kind === "competency-evidence") {
-    return `현재 기준 D${targetDepth} 자기검증 증거${rule.validForDays ? ` · ${rule.validForDays}일마다 갱신` : ""}`;
+    return `현재 기준 D${targetDepth} 자기검증 증거${rule.minimumAttempts ? ` · 독립 시도 ${rule.minimumAttempts}회` : ""}${rule.requireAssessmentPass ? " · 연습 기준 최소 1회 통과 (자기보고)" : ""}${rule.validForDays ? ` · ${rule.validForDays}일마다 갱신` : ""}`;
   }
 
   const separator = rule.kind === "all-of" ? " + " : " 또는 ";

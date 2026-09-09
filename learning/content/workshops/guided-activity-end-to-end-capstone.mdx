@@ -28,6 +28,13 @@ Capstone은 배운 기술을 하나의 사용자 문제 해결에 통합한 최�
 
 ## 출시 확인 표
 
+출시 전에 다음 보강 활동의 **본인이 실행한 결과**를 같은 최종 commit의 evidence에 연결합니다. 서로 다른 연습 환경의 성공을 운영 서비스 성공으로 합치지 않습니다.
+
+- [제품 판단·협업](/learning/workshops/guided-activity-product-collaboration): 사용자 문제·범위 선택·사전 지표·전후 결과·검토 의견을 첫 개선에 연결합니다. 개인 리허설이면 실제 팀 도입과 구분합니다.
+- [공급망·데이터 수명주기](/learning/workshops/guided-activity-security-data-lifecycle): 실제 의존성 점검 상태, 수집·접근·암호화·보관·삭제·복원 정책과 미검증 항목을 남깁니다.
+- [AI 출시·복구](/learning/workshops/guided-activity-ai-release-lifecycle): 버전 묶음과 실패 후보 차단·회귀 편입·rollback 결과를 연결합니다. 로컬 fixture 결과는 실제 모델 품질 증거가 아닙니다.
+- [Agent 재개](/learning/workshops/guided-activity-agent-runtime): 저장·승인·중단·재개·중복 방지 결과와 자체 서비스에 이식한 범위를 구분합니다. 다중 worker와 외부 도구의 원자성은 별도 검증입니다.
+
 | 경계   | 확인할 입력·실패               | 최종 증거                 |
 | ------ | ------------------------------ | ------------------------- |
 | 화면   | 정상·빈 상태·오류·키보드·375px | 실제 브라우저 결과        |
@@ -51,6 +58,7 @@ architecture / ADR3개와 실제 제약:
 incident 시각·영향·판단·복구·후속:
 개선1의 전후 근거 / 개선2의 전후 근거:
 새 환경 재현 결과 / 공개 범위 / 다음90일 투자 결정:
+제품 지표·보호 지표·검토 의견 / 공급망·데이터 정책 / AI 버전 복구 / Agent 재개 증거:
 ```
 
 ## 막혔을 때

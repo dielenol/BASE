@@ -1,5 +1,23 @@
 import type { ComponentType } from "react";
 import { workshopMetaSchema } from "./validation";
+import CompanyInterviewPack, {
+  metadata as companyInterviewPackMetadata,
+} from "../../../content/workshops/guided-activity-company-interview-pack.mdx";
+import AgentRuntime, {
+  metadata as agentRuntimeMetadata,
+} from "../../../content/workshops/guided-activity-agent-runtime.mdx";
+import AiReleaseLifecycle, {
+  metadata as aiReleaseLifecycleMetadata,
+} from "../../../content/workshops/guided-activity-ai-release-lifecycle.mdx";
+import ProductCollaboration, {
+  metadata as productCollaborationMetadata,
+} from "../../../content/workshops/guided-activity-product-collaboration.mdx";
+import SecurityDataLifecycle, {
+  metadata as securityDataLifecycleMetadata,
+} from "../../../content/workshops/guided-activity-security-data-lifecycle.mdx";
+import DistributedFailureSemantics, {
+  metadata as distributedFailureSemanticsMetadata,
+} from "../../../content/workshops/guided-activity-distributed-failure-semantics.mdx";
 
 import Workshop0, {
   metadata as metadata0,
@@ -147,6 +165,15 @@ import Workshop47, {
 } from "../../../content/workshops/week-16.mdx";
 
 const rawWorkshops: { Content: ComponentType; metadata: unknown }[] = [
+  { Content: CompanyInterviewPack, metadata: companyInterviewPackMetadata },
+  { Content: AgentRuntime, metadata: agentRuntimeMetadata },
+  { Content: AiReleaseLifecycle, metadata: aiReleaseLifecycleMetadata },
+  { Content: ProductCollaboration, metadata: productCollaborationMetadata },
+  { Content: SecurityDataLifecycle, metadata: securityDataLifecycleMetadata },
+  {
+    Content: DistributedFailureSemantics,
+    metadata: distributedFailureSemanticsMetadata,
+  },
   { Content: Workshop0, metadata: metadata0 },
   { Content: Workshop1, metadata: metadata1 },
   { Content: Workshop2, metadata: metadata2 },

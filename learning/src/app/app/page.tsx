@@ -166,9 +166,11 @@ export default async function DashboardPage() {
       demonstratedDepth: row.demonstratedDepth as 1 | 2 | 3 | 4,
       status: row.status,
       completedAt: row.completedAt.toISOString(),
+      assessment: row.assessment,
       contentFingerprint: createEvidenceFingerprint(
         row.evidenceSummary,
         row.evidenceUrl,
+        row.assessment,
       ),
     })),
   });

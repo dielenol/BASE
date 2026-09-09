@@ -3,6 +3,7 @@ import type {
   CompetencyDefinition,
   GuidedActivity,
 } from "./schemas";
+import { reinforcementActivities } from "./reinforcement-activities";
 
 const PRIVACY_NOTICE =
   "회사명, 동료·추천인 식별정보, 연락처, 비공개 코드, 원문 JD·오퍼·보상 수치는 저장하지 말고 비식별 요약과 본인이 관리하는 외부 문서 링크만 남기세요.";
@@ -778,6 +779,7 @@ export const guidedActivities = [
     estimatedMinutes: 120,
     privacyNotice: PRIVACY_NOTICE,
   },
+  ...reinforcementActivities,
 ] as const satisfies readonly GuidedActivity[];
 
 const lessonSeeds = [
@@ -1175,10 +1177,21 @@ const careerCompetencies: CompetencyDefinition[] = careerSeeds.map(
 
 const evidenceRuleOptionsByActivityId = new Map<
   string,
-  { minimumAttempts?: number; validForDays?: number }
+  {
+    minimumAttempts?: number;
+    validForDays?: number;
+    requireAssessmentPass?: boolean;
+  }
 >([
-  ["guided-activity-timed-coding-mock", { minimumAttempts: 2 }],
-  ["guided-activity-mock-interview", { minimumAttempts: 2 }],
+  [
+    "guided-activity-timed-coding-mock",
+    { minimumAttempts: 2, requireAssessmentPass: true },
+  ],
+  [
+    "guided-activity-mock-interview",
+    { minimumAttempts: 2, requireAssessmentPass: true },
+  ],
+  ["guided-activity-frontend-practical", { requireAssessmentPass: true }],
   ["guided-activity-application-loop", { minimumAttempts: 2 }],
   ["guided-activity-quarterly-route-review", { validForDays: 120 }],
 ]);
@@ -1186,6 +1199,13 @@ const evidenceRuleOptionsByActivityId = new Map<
 const criteriaVersionByActivityId = new Map<string, number>([
   ["guided-activity-application-loop", 2],
   ["guided-activity-offer-reference", 2],
+  ["guided-activity-experience-vault", 2],
+  ["guided-activity-resume-portfolio", 2],
+  ["guided-activity-mock-interview", 2],
+  ["guided-activity-timed-coding-mock", 2],
+  ["guided-activity-frontend-practical", 2],
+  ["guided-activity-measurable-ai-feature", 2],
+  ["guided-activity-end-to-end-capstone", 2],
 ]);
 
 function evidenceRuleForActivity(activityId: string): AtomicCompletionRule {

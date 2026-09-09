@@ -81,7 +81,7 @@ describe("dual curriculum catalog", () => {
       "frontend-career",
       "fullstack-ax",
     ]);
-    expect(validated.guidedActivities).toHaveLength(31);
+    expect(validated.guidedActivities).toHaveLength(37);
   });
 
   it("reuses all 32 lessons, 10 coding units, and 5 career units", () => {
@@ -214,9 +214,15 @@ describe("dual curriculum catalog", () => {
     ).toBe("conditional");
   });
 
-  it("contains the exact v1 checkpoint bundle with actionable guidance", () => {
+  it("contains the v3 checkpoint bundle with actionable guidance", () => {
     expect(guidedActivities.map((activity) => activity.id).sort()).toEqual(
       [
+        "guided-activity-agent-runtime",
+        "guided-activity-ai-release-lifecycle",
+        "guided-activity-company-interview-pack",
+        "guided-activity-distributed-failure-semantics",
+        "guided-activity-product-collaboration",
+        "guided-activity-security-data-lifecycle",
         "guided-activity-ai-assisted-sdlc",
         "guided-activity-applied-ai",
         "guided-activity-application-loop",
@@ -270,6 +276,9 @@ describe("dual curriculum catalog", () => {
       expect(competencyById.get(competencyId)?.defaultCompletionRule).toEqual({
         kind: "competency-evidence",
         minimumAttempts: 2,
+        ...(competencyId === "competency-application-loop"
+          ? {}
+          : { requireAssessmentPass: true }),
       });
     }
     expect(
@@ -877,7 +886,7 @@ describe("curriculum evidence progress", () => {
     );
 
     expect(inactive.optionalEvidence.total).toBeGreaterThan(0);
-    expect(inactive.conditionalEvidence.total).toBe(1);
+    expect(inactive.conditionalEvidence.total).toBe(2);
     expect(inactive.conditionalEvidence.activatedTotal).toBe(0);
     expect(active.requiredEvidence.total).toBe(
       inactive.requiredEvidence.total + 1,
@@ -897,7 +906,7 @@ describe("curriculum evidence progress", () => {
       createEvidenceSnapshot({
         competencyEvidence: c0EvidenceIds.map((competencyId) => ({
           competencyId,
-          criteriaVersion: 1,
+          criteriaVersion: competencyById.get(competencyId)!.criteriaVersion,
           demonstratedDepth: 3,
           status: "self_verified" as const,
         })),
@@ -921,7 +930,7 @@ describe("curriculum evidence progress", () => {
         competencyEvidence: [
           ...c0EvidenceIds.map((competencyId) => ({
             competencyId,
-            criteriaVersion: 1,
+            criteriaVersion: competencyById.get(competencyId)!.criteriaVersion,
             demonstratedDepth: 3 as const,
             status: "self_verified" as const,
           })),

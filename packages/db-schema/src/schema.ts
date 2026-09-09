@@ -1,5 +1,5 @@
 import { relations, sql } from "drizzle-orm";
-import type { LearningAssignmentSpec, LearningFeedbackReport } from "./learning-types.js";
+import type { LearningAssignmentSpec, LearningCompetencyAssessment, LearningFeedbackReport } from "./learning-types.js";
 import {
   AnyPgColumn,
   boolean,
@@ -1501,6 +1501,7 @@ export const learningCompetencyEvidence = pgTable(
     status: text("status").$type<"submitted" | "self_verified">().notNull(),
     evidenceSummary: text("evidence_summary").notNull(),
     evidenceUrl: text("evidence_url"),
+    assessment: jsonb("assessment").$type<LearningCompetencyAssessment>(),
     evidenceFingerprint: text("evidence_fingerprint")
       .notNull()
       .default(

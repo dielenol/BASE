@@ -1,0 +1,89 @@
+export const metadata = {
+  id: "guided-activity-security-data-lifecycle",
+  title: "의존성 변경 검증·데이터 보존과 삭제",
+  summary:
+    "의존성 위험을 분류하고 변경을 재검증하며, 필요한 데이터만 수집하고 백업 복구 때도 삭제를 지키는 작은 실습입니다.",
+};
+
+## 목적과 개념
+
+공급망은 내 코드에 들어오는 라이브러리·빌드 도구·배포 파일의 경로입니다. SBOM은 직접·간접 의존성을 포함하는 소프트웨어 구성품 목록입니다. 아래 작은 inventory는 교육용 목록이지 완전한 SBOM이 아닙니다. advisory는 취약점을 알리는 자료, hash는 파일 내용이 달라졌는지 비교하는 값입니다. hash만 같다고 제작자의 신원까지 증명되지 않습니다. provenance는 누가 어떤 입력·과정으로 파일을 만들었는지 추적하는 기록이며 서명·신뢰 검증은 별도 심화입니다.
+
+데이터 최소화는 목적에 필요 없는 필드를 처음부터 저장하지 않는 것입니다. retention은 보관 기한, tombstone은 삭제했다는 최소 기록입니다. 현재 데이터만 지우고 옛 백업을 복원하면 삭제한 데이터가 살아날 수 있어 복구에도 보관·삭제 규칙을 적용합니다. 이 실습은 가상 이벤트와 임시 파일만 사용하며 회사·서비스 DB를 열지 않습니다.
+
+## 준비와 시작 위치
+
+[Week 12 보안](/learning/workshops/week-12)의 입력 경계와 [데이터 복구](/learning/workshops/guided-activity-data-reliability)의 백업 개념을 먼저 학습합니다. Node와 pnpm 설치 후 **Life OS 루트의 `learning/` 디렉터리**에서 시작합니다. 새 라이브러리 설치나 외부 키는 필요 없습니다.
+
+| 파일                                                         | 읽을 범위                                                                               |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `learning-labs/guided/security-data-lifecycle/lifecycle.mjs` | `inspectInventory`, `verifyArtifact`, `minimizeEvent`, `applyRetention`, `runDataDrill` |
+| `learning-labs/guided/security-data-lifecycle/drill.mjs`     | 검사 순서와 임시 폴더 정리                                                              |
+| `learning-labs/guided/security-data-lifecycle/checks.mjs`    | 정상·잘못된 날짜·경계일·삭제 복구의 반례                                                |
+
+```bash
+node learning-labs/guided/security-data-lifecycle/drill.mjs
+node --test learning-labs/guided/security-data-lifecycle/checks.mjs
+```
+
+예상: 첫 명령 JSON에 `findingsBefore:1`, `findingsAfter:0`, `tamperRejected:true`, `expired:1`, `erased:1`, `restored:1`; 두 번째는 테스트 5개 통과입니다. hash는 파일 수정에 따라 달라집니다. 명령은 본인이 만든 임시 폴더만 정리하고 결과를 콘솔에 남깁니다.
+
+## 순서 1: 위험 발견 → 수정 → 재검증
+
+1. `trainingInventory`의 `training-parser`는 가상 이름이며 설치하지 않습니다. 버전1에 연결한 `TRAINING-001`을 `inspectInventory`에서 찾습니다. 실제 CVE나 실시간 취약점 조회 결과가 아닙니다.
+2. `drill.mjs`에서 버전2로 바꾼 목록을 다시 검사하는 부분을 읽습니다. 위험0은 이 교육용 규칙 범위에서만 뜻이 있습니다. 실제 패키지는 버전을 올린 뒤 사용 API의 계약·회귀 테스트도 실행해야 합니다.
+3. manifest는 배포 파일과 제작 정보를 묶은 목록입니다. 파일명·builder(제작 과정 이름)·sha256(hash 값)을 적습니다. 원본 bytes(파일 내용) 검사는 true, 뒤에 `changed`를 붙인 bytes는 false입니다. 파일과 manifest 둘 다 공격자가 바꿀 수 있는 상황을 이 검사가 막지 못한다고 기록합니다.
+4. 아래 개인 사본에서 source를 `unknown`, license를 `unknown`으로 바꾸어 독립적인 `SOURCE-REVIEW`, `LICENSE-REVIEW`가 남는지 검사합니다. 알려지지 않은 라이선스를 허용으로 자동 분류하지 않습니다. 법적 적합성 판정 실습은 아닙니다.
+
+## 순서 2: 수집 → 만료 → 삭제 → 복구
+
+`runDataDrill`을 위에서 아래로 따라갑니다. synthetic email/prompt는 `minimizeEvent` 뒤 사라집니다. 이벤트3건을 파일에 백업한 뒤, 기준일2026-02-03과 보관7일을 적용해 오래된1건을 제외하고 삭제 요청1건을 제외합니다. 새 복원 파일에도 같은 규칙을 적용해 `event-keep`만 남깁니다. 감사 로그에는 원문·이메일이 아니라 작업 종류와 집계만 남습니다.
+
+## 직접 바꾸고 실패에서 복구
+
+서비스 파일을 바꾸지 않도록 **현재 `learning/` 터미널**에서 사본을 만듭니다.
+
+```bash
+practice_dir="$(mktemp -d "${TMPDIR:-/tmp}/learning-security-practice.XXXXXX")"
+cp learning-labs/guided/security-data-lifecycle/*.mjs "$practice_dir/"
+node --test "$practice_dir/checks.mjs"
+```
+
+1. 사본 `lifecycle.mjs`의 **복원 시** `.filter((event) => !tombstones.includes(event.id))`만 제거합니다. 원본 active 계산은 유지합니다. 다시 테스트하면 복원 결과에 `event-delete`가 포함되어 마지막 검사가 실패해야 합니다. 줄을 복구하면5개 통과입니다.
+2. 보관 경계 테스트에 정확한 cutoff 직전1밀리초와 cutoff 시각 입력을 추가합니다. 직전은 제외, 경계는 유지되어야 합니다. 이는7일이라는 정책 선택이 적절하다는 증명이 아니라 선택한 정책 구현 검사입니다.
+3. 입력 email/prompt가 backup·active·restored·audit 어디에도 남지 않는 검사를 추가합니다. 실제 개인정보를 fixture로 쓰지 않습니다.
+
+`ENOENT`이면 시작 위치와 사본 경로를, `INVALID_EVENT_TIME`이면 기준일보다 미래 입력인지 확인합니다. 실패 기대값을 현재 잘못된 출력으로 바꾸지 않습니다. 결과를 개인 노트에 남긴 뒤 사본만 Finder 휴지통으로 옮깁니다.
+
+## 실제 프로젝트로 연결하는 의존성 점검
+
+여기만 **Life OS 루트** 또는 본인이 소유한 별도 연습 저장소에서 실행합니다. 읽기 전용 점검이며 자동 수정 명령은 아닙니다.
+
+```bash
+pnpm audit --json
+pnpm list --depth Infinity --json
+```
+
+audit은 registry 네트워크가 필요합니다. 종료0은 알려진 취약점이 보고되지 않은 상태이고, 종료가0이 아니면 출력에서 취약점 보고와 네트워크 오류를 먼저 구분합니다. `metadata.vulnerabilities`와 개별 경로를 읽고 실제 경고1건을 선택하거나 ‘보고0건’과 점검일을 기록합니다. 오류를0건으로 바꾸지 않습니다. 목록은 직접·간접 경로를 보되 라이선스·서명 검증 결과로 오인하지 않습니다.
+
+수정이 필요한 경우 별도 연습 branch에서 영향 경로·패치 후보·호환성 테스트를 먼저 정하고 정확한 의존성만 변경합니다. 이 서비스의 일괄 강제 upgrade는 과제가 아닙니다. 실제 경고가 없으면 앞의 교육용 fixture로 수정 연습을 구분해 제출합니다. CI에는 같은 audit 명령을 넣되 실패를 `|| true`로 지우지 않고 담당자·처리기한·예외 사유를 기록합니다. 출력에 private registry 정보가 있으면 공개하지 않습니다.
+
+## 데이터 정책 예시와 빈 양식
+
+가상 예: 완료율 계산은 `event-id/action/time`만 수집, email·prompt 불수집, 식별 가능한 원시 이벤트7일 보관 후 삭제, 접근은 분석 담당자로 제한. 실제 앱에서는 전송 암호화와 저장소 암호화·키 권한도 별도로 확인합니다. 이 평문 임시 파일 실습은 암호화 검증이 아닙니다. 백업 보관 기간과 삭제 이력 보관 목적도 따로 결정합니다.
+
+```text
+의존성/직접·간접 경로 / advisory 출처·점검일 / 영향·조치·재검증:
+license·source 확인 / 남은 위험·담당·재점검일:
+artifact hash / builder·입력 / 서명·provenance 미검증:
+데이터 필드 / 목적 / 분류(공개·내부·민감) / 수집하지 않을 필드:
+접근 역할 / 전송·저장 암호화 확인 위치 / 키 담당:
+보관 기간·근거 / 삭제 경로 / 백업 기한·복원 때 삭제 적용:
+실험 before·after·restored / 실패 반례 / 복구 명령·결과:
+```
+
+## 공식 자료와 완료 증거
+
+[OWASP Software Supply Chain Failures](https://owasp.org/Top10/2025/A03_2025-Software_Supply_Chain_Failures/)의 How to prevent에서 직접·간접 inventory, 변경 뒤 호환성 검사, 빌드 파일 무결성을 읽고 ‘이 lab이 확인하지 않은 부분은 무엇인가?’에 답합니다. [OWASP Logging](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html)의 Data to exclude와 Verification을 읽고 ‘감사에 필요 없는 민감 필드는 무엇인가?’를 표에 적습니다.
+
+커리큘럼에서 의존성 점검 결과(교육용/실제 구분), 정책 표, 만료·삭제·복원 결과, 직접 만든 반례와 복구를 요약하고 개인 원본 링크를 남깁니다. 체크는 기록 유무에 대한 자기검증이지 서비스 전체의 보안 인증이 아닙니다. 재학습은 실패한 경계에 해당하는 순서1 또는2로 돌아갑니다.

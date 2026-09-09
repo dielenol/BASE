@@ -1,3 +1,4 @@
+import { evaluateAssessment } from "./assessment";
 import type {
   AtomicCompletionRule,
   CompetencyDefinition,
@@ -230,8 +231,16 @@ function evaluateAtomicRule(
     ),
   ).size;
 
+  const assessmentResults = rule.requireAssessmentPass
+    ? acceptedAttempts.map((attempt) => evaluateAssessment(competency.id, attempt.assessment)).filter((result) => result.recorded)
+    : [];
+  const assessmentAttemptCount = new Set(assessmentResults.map((result) => result.attemptKey)).size;
+  const passedAssessment = assessmentResults.some((result) => result.passed);
+
   return {
-    satisfied: acceptedAttemptCount >= (rule.minimumAttempts ?? 1),
+    satisfied: rule.requireAssessmentPass
+      ? assessmentAttemptCount >= (rule.minimumAttempts ?? 1) && passedAssessment
+      : acceptedAttemptCount >= (rule.minimumAttempts ?? 1),
     evidenceReview: {
       staleAttempts: attempts.filter(
         (attempt) => attempt.criteriaVersion !== competency.criteriaVersion,

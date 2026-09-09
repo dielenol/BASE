@@ -40,6 +40,12 @@ export class LearningImportError extends Error {
   }
 }
 
+/** New destination-only nullable fields must not change the legacy source contract. */
+function legacySourceColumns(table: (typeof learningImportTables)[number]) {
+  return table.columns.filter((column) => column !== "legacy_source_user_id" &&
+    !(table.source === "competency_evidence" && column === "assessment"));
+}
+
 export type LearningSnapshot = {
   sourceOwnerId: string;
   tables: Record<string, ImportRow[]>;
@@ -107,7 +113,7 @@ export async function assertLegacySource(client: Client) {
       "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",
       [table.source],
     );
-    const expected = table.columns.filter((column) => column !== "legacy_source_user_id").sort();
+    const expected = legacySourceColumns(table).sort();
     if (
       canonicalJson(actual.rows.map((row) => row.column_name).sort()) !== canonicalJson(expected)
     ) {
@@ -160,16 +166,14 @@ export function mapLearningSnapshot(snapshot: LearningSnapshot, targetUserId: st
     if (!rows || (table.source === "users" && rows.length !== 1))
       throw new LearningImportError("INCOMPLETE_SOURCE_SNAPSHOT");
     mapped[table.target] = rows.map((row) => {
-      const sourceColumns = table.columns
-        .filter((column) => column !== "legacy_source_user_id")
-        .sort();
+      const sourceColumns = legacySourceColumns(table).sort();
       if (canonicalJson(Object.keys(row).sort()) !== canonicalJson(sourceColumns))
         throw new LearningImportError(`SOURCE_ROW_SHAPE:${table.source}`);
       if (row[table.source === "users" ? "id" : "user_id"] !== snapshot.sourceOwnerId)
         throw new LearningImportError("SOURCE_OWNER_MISMATCH");
       return table.source === "users"
         ? { ...row, id: targetUserId, legacy_source_user_id: snapshot.sourceOwnerId }
-        : { ...row, user_id: targetUserId };
+        : { ...row, user_id: targetUserId, ...(table.source === "competency_evidence" ? { assessment: null } : {}) };
     });
   }
   const assignments = new Set(mapped.learning_assignment_instances.map((row) => row.id));

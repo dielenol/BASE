@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { competencyAssessmentSchema } from "./assessment";
+
 export const curriculumIdSchema = z.enum(["frontend-career", "fullstack-ax"]);
 export type CurriculumId = z.infer<typeof curriculumIdSchema>;
 
@@ -77,6 +79,7 @@ export const atomicCompletionRuleSchema = z.discriminatedUnion("kind", [
       kind: z.literal("competency-evidence"),
       minimumAttempts: z.number().int().positive().optional(),
       validForDays: z.number().int().min(1).max(3_650).optional(),
+      requireAssessmentPass: z.boolean().optional(),
     })
     .strict(),
 ]);
@@ -220,6 +223,7 @@ export const competencyEvidenceAttemptSchema = z
     demonstratedDepth: masteryDepthSchema,
     status: competencyEvidenceStatusSchema,
     completedAt: z.string().datetime().optional(),
+    assessment: competencyAssessmentSchema.nullable().optional(),
     contentFingerprint: z
       .string()
       .regex(/^[a-f0-9]{64}$/)

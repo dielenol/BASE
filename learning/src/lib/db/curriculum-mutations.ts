@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 
 import { createEvidenceFingerprint } from "@learning/lib/curricula/evidence";
+import type { CompetencyAssessment } from "@learning/lib/curricula/assessment";
 import type { CurriculumId } from "@learning/lib/curricula/schemas";
 
 import { getDb } from "./client";
@@ -19,6 +20,7 @@ export type NewCompetencyEvidenceAttempt = {
   evidenceSummary: string;
   evidenceUrl: string | null;
   evidenceFingerprint: string;
+  assessment?: CompetencyAssessment | null;
 };
 
 export type ConditionalEvidenceInsertResult =
@@ -105,6 +107,7 @@ async function hasMatchingEvidence(
     .select({
       summary: competencyEvidence.evidenceSummary,
       url: competencyEvidence.evidenceUrl,
+      assessment: competencyEvidence.assessment,
     })
     .from(competencyEvidence)
     .where(
@@ -118,9 +121,10 @@ async function hasMatchingEvidence(
   const fingerprint = createEvidenceFingerprint(
     attempt.evidenceSummary,
     attempt.evidenceUrl,
+    attempt.assessment,
   );
   return candidates.some(
-    (row) => createEvidenceFingerprint(row.summary, row.url) === fingerprint,
+    (row) => createEvidenceFingerprint(row.summary, row.url, row.assessment) === fingerprint,
   );
 }
 

@@ -4,6 +4,8 @@ import { z } from "zod";
 
 import { userFacingError } from "@learning/lib/errors/user-facing-error";
 
+import type { CompetencyAssessment } from "./assessment";
+
 import type {
   CompetencyDefinition,
   CurriculumDefinition,
@@ -70,11 +72,21 @@ export function parseOptionalEvidenceHttpUrl(value: string) {
   return normalizedUrl;
 }
 
-export function createEvidenceFingerprint(summary: string, url: string | null) {
+export function createEvidenceFingerprint(summary: string, url: string | null, assessment?: CompetencyAssessment | null) {
   const normalizedSummary = summary.replace(/\s+/g, " ").trim();
+  const assessmentFingerprint = assessment
+    ? `\0${canonicalAssessment(assessment)}`
+    : "";
   return createHash("sha256")
-    .update(`${normalizedSummary}\0${url ?? ""}`)
+    .update(`${normalizedSummary}\0${url ?? ""}${assessmentFingerprint}`)
     .digest("hex");
+}
+
+function canonicalAssessment(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalAssessment).sort().join(",")}]`;
+  if (value !== null && typeof value === "object")
+    return `{${Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => `${JSON.stringify(key)}:${canonicalAssessment(item)}`).join(",")}}`;
+  return JSON.stringify(value);
 }
 
 export function validateConfirmedDepthCriteria({

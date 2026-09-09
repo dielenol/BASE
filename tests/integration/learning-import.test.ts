@@ -40,6 +40,11 @@ beforeAll(async () => {
       [owner],
     );
     tables[table.source] = result.rows.map(({ row }) => {
+      if (table.source === "competency_evidence") {
+        const legacy = { ...row };
+        delete legacy.assessment;
+        return { ...legacy, user_id: "legacy-owner" };
+      }
       if (table.source === "users") {
         const profile = { ...row };
         delete profile.legacy_source_user_id;

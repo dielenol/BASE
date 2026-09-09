@@ -34,6 +34,10 @@ beforeAll(async () => {
       `backup-learning-${stranger}@life-os.test`,
     ]);
     await seedLearningFixture(client, owner);
+    await client.query("UPDATE learning_competency_evidence SET assessment=$2::jsonb WHERE user_id=$1", [owner, JSON.stringify({
+      version: 1, kind: "practical", protocolUrl: "https://example.com/private-protocol", attemptKey: "backup-practical", elapsedMinutes: 180,
+      verifiedCriteria: ["search", "empty", "loading", "error-recovery", "lesson-link", "keyboard", "responsive"],
+    })]);
     await client.query(
       "INSERT INTO learning_profiles (id,display_name) VALUES ($1,'Other learner')",
       [stranger],
@@ -67,6 +71,7 @@ describe("learning backup family", () => {
     expect(preview.changes.learningSubmissions.create).toBe(1);
     await restoreEncryptedBackup(owner, encrypted, preview.sha256);
     expect(learnerData(await buildBackupEnvelope(owner))).toEqual(learnerData(original));
+    expect(original.data.learningCompetencyEvidence[0].assessment).toMatchObject({ kind: "practical", elapsedMinutes: 180 });
     expect(
       (await getDb().select().from(learningProfiles).where(eq(learningProfiles.id, stranger)))[0]
         .displayName,

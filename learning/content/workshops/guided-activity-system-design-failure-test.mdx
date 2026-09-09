@@ -63,6 +63,8 @@ node --test "$practice_dir/solution.practice.mjs"
 
 ## 설계 판단·복구·결과물
 
+캐시·큐의 기존 실습을 마쳤고 유입 한도·역순 이벤트가 목표 서비스의 위험이라면 [과부하·순서·재전달 선택 심화](/learning/workshops/guided-activity-distributed-failure-semantics)로 진행합니다. 필수 기초를 다시 수행할 필요는 없으며 다중 노드·복제 장애는 선택 심화의 로컬 모델로도 검증되지 않습니다.
+
 | 질문            | 이 lab에서 확인할 값                                         | 제품에 적용하기 전 남는 판단                                         |
 | --------------- | ------------------------------------------------------------ | -------------------------------------------------------------------- |
 | 처리량          | capacity의 `23.1481 peak QPS` 가정, load의 achieved QPS 관찰 | 실제 peak·payload·connection pool·DB 비용을 측정한다.                |

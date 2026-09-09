@@ -1,0 +1,129 @@
+export const metadata = {
+  id: "guided-activity-agent-runtime",
+  title: "Agent 작업 저장·중단·복구",
+  summary:
+    "하나의 승인된 도구 작업을 디스크에 저장하고 별도 프로세스에서 재개하며, 중복 효과·권한 초과·시간 초과·취소를 검증한다.",
+};
+
+## 목적과 개념
+
+Agent runtime은 AI가 선택한 작업을 실제 도구로 실행하고, 진행 상태와 실패를 관리하는 프로그램입니다. 이 실습은 모델의 선택을 고정 예제(fixture)인 제안으로 대체하고 **실행기의 책임**만 배웁니다. 모델을 호출하지 않아도 중단·복구 결함을 재현할 수 있습니다.
+
+체크포인트(checkpoint)는 다음 실행이 이어 갈 수 있도록 디스크에 남긴 중간 상태입니다. 프로세스(process)는 실행 중인 프로그램 한 개이며, 종료하면 메모리 변수는 사라집니다. 재개(resume)는 새 프로세스가 저장한 상태를 읽어 계속하는 일입니다. 여기서 memory는 대화 전체가 아니라 `job-1`의 제안·승인·진행 위치입니다. trace는 어떤 프로세스가 어떤 순서로 실행했는지 남기는 사건 기록입니다.
+
+멱등성(idempotency)은 같은 요청을 반복해도 효과가 늘어나지 않는 성질입니다. “완료 기록을 쓰기 직전에 죽었다”면 다음 실행은 작업이 이미 끝났는지 모를 수 있습니다. 따라서 이 랩은 `job-1`의 파일 한 개와 승인 내용의 지문(hash)을 대조해 같은 효과를 재사용합니다. hash는 내용을 짧게 요약한 비교값이지 승인자의 신원을 보증하는 서명이 아닙니다.
+
+## 준비와 시작 위치
+
+[Applied AI 승인 실습](/learning/workshops/guided-activity-applied-ai)의 제안→사람 승인→실행 구분을 먼저 수행합니다. Node 22 이상이 설치된 터미널에서 `life-os/learning`으로 이동합니다. DB·Docker·API key·네트워크·서비스 서버는 필요 없습니다.
+
+`learning-labs/guided/agent-runtime/runtime.mjs`는 완성된 참고 실행기이고, 같은 디렉터리의 `checks.mjs`는 실제 자식 프로세스까지 실행하는 검사입니다. `node --test`는 Node의 내장 검사기를 실행하는 명령입니다. 먼저 아래 명령이 `tests 5`, `pass 5`, `fail 0`으로 끝나는지 확인합니다.
+
+```sh
+node --test learning-labs/guided/agent-runtime/checks.mjs
+```
+
+이후에도 실행 위치는 `life-os/learning`입니다. `init`은 운영체제의 임시 디렉터리 아래 이 랩만의 작업장을 만들고 그 절대 경로를 출력합니다. `agent_workspace`는 그 경로를 보관하는 셸 변수입니다. 실제 학습 기록이나 저장소 파일을 복구 연습에 쓰지 않습니다.
+
+## 순서 — 정상 실행 전에 중단 지점 읽기
+
+```sh
+agent_workspace="$(node learning-labs/guided/agent-runtime/runtime.mjs init)"
+node learning-labs/guided/agent-runtime/runtime.mjs inspect "$agent_workspace"
+node learning-labs/guided/agent-runtime/runtime.mjs resume "$agent_workspace"
+```
+
+첫 조회는 `status: awaiting-approval`, `approval: null`, `effects: 0`입니다. 마지막 명령은 의도적으로 `APPROVAL_INVALID`, 종료 코드 1을 출력합니다. 승인 없이 파일이 생성되지 않았다는 정상적인 거절입니다. 다음 조회는 `blocked`, 효과 0이고 trace 끝에 거절 이유가 있습니다. `effects`는 이 작업의 결과 파일 수이지 전체 서비스 쓰기 횟수가 아닙니다.
+
+1. 조회 결과의 `proposal`에서 도구 `write-note`, 경로 `notes/result.txt`, 기록할 `text`, 대기 시간 `delayMs`를 읽습니다. `write-note`는 이 랩에 정의된 파일 기록 함수이며 외부 명령이 아닙니다.
+2. 아래 `approve`로 지금 읽은 정확한 내용에 5분짜리 승인을 남깁니다. 승인 자체는 파일 기록을 실행하지 않습니다. `actor: local-learner`는 로컬 시연 이름이며 실제 로그인이나 권한 시스템이 아닙니다.
+3. `crash-after-effect`는 결과 파일을 원자적으로 만든 직후 **그 Node 프로세스를 종료 코드 70으로 종료**합니다. 원자적 생성은 최종 경로에 일부 내용만 보이는 중간 단계를 피하는 방법입니다. 완료 체크포인트보다 효과가 먼저 생기는 실패 구간을 의도적으로 만듭니다.
+
+```sh
+node learning-labs/guided/agent-runtime/runtime.mjs approve "$agent_workspace"
+node learning-labs/guided/agent-runtime/runtime.mjs crash-after-effect "$agent_workspace"
+node learning-labs/guided/agent-runtime/runtime.mjs inspect "$agent_workspace"
+```
+
+조회는 `status: running`, `effects: 1`이어야 합니다. `job.json`에 완료가 없다고 효과도 없었던 것으로 판단하면 안 됩니다. 다음 명령은 메모리를 공유하지 않는 새 Node 프로세스입니다.
+
+```sh
+node learning-labs/guided/agent-runtime/runtime.mjs resume "$agent_workspace"
+node learning-labs/guided/agent-runtime/runtime.mjs resume "$agent_workspace"
+node learning-labs/guided/agent-runtime/runtime.mjs inspect "$agent_workspace"
+```
+
+두 실행 모두 `status: complete`, `effects: 1`입니다. 조회의 trace에서 두 `resumed`의 `pid`(프로세스 식별 번호)가 다르고, 마지막 효과 사건이 `effect-reused`인지 확인합니다. `notes/result.txt`에는 job ID·제안 hash·text를 묶은 JSON 한 개만 남습니다. 완료를 재조회한 두 번째 실행은 효과나 trace를 추가하지 않습니다.
+
+## 순서 — 시간 초과·취소·권한 거절
+
+시간 제한(timeout)은 작업을 기다리는 상한이고, 취소(cancel)는 상한 전이라도 더 진행하지 말라는 신호입니다. 이 랩의 도구는 취소 신호를 받는 200ms 대기를 사용합니다. 무한 루프나 임의의 외부 프로세스를 강제로 격리하는 구현이 아닙니다.
+
+```sh
+slow_workspace="$(node learning-labs/guided/agent-runtime/runtime.mjs init slow)"
+node learning-labs/guided/agent-runtime/runtime.mjs approve "$slow_workspace"
+node learning-labs/guided/agent-runtime/runtime.mjs resume "$slow_workspace"
+node learning-labs/guided/agent-runtime/runtime.mjs inspect "$slow_workspace"
+node learning-labs/guided/agent-runtime/runtime.mjs approve "$slow_workspace"
+node learning-labs/guided/agent-runtime/runtime.mjs cancel "$slow_workspace"
+node learning-labs/guided/agent-runtime/runtime.mjs inspect "$slow_workspace"
+```
+
+`resume`는 100ms 제한으로 `TIMEOUT`, `cancel`은 200ms 대기 중 약 5ms 뒤 전달한 신호로 `CANCELLED`를 출력하고 각각 종료 코드 1입니다. 두 조회 모두 `effects: 0`이고 trace에 해당 이유가 남습니다. 복구하려면 개인 작업장의 `job.json`에서 **`proposal.delayMs`만 `200`에서 `1`로 변경**하고 다시 내용을 읽은 뒤 `approve`→`resume`→`inspect`를 실행합니다. 예전 승인은 변경된 내용을 허용하지 않으므로 재승인이 필요합니다. 복구 결과는 `complete`, 효과 1입니다.
+
+권한 거절은 `checks.mjs`의 세 번째 검사로 재현합니다. 검사기는 자신이 만든 별도 임시 작업장에서만 `../outside.txt`, 절대 경로, `shell` 도구, 디렉터리·파일 심볼릭 링크를 주입합니다. 심볼릭 링크는 다른 경로를 가리키는 바로가기이며 문자열 경로만 검사하면 작업장 밖으로 나갈 수 있습니다. 외부 감시 파일의 `untouched` 내용이 유지되는지도 검사합니다. 임의의 실제 업무 파일에 링크를 만들지 않습니다.
+
+## 개인 사본에서 직접 구현하기
+
+다음 명령은 참고 코드와 검사를 새 임시 디렉터리로 복사합니다. 기본 CI는 이 개인 사본을 수집하지 않습니다. 먼저 복사본이 통과하는지 확인한 뒤 원본은 그대로 두고 수정합니다.
+
+```sh
+agent_source="$(mktemp -d)"
+cp learning-labs/guided/agent-runtime/runtime.mjs "$agent_source/runtime.mjs"
+cp learning-labs/guided/agent-runtime/checks.mjs "$agent_source/checks.practice.mjs"
+node --test "$agent_source/checks.practice.mjs"
+```
+
+1. 개인 `runtime.mjs`의 `save` 본문을 다시 작성합니다. `job.json`의 기존 경로가 일반 파일인지 검사하고, 동일 작업장의 임의 이름 임시 파일에 JSON을 배타적으로 생성한 다음 최종 경로로 이름을 바꿉니다. `flush: true`는 쓰기 내용을 저장 장치로 전달하도록 요청합니다. 이는 정전·파일시스템 손상까지 증명하는 실험은 아닙니다. 다시 첫 번째 검사를 실행해 재시작이 상태를 읽는지 확인합니다.
+2. `requireApproval`의 `state.approval` 검사 조건을 다시 작성합니다. 승인 없음, actor 불일치, 제안 hash 불일치, 유한한 만료 시각이 아님, 이미 만료된 경우를 모두 거절해야 합니다. hash는 현재 제안에서 다시 계산합니다. `resume`는 대기 전과 효과 직전에 이 함수를 부르므로 기다리는 사이 만료돼도 쓰지 않습니다. 두 번째 검사가 변경·만료·미승인에서 효과 0인지 확인합니다.
+3. `permittedTarget`의 도구·입력·경로 검사를 다시 작성합니다. 허용 도구와 경로를 정확히 하나로 제한하고 `notes`와 결과 파일이 링크가 아닌지 확인합니다. 경로 문자열에 작업장 접두사가 있다는 이유만으로 허용하지 않습니다. 세 번째 검사를 실행해 외부 파일 불변을 확인합니다.
+4. `recordEffect`의 기존 결과 처리만 다시 작성합니다. 결과가 있으면 저장된 JSON이 **현재 job ID·승인 hash·text와 완전히 같은지** 대조하고 같을 때만 `effect-reused`를 반환합니다. 다르면 `EFFECT_CONFLICT`로 중단합니다. 파일에 이어 쓰거나 다른 내용으로 덮지 않습니다. 첫 번째·다섯 번째 검사가 충돌 직후 복구와 잘못된 결과 보존을 확인합니다.
+5. `resume`의 `finally`에서 타이머와 외부 취소 listener를 해제하는 이유를 설명하고 전체 5개 검사를 다시 실행합니다. 복구 성공과 거절 성공을 구분해 아래 양식을 채웁니다. 구현 중 assertion 실패는 예상할 수 있지만 `No tests found`는 성공이 아닙니다.
+
+## 실패와 복구
+
+| 관찰 | 확인과 다음 행동 |
+| --- | --- |
+| `APPROVAL_INVALID` | `inspect`에서 내용·만료를 다시 읽고 `approve`부터 반복합니다. 만료를 무한대로 바꾸지 않습니다. |
+| `PATH_DENIED`, `TOOL_DENIED`, `UNSAFE_FILE` | 개인 `job.json` 또는 링크 변경을 원래 허용 범위로 돌립니다. 범위를 넓혀 검사를 통과시키지 않습니다. |
+| `EFFECT_CONFLICT` | 결과 파일과 제안이 다른 이유를 기록하고 해당 작업을 중단합니다. 원본을 덮지 말고 새로운 `init` 작업장으로 다시 시작합니다. |
+| `TIMEOUT`, `CANCELLED` | 효과 0을 확인한 뒤 위의 `delayMs` 수정·재승인 순서로 복구합니다. 실제 외부 쓰기는 취소했다고 되돌아간다고 가정할 수 없습니다. |
+| `UNOWNED_WORKSPACE` | `init`이 출력한 정확한 경로인지 확인합니다. 저장소 루트나 임의 디렉터리를 전달하지 않습니다. |
+
+## 완료 증거
+
+완성 예시는 `checkpoint-created(pid A) → approved(pid B) → resumed(pid C), crash 70 → resumed(pid D) → effect-reused → complete`, 효과 `0→1→1`입니다. 실제 기록에는 본인 실행의 번호·오류와 시간을 적습니다. 가상 결과를 본인의 운영 장애 복구 성과로 제출하지 않습니다.
+
+```text
+실행 위치 / Node 버전 / 검사 pass·fail:
+checkpoint 경로 / job ID / 승인 hash·만료:
+중단 직후 상태·효과 / 별도 프로세스 pid 두 개:
+재개 뒤 상태·효과 / effect-reused 사건:
+미승인·변경·만료 / 범위 밖 경로·링크·도구의 거절 결과:
+timeout·cancel 뒤 효과 / 수정·재승인 뒤 복구 결과:
+개인 사본에서 구현한 함수 / 실패 원인 / 수정 후 재검사:
+운영 적용 전 추가할 로그인·동시 실행·OS 격리·외부 효과 보호:
+```
+
+이 랩은 **단일 실행자, 한 개의 고정 파일 효과, 로컬 신뢰 작업장에 대한 도구 허용 목록 시연**입니다. OS sandbox(운영체제 수준의 실행 격리)가 아니며 악성 동시 프로세스의 경로 바꿔치기, 네트워크 차단, 여러 worker 경쟁, 외부 API의 exactly-once 실행, 정전 복구를 보장하지 않습니다. 실제 서비스는 별도 사용자 권한, 격리 프로세스/컨테이너, 서버 승인, DB 트랜잭션·중복 방지 키 등 해당 경계의 추가 검증이 필요합니다.
+
+기록을 자신의 문서로 옮긴 다음 아래 명령으로 **이 랩이 만든 작업장 두 개만** 제거합니다. 출력은 `CLEANED_OWNED_WORKSPACE`입니다. 개인 코드 사본은 검토 결과물로 남겨도 됩니다.
+
+```sh
+node learning-labs/guided/agent-runtime/runtime.mjs cleanup "$agent_workspace"
+node learning-labs/guided/agent-runtime/runtime.mjs cleanup "$slow_workspace"
+```
+
+[Node fs 문서](https://nodejs.org/api/fs.html)의 `fs.writeFileSync`, `fs.linkSync`, `fs.renameSync` 절에서 “파일을 만든 직후 종료해도 왜 다음 실행에서 비교 가능한가?”를 확인합니다. [Node child_process](https://nodejs.org/api/child_process.html)의 `spawnSync` 절에서는 “검사에서 실제로 새로운 프로세스를 시작한 위치는 어디인가?”를 찾습니다. [AbortController](https://nodejs.org/api/globals.html#class-abortcontroller)의 `abort`·`signal` 절에서 “신호를 읽는 도구와 무시하는 도구는 무엇이 다른가?”에 답합니다.
+
+이 페이지 아래 커리큘럼 링크로 돌아가 trace 요약·개인 구현·재검사 결과를 증거에 연결합니다. 체크는 기록 여부이지 숙련도 인증이 아닙니다. 재개 증거가 없으면 중단 실험부터 다시 수행합니다. 이어서 [AI 출시·관찰·복구](/learning/workshops/guided-activity-ai-release-lifecycle)에서 실행기 외에 모델·프롬프트 변경을 관리합니다.

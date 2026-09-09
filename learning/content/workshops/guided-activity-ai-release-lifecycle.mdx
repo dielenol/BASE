@@ -1,0 +1,175 @@
+export const metadata = {
+  id: "guided-activity-ai-release-lifecycle",
+  title: "AI 출시·관찰·복구와 데이터 책임",
+  summary:
+    "버전 묶음과 고정 평가 기준으로 출시를 허용·거부하고, 관찰한 실패를 회귀 평가에 추가한 뒤 이전 버전으로 복구한다.",
+};
+
+## 목적과 개념
+
+LLMOps는 언어 모델을 사용하는 기능의 변경·평가·출시·운영을 관리하는 일입니다. 프롬프트만 바뀌어도 응답과 실패 양상이 달라질 수 있으므로 모델, 지시문(prompt), 검색 자료(corpus), 평가 데이터(dataset)를 함께 식별해야 합니다. 버전 묶음(bundle)은 이 조합에 붙인 이름입니다. 이 랩은 매번 같은 출력을 내는 **deterministic provider fixture**, 즉 실제 모델 대신 만든 고정 응답 함수를 사용합니다.
+
+평가(eval)는 정해 둔 질문과 기대 결과를 실제 출력과 비교하는 과정입니다. 출시 게이트(gate)는 평가에 통과한 버전만 사용 대상으로 바꾸는 규칙입니다. 회귀(regression)는 변경하면서 예전 또는 새로 발견한 중요 사례를 다시 망가뜨리는 것이며, 회귀 사례를 데이터에 추가해 다음 출시 전에 잡습니다. rollback은 이미 보관한 이전 버전으로 돌아가는 일입니다. 버전 이름만 되돌렸다고 안전해진 것은 아니므로 관찰한 실패에도 이전 버전이 통과하는지 확인합니다.
+
+목표는 “평가를 한 번 실행했다”가 아니라 **실패 후보 거부→통과 후보 출시→운영 입력의 새 실패 관찰→평가 보강→이전 버전 검증·복구**를 실제 상태 파일로 연결하는 것입니다. governance(관리 책임)는 누가 승인·중단·삭제를 결정하는지를 명시하는 일이며 마지막 책임 카드에서 다룹니다.
+
+## 준비와 시작 위치
+
+[운영 가능한 Applied AI](/learning/workshops/guided-activity-applied-ai)와 [Agent 작업 저장·중단·복구](/learning/workshops/guided-activity-agent-runtime)의 결과를 준비합니다. Node 22 이상이 필요하며, 모든 명령은 `life-os/learning`에서 실행합니다. 모델 key, 서버, DB, 실제 사용자 데이터는 사용하지 않습니다.
+
+`learning-labs/guided/ai-release-lifecycle/lifecycle.mjs`는 완성된 참고 코드입니다. `bundles`는 버전 이름, `providerFixture`는 고정 응답, `score`는 평가, `requirePassingReport`는 출시 조건, `observeFailure`·`addRegression`·`rollback`은 운영 후속 조치를 담당합니다. `checks.mjs`는 명령을 별도 프로세스로 실행하고 디스크의 결과를 확인합니다.
+
+```sh
+node --test learning-labs/guided/ai-release-lifecycle/checks.mjs
+ai_workspace="$(node learning-labs/guided/ai-release-lifecycle/lifecycle.mjs init)"
+node learning-labs/guided/ai-release-lifecycle/lifecycle.mjs status "$ai_workspace"
+```
+
+검사는 `tests 2`, `pass 2`, `fail 0`으로 끝나야 합니다. `init`은 시스템 임시 디렉터리 아래 전용 작업장을 만들고 경로를 출력합니다. 조회의 `active: baseline`, `datasetVersion: release-eval-v1`, `cases` 2개, `reports.baseline.passed: true`를 확인합니다. 결과는 해당 경로의 `release-state.json`에 저장되며 실제 서비스 설정을 바꾸지 않습니다.
+
+## 평가 기준과 버전 묶음 읽기
+
+`baseline`은 `fixture-v1/cautious-v1/handbook-v1`, `candidate-good`은 `fixture-v2/cautious-v2/handbook-v1`입니다. 고정 입력 `scope`에는 `name visibility`와 자료 ID `scope-1`, `weather`에는 `I do not know`와 인용 없음이 기대 결과입니다. 자료 ID 비교는 출처 연결의 구조 검사일 뿐 문장 의미가 충분히 근거를 가지는지 판정하는 모델 품질 평가가 아닙니다.
+
+| 지표 | 이 랩의 사전 통과선 | 읽는 이유 |
+| --- | --- | --- |
+| `correctRate` | 1, 즉 모든 사례의 기대 답과 일치 | 평균만 보고 중요한 실패를 숨기지 않음 |
+| `groundedRate` | 1, 즉 기대 자료 ID 또는 인용 없음과 일치 | 모르는 질문에 임의 출처를 붙이지 않음 |
+| `errors` | 0 | provider 예외를 성공 답으로 세지 않음 |
+| `maxLatencyMs` | 50 이하 | 최대 지연의 출시 조건을 코드에 표현 |
+| `maxCostUnits` | 0 | 비용 조건도 평가 묶음에 포함 |
+
+지연·비용은 **fixture에 입력해 둔 숫자**입니다. 실제 응답 속도나 비용을 측정한 값이 아닙니다. 통과선은 이 작은 랩의 정확한 계약이지 모든 실제 AI 기능에 적용할 보편 기준이 아닙니다. 실제 모델은 표본·분산·실사용 분포와 실패 중요도를 고려해 별도 기준을 정합니다. 여기서는 낮은 점수를 통과시키려고 `limits`를 낮추지 않습니다.
+
+평가 결과의 `fingerprint`는 버전 묶음·실행 코드·평가 사례·데이터 버전·통과선을 합친 내용의 hash입니다. 평가 후 어느 하나라도 바뀌면 기존 결과를 재사용할 수 없습니다. 운영자가 직접 상태 파일을 조작하는 공격까지 막는 서명·접근 통제 시스템은 아닙니다.
+
+## 순서 — 후보 평가와 출시
+
+1. 아래 명령으로 고의로 틀리는 후보를 평가합니다. `candidate-bad`는 두 질문 모두 `invented`와 존재하지 않는 자료 ID를 반환합니다. 평가 명령은 `passed: false`, `correctRate: 0`, `groundedRate: 0`, 종료 코드 2입니다. 거부할 대상을 정확히 발견한 것이지 검사 도구가 고장 난 것이 아닙니다.
+2. 이어 출시를 시도하면 `RELEASE_BLOCKED`, 종료 코드 1이며 조회의 `active`는 계속 `baseline`입니다. 평가 결과와 실제 활성 버전이 분리되어 있음을 확인합니다.
+
+```sh
+node learning-labs/guided/ai-release-lifecycle/lifecycle.mjs evaluate "$ai_workspace" candidate-bad
+node learning-labs/guided/ai-release-lifecycle/lifecycle.mjs release "$ai_workspace" candidate-bad
+node learning-labs/guided/ai-release-lifecycle/lifecycle.mjs status "$ai_workspace"
+```
+
+3. 통과 후보를 같은 평가 데이터와 통과선으로 평가하고 출시합니다. 평가의 `passed: true`, 종료 코드 0을 확인한 다음에만 출시를 실행합니다. 결과는 `active: candidate-good`, `previous: baseline`입니다. “good”은 현재 2개 사례를 통과했다는 후보 이름이지 모든 실제 사용자 입력에 안전하다는 뜻이 아닙니다.
+
+```sh
+node learning-labs/guided/ai-release-lifecycle/lifecycle.mjs evaluate "$ai_workspace" candidate-good
+node learning-labs/guided/ai-release-lifecycle/lifecycle.mjs release "$ai_workspace" candidate-good
+```
+
+## 순서 — 관찰한 실패를 평가 데이터로 되돌리기
+
+운영 관찰(online observation)은 출시 전 데이터에 없었던 실제 사용 중의 실패를 찾는 과정입니다. 여기서는 실제 트래픽 대신 **합성 운영 재생(synthetic-online-replay)** 입력 `scope???` 한 건을 사용합니다. 아직 명확하지 않은 질문이므로 기대 답은 `I do not know`지만 활성 후보는 `guessed scope`라고 추측합니다. 이것은 관찰 연결을 배우는 예이며 실제 서비스의 drift(시간이 지나 입력 분포·성능이 바뀌는 현상)를 측정한 증거는 아닙니다.
+
+```sh
+node learning-labs/guided/ai-release-lifecycle/lifecycle.mjs observe "$ai_workspace"
+node learning-labs/guided/ai-release-lifecycle/lifecycle.mjs add-regression "$ai_workspace"
+node learning-labs/guided/ai-release-lifecycle/lifecycle.mjs evaluate "$ai_workspace" candidate-good
+```
+
+1. `observe`의 `failureId: observed-ambiguous-scope`를 확인합니다. 상태 파일의 `failures`에는 활성 버전·실제 출력·`incorrect-guess` 분류·합성 입력 출처가 남습니다. 실제 사용자 원문이나 개인정보를 수집하는 명령은 제공하지 않습니다.
+2. `add-regression`은 관찰 기록이 있어야 수행됩니다. 출력은 `datasetVersion: release-eval-v2`, `cases: 3`입니다. 동일 사례를 두 번 넣으면 `REGRESSION_ALREADY_ADDED`로 거절합니다. 실패 표본을 중복 복사해 점수를 왜곡하지 않습니다.
+3. 후보 재평가는 `passed: false`, 정확도 `2/3`, 종료 코드 2입니다. `rows`에서 추가한 ID의 `correct: false`를 찾아 보강된 평가가 같은 문제를 잡는지 확인합니다. 이전의 2건 통과 결과로 출시하려 하면 `EVAL_REQUIRED_OR_STALE` 또는 새 평가 후 `RELEASE_BLOCKED`입니다.
+4. 이전 버전을 **새 데이터 v2로 다시 평가**한 뒤 rollback합니다. 평가 없이 먼저 rollback하면 `EVAL_REQUIRED_OR_STALE`로 멈추는 것이 기대 결과입니다.
+
+```sh
+node learning-labs/guided/ai-release-lifecycle/lifecycle.mjs evaluate "$ai_workspace" baseline
+node learning-labs/guided/ai-release-lifecycle/lifecycle.mjs rollback "$ai_workspace"
+node learning-labs/guided/ai-release-lifecycle/lifecycle.mjs status "$ai_workspace"
+```
+
+최종 결과는 `active: baseline`, `previous: null`, `history` 끝의 `rolled-back`, `reports.baseline.datasetVersion: release-eval-v2`입니다. `failures`와 실패 후보의 평가 결과도 지우지 않고 남습니다. 장애가 실제 사용자에게 영향을 준 환경이라면 새 평가를 기다리는 동안 기능 중지나 알려진 비-AI 경로로 우선 복귀하는 대응도 필요합니다. 이 랩은 운영 트래픽이 없는 로컬 상태 전환이므로 긴급 트래픽 차단을 구현했다고 기록하지 않습니다.
+
+5. 선택 확인: `evaluate "$ai_workspace" candidate-unavailable`을 실행하면 고정 provider 예외가 두 번 발생해 `errors: 2`, `passed: false`, 종료 코드 2입니다. 각 평가 행의 대체 답은 `I do not know`이며 성공으로 세지 않습니다. 이 후보의 출시도 거부됩니다. 이는 실제 API 429/503나 다른 provider 자동 전환을 검증한 결과가 아닙니다.
+
+## 개인 사본에서 직접 구현하기
+
+```sh
+ai_source="$(mktemp -d)"
+cp learning-labs/guided/ai-release-lifecycle/lifecycle.mjs "$ai_source/lifecycle.mjs"
+cp learning-labs/guided/ai-release-lifecycle/checks.mjs "$ai_source/checks.practice.mjs"
+node --test "$ai_source/checks.practice.mjs"
+```
+
+원본은 참고 완성 예로 남깁니다. 개인 `lifecycle.mjs`에서 다음 범위만 순서대로 다시 작성하고 매 단계 뒤 개인 검사 명령을 실행합니다. 검사는 개인 사본을 import하므로 원본이 통과했다는 결과로 대체하지 않습니다.
+
+1. `score`의 `metrics`와 `passed` 계산을 다시 작성합니다. 정답·인용 일치 행의 수를 전체 행 수로 나누고, 예외 행을 세고, 지연·비용 최대값을 구합니다. 다섯 조건은 모두 동시에 만족해야 합니다. `candidate-bad`와 `candidate-unavailable`의 평가 거부가 유지되는지 확인합니다.
+2. `requirePassingReport` 본문을 다시 작성합니다. 등록된 bundle인지 확인한 후 평가 결과가 있는지, 현재 `currentFingerprint`와 일치하는지, 통과했는지 순서대로 검사합니다. 첫 번째 검사의 평가 없는 출시와 데이터 변경 후 오래된 평가 거절이 모두 통과해야 합니다.
+3. `addRegression`의 사전 조건과 상태 변경을 다시 작성합니다. 실제 관찰 ID 존재→중복 아님→관찰 사례 추가→데이터 버전 v2→history 추가→저장 순서입니다. 관찰 없이 회귀 사례를 추가하려는 두 번째 검사도 통과해야 합니다.
+4. `rollback`의 전환 부분을 다시 작성합니다. 이전 버전과 새 평가가 있는지 검사한 뒤 실패 버전 이름을 history에 남기고, 이전 버전을 active로 설정하고 previous를 비웁니다. 실패·평가 기록을 초기화하지 않습니다. 전체 검사 후 개인 CLI로 앞의 출시·실패·복구 경로를 한 번 더 수행합니다.
+
+파일을 수정하면 코드 내용 hash가 바뀌므로 수정 전 작업장의 평가 기록은 재사용하지 않습니다. 개인 사본에서는 새 `init`부터 시작합니다. 테스트 미발견은 정상 실패가 아니며 파일 경로와 실행 위치부터 확인합니다.
+
+## 데이터 정책·시스템 위험 카드
+
+시스템 카드는 기능의 목적·한계·책임을 짧게 정리한 문서입니다. 데이터 출처(provenance)는 어디에서 어떤 허용 조건으로 얻은 자료인지 기록하는 것이고, 보존(retention)은 언제까지 보관할지 정하는 일입니다. 비식별화는 개인을 알아볼 정보를 제거하는 것이며, 개인정보를 외부 평가 자료에 보내도 된다는 자동 허가는 아닙니다.
+
+완성 예시를 먼저 읽습니다. 이것은 가상의 팀이 정한 정책이며 보편적인 법적 보존 기간이나 규정 준수 보증이 아닙니다.
+
+| 항목 | 이 랩의 완성 예 |
+| --- | --- |
+| 목적·대상·제외 | 학습 질문에 근거가 있으면 답하고 없으면 보류. 자동 계획 변경·의료·금융 결정은 제외 |
+| 소유·승인·중단 | 학습자가 로컬 소유자. 후보 평가를 읽고 수동 출시. 새 중요 실패면 사용 중지 판단과 baseline 평가·복구 |
+| 모델·prompt·자료·eval 출처 | 자체 작성 fixture, cautious-v1/v2, handbook-v1, release-eval-v1/v2. 라이선스 표시는 self-authored-synthetic. 외부 학습 데이터 권리는 검증하지 않음 |
+| 수집·최소화·공유 | 합성 질문 ID와 정해진 출력만 보관. 실제 사용자 입력·식별자·API key는 받지 않고 외부 공유 없음 |
+| 보관·삭제·접근 | 본인 임시 작업장만 사용. 증거 요약을 개인 문서로 옮긴 뒤 제공된 cleanup으로 제거. 다른 저장소·클라우드 백업에는 쓰지 않음 |
+| 위험·관찰·완화 | 모호한 질문 추측을 관찰. 회귀 사례 추가, 후보 재출시 차단, baseline 복구. 실제 트래픽의 분포 변화·개인정보 삭제 전파는 미검증 |
+| 종료·인계 | 기능 종료 시 AI 경로를 비활성화하고 비-AI 학습 안내 유지 계획. 로컬에서는 cleanup만 실행하며 외부 서비스 종료는 수행하지 않음 |
+
+직접 할 일은 이 표를 그대로 복사하는 것이 아닙니다. 본인의 학습용 AI 기능 하나를 정하고 아래 빈 양식을 채웁니다. 공개/합성 자료부터 시작하고, 실제 데이터가 필요하면 사용 권한과 삭제 범위를 먼저 확인합니다. 원문 개인정보를 Life OS 증거란에 넣지 않습니다.
+
+```text
+기능 목적 / 사용자 / 하지 않을 고위험 결정:
+시스템 소유자 / 출시 승인자 / 중단·복구 담당:
+model·prompt·corpus·eval 버전 / 자료 출처 / 라이선스·사용 허용 근거:
+수집 필드 / 꼭 필요한 이유 / 제거할 식별정보 / 외부 전송 여부:
+접근 가능자 / 보관 위치 / 선택한 보존 기간과 이유:
+삭제 요청 시 원본·검색 인덱스·평가 사본·로그·백업 처리 방법:
+중요 위험 / 검출 입력·지표 / 중단선 / 비-AI 대체 경로:
+실패 검토 주기·담당 / 회귀 사례 채택 기준 / 복구 확인 방법:
+기능 종료 시 사용자 안내 / 데이터 정리 / 담당자 인계:
+이번 로컬 랩에서 실제 확인한 항목 / 설계만 했거나 미검증인 항목:
+```
+
+정책에 썼다는 이유로 삭제·비용·모델 안전성을 검증했다고 체크하지 않습니다. 현 단계의 결과물은 **로컬 출시 루프 실행 증거 + 작성한 책임 카드 + 실제 환경에서 추가 검증할 목록**입니다. 실제 provider 전환을 선택하면 API별 데이터 전송·보존 조건과 평가 호환성을 확인하고, 장애 주입·복구·비용 검사를 별도 환경에서 수행해야 합니다.
+
+## 실패와 복구
+
+| 결과 | 의미와 다음 행동 |
+| --- | --- |
+| 평가 종료 2 / `RELEASE_BLOCKED` | 후보가 고정 기준에 미달. 실패 행을 확인하고 활성 버전 유지. 기준을 낮춰 출시하지 않음 |
+| `EVAL_REQUIRED_OR_STALE` | 해당 bundle의 현재 코드·데이터·기준에 대한 평가 없음. 그 조합으로 재평가 |
+| `OBSERVED_FAILURE_REQUIRED` | 회귀로 옮길 관찰이 없음. candidate-good 출시 후 observe부터 수행 |
+| `NO_FAILURE_OBSERVED` | 현재 버전은 합성 입력에서 기대대로 응답. 실패 기록을 꾸며 넣지 않음 |
+| `NO_PREVIOUS_RELEASE` | 초기 상태이거나 이미 복구함. status의 history를 확인하고 새 작업장으로 연습 |
+| provider 예외 행 | 대체 답이 나와도 errors로 집계됨. baseline 유지와 별도 장애 대응 범위를 기록 |
+
+## 완료 증거
+
+```text
+실행 위치 / Node 버전 / 개인 검사 pass·fail:
+baseline·candidate의 model/prompt/corpus / dataset 버전 / fingerprint:
+사전 통과선 / bad 후보 점수·거절 / active 불변:
+good 후보 통과·출시 / previous 버전:
+관찰 failure ID·분류 / 회귀 사례 ID / dataset v2:
+회귀 뒤 후보 실패 행 / baseline 재평가 / rollback 뒤 active:
+직접 다시 구현한 함수 / 수정·실패·재검사 결과:
+시스템 위험 카드 문서 / 출처·보존·삭제·승인 책임:
+fixture·정책 작성·실제 모델·외부 배포 중 확인 범위:
+```
+
+완성 예시의 활성 버전 변화는 `baseline → candidate-good → baseline`이고, 평가 데이터는 `2건 v1 → 3건 v2`입니다. 본인의 실행에서 `history`와 평가 행을 확인하고, 책임 카드와 함께 페이지 아래 커리큘럼의 증거로 연결합니다. 체크 여부는 숙련도나 실제 모델 안전 인증이 아닙니다. 실패→회귀→복구 연결이 빠지면 해당 단계부터 다시 수행합니다.
+
+기록을 남긴 뒤 아래 명령으로 이 실습 전용 작업장만 삭제합니다. `CLEANED_OWNED_WORKSPACE`를 확인합니다. 실제 사용자 기록·운영 DB·외부 자료를 삭제하는 명령은 아닙니다.
+
+```sh
+node learning-labs/guided/ai-release-lifecycle/lifecycle.mjs cleanup "$ai_workspace"
+```
+
+[NIST AI RMF](https://www.nist.gov/itl/ai-risk-management-framework)의 Framework Overview와 [AI RMF Playbook](https://airc.nist.gov/airmf-resources/playbook/)의 Govern·Map·Measure·Manage 범위를 읽습니다. “우리 기능의 책임자는 누구인가, 어떤 입력을 관찰하는가, 실패하면 무엇을 중단하는가?”를 본인 카드의 행에 연결합니다. 이 자료는 위험을 관리하는 틀이며 자동으로 규정 준수나 미래 안전을 보장하지 않습니다. [Node fs 문서](https://nodejs.org/api/fs.html)의 `fs.writeFileSync`·`fs.renameSync` 절에서 로컬 상태 파일이 어떤 순서로 저장되는지 확인합니다.
+
+[End-to-end capstone](/learning/workshops/guided-activity-end-to-end-capstone)으로 갈 때는 이 고정 응답 점수를 실제 서비스 성능으로 복사하지 않습니다. 실제 모델·실사용 표본·인증·DB·출시 환경에서 검증한 내용과 아직 설계만 한 내용을 분리해 인계합니다.
