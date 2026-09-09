@@ -67,7 +67,7 @@ node --test "$practice_dir/solution.practice.mjs"
 | --------------- | ------------------------------------------------------------ | -------------------------------------------------------------------- |
 | 처리량          | capacity의 `23.1481 peak QPS` 가정, load의 achieved QPS 관찰 | 실제 peak·payload·connection pool·DB 비용을 측정한다.                |
 | 읽기 일관성     | stale 60초 안에서는 200 + `stale-cache`, 그 밖은 503         | 사용자가 60초 오래된 가격을 받아도 되는지 결정한다.                  |
-| dependency 실패 | cold/expired는 503, slow는 1 retry 뒤 503                    | timeout·retry budget과 circuit breaker를 실제 dependency별로 정한다. |
+| dependency 실패 | dependency·slow 모두 cold/expired면 재시도 후 503, warm이면 200 + `stale-cache` | timeout·retry budget과 circuit breaker를 실제 dependency별로 정한다. |
 | 쓰기 안전       | 이 lab은 GET만 다룸                                          | queue/idempotency key와 정확히 한 번의 사용자 효과를 별도 구현한다.  |
 
 완료 기록에는 QPS·storage의 **가정과 근거**, 정상/dependency/slow JSON, 변경 전후 status count, stale 허용 시간과 사용자 fallback, 다음 부하 실험을 적습니다. 공개 서비스, real database, multi-node cache, queue, 실제 saturation은 이 loopback 성공으로 검증되지 않았다고 분리합니다.
