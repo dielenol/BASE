@@ -1,5 +1,30 @@
 import { expect, test } from "@playwright/test";
 
+test("waits for hydration before enabling the guide on a slow first load", async ({ page }) => {
+  let releaseScripts!: () => void;
+  const scriptsReady = new Promise<void>((resolve) => { releaseScripts = resolve; });
+  await page.route("**/_next/**/*.js*", async (route) => {
+    await scriptsReady;
+    await route.continue();
+  });
+
+  try {
+    await page.goto("/calendar", { waitUntil: "commit" });
+    const trigger = page.locator("[data-page-guide-trigger]");
+    await expect(trigger).toBeVisible();
+    await expect(trigger).toBeDisabled();
+
+    releaseScripts();
+    await trigger.click();
+    await expect(page.locator("[data-page-guide-dialog]")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("[data-page-guide-dialog]")).toBeHidden();
+  } finally {
+    releaseScripts();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
+
 test("shows the right desktop guide and preserves existing header actions", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Desktop guide behavior");
 

@@ -13,7 +13,7 @@ import {
   SunMedium,
   X,
 } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -36,6 +36,10 @@ const flowRoleIcons = {
   today: SunMedium,
 } as const;
 
+const subscribeToHydration = () => () => undefined;
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
+
 export function PageGuideDialog({
   pageTitle,
   description,
@@ -48,11 +52,13 @@ export function PageGuideDialog({
   const summary = guide.summary ?? description ?? `${pageTitle} 페이지를 사용하는 방법입니다.`;
   const flow = guide.flow;
   const scrollAreaRef = useRef<HTMLDivElement>(null);
+  // The server-rendered button appears before Radix can handle its clicks.
+  const hydrated = useSyncExternalStore(subscribeToHydration, clientSnapshot, serverSnapshot);
 
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button type="button" data-page-guide-trigger variant="outline" size="sm" aria-label={`${pageTitle} 사용법`}>
+        <Button type="button" data-page-guide-trigger disabled={!hydrated} variant="outline" size="sm" aria-label={`${pageTitle} 사용법`}>
           <CircleHelp data-icon="inline-start" />
           사용법
         </Button>

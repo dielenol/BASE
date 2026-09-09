@@ -86,7 +86,7 @@ test("inherits project completion visually and restores the original task state"
     await expect(detailSheet.getByLabel("제목", { exact: true })).toBeDisabled();
     await expect(detailSheet.getByTitle("⌘ Enter 또는 Ctrl Enter로 저장")).toBeDisabled();
 
-    const preservedTaskResponse = await page.request.get(`/api/v1/tasks/${task.id}`);
+    const preservedTaskResponse = await page.request.get(`/api/v1/tasks/${task.id}`, { maxRetries: 1 });
     expect(preservedTaskResponse.status()).toBe(200);
     expect((await preservedTaskResponse.json()).task).toMatchObject({
       status: "someday",
@@ -119,7 +119,9 @@ test("inherits project completion visually and restores the original task state"
     await completionButton.click();
     await expect(page.getByText("작업을 완료했습니다.")).toBeVisible();
 
-    const newlyCompletedTaskResponse = await page.request.get(`/api/v1/tasks/${task.id}`);
+    // A reused idle API connection can be reset while the browser performs UI
+    // steps. Retry only ECONNRESET for this read; HTTP errors and writes are not retried.
+    const newlyCompletedTaskResponse = await page.request.get(`/api/v1/tasks/${task.id}`, { maxRetries: 1 });
     expect(newlyCompletedTaskResponse.status()).toBe(200);
     expect((await newlyCompletedTaskResponse.json()).task).toMatchObject({ status: "done" });
   } finally {

@@ -89,12 +89,15 @@ test("keeps notebook tree controls aligned on Galaxy Fold cover and main screens
         expect(Math.abs((bounds!.y + bounds!.height / 2) - (rowBounds!.y + rowBounds!.height / 2))).toBeLessThan(1);
         expect(await tree.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
         expect(await devicePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-        const treeBounds = await tree.boundingBox();
         for (const menu of await tree.getByRole("button", { name: / 메뉴$/ }).all()) {
-          const menuBounds = await menu.boundingBox();
-          expect(menuBounds).not.toBeNull();
-          expect(menuBounds!.width).toBeGreaterThanOrEqual(40);
-          expect(menuBounds!.x + menuBounds!.width).toBeLessThanOrEqual(treeBounds!.x + treeBounds!.width);
+          // Read both rectangles in one frame: the opening sheet translates them together.
+          const bounds = await menu.evaluate((element) => {
+            const menuBounds = element.getBoundingClientRect();
+            const treeBounds = element.closest("nav")!.getBoundingClientRect();
+            return { width: menuBounds.width, right: menuBounds.right, treeRight: treeBounds.right };
+          });
+          expect(bounds.width).toBeGreaterThanOrEqual(40);
+          expect(bounds.right).toBeLessThanOrEqual(bounds.treeRight);
         }
         await devicePage.screenshot({ path: testInfo.outputPath(`knowledge-tree-${profile}.png`) });
         await tree.getByRole("button", { name: `${name} 메뉴` }).click();
