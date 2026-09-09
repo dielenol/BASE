@@ -15,7 +15,7 @@ Case study는 결과 화면 소개에 더해 어떤 문제를 어떤 제약에�
 
 ## 같은 통합 앱을 Preview로 옮기는 실제 준비
 
-Week12의 배포 예시는 Learning OS 서비스 루트(`/learning`, `DATABASE_URL`, `OWNER_CLERK_USER_ID`, Drizzle migration)다. 여기서는 통합 실습이 만든 **독립 Next 앱**을 배포한다. 공개 경로는 `/`, 보호 경로는 `/dashboard`·`/learn/http`, API는 `/api/frontend-progress`이고 owner 변수는 `WORKSHOP_OWNER_USER_ID`다. 서비스 루트의 명령·변수를 이 앱에 그대로 섞지 않는다.
+Week12의 배포 예시는 Life OS 서비스 루트(`/learning`, `DATABASE_URL`, Auth.js/Google의 `ALLOWED_GOOGLE_EMAIL`, Drizzle migration)다. 여기서는 통합 실습이 만든 **독립 Next 앱**을 배포한다. 공개 경로는 `/`, 보호 경로는 `/dashboard`·`/learn/http`, API는 `/api/frontend-progress`이고 owner 변수는 `WORKSHOP_OWNER_USER_ID`다. 서비스 루트의 명령·변수를 이 앱에 그대로 섞지 않는다.
 
 ### 1. 서버 인증과 DB adapter의 전환 지점
 
@@ -40,7 +40,7 @@ if (url.searchParams.get("sslmode") !== "verify-full") {
 
 학습자가 실제 배포할 때 [Neon 데이터베이스 생성](https://neon.com/docs/manage/databases)의 Create a database를 따라 새 연습 프로젝트와 별도 Preview branch를 만들고 DB 이름을 **`ax_frontend_preview`**로 정한다. 기존 프로젝트/DB를 재사용하지 않는다. Connect에서 이 branch·database·role이 선택됐는지 확인한다. 서버에서 사용할 pooled URL과 정확한 host를 개인 비밀 저장소에서 관리한다. URL query는 `sslmode=verify-full`로 설정한다. [Neon 보안 설명](https://neon.com/docs/security/security-overview)의 Encryption in transit에서 verify-full 지원을 확인한다.
 
-비밀 저장소에서 현재 셸에 준비한 `PREVIEW_DATABASE_URL`, `PREVIEW_DB_HOST`를 사용한다. 값 자체를 명령 기록이나 교재에 붙이지 않는다. 다음 명령의 실행 위치는 **원래 학습 학습 패키지 루트(`life-os/learning`)**다.
+비밀 저장소에서 현재 셸에 준비한 `PREVIEW_DATABASE_URL`, `PREVIEW_DB_HOST`를 사용한다. 값 자체를 명령 기록이나 교재에 붙이지 않는다. 다음 명령의 실행 위치는 **원래 학습 패키지 루트(`life-os/learning`)**다.
 
 ```bash
 WORKSHOP_DATABASE_MODE=preview WORKSHOP_DEPLOY_DB_HOST="$PREVIEW_DB_HOST" WORKSHOP_DATABASE_URL="$PREVIEW_DATABASE_URL" pnpm exec tsx learning-labs/guided/frontend-integration/init-deploy-db.ts
@@ -50,9 +50,9 @@ WORKSHOP_DATABASE_MODE=preview WORKSHOP_DEPLOY_DB_HOST="$PREVIEW_DB_HOST" WORKSH
 
 ### 3. 배포할 파일과 환경변수
 
-임시 앱 폴더의 코드를 본인이 관리하는 새 저장소로 보관한다. app/components/content/lib, `next.config.mjs`, `mdx-components.tsx`, auth 단계의 `proxy.ts`, package/tsconfig가 같은 기능의 산출물이다. `node_modules`는 원래 프로젝트를 가리키는 로컬 symlink이므로 Git에 넣지 않는다. `.env.local`·`.next`도 제외한다.
+임시 앱 폴더의 코드를 본인이 관리하는 새 저장소로 보관한다. app/components/content/lib, `next.config.mjs`, `mdx-components.tsx`, auth 단계의 `proxy.ts`, package/tsconfig가 같은 기능의 산출물이다. `node_modules`는 auth 단계에서 이 독립 앱에 설치한 의존성이므로 Git에 넣지 않는다. `.env.local`·`.next`도 제외한다.
 
-이 **독립 앱의** `package.json`에 `"packageManager": "pnpm@10.32.1"`, `"engines": { "node": ">=24 <25" }`를 추가한다. 기존 `build: next build --webpack`, `typecheck: tsc --noEmit`은 유지한다. 독립 앱 폴더에서 다음을 실행한다.
+이 **독립 앱의** `package.json`에 `"packageManager": "pnpm@10.13.1"`, `"engines": { "node": ">=24 <25" }`를 추가한다. 기존 `build: next build --webpack`, `typecheck: tsc --noEmit`은 유지한다. 독립 앱 폴더에서 다음을 실행한다.
 
 ```bash
 pnpm install --lockfile-only

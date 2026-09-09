@@ -1,10 +1,10 @@
 # data-reliability 실행 가이드
 
-서비스의 상세 가이드와 같은 절차입니다. 본문의 `/app/workshops/` 링크는 Learning OS에서 엽니다.
+서비스의 상세 가이드와 같은 절차입니다. 본문의 `/learning/workshops/` 링크는 Learning OS에서 엽니다.
 
 ## 목적과 개념
 
-이 과제의 사용자 흐름은 Alice의 100 포인트 중 30을 Bob에게 보내는 것입니다. **불변식**은 실패·재시도 뒤에도 지켜야 하는 사실입니다. 여기서는 잔액이 음수가 되지 않고 총합이 보존되며, 하나의 요청 ID가 한 송금만 뜻해야 합니다. [관계형 데이터와 트랜잭션](/app/workshops/week-09), [동시성](/app/workshops/week-10)의 SELECT/INSERT/UPDATE를 사용합니다. 운영 DB 관리 경험은 시작 조건이 아닙니다.
+이 과제의 사용자 흐름은 Alice의 100 포인트 중 30을 Bob에게 보내는 것입니다. **불변식**은 실패·재시도 뒤에도 지켜야 하는 사실입니다. 여기서는 잔액이 음수가 되지 않고 총합이 보존되며, 하나의 요청 ID가 한 송금만 뜻해야 합니다. [관계형 데이터와 트랜잭션](/learning/workshops/week-09), [동시성](/learning/workshops/week-10)의 SELECT/INSERT/UPDATE를 사용합니다. 운영 DB 관리 경험은 시작 조건이 아닙니다.
 
 **PK(기본 키)**는 행의 고유 ID, **FK(외래 키)**는 다른 테이블의 존재하는 행만 가리키게 하는 제약, **CHECK**는 잔액 음수 같은 잘못된 값을 DB에서도 막는 조건입니다. `accounts`의 PK는 id, `transfers`의 PK는 요청 id이며 from_id/to_id가 accounts를 가리킵니다. 코드의 if만으로는 다른 프로그램이 직접 DB에 잘못 쓰는 것을 막지 못하므로 DB 제약을 함께 둡니다.
 

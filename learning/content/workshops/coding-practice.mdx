@@ -19,7 +19,7 @@ export const metadata = {
 
 1. `pnpm exec vitest run learning-labs/coding/01-complexity/reference.test.ts`를 실행해 기준 테스트가 통과하는지 확인합니다.
 2. `solution.ts`의 TODO를 직접 구현합니다.
-3. `pnpm exec vitest run --config vitest.practice.config.ts learning-labs/coding/01-complexity/solution.practice.ts`를 실행합니다. TODO가 남았다면 실패가 정상입니다.
+3. 첫 문제만 풀었다면 `pnpm exec vitest run --config vitest.practice.config.ts learning-labs/coding/01-complexity/solution.practice.ts -t "온도"`를 실행합니다. 같은 파일의 두 번째 문제는 Unit 5·6 뒤에 푸므로, 두 문제를 모두 구현한 뒤에는 `-t "온도"`를 빼서 전체를 검사합니다. 선택한 문제에 TODO가 남았다면 실패가 정상입니다.
 4. 빈 입력과 문제 화면의 example을 추가해 통과시킨 뒤 실행 명령과 출력 요약을 증거 폼에 적습니다.
 
 ## 실패와 복구

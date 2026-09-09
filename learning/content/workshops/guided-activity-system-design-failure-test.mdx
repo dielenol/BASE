@@ -35,7 +35,11 @@ TARGET="<TARGET>" REQUESTS=40 CONCURRENCY=8 FAIL_MODE=dependency node learning-l
 TARGET="<TARGET>" REQUESTS=4 CONCURRENCY=2 FAIL_MODE=slow node learning-labs/guided/system-design-failure-test/load-test.mjs
 ```
 
-첫 출력은 `statusCounts: {"200":40}`, `sources: {"live":40}`입니다. dependency 출력은 `503` 40건이며 cold cache는 결과를 발명하지 않습니다. slow 출력은 60ms deadline과 한 번 재시도 때문에 `503` 4건, upstream call 8회가 됩니다. p50/p95/QPS는 현재 CPU에 따라 달라지는 관찰값입니다.
+첫 출력은 `statusCounts: {"200":40}`, `sources: {"live":40}`입니다. **같은 서버에서 위 순서대로 실행하고 첫 성공 후 60초가 지나지 않았다면**, dependency는 `200` 40건, slow는 `200` 4건이며 둘 다 `source: "stale-cache"`입니다. 앞의 성공이 캐시를 채웠기 때문입니다. 오래된 성공값을 제한된 시간 동안 돌려주는 동작이며 upstream이 복구됐다는 뜻은 아닙니다. slow 요청은 60ms 제한과 한 번 재시도 후 캐시로 돌아오므로 upstream 호출은 요청당 2회입니다.
+
+**캐시가 비어 있을 때(cold cache)의 실패도 따로 확인합니다.** 첫 서버 터미널에서 Ctrl+C로 종료한 뒤 같은 `node learning-labs/guided/system-design-failure-test/server.mjs`를 다시 실행합니다. 새로 출력된 TARGET으로 두 번째 터미널의 값을 바꾸고, 정상 요청을 먼저 보내지 않은 상태에서 위 dependency와 slow 명령만 실행합니다. 이제 dependency는 `503` 40건, slow는 `503` 4건이며 결과를 발명하지 않습니다. 그 뒤 정상 명령을 실행하면 `200/live`로 복구됩니다. 이전 서버의 TARGET은 종료됐으므로 재사용하지 않습니다.
+
+p50/p95/QPS는 현재 CPU에 따라 달라지는 관찰값입니다. 캐시가 채워졌는지와 마지막 성공 후 경과 시간도 결과에 함께 기록합니다.
 
 ## 개인 사본에서 직접 구현하기
 

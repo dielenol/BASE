@@ -1,16 +1,16 @@
 # backend-api 실행 가이드
 
-서비스의 상세 가이드와 같은 절차입니다. 본문의 `/app/workshops/` 링크는 Learning OS에서 엽니다.
+서비스의 상세 가이드와 같은 절차입니다. 본문의 `/learning/workshops/` 링크는 Learning OS에서 엽니다.
 
 ## 목적과 개념
 
-API는 다른 코드가 정해진 입력을 보내고 결과를 받는 접점입니다. 이 실습의 사용자 흐름은 **Alice가 자기 작업을 읽고, 완료 증거를 보내고, 처리가 끝났는지 다시 읽는 것**입니다. 앞으로 이 흐름을 구현하는 능력을 익힙니다. 시작 전에 이미 인증 시스템을 만들 줄 알아야 한다는 뜻은 아닙니다. 선수 지식은 [HTTP 요청과 응답](/app/workshops/week-01), [입력 검증](/app/workshops/week-05)입니다.
+API는 다른 코드가 정해진 입력을 보내고 결과를 받는 접점입니다. 이 실습의 사용자 흐름은 **Alice가 자기 작업을 읽고, 완료 증거를 보내고, 처리가 끝났는지 다시 읽는 것**입니다. 앞으로 이 흐름을 구현하는 능력을 익힙니다. 시작 전에 이미 인증 시스템을 만들 줄 알아야 한다는 뜻은 아닙니다. 선수 지식은 [HTTP 요청과 응답](/learning/workshops/week-01), [입력 검증](/learning/workshops/week-05)입니다.
 
 REST는 작업을 `/tasks/task-1` 같은 리소스 주소와 GET/POST 같은 동작으로 표현하는 방식입니다. OpenAPI는 주소·입력·응답을 기계도 읽을 수 있게 적은 계약입니다. `openapi.yaml`은 실제 서버와 같은 3개 경로, 본문 규칙, 응답 필드를 제공합니다. 확장자가 YAML이어도 JSON 문법은 유효한 YAML이므로 그대로 읽으면 됩니다.
 
-**인증**은 요청자가 누구인지 확인하고, **인가**는 그 사람이 해당 작업을 바꿀 수 있는지 확인합니다. 여기서는 공개된 연습용 token 두 개를 Map에서 찾습니다. 실제 로그인·세션은 [인증 워크숍](/app/workshops/guided-activity-backend-protocol-auth)에서 구현합니다. 요청자가 보낸 소유자 필드를 믿지 않고 서버의 `task.ownerId`와 비교합니다.
+**인증**은 요청자가 누구인지 확인하고, **인가**는 그 사람이 해당 작업을 바꿀 수 있는지 확인합니다. 여기서는 공개된 연습용 token 두 개를 Map에서 찾습니다. 실제 로그인·세션은 [인증 워크숍](/learning/workshops/guided-activity-backend-protocol-auth)에서 구현합니다. 요청자가 보낸 소유자 필드를 믿지 않고 서버의 `task.ownerId`와 비교합니다.
 
-**background job**은 HTTP 응답을 먼저 보낸 뒤 처리하는 작업입니다. 202는 접수되었다는 뜻이며 완료 성공은 아닙니다. 서버는 job을 `queued → running → succeeded`로 바꾸고 실제 `task.status`와 `completedEffects`를 변경합니다. 이 작은 서버는 메모리에 저장하므로 재시작하면 작업·기록이 초기화됩니다. 재시작에도 남는 전달·효과는 [실제 RabbitMQ/DB 워크숍](/app/workshops/guided-activity-cache-queue-data-operations)의 필수 절차로 확인합니다.
+**background job**은 HTTP 응답을 먼저 보낸 뒤 처리하는 작업입니다. 202는 접수되었다는 뜻이며 완료 성공은 아닙니다. 서버는 job을 `queued → running → succeeded`로 바꾸고 실제 `task.status`와 `completedEffects`를 변경합니다. 이 작은 서버는 메모리에 저장하므로 재시작하면 작업·기록이 초기화됩니다. 재시작에도 남는 전달·효과는 [실제 RabbitMQ/DB 워크숍](/learning/workshops/guided-activity-cache-queue-data-operations)의 필수 절차로 확인합니다.
 
 ## 준비와 시작 위치
 

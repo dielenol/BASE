@@ -1,6 +1,6 @@
 # cloud-iac 실행 가이드
 
-서비스의 상세 가이드와 같은 절차입니다. 본문의 `/app/workshops/` 링크는 Learning OS에서 엽니다.
+서비스의 상세 가이드와 같은 절차입니다. 본문의 `/learning/workshops/` 링크는 Learning OS에서 엽니다.
 
 ## 목적과 개념
 
@@ -8,7 +8,7 @@ IaC(Infrastructure as Code)는 cloud 자원의 원하는 상태를 코드로 적
 
 이 과제는 실제 compute(프로그램이 실행되는 EC2 인스턴스)를 포함합니다. 사용자 PC → 공인 IP를 가진 public proxy의8080 → 사설 IP만 가진 private app의8080 → private endpoint의443 → Secrets Manager 흐름입니다. private app은 일반 인터넷 경로나 NAT 없이 필요한 AWS API만 VPC endpoint로 접근합니다. VPC endpoint는 인터넷 출구 대신 VPC 내부 주소로 AWS 서비스에 연결하는 접점입니다. 두 EC2가 같은 단일 가용 영역이므로 고가용성 구성이라고 주장하지 않습니다.
 
-[HTTP/네트워크 관찰](/app/workshops/guided-activity-os-runtime-network)과 [비밀 값 취급](/app/workshops/week-12)을 먼저 수행합니다. cloud 계정이 없어도 아래 문법·provider 검증까지 실행할 수 있습니다. **실제 sandbox 배포·secret 주입·drift·회수는 이 과제의 별도 필수 실행 단계**이며, 계정이 없어서 못 했으면 미실행으로 기록합니다. validate 통과만으로 전체 과제를 완료 처리하지 않습니다.
+[HTTP/네트워크 관찰](/learning/workshops/guided-activity-os-runtime-network)과 [비밀 값 취급](/learning/workshops/week-12)을 먼저 수행합니다. cloud 계정이 없어도 아래 문법·provider 검증까지 실행할 수 있습니다. **실제 sandbox 배포·secret 주입·drift·회수는 이 과제의 별도 필수 실행 단계**이며, 계정이 없어서 못 했으면 미실행으로 기록합니다. validate 통과만으로 전체 과제를 완료 처리하지 않습니다.
 
 ## 준비와 시작 위치
 

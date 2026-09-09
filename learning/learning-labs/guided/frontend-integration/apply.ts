@@ -1,4 +1,4 @@
-import { cp, readFile, realpath } from "node:fs/promises";
+import { cp, lstat, mkdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
@@ -36,15 +36,33 @@ const stages: Record<string, string[]> = {
   ],
 };
 if (stage === "auth") {
-  await cp(path.join(here, "../../week-08/template"), destination, {
-    recursive: true,
-  });
+  // Keep this app's list, minutes form and Server Action. Week08's whole
+  // template also contains an older detail page that would erase that work.
+  for (const file of [
+    "proxy.ts",
+    "lib/owner.ts",
+    "app/layout.tsx",
+    "app/sign-in/[[...sign-in]]/page.tsx",
+    "app/api/progress/route.ts",
+    "app/api/hint/route.ts",
+  ]) {
+    await mkdir(path.dirname(path.join(destination, file)), { recursive: true });
+    await cp(path.join(here, "../../week-08/template", file), path.join(destination, file));
+  }
   await cp(
     path.join(here, "../../week-08/owner-policy.ts"),
     path.join(destination, "lib/owner-policy.ts"),
   );
+  pkg.dependencies["@clerk/nextjs"] = "^7.7.1";
+  await writeFile(path.join(destination, "package.json"), JSON.stringify(pkg, null, 2));
+  const modules = path.join(destination, "node_modules");
+  const info = await lstat(modules).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+  if (info?.isSymbolicLink()) await unlink(modules);
   console.log(
-    "Week08 인증 파일을 적용했습니다. .env.local에 Week08의 Clerk 개발 키/owner 설정을 입력하고 재시작하세요. 로컬 익명 모드는 더 이상 통하지 않습니다.",
+    `Week08 인증 파일을 적용하고 목록·시간 폼은 보존했습니다.\n의존성 설치: pnpm --dir '${destination}' install\n이 연습 폴더의 공유 node_modules 링크만 해제했으며 원본 의존성은 바꾸지 않았습니다.\n.env.local에 Week08의 Clerk 개발 키/owner 설정을 입력하고 재시작하세요. 로컬 익명 모드는 더 이상 통하지 않습니다.`,
   );
 } else {
   if (!stage || !stages[stage])

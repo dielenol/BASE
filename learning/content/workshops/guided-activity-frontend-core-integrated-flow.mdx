@@ -127,7 +127,7 @@ Node 검사는 schema의 빈 값·소수·범위·없는 수업·owner 위조 �
 pnpm exec tsx learning-labs/guided/frontend-integration/apply.ts /실제로/출력된/ax-week07-폴더 auth
 ```
 
-이 명령은 **같은 앱의** owner/proxy/layout/sign-in/API 인증 파일을 Week8로 교체한다. 위 목록·시간 form·frontend-progress API와 전용 테이블은 남는다. 연습 앱 `.env.local`에 Week8이 설명한 `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `WORKSHOP_OWNER_USER_ID`, `NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in`을 입력하고 재시작한다. 값을 Git이나 증거에 복사하지 않는다.
+이 명령은 **같은 앱의** owner/proxy/layout/sign-in/API 인증 파일을 Week8로 교체한다. 위 목록·시간 form·Server Action·frontend-progress API와 전용 테이블은 남는다. 공유 node_modules 링크를 해제하고 이 독립 앱의 package.json에 Clerk 의존성을 추가하므로, 출력된 `pnpm --dir '실제경로' install`을 먼저 실행한다. Life OS 루트의 의존성은 바꾸지 않는다. 연습 앱 `.env.local`에 Week8이 설명한 `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `WORKSHOP_OWNER_USER_ID`, `NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in`을 입력하고 재시작한다. 값을 Git이나 증거에 복사하지 않는다.
 
 Week8의 익명/타인/owner 계정 절차를 `/dashboard`, `/learn/http`, `/api/frontend-progress`에 적용한다. 익명/타인은 저장할 수 없고, owner는 자신의 행만 읽고 변경해야 한다. 실제 키가 없으면 이 단계는 미실행이며 완료로 표시하지 않는다. [운영 사례](/learning/workshops/guided-activity-production-frontend-case-study)의 production 측정은 이 인증된 앱에 적용하고 배포 환경은 그 가이드의 ‘같은 통합 앱을 Preview로 옮기는 실제 준비’를 수행한다. `lib/frontend-store.ts`가 사용하는 전용 `frontend-database-url.ts`의 local/preview/production 분기, 독립 Neon DB·TLS·초기 SQL·환경변수·빌드·Preview 확인이 모두 그 절에 있다. 원래 Week7 DB 제한 파일은 보존한다.
 

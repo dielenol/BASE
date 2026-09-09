@@ -16,7 +16,7 @@ await cp(
   path.join(destination, "database-url.ts"),
 );
 await symlink(
-  path.join(repository, "node_modules"),
+  path.join(repository, "../node_modules"),
   path.join(destination, "node_modules"),
   "dir",
 );

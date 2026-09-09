@@ -87,7 +87,7 @@ RPO는 허용 데이터 손실 시간, RTO는 서비스 복구까지 허용 시�
 
 ## 공식 자료와 실패 복구
 
-[RabbitMQ Consumer Acknowledgements와 Publisher Confirms](https://www.rabbitmq.com/docs/confirms)의 두 개념 구분과 Negative Acknowledgement 절을 읽고 “왜 confirm 직후가 아니라 DB commit 뒤에 ack하는가?”에 답합니다. [Redis client-side caching의 Invalidation Messages](https://redis.io/docs/latest/develop/reference/client-side-caching/)는 캐시가 무효해지는 이유를 비교해서 읽습니다. 이 lab은 client-side tracking을 쓰는 코드가 아니라 명시적 cache-aside이므로 API를 섞지 않습니다. [PostgreSQL16 pg_restore](https://www.postgresql.org/docs/16/learning-pgrestore.html)의 새 DB 복원과 오류 중단 옵션을 확인합니다.
+[RabbitMQ Consumer Acknowledgements와 Publisher Confirms](https://www.rabbitmq.com/docs/confirms)의 두 개념 구분과 Negative Acknowledgement 절을 읽고 “왜 confirm 직후가 아니라 DB commit 뒤에 ack하는가?”에 답합니다. [Redis client-side caching의 Invalidation Messages](https://redis.io/docs/latest/develop/reference/client-side-caching/)는 캐시가 무효해지는 이유를 비교해서 읽습니다. 이 lab은 client-side tracking을 쓰는 코드가 아니라 명시적 cache-aside이므로 API를 섞지 않습니다. [PostgreSQL16 pg_restore](https://www.postgresql.org/docs/16/app-pgrestore.html)의 새 DB 복원과 오류 중단 옵션을 확인합니다.
 
 `ERR_MODULE_NOT_FOUND amqplib`는 `--ignore-workspace` 설치 여부를 확인합니다. `ECONNREFUSED`는 compose ps/포트/Healthy 확인, consumer timeout은 같은 lab의 rabbit 로그와 실패 메시지를 확인합니다. 잘못된 DB schema이면 원본을 백업하고 이 lab volume 소유를 확인한 뒤 재초기화합니다. 다른 프로젝트의 DB나 queue를 삭제하지 않습니다.
 
