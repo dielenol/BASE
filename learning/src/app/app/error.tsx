@@ -8,11 +8,11 @@ import { Button } from "@/components/ui/button";
 export default function AppError({
   error,
   reset,
-  unstable_retry,
+  retry,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
-  unstable_retry?: () => void;
+  retry?: () => void;
 }) {
   useEffect(() => {
     console.error("app_render_error", {
@@ -31,7 +31,7 @@ export default function AppError({
           잠시 후 다시 시도하세요. 로컬 환경이라면 PostgreSQL 실행 여부와
           DATABASE_URL을 확인해 주세요.
         </p>
-        <Button className="mt-6" onClick={unstable_retry ?? reset}>
+        <Button className="mt-6" onClick={retry ?? reset}>
           <RotateCcw /> 다시 시도
         </Button>
       </div>

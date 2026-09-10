@@ -8,25 +8,30 @@ import {
   AppRouterContext,
   type AppRouterInstance,
 } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { useState } from "react";
+import { useState, type ComponentType } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import AppError from "@learning/app/app/error";
+import WorkspaceError from "@/app/(app)/error";
+import CalendarError from "@/app/(app)/calendar/error";
+import WorkshopError from "../../learning-labs/week-07/template/app/learn/[slug]/error";
 
-function AppErrorDocument({ error, ...recovery }: ErrorInfo) {
-  if (!(error instanceof Error)) throw error;
-  return (
-    <html lang="ko">
-      <body>
-        <AppError
-          error={error}
-          reset={recovery.reset}
-          unstable_retry={recovery.unstable_retry}
-        />
-      </body>
-    </html>
-  );
+function createErrorDocument(ErrorView: ComponentType<{
+  error: Error;
+  reset: () => void;
+  retry: () => void;
+}>): ErrorComponent {
+  return function ErrorDocument({ error, ...recovery }: ErrorInfo) {
+    if (!(error instanceof Error)) throw error;
+    return (
+      <html lang="ko">
+        <body>
+          <ErrorView error={error} reset={recovery.reset} retry={recovery.retry} />
+        </body>
+      </html>
+    );
+  };
 }
 
 function ServerPayload({ failure }: { failure: Error | null }) {
@@ -52,8 +57,13 @@ afterEach(async () => {
 });
 
 describe("Next.js error recovery", () => {
-  it("re-fetches a failed server payload when the dependency recovers", async () => {
-    const errorComponent: ErrorComponent = AppErrorDocument;
+  it.each([
+    { name: "learning", ErrorView: AppError, button: "다시 시도" },
+    { name: "workspace", ErrorView: WorkspaceError, button: "다시 시도" },
+    { name: "calendar", ErrorView: CalendarError, button: "다시 불러오기" },
+    { name: "workshop", ErrorView: WorkshopError, button: "같은 요청 다시 시도" },
+  ])("$name re-fetches a failed server payload when the dependency recovers", async ({ ErrorView, button }) => {
+    const errorComponent = createErrorDocument(ErrorView);
     let dependencyAvailable = false;
     const loadServerPayload = vi.fn(() =>
       dependencyAvailable ? null : new Error("Temporary database outage"),
@@ -62,6 +72,7 @@ describe("Next.js error recovery", () => {
     function RouterFixture() {
       const [failure, setFailure] = useState(loadServerPayload);
       const router: AppRouterInstance = {
+        bfcacheId: "error-recovery-test",
         back: vi.fn(),
         forward: vi.fn(),
         push: vi.fn(),
@@ -89,7 +100,7 @@ describe("Next.js error recovery", () => {
     await act(async () => root.render(<RouterFixture />));
     const errorDocument = frame.contentDocument!;
     expect(
-      within(errorDocument.body).getByRole("button", { name: "다시 시도" }),
+      within(errorDocument.body).getByRole("button", { name: button }),
     ).toBeVisible();
     // The remote dependency recovers, but the current RSC payload still holds
     // the previous failure. Clearing boundary state alone cannot repair it.
@@ -98,7 +109,7 @@ describe("Next.js error recovery", () => {
     await act(async () => {
       fireEvent.click(
         within(errorDocument.body).getByRole("button", {
-          name: "다시 시도",
+          name: button,
         }),
       );
     });
@@ -110,7 +121,7 @@ describe("Next.js error recovery", () => {
       }),
     ).toBeVisible();
     expect(
-      within(errorDocument.body).queryByRole("button", { name: "다시 시도" }),
+      within(errorDocument.body).queryByRole("button", { name: button }),
     ).not.toBeInTheDocument();
   });
 });

@@ -16,7 +16,7 @@ describe("public error pages", () => {
 
     render(createElement(AppError, {
       error: new Error("postgresql://secret-user:secret-password@internal"),
-      unstable_retry: retry,
+      retry,
     }));
 
     expect(screen.getByRole("heading", { name: "화면을 불러오지 못했습니다" })).toBeInTheDocument();

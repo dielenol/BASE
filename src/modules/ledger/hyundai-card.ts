@@ -3,7 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 
 import * as cheerio from "cheerio";
-import * as XLSX from "xlsx";
+import { XLSX } from "@/modules/ledger/xlsx";
 
 import { CATEGORIES, type Category, type LedgerEntry } from "@/modules/ledger/domain";
 import { buildLedgerImportIdentity } from "@/modules/ledger/import-identity";

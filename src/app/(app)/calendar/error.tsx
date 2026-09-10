@@ -9,10 +9,10 @@ import { Card, CardContent } from "@/components/ui/card";
 
 export default function CalendarError({
   error,
-  unstable_retry,
+  retry,
 }: {
   error: Error & { digest?: string };
-  unstable_retry: () => void;
+  retry: () => void;
 }) {
   useEffect(() => {
     console.error("Calendar page failed", error);
@@ -31,7 +31,7 @@ export default function CalendarError({
           </p>
         </div>
         <div className="flex flex-wrap justify-center gap-2">
-          <Button onClick={unstable_retry}>
+          <Button onClick={retry}>
             <RefreshCw />
             다시 불러오기
           </Button>

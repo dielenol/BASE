@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 
-import * as XLSX from "xlsx";
+import { XLSX } from "@/modules/ledger/xlsx";
 
 import {
   AGGREGATION_STATUS_LABELS,

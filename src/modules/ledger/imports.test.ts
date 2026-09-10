@@ -157,6 +157,75 @@ describe("ledger statement parsers", () => {
     expect(parsed.entries[0].sourceKey).not.toBe(parsed.entries[1].sourceKey);
     expect(parsed.entries[0].fingerprint).not.toBe(parsed.entries[1].fingerprint);
   });
+
+  it("preserves Korean KB transactions and import identities across binary XLS and XLSX", () => {
+    const rows = [
+      ["계좌번호", "KB-BINARY-TEST"],
+      ["거래일시", "적요", "보낸분/받는분", "송금메모", "출금액", "입금액", "잔액", "거래점"],
+      ["2026.08.07 09:00:00", "체크카드", "한글 카페", "아침 식사", "15,000", "", "985,000", "모바일"],
+      ["2026.08.07 09:00:00", "체크카드", "한글 카페", "아침 식사", "15,000", "", "970,000", "모바일"],
+      ["2026.08.07 10:00:00", "급여", "한글 회사", "8월 급여", "", "4,000,000", "4,970,000", "본점"],
+      ["2026.08.07 11:00:00", "카드대금", "현대카드", "", "300,000", "", "4,670,000", "인터넷"],
+    ];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "거래내역");
+    const binaryBuffer = XLSX.write(workbook, { type: "buffer", bookType: "xls" }) as Buffer;
+    const xlsxBuffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
+    // An OLE compound-file signature proves this exercises binary XLS, not HTML with an .xls name.
+    expect(binaryBuffer.subarray(0, 8).toString("hex")).toBe("d0cf11e0a1b11ae1");
+
+    const binary = parseKbBankStatement(binaryBuffer, "kb-binary.xls");
+    const modern = parseKbBankStatement(xlsxBuffer, "kb-modern.xlsx");
+    expect(binary).toMatchObject({
+      statementName: "KB국민은행 거래내역 / KB-BINARY-TEST",
+      latestApprovedDate: "2026-08-07",
+    });
+    expect(binary.entries).toMatchObject([
+      { title: "한글 카페", amount: 15_000, kind: "expense", aggregationStatus: "included" },
+      { title: "한글 카페", amount: 15_000, kind: "expense", aggregationStatus: "included" },
+      { title: "한글 회사", amount: 4_000_000, kind: "income", aggregationStatus: "included" },
+      { title: "현대카드", amount: 300_000, kind: "expense", aggregationStatus: "excluded" },
+    ]);
+    expect(binary.entries[0].memo).toContain("송금메모 아침 식사");
+    expect(binary.entries[2].memo).toContain("송금메모 8월 급여");
+    for (const [index, entry] of binary.entries.entries()) {
+      expect(entry.source).toBe("kb-bank");
+      expect(entry.sourceFileName).toBe("kb-binary.xls");
+      expect(entry.account).toBe("KB국민은행 KB-BINARY-TEST");
+      expect(entry.fingerprint).toMatch(/^[a-f0-9]{64}$/);
+      expect(entry).toMatchObject({
+        id: modern.entries[index].id,
+        sourceKey: modern.entries[index].sourceKey,
+        fingerprint: modern.entries[index].fingerprint,
+        duplicateKey: modern.entries[index].duplicateKey,
+      });
+    }
+    expect(new Set(binary.entries.map((entry) => entry.sourceKey)).size).toBe(4);
+    expect(new Set(binary.entries.map((entry) => entry.fingerprint)).size).toBe(4);
+    expect(binary.entries[0].duplicateKey).toBe(binary.entries[1].duplicateKey);
+  });
+
+  it("decodes fixed CP949 BIFF5 KB bytes without test-side codepage initialization", () => {
+    // Synthetic BIFF5 workbook stream: CodePage record 949 and CP949-encoded LABEL records.
+    // Keep the bytes fixed: generating them with the active XLSX writer or installing its
+    // codepage table here would conceal the production reader's legacy decoding regression.
+    const fixture = Buffer.from(
+      readFileSync(new URL("../../../tests/fixtures/ledger/kb-bank-cp949-biff5.base64", import.meta.url), "utf8"),
+      "base64",
+    );
+
+    const parsed = parseKbBankStatement(fixture, "kb-cp949-biff5.xls");
+    expect(parsed.statementName).toBe("KB국민은행 거래내역 / CP949-TEST");
+    expect(parsed.entries).toMatchObject([
+      { title: "한글 카페", amount: 15_000, kind: "expense", aggregationStatus: "included" },
+      { title: "한글 회사", amount: 4_000_000, kind: "income", aggregationStatus: "included" },
+    ]);
+    expect(parsed.entries[0].sourceKey).toBe(
+      "kb-bank:CP949-TEST:2026.08.07 09:00:00:체크카드:한글 카페::15000:0:985,000",
+    );
+    expect(parsed.entries[1].memo).toContain("송금메모 8월 급여");
+    expect(parsed.entries[0].fingerprint).not.toBe(parsed.entries[1].fingerprint);
+  });
 });
 
 describe("ledger import upload validation", () => {

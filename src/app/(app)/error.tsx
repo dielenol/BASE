@@ -7,10 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
 export default function AppError({
-  unstable_retry,
+  retry,
 }: {
   error: Error & { digest?: string };
-  unstable_retry: () => void;
+  retry: () => void;
 }) {
   return (
     <Card className="mx-auto max-w-xl">
@@ -25,7 +25,7 @@ export default function AppError({
           </p>
         </div>
         <div className="flex flex-wrap justify-center gap-2">
-          <Button type="button" onClick={unstable_retry}>
+          <Button type="button" onClick={retry}>
             <RefreshCw />
             다시 시도
           </Button>

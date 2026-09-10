@@ -26,7 +26,7 @@ DB mode가 local이면 기존 연습DB, preview면 별도 Neon DB를 읽으므�
 
 1. Chrome DevTools Lighthouse에서 Mobile·Navigation·Performance/Accessibility/SEO를 선택한다. 같은 화면·브라우저·캐시·네트워크 조건으로3회 측정하고 각 JSON 보고서를 저장한다. 인증 화면은 로그인한 DevTools에서 실행하고 보고서가 실제 대상 화면인지 확인한다. 로그인 페이지로 이동한 보고서를 원래 화면의 성능으로 쓰지 않는다.
 2. LCP/CLS와 지연 원인을 기록한다. Navigation 보고서의 TBT는 긴 작업의 지표이며 실제 INP가 아니다. Performance 패널에서 검색·저장 같은 실제 상호작용을 녹화해 로컬 반응 지연을 관찰하고, 실제 사용자 INP가 없다면 ‘field INP 미측정’이라고 적는다.
-3. 별도 터미널에서 `pnpm exec next experimental-analyze --output`을 실행한다. 이 독립 앱은 Life OS 루트의 설치된 Next 16.2를 공유하며, 분석 결과가 생성되면 `.next/diagnostics/analyze`를 연다. client/server 필터와 import chain을 열어 가장 큰 client 의존성이 어디서 유입되는지 찾는다. 이 기능은 experimental이므로 현재 설치 버전에서 명령을 지원하지 않거나 경로가 다르면 오류와 버전을 기록하고, build·기능 검사를 성공으로 바꾸지 않는다.
+3. 별도 터미널에서 `pnpm exec next experimental-analyze --output`을 실행한다. 이 독립 앱은 생성 시점의 Life OS 루트 `package.json`에 지정된 Next 버전을 사용하며, auth 단계에서는 앱 내부에 의존성을 설치한다. 앱 폴더에서 `pnpm exec next --version`으로 실제 버전을 기록하고, 분석 결과가 생성되면 `.next/diagnostics/analyze`를 연다. client/server 필터와 import chain을 열어 가장 큰 client 의존성이 어디서 유입되는지 찾는다. 이 기능은 experimental이므로 현재 설치 버전에서 명령을 지원하지 않거나 경로가 다르면 오류와 버전을 기록하고, build·기능 검사를 성공으로 바꾸지 않는다.
 4. 원인이 관찰된 문제 하나를 수정한다. 예: 실제 첫 화면에 필요 없는 큰 패널은 동적 로딩으로 분리하거나 서버 전용 데이터 처리를 Client Component에서 제거한다. 근거 없이 의존성을 삭제하지 않는다. 전후 build·같은3회 측정을 비교한다.
 5. 공개 페이지의 HTML에서 title·description·h1·본문 링크가 있는지 View Source로 확인한다. HTTP 상태는200, 존재하지 않는 경로는404인지 확인한다. robots/noindex가 공개 페이지를 막는지 살핀다. 비공개 페이지는 인증으로 보호하며 robots만으로 보호했다고 쓰지 않는다.
 6. 지원 브라우저 목록을 Chrome·Safari·Firefox처럼 실제 대상에 맞게 적는다. 같은 검색·저장·키보드 흐름을 각 브라우저에서 수행한다. 보유하지 않은 브라우저는 미검증으로 적고 공개 전 검증 방법을 정한다.
