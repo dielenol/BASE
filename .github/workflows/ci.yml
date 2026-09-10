@@ -30,6 +30,10 @@ jobs:
       BACKUP_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
       APP_URL: http://127.0.0.1:43118
       E2E_PORT: "43118"
+      E2E_SERVER_MODE: production
+      # Local next start has no Vercel-injected analytics endpoint. This build
+      # uses the SDK's development mode, which does not send analytics events.
+      NEXT_PUBLIC_VERCEL_OBSERVABILITY_CLIENT_CONFIG: '{"analytics":{"mode":"development","debug":false}}'
       APP_TIME_ZONE: Asia/Seoul
     services:
       postgres:
@@ -67,8 +71,8 @@ jobs:
           node scripts/browser-resource-monitor.mjs > browser-resources.jsonl &
           resource_monitor_pid=$!
           trap 'kill "$resource_monitor_pid" 2>/dev/null || true; wait "$resource_monitor_pid" 2>/dev/null || true' EXIT
-          # Release the previous scope's Next/Turbopack memory before compiling
-          # the next one. Run every test, serially, within the same 25-minute budget.
+          # Reuse the production build and release each scope's server memory.
+          # Both complete scopes share the original bounded 25-minute budget.
           browser_deadline=$((SECONDS + 25 * 60))
           browser_status=0
           for scope in learning app; do

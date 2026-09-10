@@ -150,9 +150,15 @@ test("shows Today action subtasks as nested work before cascade completion", asy
     await expect(childRow.locator('[data-today-task-completion-descendant-count="1"]'))
       .toHaveText("함께 완료할 하위 작업 1개");
 
+    const parentLabel = parentRow.getByText(parentTitle, { exact: true });
+    const childLabel = childRow.getByText(childTitle, { exact: true });
+    // Streamed HTML can be attached inside a hidden Suspense segment before
+    // React reveals it. Measure the rendered labels, not just matching markup.
+    await expect(parentLabel).toBeVisible();
+    await expect(childLabel).toBeVisible();
     const [parentTitleBox, childTitleBox] = await Promise.all([
-      parentRow.getByText(parentTitle, { exact: true }).boundingBox(),
-      childRow.getByText(childTitle, { exact: true }).boundingBox(),
+      parentLabel.boundingBox(),
+      childLabel.boundingBox(),
     ]);
     expect(parentTitleBox).not.toBeNull();
     expect(childTitleBox).not.toBeNull();
@@ -490,34 +496,34 @@ test("flushes one queued inbox task after reconnecting", async ({ page }, testIn
   await cleanupTasksByTitle(title);
 });
 
-test("shows route and link loading feedback for main and tab navigation", async ({ page }, testInfo) => {
+test("shows route loading feedback for main and tab navigation", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Desktop navigation owns the representative link checks");
 
-  await page.goto("/today");
   await verifyDelayedNavigation(
     page,
     page.getByRole("navigation", { name: "주 내비게이션" }).getByRole("link", { name: "인박스" }),
+    "/today",
     "/inbox",
   );
 
-  await page.goto("/tasks?view=all");
   await verifyDelayedNavigation(
     page,
     page.getByRole("link", { name: "오늘", exact: true }),
+    "/tasks?view=all",
     "/tasks?view=today",
   );
 
-  await page.goto("/calendar?view=week");
   await verifyDelayedNavigation(
     page,
     page.getByRole("link", { name: "월", exact: true }),
+    "/calendar?view=week",
     "/calendar?view=month",
   );
 
-  await page.goto("/ledger");
   await verifyDelayedNavigation(
     page,
     page.getByRole("navigation", { name: "가계부 메뉴" }).getByRole("link", { name: "가용현금" }),
+    "/ledger",
     "/ledger/cashflow",
   );
 });
@@ -803,26 +809,37 @@ async function cleanupRoutineFixture(userId: string, prefix: string) {
   }
 }
 
-async function verifyDelayedNavigation(page: Page, link: Locator, expectedPath: string) {
+async function verifyDelayedNavigation(page: Page, link: Locator, startingPath: string, expectedPath: string) {
   const responseGate = createDeferred();
+  let blockedRequests = 0;
   const routeHandler = async (route: Route) => {
     if (route.request().headers().rsc === "1" && matchesExpectedPath(route.request().url(), expectedPath)) {
+      blockedRequests += 1;
       await responseGate.promise;
     }
     await route.continue();
   };
   await page.route("**/*", routeHandler);
 
-  await link.click({ noWaitAfter: true });
-  const spinner = link.locator("[data-link-pending=true]");
-  await expect(spinner).toBeAttached({ timeout: 500 });
-  await expect(spinner).toHaveCSS("opacity", "1", { timeout: 500 });
-  await expect(page.locator("[data-route-loading=true]")).toBeVisible({ timeout: 500 });
+  try {
+    // Install before navigation so production prefetch cannot warm the target
+    // before this controlled delay is in place.
+    await page.goto(startingPath);
+    await link.click({ noWaitAfter: true });
+    await expect.poll(() => blockedRequests).toBeGreaterThan(0);
+    // loading.tsx can commit immediately, ending useLinkStatus.pending while
+    // destination data is still blocked. The route fallback must cover that gap.
+    await expect(page.locator("[data-route-loading=true]:visible").first()).toBeVisible({ timeout: 500 });
 
-  responseGate.resolve();
-  await expect(page).toHaveURL((url) => matchesExpectedPath(url.toString(), expectedPath));
-  await expect(page.locator("[data-route-loading=true]")).toHaveCount(0);
-  await page.unroute("**/*", routeHandler);
+    responseGate.resolve();
+    await expect(page).toHaveURL((url) => matchesExpectedPath(url.toString(), expectedPath));
+    await expect(page.locator("[data-route-loading=true]")).toHaveCount(0);
+  } finally {
+    responseGate.resolve();
+    // This test owns its page's only route handler. Wait for held requests to
+    // finish instead of racing unroute with their route.continue calls.
+    await page.unrouteAll({ behavior: "wait" });
+  }
 }
 
 function matchesExpectedPath(actualUrl: string, expectedPath: string) {

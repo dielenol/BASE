@@ -81,12 +81,25 @@ test("keeps notebook tree controls aligned on Galaxy Fold cover and main screens
         const tree = devicePage.getByRole("dialog", { name }).getByRole("navigation");
         const collapse = tree.getByRole("button", { name: `${name} 접기` });
         await expect(collapse).toBeVisible();
-        const bounds = await collapse.boundingBox();
-        expect(bounds).not.toBeNull();
-        expect(bounds!.width).toBeGreaterThanOrEqual(40);
-        expect(bounds!.height).toBeGreaterThanOrEqual(40);
-        const rowBounds = await tree.getByRole("link", { name, exact: true }).boundingBox();
-        expect(Math.abs((bounds!.y + bounds!.height / 2) - (rowBounds!.y + rowBounds!.height / 2))).toBeLessThan(1);
+        const row = tree.getByRole("link", { name, exact: true });
+        await expect(row).toBeVisible();
+        const bounds = await collapse.evaluate((element, rowElement) => {
+          if (!rowElement) throw new Error("The visible notebook title must have a layout element.");
+          // The opening sheet translates both elements. Read in one frame.
+          const control = element.getBoundingClientRect();
+          const label = rowElement.getBoundingClientRect();
+          return {
+            width: control.width,
+            height: control.height,
+            centerDistance: Math.abs(control.y + control.height / 2 - label.y - label.height / 2),
+          };
+        }, await row.elementHandle());
+        // A translated 40px box can report 39.9999847px on the Fold profile.
+        // Allow only 0.001px numerical noise, not a smaller touch target.
+        const geometryEpsilon = 0.001;
+        expect(bounds.width + geometryEpsilon).toBeGreaterThanOrEqual(40);
+        expect(bounds.height + geometryEpsilon).toBeGreaterThanOrEqual(40);
+        expect(bounds.centerDistance).toBeLessThan(1);
         expect(await tree.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
         expect(await devicePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         for (const menu of await tree.getByRole("button", { name: / 메뉴$/ }).all()) {
@@ -96,8 +109,8 @@ test("keeps notebook tree controls aligned on Galaxy Fold cover and main screens
             const treeBounds = element.closest("nav")!.getBoundingClientRect();
             return { width: menuBounds.width, right: menuBounds.right, treeRight: treeBounds.right };
           });
-          expect(bounds.width).toBeGreaterThanOrEqual(40);
-          expect(bounds.right).toBeLessThanOrEqual(bounds.treeRight);
+          expect(bounds.width + geometryEpsilon).toBeGreaterThanOrEqual(40);
+          expect(bounds.right).toBeLessThanOrEqual(bounds.treeRight + geometryEpsilon);
         }
         await devicePage.screenshot({ path: testInfo.outputPath(`knowledge-tree-${profile}.png`) });
         await tree.getByRole("button", { name: `${name} 메뉴` }).click();

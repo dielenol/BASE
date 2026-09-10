@@ -1,7 +1,8 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import { expect, test } from "vitest";
 
@@ -87,5 +88,55 @@ test.each([
     clearTimeout(deadline);
     stopFixture();
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  { mode: "development", scope: "app" },
+  { mode: "production", scope: "app" },
+  { mode: "production", scope: "learning" },
+])("$mode browser mode preserves scope $scope and isolates its authentication", async ({ mode, scope }) => {
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    "--import", "tsx", "--input-type=module", "-e", `
+      const { default: config } = await import('./playwright.config.ts');
+      console.log(JSON.stringify({
+        command: config.webServer.command,
+        bypass: config.webServer.env.AUTH_DEV_BYPASS,
+        storageState: config.use.storageState,
+        globalSetup: config.globalSetup,
+        testDir: config.testDir,
+        workers: config.workers,
+        database: process.env.DATABASE_URL,
+      }));
+    `,
+  ], {
+    cwd: new URL("../../", import.meta.url),
+    env: {
+      ...process.env,
+      E2E_SERVER_MODE: mode,
+      E2E_SCOPE: scope,
+      E2E_PORT: "43118",
+      APP_URL: "http://127.0.0.1:43118",
+      AUTH_SECRET: "ci-only-not-a-production-secret-please-change",
+      AUTH_DEV_EMAIL: "ci@life-os.local",
+      ALLOWED_GOOGLE_EMAIL: "ci@life-os.local",
+      DATABASE_URL: "postgresql://unused.example/production",
+      TEST_DATABASE_URL: "postgresql://test:test@127.0.0.1/life_os_e2e",
+    },
+    timeout: 5_000,
+  });
+  const config = JSON.parse(stdout);
+  expect(config.database).toBe("postgresql://test:test@127.0.0.1/life_os_e2e");
+  expect(config.testDir).toBe(scope === "app" ? "tests/e2e" : "learning/tests/e2e");
+  expect(config.workers).toBe(1);
+  if (mode === "production") {
+    expect(config.command).toBe("pnpm exec next start --hostname 127.0.0.1 --port 43118");
+    expect(config.bypass).toBe("false");
+    expect(config.storageState).toBe(join(process.cwd(), ".next-e2e", "auth", `${scope}.json`));
+    expect(config.globalSetup).toBe("./tests/e2e/setup-auth.ts");
+  } else {
+    expect(config.command).toContain(`E2E_DIST_DIR=.next-e2e/${scope} pnpm exec next dev`);
+    expect(config.storageState).toBeUndefined();
+    expect(config.globalSetup).toBeUndefined();
   }
 });

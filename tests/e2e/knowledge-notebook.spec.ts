@@ -1,5 +1,10 @@
 import { devices, expect, test, type Locator, type Page } from "@playwright/test";
 
+// This case injects every PATCH response; it does not test the service worker.
+// Keep native request interception isolated as Playwright recommends:
+// https://playwright.dev/docs/network#missing-network-events-and-service-workers
+const interceptedNetworkTest = test.extend({ serviceWorkers: "block" });
+
 const GALAXY_EDITOR_PROFILES = [
   { name: "Galaxy Z Fold 7 커버 화면", device: devices["Galaxy Z Fold 7 Cover"] },
   { name: "Galaxy Z Fold 7 메인 화면", device: devices["Galaxy Z Fold 7"] },
@@ -457,7 +462,7 @@ test("keeps save-conflict actions accessible on Galaxy phone and Fold screens", 
   }
 });
 
-test("retains the latest editor changes across manual and online save retries", async ({ page }, testInfo) => {
+interceptedNetworkTest("retains the latest editor changes across manual and online save retries", async ({ page }, testInfo) => {
   test.skip(
     testInfo.project.name !== "desktop-chromium",
     "The save retry state machine is viewport-independent",
@@ -497,6 +502,7 @@ test("retains the latest editor changes across manual and online save retries", 
     const editor = page.locator('[data-testid="knowledge-block-editor"] [contenteditable="true"]');
     await editor.click();
     await page.keyboard.type("첫 변경");
+    await expect.poll(() => savedPayloads.length, { message: "the first synthetic 503 must reach the editor" }).toBe(1);
     await expect(page.getByText("서버 저장 실패 · 로컬 초안 보관됨", { exact: true }))
       .toBeVisible({ timeout: 15_000 });
 

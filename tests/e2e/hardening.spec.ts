@@ -16,6 +16,13 @@ test("recovers an Auth.js callback error on the sign-in page", async ({ page }) 
 });
 
 test("exposes OAuth disclosure pages without authentication", async ({ page }) => {
+  if (process.env.E2E_SERVER_MODE === "production") {
+    expect((await page.request.get("/api/v1/tasks")).status()).toBe(200);
+  }
+  await page.context().clearCookies();
+  if (process.env.E2E_SERVER_MODE === "production") {
+    expect((await page.request.get("/api/v1/tasks")).status()).toBe(401);
+  }
   const publicPages = [
     { path: "/about", heading: "하루의 일과 일정을 한곳에서 운영합니다." },
     { path: "/privacy", heading: "개인정보처리방침" },
