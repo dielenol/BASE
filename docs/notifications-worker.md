@@ -63,6 +63,15 @@ worker에는 `AUTH_SECRET`, Google OAuth/token 암호화 키, Blob·backup 비�
 
 role과 password는 DB 관리 채널에서 생성하고 저장소에 SQL password나 연결 문자열을 남기지 않는다. migration은 계속 Vercel production build 한 곳에서만 실행한다.
 
+## CI 배포 판정
+
+`main` push의 `quality`가 통과하면 운영 워커의 상태를 목표 상태와 대조한다. 최근 커밋의 변경 파일만 비교하지 않으므로, 앞선 커밋의 품질 검사 실패로 누락된 워커 배포도 다음 성공한 실행에서 복구한다.
+
+- 목표 `sourceRevision`은 `apps/life-os-worker/source-revision.mjs`가 워커·공유 패키지·의존성 파일 내용으로 계산한 해시이며 Git 커밋 SHA와는 다르다.
+- 인증된 `/readyz`가 HTTP 200, `ready: true`, 목표 해시 일치를 모두 만족할 때만 재배포를 건너뛴다. 불일치·일시적인 연결 실패·미준비 상태면 배포한 뒤 준비 상태와 정확한 해시를 다시 검증한다. 인증 오류(401/403)는 즉시 실패 처리하며 웹훅으로 우회하지 않는다.
+- `workflow_dispatch`에서 `deploy_worker=true`를 선택하면 같은 해시여도 강제로 재배포한다. false, PR, `main` 외 브랜치는 워커 배포를 실행하지 않는다.
+- 워커 배포 단계는 직렬 실행한다. 현재 원격 `main` SHA를 확인할 수 없으면 실패하고, 이미 새 커밋에 밀린 CI 실행은 배포를 건너뛰며 최신 실행이 상태를 맞춘다. 이 순간의 SHA 확인이 이후 push와의 원자성을 보장하지는 않으므로 최종 해시 검증도 생략하지 않는다.
+
 ## 모니터링
 
 - `GET /healthz`: 프로세스 생존만 확인하며 dependency 장애 때문에 컨테이너 재시작을 반복하지 않는다.

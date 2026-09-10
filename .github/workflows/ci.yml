@@ -15,41 +15,6 @@ permissions:
   contents: read
 
 jobs:
-  worker-changes:
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    outputs:
-      changed: ${{ steps.changes.outputs.changed }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-      - id: changes
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BEFORE_SHA: ${{ github.event.before }}
-          FORCE_DEPLOY: ${{ inputs.deploy_worker }}
-        run: |
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "changed=$FORCE_DEPLOY" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
-            BEFORE_SHA="HEAD^"
-          fi
-          if git diff --quiet "$BEFORE_SHA" HEAD -- \
-            .dockerignore \
-            package.json \
-            pnpm-lock.yaml \
-            pnpm-workspace.yaml \
-            packages/db-schema \
-            packages/notification-core \
-            apps/life-os-worker; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
   quality:
     runs-on: ubuntu-latest
     # The combined app runs the learning labs and the full browser suite too.
@@ -120,23 +85,50 @@ jobs:
 
   deploy-worker:
     name: Deploy life-os-worker
-    needs: [quality, worker-changes]
-    if: needs.worker-changes.outputs.changed == 'true'
+    needs: quality
+    # Compare live state after every successful main push, including recovery
+    # after a worker-changing commit whose quality checks failed.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_worker))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: life-os-worker-deploy
+    concurrency:
+      group: life-os-worker-production
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Skip superseded commits
+        id: current-main
+        run: |
+          set -euo pipefail
+          if ! remote_head="$(timeout 30s git ls-remote --exit-code origin refs/heads/main 2>/dev/null)"; then
+            echo "::error::Cannot verify the current main commit; worker deployment is blocked."
+            exit 1
+          fi
+          read -r remote_sha remote_ref <<< "$remote_head"
+          if [[ ! "$remote_sha" =~ ^[0-9a-f]{40}$ ]] || [ "$remote_ref" != "refs/heads/main" ]; then
+            echo "::error::Invalid main reference; worker deployment is blocked."
+            exit 1
+          fi
+          if [ "$remote_sha" != "$GITHUB_SHA" ]; then
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping superseded CI commit; the current main run must reconcile the worker."
+          else
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Compute expected worker source revision
         id: source-revision
+        if: steps.current-main.outputs.current == 'true'
         run: echo "value=$(node apps/life-os-worker/source-revision.mjs)" >> "$GITHUB_OUTPUT"
-      - name: Trigger Dokploy deployment and verify readiness
+      - name: Reconcile Dokploy deployment and verify readiness
+        if: steps.current-main.outputs.current == 'true'
         env:
           DOKPLOY_WEBHOOK_URL: ${{ secrets.DOKPLOY_LIFE_OS_WORKER_WEBHOOK }}
           WORKER_READY_URL: ${{ secrets.LIFE_OS_WORKER_READY_URL }}
           WORKER_READY_TOKEN: ${{ secrets.LIFE_OS_WORKER_READY_TOKEN }}
           EXPECTED_SOURCE_REVISION: ${{ steps.source-revision.outputs.value }}
+          FORCE_WORKER_DEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_worker }}
         run: bash scripts/deploy-life-os-worker.sh
