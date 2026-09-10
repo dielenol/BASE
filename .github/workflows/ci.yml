@@ -97,15 +97,24 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm learning:test:browser
       - name: Run full browser suite
-        run: pnpm test:e2e
+        id: browser
+        run: |
+          node scripts/browser-resource-monitor.mjs > browser-resources.jsonl &
+          resource_monitor_pid=$!
+          trap 'kill "$resource_monitor_pid" 2>/dev/null || true; wait "$resource_monitor_pid" 2>/dev/null || true' EXIT
+          pnpm test:e2e
         # Leave time to upload traces before the outer job deadline.
         timeout-minutes: 30
-      - name: Preserve browser failure evidence
-        if: failure()
+      - name: Preserve browser evidence
+        # A step timeout is cancellation, not failure; retain flaky-run evidence too.
+        if: ${{ always() && steps.browser.outcome != 'skipped' && steps.browser.outcome != '' }}
+        timeout-minutes: 5
         uses: actions/upload-artifact@v4
         with:
-          name: browser-failures-${{ github.run_id }}
-          path: test-results/
+          name: browser-evidence-${{ github.run_id }}
+          path: |
+            test-results/
+            browser-resources.jsonl
           retention-days: 7
           if-no-files-found: ignore
 
