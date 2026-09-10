@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 
@@ -232,21 +234,35 @@ test.each([
   const shell = guard!.split("\n").map((line) => line.slice(10)).join("\n");
   // Replace only the external Git lookup and its timeout process. Execute the
   // workflow's actual guard unchanged; no remote repository is contacted.
-  const result = await runShell(["-c", `
-    timeout() { [ "$1" = "30s" ] || return 2; shift; "$@"; }
-    git() {
-      [ "$*" = "ls-remote --exit-code origin refs/heads/main" ] || return 2
-      printf '%s\\n' "$FIXTURE_REMOTE_HEAD"
-      return "$FIXTURE_GIT_STATUS"
+  const outputDirectory = await mkdtemp(join(tmpdir(), "life-os-worker-guard-"));
+  try {
+    // GitHub provides a regular output file. Node's piped stdout cannot be
+    // reopened through /dev/stdout on Linux (ENXIO), unlike macOS.
+    const outputFile = join(outputDirectory, "github-output");
+    await writeFile(outputFile, "");
+    const result = await runShell(["-c", `
+      timeout() { [ "$1" = "30s" ] || return 2; shift; "$@"; }
+      git() {
+        [ "$*" = "ls-remote --exit-code origin refs/heads/main" ] || return 2
+        printf '%s\\n' "$FIXTURE_REMOTE_HEAD"
+        return "$FIXTURE_GIT_STATUS"
+      }
+      ${shell}
+    `], {
+      GITHUB_SHA: "c".repeat(40),
+      GITHUB_OUTPUT: outputFile,
+      FIXTURE_REMOTE_HEAD: scenario.remote,
+      FIXTURE_GIT_STATUS: String(scenario.status),
+    });
+    expect(result.code, result.stderr).toBe(scenario.code);
+    const output = await readFile(outputFile, "utf8");
+    if (scenario.code === 0) {
+      expect(output).toBe(`${scenario.output}\n`);
+    } else {
+      expect(result.stdout).toContain(scenario.output);
+      expect(output).toBe("");
     }
-    ${shell}
-  `], {
-    GITHUB_SHA: "c".repeat(40),
-    GITHUB_OUTPUT: "/dev/stdout",
-    FIXTURE_REMOTE_HEAD: scenario.remote,
-    FIXTURE_GIT_STATUS: String(scenario.status),
-  });
-  expect(result.code).toBe(scenario.code);
-  expect(result.stdout).toContain(scenario.output);
-  if (scenario.code !== 0) expect(result.stdout).not.toContain("current=");
+  } finally {
+    await rm(outputDirectory, { recursive: true, force: true });
+  }
 });
