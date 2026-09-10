@@ -13,10 +13,17 @@ if (testDatabaseUrl) process.env.DATABASE_URL = testDatabaseUrl;
 
 const port = Number(process.env.E2E_PORT ?? 43118);
 const baseURL = `http://127.0.0.1:${port}`;
+const scope = process.env.E2E_SCOPE;
+if (scope !== undefined && scope !== "learning" && scope !== "app") {
+  throw new Error("E2E_SCOPE must be learning or app when specified.");
+}
+const distDir = scope ? `.next-e2e/${scope}` : ".next-e2e";
 
 export default defineConfig({
-  testDir: ".",
+  testDir: scope === "learning" ? "learning/tests/e2e" : scope === "app" ? "tests/e2e" : ".",
   testMatch: ["tests/e2e/**/*.spec.ts", "learning/tests/e2e/**/*.spec.ts"],
+  // A later scope must not erase the earlier scope's failure traces.
+  outputDir: scope ? `test-results/${scope}` : "test-results",
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
@@ -36,7 +43,7 @@ export default defineConfig({
     // Next dev restarts at 80% of its V8 heap limit. Give this combined app a
     // bounded 4 GiB heap and avoid Node's development source-map retention;
     // Leave room for Chromium and PostgreSQL on the CI runner.
-    command: `E2E_DIST_DIR=.next-e2e pnpm exec next dev --disable-source-maps --hostname 127.0.0.1 --port ${port}`,
+    command: `E2E_DIST_DIR=${distDir} pnpm exec next dev --disable-source-maps --hostname 127.0.0.1 --port ${port}`,
     env: {
       NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --max-old-space-size=4096`.trim(),
     },

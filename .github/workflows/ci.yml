@@ -67,7 +67,23 @@ jobs:
           node scripts/browser-resource-monitor.mjs > browser-resources.jsonl &
           resource_monitor_pid=$!
           trap 'kill "$resource_monitor_pid" 2>/dev/null || true; wait "$resource_monitor_pid" 2>/dev/null || true' EXIT
-          pnpm test:e2e
+          # Release the previous scope's Next/Turbopack memory before compiling
+          # the next one. Run every test, serially, within the same 25-minute budget.
+          browser_deadline=$((SECONDS + 25 * 60))
+          browser_status=0
+          for scope in learning app; do
+            remaining_seconds=$((browser_deadline - SECONDS))
+            if [ "$remaining_seconds" -le 0 ]; then
+              echo "::error::Browser time budget exhausted before the $scope scope."
+              browser_status=1
+              break
+            fi
+            echo "Running $scope browser scope with ${remaining_seconds}s remaining."
+            if ! E2E_SCOPE="$scope" pnpm test:e2e --global-timeout="$((remaining_seconds * 1000))"; then
+              browser_status=1
+            fi
+          done
+          exit "$browser_status"
         # Leave time to upload traces before the outer job deadline.
         timeout-minutes: 30
       - name: Preserve browser evidence

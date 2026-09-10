@@ -1,0 +1,91 @@
+import { spawn } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { expect, test } from "vitest";
+
+test.each([
+  { label: "both scopes pass", learningStatus: 0, appStatus: 0, elapsed: 120, expectedStatus: 0 },
+  { label: "learning fails but app still runs", learningStatus: 7, appStatus: 0, elapsed: 120, expectedStatus: 1 },
+  { label: "app fails", learningStatus: 0, appStatus: 9, elapsed: 120, expectedStatus: 1 },
+  { label: "learning exhausts the shared budget", learningStatus: 0, appStatus: 0, elapsed: 1500, expectedStatus: 1 },
+])("the CI browser partition preserves execution and failure handling when $label", async (scenario) => {
+  const workflow = await readFile(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const body = workflow.match(/id: browser\n        run: \|\n((?:          .*\n)+)/)?.[1];
+  if (!body) throw new Error("Missing CI browser shell block");
+  const shell = body.split("\n").map((line) => line.slice(10)).join("\n");
+  const directory = await mkdtemp(join(tmpdir(), "life-os-browser-partition-"));
+  let processId: number | undefined;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const stopFixture = () => {
+    if (processId === undefined) return;
+    try {
+      // This detached process group belongs only to this test, including the
+      // synthetic monitor. A broken EXIT trap must not leave it running.
+      process.kill(-processId, "SIGKILL");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    }
+  };
+  try {
+    const result = await new Promise<{ code: number; stdout: string; stderr: string }>((resolve, reject) => {
+      const child = spawn("bash", ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", `
+        # Unsetting removes Bash's clock behavior; this deterministic fixture
+        # advances the ordinary variable without waiting 25 real minutes.
+        unset SECONDS
+        SECONDS=0
+        node() {
+          [ "$*" = "scripts/browser-resource-monitor.mjs" ] || return 2
+          trap 'printf "monitor-stopped\\n"; exit 0' TERM
+          printf "monitor-started\\n"
+          : > monitor.started
+          while :; do sleep 0.01; done
+        }
+        pnpm() {
+          # Ensure the background fixture has installed its signal handler.
+          while [ ! -f monitor.started ]; do sleep 0.01; done
+          printf 'CALL|%s|%s|%s\\n' "$E2E_SCOPE" "$1" "$2"
+          if [ "$E2E_SCOPE" = "learning" ]; then
+            SECONDS=$((SECONDS + FIXTURE_LEARNING_SECONDS))
+            return "$FIXTURE_LEARNING_STATUS"
+          fi
+          return "$FIXTURE_APP_STATUS"
+        }
+        ${shell}
+      `], {
+        cwd: directory,
+        detached: true,
+        stdio: ["ignore", "pipe", "pipe"],
+        env: {
+          ...process.env,
+          FIXTURE_LEARNING_SECONDS: String(scenario.elapsed),
+          FIXTURE_LEARNING_STATUS: String(scenario.learningStatus),
+          FIXTURE_APP_STATUS: String(scenario.appStatus),
+        },
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
+      child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
+      child.once("error", reject);
+      child.once("close", (code) => resolve({ code: code ?? -1, stdout, stderr }));
+      processId = child.pid;
+      deadline = setTimeout(stopFixture, 3_000);
+    });
+    expect(result.code, result.stderr).toBe(scenario.expectedStatus);
+    const calls = result.stdout.split("\n").filter((line) => line.startsWith("CALL|"));
+    const expectedCalls = ["CALL|learning|test:e2e|--global-timeout=1500000"];
+    if (scenario.elapsed < 1500) expectedCalls.push("CALL|app|test:e2e|--global-timeout=1380000");
+    expect(calls).toEqual(expectedCalls);
+    if (scenario.elapsed === 1500) {
+      expect(result.stdout).toContain("Browser time budget exhausted before the app scope");
+    }
+    expect(await readFile(join(directory, "browser-resources.jsonl"), "utf8"))
+      .toBe("monitor-started\nmonitor-stopped\n");
+  } finally {
+    clearTimeout(deadline);
+    stopFixture();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
