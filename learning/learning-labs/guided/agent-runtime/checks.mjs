@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -126,4 +128,62 @@ test("conflicting existing receipt blocks replay instead of overwriting evidence
     await assert.rejects(resume(root), /EFFECT_CONFLICT/);
     assert.equal(readFileSync(path.join(root, "notes/result.txt"), "utf8"), "not this approved effect");
   } finally { cleanup(root); }
+});
+
+test("a slow durable checkpoint does not consume the tool timeout budget", async (t) => {
+  const root = createWorkspace();
+  const originalWrite = fs.writeFileSync;
+  let delayedCheckpoints = 0;
+  try {
+    approve(root);
+    t.mock.method(fs, "writeFileSync", function (filename, data, ...options) {
+      if (String(filename).startsWith(path.join(root, "state-"))
+        && JSON.parse(String(data)).status === "running") {
+        delayedCheckpoints += 1;
+        // Deterministically exceed the 100ms tool budget during checkpoint I/O.
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150);
+      }
+      return originalWrite.call(this, filename, data, ...options);
+    });
+    syncBuiltinESMExports();
+    await resume(root);
+    assert.equal(delayedCheckpoints, 1);
+    assert.equal(inspect(root).status, "complete");
+    assert.equal(inspect(root).effects, 1);
+    await resume(root);
+    assert.equal(inspect(root).effects, 1, "checkpoint recovery must not duplicate the effect");
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    cleanup(root);
+  }
+});
+
+test("checkpoint write failures and pre-aborted attempts cannot create effects", async (t) => {
+  for (const failure of ["CHECKPOINT_WRITE_FAILED", "CANCELLED"]) {
+    const root = createWorkspace();
+    const controller = new AbortController();
+    const originalWrite = fs.writeFileSync;
+    try {
+      approve(root);
+      if (failure === "CHECKPOINT_WRITE_FAILED") {
+        t.mock.method(fs, "writeFileSync", function (filename, data, ...options) {
+          if (String(filename).startsWith(path.join(root, "state-"))
+            && JSON.parse(String(data)).status === "running") {
+            throw new Error("CHECKPOINT_WRITE_FAILED");
+          }
+          return originalWrite.call(this, filename, data, ...options);
+        });
+        syncBuiltinESMExports();
+      } else controller.abort();
+      await assert.rejects(resume(root, { signal: controller.signal }), new RegExp(failure));
+      assert.equal(inspect(root).effects, 0);
+      assert.equal(readJob(root).status, "blocked");
+      assert.equal(readJob(root).trace.at(-1).reason, failure);
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+      cleanup(root);
+    }
+  }
 });

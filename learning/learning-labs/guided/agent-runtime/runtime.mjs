@@ -129,13 +129,15 @@ export async function resume(input, { timeoutMs = 100, signal, afterEffect } = {
   const cancel = () => controller.abort("CANCELLED");
   signal?.addEventListener("abort", cancel, { once: true });
   if (signal?.aborted) cancel();
-  const timer = setTimeout(() => controller.abort("TIMEOUT"), timeoutMs);
+  let timer;
   try {
     const target = permittedTarget(root, state.proposal);
     requireApproval(state);
     state.status = "running";
     event(state, "resumed");
     save(root, state);
+    // Bound the cancellable tool wait, not the preceding synchronous disk flush.
+    timer = setTimeout(() => controller.abort("TIMEOUT"), timeoutMs);
     await delay(state.proposal.delayMs, undefined, { signal: controller.signal });
     if (controller.signal.aborted) fail(controller.signal.reason);
     requireApproval(state);
