@@ -8,6 +8,8 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
+import { hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -106,6 +108,57 @@ afterEach(() => {
 });
 
 describe("deferred glossary", () => {
+  it("enables server-rendered glossary controls only after hydration and handles their first activation", async () => {
+    const user = userEvent.setup();
+    const tree = (
+      <TooltipProvider>
+        <GlossaryProvider entries={[localEntry]}>
+          <GlossaryTerm id="clock" />
+          <GlossaryLauncher />
+        </GlossaryProvider>
+      </TooltipProvider>
+    );
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(tree);
+    document.body.append(container);
+    const inlineTerm = within(container).getByRole("button", {
+      name: /클럭\s*용어 설명 열기/,
+    });
+    const launcher = within(container).getByRole("button", {
+      name: "용어 검색하기",
+    });
+    const hydrationErrors: unknown[] = [];
+    let root: Root | undefined;
+
+    try {
+      expect(inlineTerm).toBeDisabled();
+      expect(launcher).toBeDisabled();
+      await act(async () => {
+        root = hydrateRoot(container, tree, {
+          onRecoverableError: (error) => hydrationErrors.push(error),
+        });
+      });
+      expect(inlineTerm).toBeEnabled();
+      expect(launcher).toBeEnabled();
+      expect(hydrationErrors).toEqual([]);
+
+      await user.click(inlineTerm);
+      const heading = screen.getByRole("heading", { name: "클럭" });
+      expect(heading).toBeVisible();
+      await waitFor(() => expect(heading).toHaveFocus());
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(inlineTerm).toHaveFocus());
+      await user.click(launcher);
+      expect(screen.getByRole("dialog")).toBeVisible();
+      expect(
+        screen.getByRole("list", { name: "용어 검색 결과" }),
+      ).toBeVisible();
+    } finally {
+      await act(async () => root?.unmount());
+      container.remove();
+    }
+  });
+
   it("shows the inline definition immediately and loads related terms once across sheet reopening", async () => {
     const user = userEvent.setup();
     const pending = deferredEntries();

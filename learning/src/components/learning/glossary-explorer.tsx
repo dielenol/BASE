@@ -19,6 +19,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -65,6 +66,19 @@ type GlossaryContextValue = {
 };
 
 const GlossaryContext = createContext<GlossaryContextValue | null>(null);
+
+const subscribeToHydration = () => () => undefined;
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
+
+function useGlossaryHydrated() {
+  // Static lesson HTML can arrive before React can handle glossary clicks.
+  return useSyncExternalStore(
+    subscribeToHydration,
+    clientSnapshot,
+    serverSnapshot,
+  );
+}
 
 function rememberFocusedElement() {
   return document.activeElement instanceof HTMLElement
@@ -532,11 +546,13 @@ export function GlossaryProvider({
 
 export function GlossaryLauncher({ className }: { className?: string }) {
   const { openSearch } = useGlossary();
+  const hydrated = useGlossaryHydrated();
 
   return (
     <Button
       type="button"
       variant="outline"
+      disabled={!hydrated}
       className={cn("w-full justify-between", className)}
       onClick={openSearch}
     >
@@ -553,6 +569,7 @@ export function GlossaryTerm({
   children?: ReactNode;
 }) {
   const { openTerm, getEntry } = useGlossary();
+  const hydrated = useGlossaryHydrated();
   const entry = getEntry(id);
 
   if (!entry) return <>{children ?? id}</>;
@@ -563,6 +580,7 @@ export function GlossaryTerm({
         <Button
           variant="ghost"
           type="button"
+          disabled={!hydrated}
           onClick={() => openTerm(id)}
           className="group h-auto sm:h-auto p-0 text-[1em] leading-[inherit] whitespace-normal mx-0.5 inline-flex items-baseline gap-0.5 rounded-sm border-b border-dotted border-primary/70 font-medium text-foreground underline-offset-4 transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
         >
