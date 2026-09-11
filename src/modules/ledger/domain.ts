@@ -1,3 +1,7 @@
+import { RECURRING_MATCH_WINDOW_DAYS, reconcileRecurringOccurrences } from "@/modules/ledger/recurring-reconciliation";
+import { getLoanPaymentDay, getLoanScheduleEndDate } from "@/modules/ledger/loan-calculations";
+export { buildLoanSummary, getLoanMonthlyPayment } from "@/modules/ledger/loan-calculations";
+
 export const CATEGORIES = [
   "공용 생활비",
   "공용 고정지출",
@@ -132,6 +136,9 @@ export type LedgerEntry = {
   syncedAt?: Date | null;
   installment?: CardInstallment | null;
   loan?: LoanDetails | null;
+  recurringEntryId?: string | null;
+  recurringOccurrenceDate?: string | null;
+  recurringDecision?: "matched" | "separate" | null;
 };
 
 export type CardSyncRecord = {
@@ -205,6 +212,9 @@ export type LedgerOccurrence = LedgerEntry & {
   occurrenceDate: string;
   sourceId: string;
   monthKey: string;
+  recurringSourceId?: string;
+  scheduledDate?: string;
+  recurringMatch?: "automatic" | "manual";
 };
 
 export type LedgerState = {
@@ -279,6 +289,7 @@ export type LoanMonthlyPayment = {
   interestAmount: number;
   totalAmount: number;
   isPaid: boolean;
+  actualDate?: string | null;
 };
 
 export const DEFAULT_BUDGETS = Object.fromEntries(
@@ -329,14 +340,19 @@ export function getCreditCardById(
 }
 
 export function getEntryCreditCard(
-  entry: { creditCardId?: unknown },
+  entry: { creditCardId?: unknown; account?: string; cardPaymentDay?: unknown; paymentMethod?: unknown },
   creditCards: readonly CreditCard[],
 ) {
-  return getCreditCardById(creditCards, entry.creditCardId);
+  if (entry.creditCardId) return getCreditCardById(creditCards, entry.creditCardId);
+  // Legacy entries may carry the exact card name but predate the card relation.
+  // An explicit payment-day override or ambiguous name must remain untouched.
+  if (!entry.account || entry.cardPaymentDay != null || entry.paymentMethod !== "credit-card") return undefined;
+  const matches = creditCards.filter((card) => normalizeMerchantKey(card.name) === normalizeMerchantKey(entry.account!));
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export function getEntryCardPaymentDay(
-  entry: { cardPaymentDay?: unknown; creditCardId?: unknown },
+  entry: { cardPaymentDay?: unknown; creditCardId?: unknown; account?: string; paymentMethod?: unknown },
   creditCards: readonly CreditCard[] = [],
 ) {
   return getEntryCreditCard(entry, creditCards)?.paymentDay ??
@@ -409,10 +425,30 @@ export function addMonths(monthKey: string, amount: number) {
   return getCurrentMonthKey(new Date(year, month - 1 + amount, 1));
 }
 
-export function getOccurrences(entries: LedgerEntry[], startDate: string, endDate: string) {
-  return entries
-    .flatMap((entry) => expandEntry(entry, startDate, endDate))
-    .sort((a, b) => b.occurrenceDate.localeCompare(a.occurrenceDate));
+export function getOccurrences(entries: LedgerEntry[], startDate: string, endDate: string, creditCards: readonly CreditCard[] = []) {
+  return getLedgerReconciliation(entries, startDate, endDate, creditCards).occurrences;
+}
+
+export function getRawOccurrences(entries: LedgerEntry[], startDate: string, endDate: string, creditCards: readonly CreditCard[] = []) {
+  return entries.flatMap((entry) => {
+    const card = getEntryCreditCard(entry, creditCards);
+    return expandEntry(card ? { ...entry, creditCardId: card.id } : entry, startDate, endDate);
+  });
+}
+
+export function getLedgerReconciliation(entries: LedgerEntry[], startDate: string, endDate: string, creditCards: readonly CreditCard[] = []) {
+  const result = reconcileRecurringOccurrences(getRawOccurrences(entries,
+    addDays(startDate, -RECURRING_MATCH_WINDOW_DAYS), addDays(endDate, RECURRING_MATCH_WINDOW_DAYS), creditCards));
+  return {
+    ...result,
+    matches: result.matches.filter(({ scheduled, actual }) => between(scheduled.occurrenceDate, startDate, endDate) ||
+      between(actual.occurrenceDate, startDate, endDate)),
+    separated: result.separated.filter(({ scheduled, actual }) => between(scheduled.occurrenceDate, startDate, endDate) ||
+      between(actual.occurrenceDate, startDate, endDate)),
+    reviews: result.reviews.filter(({ scheduled }) => between(scheduled.occurrenceDate, startDate, endDate)),
+    occurrences: result.occurrences.filter((entry) => between(entry.occurrenceDate, startDate, endDate))
+      .sort((a, b) => b.occurrenceDate.localeCompare(a.occurrenceDate)),
+  };
 }
 
 export function createEntryId() {
@@ -623,8 +659,8 @@ export function buildLedgerAnalytics(
   const monthlyEnd = getMonthEnd(selectedMonth);
   const normalizedPeriodStart = periodStart <= periodEnd ? periodStart : periodEnd;
   const normalizedPeriodEnd = periodStart <= periodEnd ? periodEnd : periodStart;
-  const monthlyOccurrences = getOccurrences(state.entries, monthlyStart, monthlyEnd);
-  const periodOccurrences = getOccurrences(state.entries, normalizedPeriodStart, normalizedPeriodEnd);
+  const monthlyOccurrences = getOccurrences(state.entries, monthlyStart, monthlyEnd, state.creditCards);
+  const periodOccurrences = getOccurrences(state.entries, normalizedPeriodStart, normalizedPeriodEnd, state.creditCards);
   const monthlyIncome = sumByKind(monthlyOccurrences, "income");
   const monthlyExpense = sumByKind(monthlyOccurrences, "expense");
   const fixedIncome = sumMatching(monthlyOccurrences, "income", "fixed");
@@ -639,6 +675,7 @@ export function buildLedgerAnalytics(
       state.entries,
       getMonthStart(monthKey),
       getMonthEnd(monthKey),
+      state.creditCards,
     );
     const income = sumByKind(occurrences, "income");
     const expense = sumByKind(occurrences, "expense");
@@ -703,164 +740,6 @@ export function getInstallmentProgress(
     remainingAmount: totalAmount - paidAmount,
     currentAmount,
   };
-}
-
-export function buildLoanSummary(entry: LedgerEntry, today: string) {
-  if (!entry.loan) return null;
-  const principal = Math.max(0, entry.loan.principalAmount);
-  const paidPrincipal = Math.min(principal, entry.loan.paidPrincipalAmount ?? 0);
-  if (entry.loan.loanKind === "credit-line" || !entry.loan.totalPaymentMonths) {
-    return {
-      paidMonths: null,
-      paidPrincipal,
-      remainingPrincipal: Math.max(0, principal - paidPrincipal),
-      interestIncludedRemainingBalance: null,
-      remainingInterestAmount: null,
-      repaymentRate: principal > 0 ? paidPrincipal / principal : null,
-    };
-  }
-  const paymentDay = Math.min(31, Math.max(1, entry.loan.paymentDay ?? Number(entry.date.slice(8, 10))));
-  const progressDate = entry.endDate && entry.endDate < today ? entry.endDate : today;
-  const paidMonths = getPaidLoanMonths(
-    entry.date,
-    progressDate,
-    entry.loan.totalPaymentMonths,
-    paymentDay,
-  );
-  const amortizedPaidPrincipal = getLoanPaidPrincipal(
-    principal,
-    entry.loan.totalPaymentMonths,
-    paidMonths,
-  );
-  const remainingPrincipal = Math.max(0, principal - amortizedPaidPrincipal);
-  const interestIncludedRemainingBalance = Math.max(
-    0,
-    entry.loan.monthlyPaymentAmount * (entry.loan.totalPaymentMonths - paidMonths),
-  );
-  return {
-    paidMonths,
-    paidPrincipal: amortizedPaidPrincipal,
-    remainingPrincipal,
-    interestIncludedRemainingBalance,
-    remainingInterestAmount: Math.max(0, interestIncludedRemainingBalance - remainingPrincipal),
-    repaymentRate: principal > 0 ? amortizedPaidPrincipal / principal : 0,
-  };
-}
-
-export function getLoanMonthlyPayment(
-  entry: LedgerEntry,
-  monthKey: string,
-  today: string,
-): LoanMonthlyPayment | null {
-  if (!entry.loan) return null;
-  const loan = entry.loan;
-
-  const firstMonth = entry.date.slice(0, 7);
-  const monthDistance = getMonthDistance(firstMonth, monthKey);
-  if (monthDistance < 0) return null;
-
-  const totalPaymentMonths = loan.totalPaymentMonths;
-  const installmentNumber =
-    loan.loanKind === "credit-line" || !totalPaymentMonths
-      ? null
-      : monthDistance + 1;
-  if (
-    installmentNumber !== null &&
-    (!totalPaymentMonths || installmentNumber > totalPaymentMonths)
-  ) {
-    return null;
-  }
-
-  const paymentDay = Math.min(
-    31,
-    Math.max(1, loan.paymentDay ?? Number(entry.date.slice(8, 10))),
-  );
-  const dueDate =
-    monthDistance === 0 ? entry.date : getLoanPaymentDate(monthKey, paymentDay);
-  if (entry.endDate && dueDate > entry.endDate) return null;
-
-  if (installmentNumber === null) {
-    const interestAmount = Math.max(0, loan.monthlyPaymentAmount);
-    return {
-      monthKey,
-      dueDate,
-      installmentNumber,
-      principalAmount: 0,
-      interestAmount,
-      totalAmount: interestAmount,
-      isPaid: dueDate <= today,
-    };
-  }
-  if (!totalPaymentMonths) return null;
-
-  const principal = Math.max(0, loan.principalAmount);
-  const paidBefore = getLoanPaidPrincipal(
-    principal,
-    totalPaymentMonths,
-    installmentNumber - 1,
-  );
-  const paidAfter = getLoanPaidPrincipal(
-    principal,
-    totalPaymentMonths,
-    installmentNumber,
-  );
-  const principalAmount = paidAfter - paidBefore;
-  const interestAmount = Math.max(
-    0,
-    loan.monthlyPaymentAmount - principalAmount,
-  );
-
-  return {
-    monthKey,
-    dueDate,
-    installmentNumber,
-    principalAmount,
-    interestAmount,
-    totalAmount: principalAmount + interestAmount,
-    isPaid: dueDate <= today,
-  };
-}
-
-function getPaidLoanMonths(startDate: string, today: string, totalMonths: number, paymentDay: number) {
-  if (today < startDate) return 0;
-  const startMonth = startDate.slice(0, 7);
-  const todayMonth = today.slice(0, 7);
-  const monthDelta = getMonthDistance(startMonth, todayMonth);
-  const currentDueDate =
-    monthDelta === 0 ? startDate : getLoanPaymentDate(todayMonth, paymentDay);
-  const paidMonths = monthDelta + (currentDueDate <= today ? 1 : 0);
-  return clamp(paidMonths, 0, totalMonths);
-}
-
-function getLoanPaidPrincipal(principal: number, totalMonths: number, paidMonths: number) {
-  return Math.min(
-    principal,
-    Math.floor((principal / totalMonths) * clamp(paidMonths, 0, totalMonths)),
-  );
-}
-
-function getLoanPaymentDate(monthKey: string, paymentDay: number) {
-  const [year, month] = parseMonthKey(monthKey);
-  const lastDay = new Date(year, month, 0).getDate();
-  return `${monthKey}-${String(Math.min(paymentDay, lastDay)).padStart(2, "0")}`;
-}
-
-/**
- * The last date an amortized loan is actually due. `endDate` is optional in the loan form,
- * so without this bound a matured loan keeps expanding as a monthly expense forever even
- * though `getLoanMonthlyPayment` already reports "no payment" for the same month.
- */
-function getLoanScheduleEndDate(entry: LedgerEntry) {
-  const loan = entry.loan;
-  if (!loan || loan.loanKind === "credit-line" || !loan.totalPaymentMonths) return null;
-  // Bound on the day the monthly expansion actually uses, not `loan.paymentDay`, so the
-  // final instalment always lands on or before the bound. The expansion also skips the
-  // start month when `occurrenceDay` falls before the start date, so count from the first
-  // occurrence rather than the start month — otherwise the schedule loses a payment.
-  const day = entry.occurrenceDay ?? Number(entry.date.slice(8, 10));
-  const anchor = `${entry.date.slice(0, 7)}-${String(day).padStart(2, "0")}`;
-  const firstOccurrence = anchor >= entry.date ? anchor : shiftDateByMonths(anchor, 1);
-  return shiftDateByMonths(firstOccurrence, loan.totalPaymentMonths - 1);
 }
 
 export function getEntryRecurrenceEndDate(entry: LedgerEntry) {
@@ -929,7 +808,7 @@ function expandEntry(entry: LedgerEntry, startDate: string, endDate: string): Le
   const lastMonth = min((entryEndDate ?? endDate).slice(0, 7), endDate.slice(0, 7));
   const occurrences: LedgerOccurrence[] = [];
   for (let month = firstMonth; month <= lastMonth; month = addMonths(month, 1)) {
-    const day = entry.occurrenceDay ?? Number(entry.date.slice(8, 10));
+    const day = entry.loan ? getLoanPaymentDay(entry) : entry.occurrenceDay ?? Number(entry.date.slice(8, 10));
     const [year, monthNumber] = parseMonthKey(month);
     const adjusted = Math.max(1, Math.min(day, new Date(year, monthNumber, 0).getDate()));
     const date = `${month}-${String(adjusted).padStart(2, "0")}`;

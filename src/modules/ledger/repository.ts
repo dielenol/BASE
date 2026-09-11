@@ -16,6 +16,7 @@ import {
   ledgerSettings,
 } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
+import { normalizeLoanEntryInput } from "@/modules/ledger/entry-consistency";
 import {
   CATEGORIES,
   DEFAULT_BUDGETS,
@@ -24,6 +25,7 @@ import {
   buildClassificationSuggestions,
   getEntryAggregationStatus,
   getEntryPaymentMethod,
+  getRawOccurrences,
   normalizeAggregationStatus,
   normalizeClassificationRules,
   normalizeMerchantAliases,
@@ -46,6 +48,7 @@ import {
   type LedgerImportTombstone,
   type MerchantAlias,
 } from "@/modules/ledger/domain";
+import { canLinkRecurringOccurrence } from "@/modules/ledger/recurring-reconciliation";
 import {
   buildLedgerIdentityFromEntry,
   LEDGER_IMPORT_PARSER_VERSION,
@@ -184,6 +187,7 @@ export async function readLedgerState(
 }
 
 export async function createLedgerEntry(userId: string, input: LedgerEntry) {
+  input = normalizeLoanEntryInput(input);
   const identity = buildLedgerIdentityFromEntry(input);
   return getDb().transaction(async (tx) => {
     await assertCreditCardAssignment(tx, userId, input.creditCardId, input.paymentMethod);
@@ -209,12 +213,15 @@ export async function updateLedgerEntry(
   input: Partial<LedgerEntry>,
 ) {
   return getDb().transaction(async (tx) => {
+    await lockRecurringLinks(tx, userId);
     const [before] = await tx
       .select()
       .from(ledgerEntries)
       .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entryId)))
-      .limit(1);
+      .limit(1).for("update");
     if (!before) return null;
+
+    input = normalizeLoanEntryInput(input, toDomainEntry(before));
 
     const resolvedPaymentMethod = input.paymentMethod ?? before.paymentMethod;
     const resolvedCreditCardId = input.paymentMethod !== undefined && input.paymentMethod !== "credit-card"
@@ -229,6 +236,10 @@ export async function updateLedgerEntry(
     const identityChanged = input.title !== undefined || input.date !== undefined ||
       input.amount !== undefined || input.kind !== undefined;
     const updatedAt = new Date();
+    const recurrenceChanged = identityChanged || input.repeat !== undefined || input.occurrenceDay !== undefined ||
+      input.endDate !== undefined || input.loan !== undefined || input.paymentMethod !== undefined ||
+      input.creditCardId !== undefined || input.aggregationStatus !== undefined || input.settled !== undefined ||
+      input.account !== undefined || input.cardPaymentDay !== undefined || input.installment !== undefined;
     const identity = identityChanged
       ? buildLedgerIdentityFromEntry({
           ...beforeEntry,
@@ -240,6 +251,8 @@ export async function updateLedgerEntry(
       : null;
     const patch = {
       ...toStorageEntry(input),
+      ...(before.recurringEntryId && input.repeat !== undefined && input.repeat !== "none"
+        ? { recurringEntryId: null, recurringOccurrenceDate: null, recurringDecision: null } : {}),
       ...(resolvedCreditCardId
         ? { creditCardId: resolvedCreditCardId, cardPaymentDay: null }
         : input.paymentMethod !== undefined && input.paymentMethod !== "credit-card"
@@ -268,11 +281,14 @@ export async function updateLedgerEntry(
       .set(patch)
       .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entryId)))
       .returning();
+    if (entry && recurrenceChanged) await clearInvalidRecurringLinks(tx, userId, toDomainEntry(entry), updatedAt);
     if (entry && classificationEdited) {
       await recordClassificationChange(tx, userId, before, entry, "manual");
     }
     if (entry && identityChanged) {
       await settleStaleDuplicateCandidates(tx, userId, [entry.id], updatedAt);
+    }
+    if (entry && recurrenceChanged) {
       const [current] = await tx
         .select()
         .from(ledgerEntries)
@@ -286,11 +302,12 @@ export async function updateLedgerEntry(
 
 export async function deleteLedgerEntry(userId: string, entryId: string) {
   return getDb().transaction(async (tx) => {
+    await lockRecurringLinks(tx, userId);
     const [entry] = await tx
       .select()
       .from(ledgerEntries)
       .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entryId)))
-      .limit(1);
+      .limit(1).for("update");
     if (!entry) return null;
 
     if (isImportedSource(entry.source)) {
@@ -311,6 +328,7 @@ export async function updateLedgerEntriesBulk(
 ) {
   const uniqueIds = [...new Set(entryIds)];
   return getDb().transaction(async (tx) => {
+    await lockRecurringLinks(tx, userId);
     const beforeRows = await tx
       .select()
       .from(ledgerEntries)
@@ -331,6 +349,7 @@ export async function updateLedgerEntriesBulk(
       .returning();
     const beforeById = new Map(beforeRows.map((entry) => [entry.id, entry]));
     for (const entry of updated) {
+      await clearInvalidRecurringLinks(tx, userId, toDomainEntry(entry), new Date());
       const before = beforeById.get(entry.id);
       if (before) await recordClassificationChange(tx, userId, before, entry, "manual");
     }
@@ -405,6 +424,7 @@ export async function previewLedgerImport(
         sourceKey: ledgerEntries.sourceKey,
         fingerprint: ledgerEntries.fingerprint,
         duplicateKey: ledgerEntries.duplicateKey,
+        repeat: ledgerEntries.repeat,
       })
       .from(ledgerEntries)
       .where(eq(ledgerEntries.userId, userId)),
@@ -425,7 +445,7 @@ export async function previewLedgerImport(
   const aliases = normalizeMerchantAliases(settings.merchantAliases);
   const sourceKeys = new Set(entryRows.flatMap((entry) => entry.sourceKey ? [entry.sourceKey] : []));
   const fingerprints = new Set(entryRows.flatMap((entry) => entry.fingerprint ? [entry.fingerprint] : []));
-  const duplicateKeys = new Set(entryRows.flatMap((entry) => entry.duplicateKey ? [entry.duplicateKey] : []));
+  const duplicateKeys = new Set(entryRows.flatMap((entry) => entry.repeat === "none" && entry.duplicateKey ? [entry.duplicateKey] : []));
   const tombstoneSourceKeys = new Set(
     [
       ...tombstoneRows.flatMap((item) => item.source === source && item.sourceKey ? [item.sourceKey] : []),
@@ -502,6 +522,7 @@ export async function commitLedgerImport(
   input: LedgerImportBatch,
 ) {
   return getDb().transaction(async (tx) => {
+    await lockRecurringLinks(tx, userId);
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`ledger-import:${userId}:${source}`}, 0))`,
     );
@@ -584,6 +605,7 @@ export async function commitLedgerImport(
         sourceKey: ledgerEntries.sourceKey,
         fingerprint: ledgerEntries.fingerprint,
         duplicateKey: ledgerEntries.duplicateKey,
+        repeat: ledgerEntries.repeat,
       })
       .from(ledgerEntries)
       .where(eq(ledgerEntries.userId, userId));
@@ -591,7 +613,7 @@ export async function commitLedgerImport(
     const fingerprints = new Set(currentRows.flatMap((entry) => entry.fingerprint ? [entry.fingerprint] : []));
     const duplicateEntries = new Map<string, string>();
     for (const row of currentRows) {
-      if (row.duplicateKey && !duplicateEntries.has(row.duplicateKey)) {
+      if (row.repeat === "none" && row.duplicateKey && !duplicateEntries.has(row.duplicateKey)) {
         duplicateEntries.set(row.duplicateKey, row.id);
       }
     }
@@ -743,6 +765,7 @@ export async function commitLedgerImport(
 
 export async function scanLedgerDuplicateCandidates(userId: string) {
   return getDb().transaction(async (tx) => {
+    await lockRecurringLinks(tx, userId);
     const [rows, settingRows] = await Promise.all([
       tx
         .select()
@@ -785,7 +808,7 @@ export async function scanLedgerDuplicateCandidates(userId: string) {
       .orderBy(asc(ledgerEntries.date), asc(ledgerEntries.id));
     const groups = new Map<string, Array<typeof currentRows[number]>>();
     for (const row of currentRows) {
-      if (!row.duplicateKey) continue;
+      if (!row.duplicateKey || row.repeat !== "none") continue;
       const group = groups.get(row.duplicateKey) ?? [];
       group.push(row);
       groups.set(row.duplicateKey, group);
@@ -854,6 +877,7 @@ export async function scanLedgerDuplicateCandidates(userId: string) {
               eq(ledgerEntries.userId, userId),
               eq(ledgerEntries.id, candidate.id),
             ));
+          await clearInvalidRecurringLinks(tx, userId, { ...toDomainEntry(candidate), aggregationStatus: "review" }, now);
         }
       }
     }
@@ -867,6 +891,7 @@ export async function resolveLedgerDuplicateCandidate(
   action: "keep" | "ignore",
 ) {
   return getDb().transaction(async (tx) => {
+    await lockRecurringLinks(tx, userId);
     const [candidate] = await tx
       .select()
       .from(ledgerDuplicateCandidates)
@@ -989,6 +1014,7 @@ export async function applyLedgerClassificationRules(
   includeLegacy = false,
 ) {
   return getDb().transaction(async (tx) => {
+    await lockRecurringLinks(tx, userId);
     const rows = await tx
       .select()
       .from(ledgerEntries)
@@ -1068,6 +1094,11 @@ export async function applyLedgerClassificationRules(
         after.classificationRuleId ?? undefined,
       );
       updatedIds.push(row.id);
+    }
+    if (updatedIds.length > 0) {
+      const updatedRows = await tx.select().from(ledgerEntries)
+        .where(and(eq(ledgerEntries.userId, userId), inArray(ledgerEntries.id, updatedIds)));
+      for (const row of updatedRows) await clearInvalidRecurringLinks(tx, userId, toDomainEntry(row), appliedAt);
     }
     return updatedIds;
   });
@@ -1635,6 +1666,7 @@ function duplicateCandidateIsCurrent(
   candidateEntry: typeof ledgerEntries.$inferSelect | undefined,
 ) {
   return Boolean(
+    existingEntry?.repeat === "none" && candidateEntry?.repeat === "none" &&
     existingEntry?.duplicateKey &&
     candidateEntry?.duplicateKey &&
     candidate.duplicateKey === existingEntry.duplicateKey &&
@@ -1728,12 +1760,54 @@ async function settleStaleDuplicateCandidates(
   return staleCandidates.length;
 }
 
+async function lockRecurringLinks(tx: LedgerRepositoryTransaction, userId: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ledger-recurring:${userId}`}, 0))`);
+}
+
+async function clearInvalidRecurringLinks(
+  tx: LedgerRepositoryTransaction, userId: string, recurring: LedgerEntry, updatedAt: Date,
+) {
+  const cards = await tx.select().from(creditCards).where(eq(creditCards.userId, userId));
+  // An edited actual transaction can invalidate its own link as well.
+  if (recurring.recurringEntryId && recurring.recurringOccurrenceDate) {
+    const [parent] = await tx.select().from(ledgerEntries).where(and(
+      eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, recurring.recurringEntryId),
+    ));
+    const date = recurring.recurringOccurrenceDate;
+    const [scheduled] = parent ? getRawOccurrences([toDomainEntry(parent)], date, date, cards) : [];
+    const [actual] = getRawOccurrences([recurring], recurring.date, recurring.date, cards);
+    if (!scheduled || !actual || !canLinkRecurringOccurrence(scheduled, actual)) {
+      await clearRecurringLinks(tx, userId, [recurring.id], updatedAt);
+    }
+  }
+  const links = await tx.select().from(ledgerEntries)
+    .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.recurringEntryId, recurring.id)));
+  const invalidIds = links.filter((row) => {
+    const date = row.recurringOccurrenceDate!;
+    const [scheduled] = getRawOccurrences([recurring], date, date, cards);
+    const [actual] = getRawOccurrences([toDomainEntry(row)], row.date, row.date, cards);
+    return !scheduled || !actual || !canLinkRecurringOccurrence(scheduled, actual);
+  }).map((row) => row.id);
+  if (invalidIds.length > 0) await clearRecurringLinks(tx, userId, invalidIds, updatedAt);
+}
+
+async function clearRecurringLinks(
+  tx: LedgerRepositoryTransaction, userId: string, entryIds: string[], updatedAt: Date,
+) {
+  await tx.update(ledgerEntries).set({
+    recurringEntryId: null, recurringOccurrenceDate: null, recurringDecision: null, updatedAt,
+  }).where(and(eq(ledgerEntries.userId, userId), or(
+    inArray(ledgerEntries.id, entryIds), inArray(ledgerEntries.recurringEntryId, entryIds),
+  )));
+}
+
 async function settleDuplicateCandidatesForRemovedEntries(
   tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0],
   userId: string,
   removedEntryIds: string[],
   resolvedAt: Date,
 ) {
+  await clearRecurringLinks(tx, userId, removedEntryIds, resolvedAt);
   const removedIds = new Set(removedEntryIds);
   const candidates = await tx
     .select()

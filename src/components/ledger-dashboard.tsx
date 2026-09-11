@@ -21,6 +21,7 @@ import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { LedgerImportDialog } from "@/components/ledger-import-dialog";
 import { LedgerImportReviewCard } from "@/components/ledger-import-review-card";
+import { LedgerRecurringReviewCard } from "@/components/ledger-recurring-review-card";
 import { LedgerSettingsDialog } from "@/components/ledger-settings-dialog";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -44,6 +45,8 @@ import {
   formatCurrency,
   getEntryAggregationStatus,
   getInstallmentProgress,
+  getMonthStart,
+  getMonthEnd,
   monthLabel,
   monthPeriodLabel,
   type Category,
@@ -51,6 +54,7 @@ import {
   type EntryAggregationStatus,
   type EntryPaymentMethod,
   type LedgerOccurrence,
+  type LedgerEntry,
   type LedgerState,
 } from "@/modules/ledger/domain";
 
@@ -83,6 +87,10 @@ export function LedgerDashboard({
   const [bulkPaymentMethod, setBulkPaymentMethod] = useState<EntryPaymentMethod | "keep">("keep");
   const [pending, startTransition] = useTransition();
   const router = useRouter();
+  const sourceEntries = new Map(state.entries.map((entry) => [entry.id, entry]));
+  const scheduledExpense = analytics.monthlyOccurrences
+    .filter((entry) => entry.kind === "expense" && entry.repeat !== "none" && getEntryAggregationStatus(entry) === "included")
+    .reduce((sum, entry) => sum + entry.amount, 0);
 
   const filtered = analytics.monthlyOccurrences.filter((entry) => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -183,7 +191,7 @@ export function LedgerDashboard({
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Metric icon={TrendingUp} label="수입" value={formatCurrency(analytics.monthlyIncome)} detail={`고정 ${formatCurrency(analytics.fixedIncome)}`} />
-        <Metric icon={ReceiptText} label="지출" value={formatCurrency(analytics.monthlyExpense)} detail={`일평균 ${formatCurrency(analytics.dailyBurn)}`} />
+        <Metric icon={ReceiptText} label="지출 · 반복 예정 포함" value={formatCurrency(analytics.monthlyExpense)} detail={`거래 ${formatCurrency(analytics.monthlyExpense - scheduledExpense)} · 미연결 예정 ${formatCurrency(scheduledExpense)}`} />
         <Metric icon={CircleDollarSign} label="현금흐름" value={formatCurrency(analytics.monthlyCashFlow)} detail={`저축률 ${(analytics.savingsRate * 100).toFixed(1)}%`} />
         <Metric icon={Landmark} label="예상 보유액" value={formatCurrency(analytics.projectedReserve)} detail={analytics.runwayDays === null ? "runway 계산 불가" : `약 ${Math.floor(analytics.runwayDays)}일`} />
       </div>
@@ -203,7 +211,7 @@ export function LedgerDashboard({
         <Card>
           <CardHeader>
             <CardTitle>원장</CardTitle>
-            <CardDescription>{filtered.length}개 발생 항목 · 검토 필요 {reviewEntries.length}개</CardDescription>
+            <CardDescription>{filtered.length}개 발생 항목 · 검토 필요 {reviewEntries.length}개 · 실제 거래를 연결한 반복 항목은 실제 금액·날짜로 한 번만 반영합니다.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid gap-2 md:grid-cols-[minmax(180px,1fr)_130px_170px_130px]">
@@ -228,13 +236,14 @@ export function LedgerDashboard({
             </label>
             <div className="divide-y">
               {filtered.length === 0 ? <p className="py-12 text-center text-sm text-muted-foreground">조건에 맞는 항목이 없습니다.</p> : filtered.map((entry) => (
-                <LedgerRow key={`${entry.sourceId}-${entry.occurrenceDate}`} entry={entry} creditCards={state.creditCards} selected={selectedIds.includes(entry.sourceId)} onSelectedChange={(checked) => toggleSelected(entry.sourceId, checked)} />
+                <LedgerRow key={`${entry.sourceId}-${entry.occurrenceDate}`} entry={entry} sourceEntry={sourceEntries.get(entry.sourceId)!} creditCards={state.creditCards} selected={selectedIds.includes(entry.sourceId)} onSelectedChange={(checked) => toggleSelected(entry.sourceId, checked)} />
               ))}
             </div>
           </CardContent>
         </Card>
 
         <div className="grid h-fit gap-4">
+          <LedgerRecurringReviewCard state={state} startDate={getMonthStart(selectedMonth)} endDate={getMonthEnd(selectedMonth)} />
           <Card>
             <CardHeader><CardTitle>카테고리 예산</CardTitle><CardDescription>집계 포함 지출 기준</CardDescription></CardHeader>
             <CardContent className="space-y-4">
@@ -250,7 +259,7 @@ export function LedgerDashboard({
   );
 }
 
-function LedgerRow({ entry, creditCards, selected, onSelectedChange }: { entry: LedgerOccurrence; creditCards: CreditCard[]; selected: boolean; onSelectedChange: (checked: boolean) => void }) {
+function LedgerRow({ entry, sourceEntry, creditCards, selected, onSelectedChange }: { entry: LedgerOccurrence; sourceEntry: LedgerEntry; creditCards: CreditCard[]; selected: boolean; onSelectedChange: (checked: boolean) => void }) {
   const status = getEntryAggregationStatus(entry);
   const [editorOpen, setEditorOpen] = useState(false);
   return (
@@ -262,17 +271,17 @@ function LedgerRow({ entry, creditCards, selected, onSelectedChange }: { entry: 
         onCheckedChange={(value) => onSelectedChange(value === true)}
       />
       <div className={`grid size-8 shrink-0 place-items-center rounded-lg text-xs font-semibold ${entry.kind === "income" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300"}`}>{entry.kind === "income" ? "+" : "−"}</div>
-      <button
+      <Button variant="ghost"
         type="button"
-        className="min-w-0 flex-1 cursor-pointer rounded-md px-1 py-0.5 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="block h-auto sm:h-auto min-w-0 flex-1 px-1 py-0.5 text-left font-normal"
         aria-label={`${entry.title} 수정 화면 열기`}
         title="원장 항목 수정"
         onClick={() => setEditorOpen(true)}
       >
         <p className="truncate text-sm font-medium">{entry.title}</p>
         <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{entry.occurrenceDate} · {entry.category} · {entry.account}</p>
-      </button>
-      <div className="text-right"><p className="text-sm font-semibold tabular-nums">{formatCurrency(entry.amount)}</p>{status !== "included" && <Badge variant={status === "review" ? "destructive" : "outline"} className="mt-1">{AGGREGATION_STATUS_LABELS[status]}</Badge>}</div>
+      </Button>
+      <div className="shrink-0 text-right"><p className="text-sm font-semibold tabular-nums">{formatCurrency(entry.amount)}</p>{entry.recurringMatch ? <Badge variant="outline" className="mt-1">반복 연결</Badge> : entry.repeat !== "none" ? <Badge variant="outline" className="mt-1">미연결 예정</Badge> : null}{status !== "included" && <Badge variant={status === "review" ? "destructive" : "outline"} className="mt-1">{AGGREGATION_STATUS_LABELS[status]}</Badge>}</div>
       <Button
         variant="ghost"
         size="icon-sm"
@@ -284,7 +293,7 @@ function LedgerRow({ entry, creditCards, selected, onSelectedChange }: { entry: 
       </Button>
       {editorOpen && (
         <LedgerEntryDialog
-          entry={entry}
+          entry={sourceEntry}
           creditCards={creditCards}
           trigger={null}
           open

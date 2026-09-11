@@ -40,6 +40,7 @@ import {
   DEFAULT_CARD_PAYMENT_DAY,
   PAYMENT_METHOD_LABELS,
   getEntryAggregationStatus,
+  getEntryCreditCard,
   getEntryPaymentMethod,
   type CreditCard,
   type LedgerEntry,
@@ -74,7 +75,7 @@ export function LedgerEntryDialog({
     entry ? getEntryPaymentMethod(entry) : "credit-card",
   );
   const [creditCardId, setCreditCardId] = useState<string | null>(
-    entry ? entry.creditCardId ?? null : creditCards[0]?.id ?? null,
+    entry ? getEntryCreditCard(entry, creditCards)?.id ?? null : creditCards[0]?.id ?? null,
   );
   const [settled, setSettled] = useState(entry?.settled ?? false);
   const [pending, startTransition] = useTransition();
@@ -91,7 +92,7 @@ export function LedgerEntryDialog({
       setCadence(fixedMode ? "fixed" : entry?.cadence ?? defaultCadence);
       setRepeat(fixedMode ? entry?.repeat ?? "monthly" : entry?.repeat ?? defaultRepeat);
       setPaymentMethod(entry ? getEntryPaymentMethod(entry) : "credit-card");
-      setCreditCardId(entry ? entry.creditCardId ?? null : creditCards[0]?.id ?? null);
+      setCreditCardId(entry ? getEntryCreditCard(entry, creditCards)?.id ?? null : creditCards[0]?.id ?? null);
       setSettled(entry?.settled ?? false);
     }
     onOpenChange?.(nextOpen);

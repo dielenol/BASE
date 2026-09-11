@@ -59,6 +59,29 @@ afterEach(() => {
 });
 
 describe("LedgerDashboard row actions", () => {
+  it("edits the source transaction after reconciliation and the full purchase amount for installments", async () => {
+    vi.stubGlobal("ResizeObserver", class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    const actual: LedgerEntry = { ...entry, paymentMethod: "bank-account", settled: true };
+    const scheduled: LedgerEntry = { ...actual, id: "fixed", date: "2026-01-20", repeat: "monthly", occurrenceDay: 20, cadence: "fixed" };
+    const installment: LedgerEntry = { ...entry, id: "installment", title: "할부 원본", amount: 120_000, installment: { totalAmount: 120_000, totalMonths: 3 } };
+    render(createElement(LedgerDashboard, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [scheduled, actual, installment] },
+      selectedMonth: "2026-08", periodStart: "2026-07-14", periodEnd: "2026-08-13", today: "2026-07-22",
+    }));
+    expect(screen.getAllByText("반복 연결")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: `${actual.title} 수정 화면 열기` }));
+    const actualDialog = await screen.findByRole("dialog");
+    expect(within(actualDialog).getByLabelText("고정/변동")).toHaveTextContent("변동");
+    fireEvent.click(within(actualDialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: `${installment.title} 수정 화면 열기` }));
+    expect(within(await screen.findByRole("dialog")).getByLabelText("금액")).toHaveValue("120,000");
+  });
+
   it("opens the same editor from the row body and edit icon", async () => {
     vi.stubGlobal("ResizeObserver", class ResizeObserver {
       observe() {}

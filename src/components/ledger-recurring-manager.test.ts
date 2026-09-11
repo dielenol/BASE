@@ -172,7 +172,7 @@ describe("LedgerRecurringManager recurring entries", () => {
       .toHaveTextContent("+₩3,200,000");
     expect(screen.getByRole("group", { name: "고정 지출 합계" }))
       .toHaveTextContent("−₩14,900");
-    expect(screen.getByText(/신용카드 · 테스트 카드 · 결제 14일\(기본\)/))
+    expect(screen.getByText(/신용카드 · 테스트 카드 · 카드 연결 필요 · 임시 결제 14일/))
       .toBeInTheDocument();
   });
 
@@ -206,7 +206,7 @@ describe("LedgerRecurringManager loans", () => {
     await waitFor(() => expect(loansTab).toHaveAttribute("aria-selected", "true"));
 
     expect(screen.getByText("7월 납입 계획")).toBeInTheDocument();
-    expect(screen.getByText("오늘 기준 1건 납입 완료 · 0건 납입 예정")).toBeInTheDocument();
+    expect(screen.getByText("납입 확인 0건 · 출금 확인 필요 1건 · 예정 0건")).toBeInTheDocument();
     expect(screen.getByText("7월 원금")).toBeInTheDocument();
     expect(screen.getByText("₩277,778")).toBeInTheDocument();
     expect(screen.getByText("7월 이자")).toBeInTheDocument();
@@ -216,15 +216,15 @@ describe("LedgerRecurringManager loans", () => {
     expect(screen.getByText("상환율 1.9%")).toBeInTheDocument();
     expect(screen.getByText(/연 4.5%/)).toBeInTheDocument();
     expect(screen.getByText("상환 중")).toHaveClass("bg-violet-100", "text-violet-700");
-    expect(screen.getByText("7월 15일 납입 완료"))
-      .toHaveClass("text-emerald-700");
+    expect(screen.getByText("7월 15일 출금 확인 필요"))
+      .toHaveClass("text-amber-700");
 
     fireEvent.click(screen.getByRole("button", { name: new RegExp(loan.title) }));
 
     expect(await screen.findByText("7월 납입 상세")).toBeInTheDocument();
     expect(screen.getByText("7월 15일 · 7회차")).toBeInTheDocument();
-    expect(screen.getByText("납입 완료")).toHaveClass("bg-emerald-100", "text-emerald-700");
-    expect(screen.getByText("오늘 날짜와 매월 납입일을 비교해 자동 판정한 납입 내역입니다."))
+    expect(screen.getByText("출금 확인 필요")).toHaveClass("bg-amber-100", "text-amber-700");
+    expect(screen.getByText(/아직 연결된 실제 거래나 확인한 납입 회차가 없습니다/))
       .toBeInTheDocument();
   });
 

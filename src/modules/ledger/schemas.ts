@@ -100,6 +100,13 @@ export const ledgerDuplicateResolveSchema = z.object({
   action: z.enum(["keep", "ignore"]),
 });
 
+export const ledgerRecurringLinkSchema = z.object({
+  actualEntryId: z.string().trim().min(1).max(200),
+  recurringEntryId: z.string().trim().min(1).max(200),
+  occurrenceDate: dateKeySchema,
+  decision: z.enum(["matched", "separate", "clear"]),
+});
+
 export const ledgerBulkUpdateSchema = z.object({
   ids: z.array(z.string().trim().min(1).max(200)).min(1).max(500),
   patch: z.object({

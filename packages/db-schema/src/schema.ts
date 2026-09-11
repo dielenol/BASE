@@ -530,6 +530,9 @@ export const ledgerEntries = pgTable(
     syncedAt: timestamp("synced_at", { withTimezone: true }),
     installment: jsonb("installment").$type<Record<string, unknown>>(),
     loan: jsonb("loan").$type<Record<string, unknown>>(),
+    recurringEntryId: text("recurring_entry_id"),
+    recurringOccurrenceDate: date("recurring_occurrence_date"),
+    recurringDecision: text("recurring_decision").$type<"matched" | "separate">(),
     ...timestamps,
   },
   (table) => [
@@ -542,6 +545,16 @@ export const ledgerEntries = pgTable(
     index("ledger_entries_user_duplicate_key_idx").on(table.userId, table.duplicateKey),
     index("ledger_entries_user_merchant_key_idx").on(table.userId, table.merchantKey),
     index("ledger_entries_credit_card_idx").on(table.userId, table.creditCardId),
+    uniqueIndex("ledger_entries_recurring_match_unique")
+      .on(table.userId, table.recurringEntryId, table.recurringOccurrenceDate)
+      .where(sql`${table.recurringDecision} = 'matched'`),
+    check("ledger_entries_recurring_link_check", sql`
+      (${table.recurringEntryId} is null and ${table.recurringOccurrenceDate} is null and ${table.recurringDecision} is null)
+      or (${table.recurringEntryId} is not null and ${table.recurringEntryId} <> ${table.id}
+        and ${table.recurringOccurrenceDate} is not null and ${table.recurringDecision} is not null
+        and ${table.recurringDecision} in ('matched', 'separate')
+        and ${table.repeat} = 'none')
+    `),
     check(
       "ledger_entries_card_payment_day_check",
       sql`${table.cardPaymentDay} is null or ${table.cardPaymentDay} between 1 and 31`,

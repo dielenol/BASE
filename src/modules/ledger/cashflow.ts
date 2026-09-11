@@ -299,7 +299,7 @@ function buildLedgerSourceItems(
   endDate: string,
   includeVariableEntries: boolean,
 ): CashflowSourceItem[] {
-  return getOccurrences(state.entries, startDate, endDate)
+  return getOccurrences(state.entries, startDate, endDate, state.creditCards)
     .filter((entry) => getEntryAggregationStatus(entry) === "included")
     .filter(
       (entry) =>

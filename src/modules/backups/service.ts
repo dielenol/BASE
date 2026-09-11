@@ -729,6 +729,7 @@ function assertBackupRelations(envelope: BackupEnvelope) {
   }
   for (const record of rows("ledgerEntries")) {
     reference("ledgerEntries", record, "creditCardId", "creditCards");
+    reference("ledgerEntries", record, "recurringEntryId", "ledgerEntries");
   }
   for (const record of rows("availableItems")) {
     reference("availableItems", record, "creditCardId", "creditCards");
