@@ -38,6 +38,7 @@ export type LoanKind = "amortized" | "credit-line";
 export type CreditCard = {
   id: string;
   name: string;
+  catalogCardId?: string | null;
   statementClosingDay: number;
   paymentDay: number;
 };

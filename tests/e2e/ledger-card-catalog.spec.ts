@@ -1,19 +1,16 @@
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 
+import { CREDIT_CARD_CATALOG } from "../../src/modules/ledger/credit-card-catalog";
+
 type RegisteredCard = {
   id: string;
   name: string;
   statementClosingDay: number;
   paymentDay: number;
+  catalogCardId?: string | null;
 };
 
-const catalogNames = [
-  "Z work Edition2",
-  "SmileCard Edition2",
-  "넥슨 현대카드",
-  "네이버 현대카드",
-  "현대카드 ZERO Edition2(할인형)",
-] as const;
+const catalogNames = CREDIT_CARD_CATALOG.map((card) => card.name);
 
 const foldViewports = [
   { width: 344, height: 882 },
@@ -30,6 +27,7 @@ test("connects a benefit-guide card from an entry and reuses its saved identity 
   let createdCardId: string | undefined;
   let entryId: string | undefined;
   const title = `E2E_CATALOG_ENTRY_${Date.now()}`;
+  const alias = `E2E_생활비 카드_${Date.now()}`;
   const memo = "카드 등록 중에도 보존할 원장 메모";
   const entryRequests: unknown[] = [];
   page.on("request", (request) => {
@@ -73,6 +71,7 @@ test("connects a benefit-guide card from an entry and reuses its saved identity 
       await entryDialog.getByLabel("등록 카드", { exact: true }).click();
       await page.getByRole("option", { name: catalogName, exact: true }).click();
       await expectBlankBillingDates(registration, catalogName);
+      await registration.getByLabel("카드명", { exact: true }).fill(alias);
       await registration.getByLabel("청구 마감일", { exact: true }).fill("20");
       await registration.getByLabel("결제일", { exact: true }).fill("14");
       const creation = page.waitForResponse((response) => (
@@ -84,7 +83,9 @@ test("connects a benefit-guide card from an entry and reuses its saved identity 
       const payload = await response.json() as { creditCard?: RegisteredCard };
       createdCardId = payload.creditCard?.id;
       expect(response.status()).toBe(201);
-      expect(payload.creditCard).toMatchObject({ name: catalogName, statementClosingDay: 20, paymentDay: 14 });
+      expect(payload.creditCard).toMatchObject({
+        name: alias, catalogCardId: catalogId(catalogName), statementClosingDay: 20, paymentDay: 14,
+      });
       card = payload.creditCard;
       await expect(registration).toHaveCount(0);
       await expect(entryDialog.getByLabel("등록 카드", { exact: true })).toBeFocused();
@@ -131,6 +132,9 @@ test("connects a benefit-guide card from an entry and reuses its saved identity 
         }
         await dialog.getByLabel("등록 카드", { exact: true }).click();
         await expect(page.getByRole("option", { name: savedCard.name, exact: true })).toHaveCount(1);
+        if (savedCard.name !== catalogName) {
+          await expect(page.getByRole("option", { name: catalogName, exact: true })).toHaveCount(0);
+        }
         await page.getByRole("option", { name: savedCard.name, exact: true }).click();
         await expect(page.getByRole("dialog", { name: "신용카드 등록", exact: true })).toHaveCount(0);
         await expect(dialog.getByLabel("등록 카드", { exact: true })).toHaveText(savedCard.name);
@@ -158,8 +162,8 @@ test("connects a benefit-guide card from an entry and reuses its saved identity 
     await editDialog.getByRole("button", { name: "Close", exact: true }).click();
 
     const currentCards = await readCards(page);
-    expect(currentCards.filter((item) => normalizedName(item.name) === normalizedName(catalogName)))
-      .toEqual([savedCard]);
+    expect(findCard(currentCards, catalogName)).toEqual(savedCard);
+    expect(currentCards).toHaveLength(initialCards.length + (createdCardId ? 1 : 0));
   } finally {
     if (!entryId) {
       const response = await page.request.get("/api/v1/ledger");
@@ -183,6 +187,8 @@ test("registers cards from the benefit guide and changes the same card through i
   const catalogName = chooseCatalogName(initialCards, testInfo);
   let card = findCard(initialCards, catalogName);
   let createdCardId: string | undefined;
+  const initialAlias = `E2E_가이드 카드_${Date.now()}`;
+  const editedAlias = `${initialAlias}_수정`;
 
   try {
     await page.goto("/ledger/cards");
@@ -193,6 +199,7 @@ test("registers cards from the benefit guide and changes the same card through i
       await guideCard.getByRole("button", { name: `${catalogName} 결제수단으로 등록`, exact: true }).click();
       const registration = page.getByRole("dialog", { name: "신용카드 등록", exact: true });
       await expectBlankBillingDates(registration, catalogName);
+      await registration.getByLabel("카드명", { exact: true }).fill(initialAlias);
       await registration.getByLabel("청구 마감일", { exact: true }).fill("20");
       await registration.getByLabel("결제일", { exact: true }).fill("14");
       const creation = page.waitForResponse((response) => (
@@ -205,6 +212,7 @@ test("registers cards from the benefit guide and changes the same card through i
       createdCardId = payload.creditCard?.id;
       expect(response.status()).toBe(201);
       expect(createdCardId).toBeTruthy();
+      expect(payload.creditCard).toMatchObject({ name: initialAlias, catalogCardId: catalogId(catalogName) });
       card = payload.creditCard;
       await expect(registration).toHaveCount(0);
     }
@@ -222,6 +230,7 @@ test("registers cards from the benefit guide and changes the same card through i
     await expect(editDialog.getByLabel("결제일", { exact: true })).toHaveValue(String(savedCard.paymentDay));
 
     if (createdCardId) {
+      await editDialog.getByLabel("카드명", { exact: true }).fill(editedAlias);
       await editDialog.getByLabel("결제일", { exact: true }).fill("15");
       const update = page.waitForResponse((response) => (
         new URL(response.url()).pathname === `/api/v1/ledger/credit-cards/${createdCardId}` &&
@@ -230,9 +239,16 @@ test("registers cards from the benefit guide and changes the same card through i
       await editDialog.getByRole("button", { name: "수정", exact: true }).click();
       const response = await update;
       expect(response.status()).toBe(200);
+      expect((await response.json()).creditCard).toMatchObject({
+        id: createdCardId, name: editedAlias, catalogCardId: catalogId(catalogName),
+      });
       await expect(editDialog).toHaveCount(0);
       await page.reload();
       await expect(guideCard.getByText("매월 20일 청구 마감 · 15일 결제", { exact: true })).toBeVisible();
+      await expect(guideCard.getByRole("button", { name: `${catalogName} 결제수단으로 등록`, exact: true }))
+        .toHaveCount(0);
+      await expect(guideCard.getByRole("button", { name: `${catalogName} 결제 정보 수정`, exact: true }))
+        .toBeVisible();
     } else {
       // A populated local test database may already own all five cards. Never edit its billing data.
       await verifyCardDialogLayouts(page, editDialog, testInfo, "existing-card-edit");
@@ -241,8 +257,12 @@ test("registers cards from the benefit guide and changes the same card through i
 
     const currentCards = await readCards(page);
     expect(currentCards).toHaveLength(initialCards.length + (createdCardId ? 1 : 0));
-    expect(currentCards.filter((item) => normalizedName(item.name) === normalizedName(catalogName)))
-      .toEqual([{ ...savedCard, paymentDay: createdCardId ? 15 : savedCard.paymentDay }]);
+    expect(findCard(currentCards, catalogName))
+      .toEqual({
+        ...savedCard,
+        name: createdCardId ? editedAlias : savedCard.name,
+        paymentDay: createdCardId ? 15 : savedCard.paymentDay,
+      });
   } finally {
     if (createdCardId) {
       expect((await page.request.delete(`/api/v1/ledger/credit-cards/${createdCardId}`)).status()).toBe(200);
@@ -262,7 +282,12 @@ function normalizedName(name: string) {
 }
 
 function findCard(cards: RegisteredCard[], name: string) {
-  return cards.find((card) => normalizedName(card.name) === normalizedName(name));
+  return cards.find((card) => card.catalogCardId === catalogId(name)) ??
+    cards.find((card) => !card.catalogCardId && normalizedName(card.name) === normalizedName(name));
+}
+
+function catalogId(name: string) {
+  return CREDIT_CARD_CATALOG.find((card) => card.name === name)!.id;
 }
 
 function chooseCatalogName(cards: RegisteredCard[], testInfo: TestInfo) {

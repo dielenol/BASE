@@ -54,6 +54,34 @@ afterAll(async () => {
 });
 
 describe("backup restore", () => {
+  it("restores a legacy credit-card snapshot without a catalog identity", async () => {
+    const [legacyUser] = await getDb().insert(users).values({
+      email: `backup-legacy-card-${randomUUID()}@life-os.local`,
+    }).returning();
+    try {
+      const [card] = await getDb().insert(creditCards).values({
+        userId: legacyUser.id,
+        name: "Z work Edition2",
+        catalogCardId: "hyundai-z-work-edition2",
+        statementClosingDay: 25,
+        paymentDay: 14,
+      }).returning();
+      const envelope = JSON.parse(JSON.stringify(await buildBackupEnvelope(legacyUser.id))) as {
+        data: { creditCards: Array<Record<string, unknown>> };
+      };
+      delete envelope.data.creditCards[0].catalogCardId;
+      const ciphertext = encryptSecret(JSON.stringify(envelope), "BACKUP_ENCRYPTION_KEY");
+      const preview = await previewBackupRestore(legacyUser.id, ciphertext);
+
+      await restoreEncryptedBackup(legacyUser.id, ciphertext, preview.sha256);
+
+      expect(await getDb().select().from(creditCards).where(eq(creditCards.id, card.id)))
+        .toEqual([expect.objectContaining({ catalogCardId: null, statementClosingDay: 25, paymentDay: 14 })]);
+    } finally {
+      await getDb().delete(users).where(eq(users.id, legacyUser.id));
+    }
+  });
+
   it("recreates a digest schedule from an older backup that only has preferences", async () => {
     const [legacyUser] = await getDb()
       .insert(users)
@@ -191,6 +219,7 @@ describe("backup restore", () => {
     const [creditCard] = await getDb().insert(creditCards).values({
       userId: ownerId,
       name: `백업 카드-${randomUUID()}`,
+      catalogCardId: "hyundai-z-work-edition2",
       statementClosingDay: 25,
       paymentDay: 14,
     }).returning();
@@ -335,7 +364,7 @@ describe("backup restore", () => {
     expect(await getDb().select().from(ledgerImportTombstones).where(eq(ledgerImportTombstones.id, tombstone.id))).toHaveLength(1);
     expect(await getDb().select().from(ledgerClassificationHistory).where(eq(ledgerClassificationHistory.id, classificationHistory.id))).toHaveLength(1);
     expect(await getDb().select().from(creditCards).where(eq(creditCards.id, creditCard.id)))
-      .toEqual([expect.objectContaining({ statementClosingDay: 25, paymentDay: 14 })]);
+      .toEqual([expect.objectContaining({ catalogCardId: "hyundai-z-work-edition2", statementClosingDay: 25, paymentDay: 14 })]);
     expect(await getDb().select().from(ledgerEntries).where(eq(ledgerEntries.id, ledgerEntryIds[0])))
       .toEqual([expect.objectContaining({ creditCardId: creditCard.id })]);
     expect((await getDb().select().from(externalCalendars).where(eq(externalCalendars.id, calendar.id)))[0]).toMatchObject({ syncToken: null, syncState: "pending" });

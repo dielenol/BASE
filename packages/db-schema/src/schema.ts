@@ -477,13 +477,19 @@ export const creditCards = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    catalogCardId: text("catalog_card_id"),
     statementClosingDay: integer("statement_closing_day").notNull(),
     paymentDay: integer("payment_day").notNull(),
     ...timestamps,
   },
   (table) => [
     uniqueIndex("credit_cards_user_name_unique").on(table.userId, table.name),
+    uniqueIndex("credit_cards_user_catalog_unique").on(table.userId, table.catalogCardId),
     index("credit_cards_user_idx").on(table.userId),
+    check(
+      "credit_cards_catalog_card_id_check",
+      sql`${table.catalogCardId} in ('hyundai-z-work-edition2', 'hyundai-smilecard-edition2', 'hyundai-nexon', 'hyundai-naver', 'hyundai-zero-edition2-discount')`,
+    ),
     check(
       "credit_cards_statement_closing_day_check",
       sql`${table.statementClosingDay} between 1 and 31`,

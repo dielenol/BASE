@@ -18,12 +18,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
+import type { CreditCardCatalogId } from "@/modules/ledger/credit-card-catalog";
 import type { CreditCard } from "@/modules/ledger/domain";
 
 export function CreditCardDialog({
   creditCard,
   trigger,
   defaultName,
+  catalogCardId,
   open: controlledOpen,
   onOpenChange,
   onSaved,
@@ -32,6 +34,7 @@ export function CreditCardDialog({
   creditCard?: CreditCard;
   trigger?: ReactNode;
   defaultName?: string;
+  catalogCardId?: CreditCardCatalogId;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   onSaved?: (creditCard: CreditCard) => void;
@@ -57,6 +60,7 @@ export function CreditCardDialog({
       name: String(data.get("name") || "").trim(),
       statementClosingDay: Number(data.get("statementClosingDay")),
       paymentDay: Number(data.get("paymentDay")),
+      ...(catalogCardId ? { catalogCardId } : {}),
     };
     startTransition(async () => {
       const errorMessage = creditCard

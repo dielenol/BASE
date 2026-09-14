@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 
 import { CreditCardDialog } from "@/components/ledger-credit-card-dialog";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { CREDIT_CARD_CATALOG, findRegisteredCatalogCard } from "@/modules/ledger/credit-card-catalog";
+import { CREDIT_CARD_CATALOG, findRegisteredCatalogCard, type CreditCardCatalogId } from "@/modules/ledger/credit-card-catalog";
 import type { CreditCard } from "@/modules/ledger/domain";
 
 const MANUAL_CARD_VALUE = "__manual-card__";
@@ -20,13 +20,14 @@ export function CreditCardSelect({
   value: CreditCard | null;
   onValueChange: (value: CreditCard | null) => void;
 }) {
-  const [registrationName, setRegistrationName] = useState<string | null>(null);
+  const [registrationId, setRegistrationId] = useState<CreditCardCatalogId | null>(null);
+  const registrationCard = CREDIT_CARD_CATALOG.find((card) => card.id === registrationId);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const registeredCards = value && !creditCards.some((card) => card.id === value.id)
     ? [...creditCards, value]
     : creditCards;
   const unregisteredCards = CREDIT_CARD_CATALOG.filter((card) => (
-    !findRegisteredCatalogCard(registeredCards, card.name)
+    !findRegisteredCatalogCard(registeredCards, card.id)
   ));
 
   return (
@@ -36,7 +37,7 @@ export function CreditCardSelect({
         onValueChange={(nextValue) => {
           const catalogCard = unregisteredCards.find((card) => `catalog:${card.id}` === nextValue);
           if (catalogCard) {
-            setRegistrationName(catalogCard.name);
+            setRegistrationId(catalogCard.id);
           } else if (nextValue === MANUAL_CARD_VALUE) {
             onValueChange(null);
           } else {
@@ -49,7 +50,7 @@ export function CreditCardSelect({
           <SelectValue />
         </SelectTrigger>
         <SelectContent onCloseAutoFocus={(event) => {
-          if (registrationName) event.preventDefault();
+          if (registrationId) event.preventDefault();
         }}>
           {registeredCards.map((card) => (
             <SelectItem key={card.id} value={card.id}>{card.name}</SelectItem>
@@ -64,11 +65,12 @@ export function CreditCardSelect({
         </SelectContent>
       </Select>
       <CreditCardDialog
-        key={registrationName}
+        key={registrationId}
         trigger={null}
-        defaultName={registrationName ?? undefined}
-        open={registrationName !== null}
-        onOpenChange={(open) => { if (!open) setRegistrationName(null); }}
+        defaultName={registrationCard?.name}
+        catalogCardId={registrationCard?.id}
+        open={registrationId !== null}
+        onOpenChange={(open) => { if (!open) setRegistrationId(null); }}
         onSaved={onValueChange}
         onCloseAutoFocus={(event) => {
           event.preventDefault();

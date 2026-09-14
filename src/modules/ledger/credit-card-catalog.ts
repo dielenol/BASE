@@ -12,7 +12,15 @@ export const CREDIT_CARD_CATALOG = [
 
 export type CreditCardCatalogId = (typeof CREDIT_CARD_CATALOG)[number]["id"];
 
-export function findRegisteredCatalogCard(creditCards: readonly CreditCard[], name: string) {
-  const normalizedName = name.trim().toLowerCase();
-  return creditCards.find((card) => card.name.trim().toLowerCase() === normalizedName);
+export function findRegisteredCatalogCard(creditCards: readonly CreditCard[], catalogCardId: CreditCardCatalogId) {
+  const registered = creditCards.find((card) => card.catalogCardId === catalogCardId);
+  if (registered) return registered;
+
+  // Backups made before catalog identities existed can still contain unlinked cards.
+  // Only adopt an unambiguous name match; another product's identity takes precedence.
+  const product = CREDIT_CARD_CATALOG.find((card) => card.id === catalogCardId);
+  if (!product) return undefined;
+  const name = product.name.toLowerCase();
+  const legacyCards = creditCards.filter((card) => !card.catalogCardId && card.name.trim().toLowerCase() === name);
+  return legacyCards.length === 1 ? legacyCards[0] : undefined;
 }

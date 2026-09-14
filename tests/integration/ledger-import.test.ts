@@ -15,6 +15,7 @@ import {
 } from "@/db/schema";
 import { DEFAULT_BUDGETS, type LedgerEntry } from "@/modules/ledger/domain";
 import { buildLedgerImportIdentity } from "@/modules/ledger/import-identity";
+import { creditCardSchema } from "@/modules/ledger/schemas";
 import {
   applyLedgerClassificationRules,
   commitLedgerImport,
@@ -634,6 +635,139 @@ describe("ledger import transaction", () => {
     await deleteLedgerEntry(userId, entryId);
     await replaceAvailableItems(userId, []);
     await expect(deleteCreditCard(userId, card.id)).resolves.toEqual({ id: card.id });
+  });
+
+  it("keeps the product identity when a registered card is renamed", async () => {
+    const card = await createCreditCard(userId, {
+      name: "Z work Edition2",
+      catalogCardId: "hyundai-z-work-edition2",
+      statementClosingDay: 25,
+      paymentDay: 14,
+    });
+    try {
+      expect(await updateCreditCard(userId, card.id, { name: "출근용 카드" })).toMatchObject({
+        id: card.id,
+        name: "출근용 카드",
+        catalogCardId: "hyundai-z-work-edition2",
+        statementClosingDay: 25,
+        paymentDay: 14,
+      });
+      expect((await readLedgerState(userId)).creditCards.find((item) => item.id === card.id))
+        .toMatchObject({ catalogCardId: "hyundai-z-work-edition2" });
+    } finally {
+      await deleteCreditCard(userId, card.id);
+    }
+  });
+
+  it("preserves an unambiguous legacy product on rename without inferring from a new alias", async () => {
+    const legacy = await createCreditCard(userId, {
+      name: " z WORK edition2 ",
+      statementClosingDay: 25,
+      paymentDay: 14,
+    });
+    const custom = await createCreditCard(userId, {
+      name: `일반 카드-${randomUUID()}`,
+      statementClosingDay: 20,
+      paymentDay: 12,
+    });
+    try {
+      expect(legacy.catalogCardId).toBeNull();
+      expect(await updateCreditCard(userId, legacy.id, { name: "옛 카드 별칭" })).toMatchObject({
+        catalogCardId: "hyundai-z-work-edition2",
+        statementClosingDay: 25,
+        paymentDay: 14,
+      });
+      expect(await updateCreditCard(userId, custom.id, { name: "SmileCard Edition2" }))
+        .toMatchObject({ catalogCardId: null });
+    } finally {
+      await deleteCreditCard(userId, legacy.id);
+      await deleteCreditCard(userId, custom.id);
+    }
+  });
+
+  it("does not guess a legacy identity from ambiguous names or an already claimed product", async () => {
+    const rows = await getDb().insert(creditCards).values([
+      { userId, name: "Z work Edition2", statementClosingDay: 25, paymentDay: 14 },
+      { userId, name: " z WORK edition2 ", statementClosingDay: 20, paymentDay: 12 },
+      { userId, name: "SmileCard Edition2", statementClosingDay: 20, paymentDay: 12 },
+      { userId, name: "쇼핑용 별칭", catalogCardId: "hyundai-smilecard-edition2", statementClosingDay: 25, paymentDay: 14 },
+    ]).returning();
+    try {
+      expect(await updateCreditCard(userId, rows[0].id, { name: "모호한 카드 별칭" }))
+        .toMatchObject({ catalogCardId: null });
+      expect(await updateCreditCard(userId, rows[2].id, { name: "이미 등록된 상품의 옛 카드" }))
+        .toMatchObject({ catalogCardId: null });
+      expect((await readLedgerState(userId)).creditCards.find((item) => item.id === rows[3].id))
+        .toMatchObject({ catalogCardId: "hyundai-smilecard-edition2", paymentDay: 14 });
+    } finally {
+      for (const card of rows) await deleteCreditCard(userId, card.id);
+    }
+  });
+
+  it("rejects racing product registrations without overwriting billing dates and isolates users", async () => {
+    const catalogCardId = "hyundai-naver";
+    const [stranger] = await getDb().insert(users).values({
+      email: `catalog-card-stranger-${randomUUID()}@life-os.local`,
+    }).returning();
+    try {
+      const outcomes = await Promise.allSettled([
+        createCreditCard(userId, { name: "네이버 카드 A", catalogCardId, statementClosingDay: 25, paymentDay: 14 }),
+        createCreditCard(userId, { name: "네이버 카드 B", catalogCardId, statementClosingDay: 20, paymentDay: 12 }),
+      ]);
+      const successful = outcomes.filter((outcome) => outcome.status === "fulfilled");
+      const rejected = outcomes.filter((outcome) => outcome.status === "rejected");
+      expect(successful).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0].reason).toMatchObject({ status: 409, code: "CREDIT_CARD_CATALOG_CONFLICT" });
+      const saved = successful[0].value;
+
+      await expect(createCreditCard(userId, {
+        name: "네이버 카드 재등록",
+        catalogCardId,
+        statementClosingDay: 31,
+        paymentDay: 1,
+      })).rejects.toMatchObject({ status: 409, code: "CREDIT_CARD_CATALOG_CONFLICT" });
+      expect((await readLedgerState(userId)).creditCards.filter((card) => card.catalogCardId === catalogCardId))
+        .toEqual([saved]);
+      expect(await createCreditCard(stranger.id, {
+        name: saved.name,
+        catalogCardId,
+        statementClosingDay: 31,
+        paymentDay: 1,
+      })).toMatchObject({ catalogCardId, statementClosingDay: 31, paymentDay: 1 });
+    } finally {
+      await getDb().delete(creditCards).where(and(eq(creditCards.userId, userId), eq(creditCards.catalogCardId, catalogCardId)));
+      await getDb().delete(users).where(eq(users.id, stranger.id));
+    }
+  });
+
+  it("validates catalog IDs and serializes concurrent one-time adoption", async () => {
+    const input = { name: `상품 유효성 카드-${randomUUID()}`, statementClosingDay: 25, paymentDay: 14 };
+    expect(creditCardSchema.safeParse({ ...input, catalogCardId: "unknown-card" }).success).toBe(false);
+    await expect(createCreditCard(userId, { ...input, catalogCardId: "unknown-card" }))
+      .rejects.toMatchObject({ status: 400, code: "CREDIT_CARD_CATALOG_INVALID" });
+    await expect(getDb().insert(creditCards).values({ userId, ...input, catalogCardId: "unknown-card" }))
+      .rejects.toMatchObject({ cause: { code: "23514" } });
+
+    const card = await createCreditCard(userId, input);
+    try {
+      const outcomes = await Promise.allSettled([
+        updateCreditCard(userId, card.id, { catalogCardId: "hyundai-nexon" }),
+        updateCreditCard(userId, card.id, { catalogCardId: "hyundai-zero-edition2-discount" }),
+      ]);
+      const successful = outcomes.filter((outcome) => outcome.status === "fulfilled");
+      const rejected = outcomes.filter((outcome) => outcome.status === "rejected");
+      expect(successful).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0].reason).toMatchObject({ status: 400, code: "CREDIT_CARD_CATALOG_IMMUTABLE" });
+      const adopted = successful[0].value!;
+      await expect(updateCreditCard(userId, card.id, { catalogCardId: null, paymentDay: 1 }))
+        .rejects.toMatchObject({ status: 400, code: "CREDIT_CARD_CATALOG_IMMUTABLE" });
+      expect(await updateCreditCard(userId, card.id, { catalogCardId: adopted.catalogCardId, name: "상품 유지 별칭" }))
+        .toMatchObject({ catalogCardId: adopted.catalogCardId, statementClosingDay: 25, paymentDay: 14 });
+    } finally {
+      await deleteCreditCard(userId, card.id);
+    }
   });
 
   it("rejects another user's card for ledger and available-cash assignments", async () => {

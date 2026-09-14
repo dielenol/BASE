@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { dateKeySchema } from "@/lib/validation";
+import { CREDIT_CARD_CATALOG } from "@/modules/ledger/credit-card-catalog";
 import {
   CATEGORIES,
   CLASSIFICATION_RULE_KINDS,
@@ -30,6 +31,7 @@ export const merchantAliasSchema = z.object({
 
 export const creditCardSchema = z.object({
   name: z.string().trim().min(1).max(100),
+  catalogCardId: z.enum(CREDIT_CARD_CATALOG.map((card) => card.id)).optional().nullable(),
   statementClosingDay: z.number().int().min(1).max(31),
   paymentDay: z.number().int().min(1).max(31),
 });

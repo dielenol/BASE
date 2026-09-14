@@ -16,6 +16,7 @@ import {
   ledgerSettings,
 } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
+import { CREDIT_CARD_CATALOG } from "@/modules/ledger/credit-card-catalog";
 import { normalizeLoanEntryInput } from "@/modules/ledger/entry-consistency";
 import {
   CATEGORIES,
@@ -1125,14 +1126,20 @@ export async function createCreditCard(
   userId: string,
   input: Omit<CreditCard, "id">,
 ) {
-  return getDb().transaction(async (tx) => {
-    await assertUniqueCreditCardName(tx, userId, input.name);
-    const [card] = await tx
-      .insert(creditCards)
-      .values({ userId, ...input })
-      .returning();
-    return toDomainCreditCard(card);
-  });
+  assertValidCreditCardCatalogId(input.catalogCardId);
+  try {
+    return await getDb().transaction(async (tx) => {
+      await assertUniqueCreditCardName(tx, userId, input.name);
+      await assertUniqueCreditCardCatalogId(tx, userId, input.catalogCardId);
+      const [card] = await tx
+        .insert(creditCards)
+        .values({ userId, ...input })
+        .returning();
+      return toDomainCreditCard(card);
+    });
+  } catch (error) {
+    throw creditCardWriteError(error);
+  }
 }
 
 export async function updateCreditCard(
@@ -1140,23 +1147,36 @@ export async function updateCreditCard(
   creditCardId: string,
   input: Partial<Omit<CreditCard, "id">>,
 ) {
-  return getDb().transaction(async (tx) => {
-    const [existing] = await tx
-      .select()
-      .from(creditCards)
-      .where(and(eq(creditCards.userId, userId), eq(creditCards.id, creditCardId)))
-      .limit(1);
-    if (!existing) return null;
-    if (input.name !== undefined) {
-      await assertUniqueCreditCardName(tx, userId, input.name, creditCardId);
-    }
-    const [card] = await tx
-      .update(creditCards)
-      .set({ ...input, updatedAt: new Date() })
-      .where(and(eq(creditCards.userId, userId), eq(creditCards.id, creditCardId)))
-      .returning();
-    return card ? toDomainCreditCard(card) : null;
-  });
+  assertValidCreditCardCatalogId(input.catalogCardId);
+  try {
+    return await getDb().transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(creditCards)
+        .where(and(eq(creditCards.userId, userId), eq(creditCards.id, creditCardId)))
+        .limit(1).for("update");
+      if (!existing) return null;
+      if (existing.catalogCardId && input.catalogCardId !== undefined && input.catalogCardId !== existing.catalogCardId) {
+        throw new PublicHttpError(400, "CREDIT_CARD_CATALOG_IMMUTABLE", "등록한 카드 상품은 변경하거나 해제할 수 없습니다.");
+      }
+      let catalogCardId = input.catalogCardId ?? existing.catalogCardId;
+      if (input.name !== undefined) {
+        await assertUniqueCreditCardName(tx, userId, input.name, creditCardId);
+        if (!catalogCardId && input.name !== existing.name) {
+          catalogCardId = await inferLegacyCreditCardCatalogId(tx, userId, existing.name);
+        }
+      }
+      await assertUniqueCreditCardCatalogId(tx, userId, catalogCardId, creditCardId);
+      const [card] = await tx
+        .update(creditCards)
+        .set({ ...input, catalogCardId, updatedAt: new Date() })
+        .where(and(eq(creditCards.userId, userId), eq(creditCards.id, creditCardId)))
+        .returning();
+      return card ? toDomainCreditCard(card) : null;
+    });
+  } catch (error) {
+    throw creditCardWriteError(error);
+  }
 }
 
 export async function deleteCreditCard(userId: string, creditCardId: string) {
@@ -1336,6 +1356,7 @@ function toDomainCreditCard(row: typeof creditCards.$inferSelect): CreditCard {
   return {
     id: row.id,
     name: row.name,
+    catalogCardId: row.catalogCardId,
     statementClosingDay: row.statementClosingDay,
     paymentDay: row.paymentDay,
   };
@@ -1510,6 +1531,62 @@ async function assertUniqueCreditCardName(
   if (existing) {
     throw new PublicHttpError(409, "CREDIT_CARD_NAME_CONFLICT", "같은 이름의 신용카드가 이미 있습니다.");
   }
+}
+
+function assertValidCreditCardCatalogId(catalogCardId: string | null | undefined) {
+  if (catalogCardId != null && !CREDIT_CARD_CATALOG.some((card) => card.id === catalogCardId)) {
+    throw new PublicHttpError(400, "CREDIT_CARD_CATALOG_INVALID", "지원하지 않는 카드 상품입니다.");
+  }
+}
+
+async function assertUniqueCreditCardCatalogId(
+  db: LedgerReadDatabase,
+  userId: string,
+  catalogCardId: string | null | undefined,
+  exceptId?: string,
+) {
+  if (!catalogCardId) return;
+  const [existing] = await db.select({ id: creditCards.id }).from(creditCards).where(and(
+    eq(creditCards.userId, userId),
+    eq(creditCards.catalogCardId, catalogCardId),
+    ...(exceptId ? [ne(creditCards.id, exceptId)] : []),
+  )).limit(1);
+  if (existing) throw creditCardCatalogConflictError();
+}
+
+async function inferLegacyCreditCardCatalogId(db: LedgerReadDatabase, userId: string, originalName: string) {
+  const normalizedName = originalName.trim().toLowerCase();
+  const product = CREDIT_CARD_CATALOG.find((card) => card.name.toLowerCase() === normalizedName);
+  if (!product) return null;
+  const cards = await db.select({ name: creditCards.name, catalogCardId: creditCards.catalogCardId })
+    .from(creditCards).where(eq(creditCards.userId, userId));
+  // Old backups can restore cards without product IDs. Only preserve an unambiguous
+  // original product; an arbitrary new display name must never claim an identity.
+  return cards.filter((card) => card.name.trim().toLowerCase() === normalizedName).length === 1 &&
+    !cards.some((card) => card.catalogCardId === product.id) ? product.id : null;
+}
+
+function creditCardCatalogConflictError() {
+  return new PublicHttpError(409, "CREDIT_CARD_CATALOG_CONFLICT", "이미 등록한 카드 상품입니다. 등록된 카드의 결제 정보를 수정해주세요.");
+}
+
+function creditCardWriteError(error: unknown) {
+  if (hasDatabaseCode(error, "23505")) {
+    if (hasDatabaseConstraint(error, "credit_cards_user_catalog_unique")) {
+      return creditCardCatalogConflictError();
+    }
+    if (hasDatabaseConstraint(error, "credit_cards_user_name_unique")) {
+      return new PublicHttpError(409, "CREDIT_CARD_NAME_CONFLICT", "같은 이름의 신용카드가 이미 있습니다.");
+    }
+  }
+  return error;
+}
+
+function hasDatabaseConstraint(error: unknown, name: string): boolean {
+  if (!error || typeof error !== "object") return false;
+  if ("constraint_name" in error && error.constraint_name === name) return true;
+  if ("constraint" in error && error.constraint === name) return true;
+  return "cause" in error && hasDatabaseConstraint(error.cause, name);
 }
 
 function creditCardInUseError() {

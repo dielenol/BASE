@@ -35,7 +35,7 @@ describe("LedgerCreditCardBenefitGuide", () => {
 
   it("connects a registered guide card to its existing billing settings", () => {
     render(createElement(LedgerCreditCardBenefitGuide, { creditCards: [{
-      id: "registered-card", name: "네이버 현대카드", statementClosingDay: 25, paymentDay: 14,
+      id: "registered-card", name: "생활비 카드", catalogCardId: "hyundai-naver", statementClosingDay: 25, paymentDay: 14,
     }] }));
 
     expect(screen.getByRole("button", { name: "네이버 현대카드 결제 정보 수정" })).toBeInTheDocument();

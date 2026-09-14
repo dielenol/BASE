@@ -65,8 +65,22 @@ describe("CreditCardSelect", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("reuses a catalog card with a custom name without offering its product again", () => {
+    const renamedCard = { ...card, name: "생활비 카드", catalogCardId: "hyundai-naver" };
+    const onValueChange = vi.fn();
+    render(createElement(CreditCardSelect, {
+      id: "card", creditCards: [renamedCard], value: null, onValueChange,
+    }));
+    openCards();
+    expect(screen.queryByRole("option", { name: "네이버 현대카드" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("option", { name: renamedCard.name }));
+    expect(onValueChange).toHaveBeenCalledWith(renamedCard);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("registers and selects a guide card without submitting its parent form or waiting for refresh", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ creditCard: card }), {
+    const savedCard = { ...card, name: "온라인 결제 카드", catalogCardId: "hyundai-naver" };
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ creditCard: savedCard }), {
       status: 201, headers: { "content-type": "application/json" },
     }));
     vi.stubGlobal("fetch", fetchMock);
@@ -86,17 +100,22 @@ describe("CreditCardSelect", () => {
     expect(within(dialog).getByLabelText("결제일")).toHaveValue(null);
     expect(within(dialog).getByLabelText("청구 마감일")).toBeRequired();
     expect(within(dialog).getByLabelText("결제일")).toBeRequired();
+    fireEvent.change(within(dialog).getByLabelText("카드명"), { target: { value: savedCard.name } });
     fireEvent.change(within(dialog).getByLabelText("청구 마감일"), { target: { value: "25" } });
     fireEvent.change(within(dialog).getByLabelText("결제일"), { target: { value: "14" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "등록" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      name: savedCard.name, catalogCardId: "hyundai-naver", statementClosingDay: 25, paymentDay: 14,
+    });
     expect(submitParent).not.toHaveBeenCalled();
     expect(screen.getByLabelText("지출명")).toHaveValue("작성 중인 지출");
-    expect(screen.getByRole("combobox")).toHaveTextContent(card.name);
+    expect(screen.getByRole("combobox")).toHaveTextContent(savedCard.name);
     await waitFor(() => expect(screen.getByRole("combobox")).toHaveFocus());
     openCards();
-    expect(screen.getAllByRole("option", { name: card.name })).toHaveLength(1);
+    expect(screen.getAllByRole("option", { name: savedCard.name })).toHaveLength(1);
+    expect(screen.queryByRole("option", { name: card.name })).not.toBeInTheDocument();
   });
 
   it("keeps the previous selection when registration is cancelled or fails", async () => {

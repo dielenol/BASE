@@ -232,7 +232,8 @@ export function LedgerCreditCardBenefitGuide({ creditCards }: { creditCards: Cre
           <BenefitCard
             key={card.id}
             card={{ ...benefits[card.id], name: card.name }}
-            creditCard={findRegisteredCatalogCard(creditCards, card.name)}
+            catalogCardId={card.id}
+            creditCard={findRegisteredCatalogCard(creditCards, card.id)}
           />
         ))}
       </div>
@@ -244,7 +245,7 @@ export function LedgerCreditCardBenefitGuide({ creditCards }: { creditCards: Cre
   );
 }
 
-function BenefitCard({ card, creditCard }: { card: CardBenefit; creditCard?: CreditCard }) {
+function BenefitCard({ card, catalogCardId, creditCard }: { card: CardBenefit; catalogCardId: CreditCardCatalogId; creditCard?: CreditCard }) {
   return (
     <Card size="sm" className="h-full">
       <CardHeader className="grid grid-cols-[4.5rem_1fr] gap-4 border-b sm:grid-cols-[5.5rem_1fr]">
@@ -301,6 +302,7 @@ function BenefitCard({ card, creditCard }: { card: CardBenefit; creditCard?: Cre
           <CreditCardDialog
             creditCard={creditCard}
             defaultName={card.name}
+            catalogCardId={catalogCardId}
             trigger={<Button size="sm" aria-label={`${card.name} ${creditCard ? "결제 정보 수정" : "결제수단으로 등록"}`}>
               {creditCard ? "결제 정보 수정" : "결제수단으로 등록"}
             </Button>}
