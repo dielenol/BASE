@@ -1,6 +1,9 @@
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { Client } from "pg";
 
+// A service worker can bypass page.route and defeat the controlled RSC delay.
+const interceptedNavigationTest = test.extend({ serviceWorkers: "block" });
+
 test("opens Today and creates an inbox task", async ({ page }, testInfo) => {
   await page.goto("/today");
   await expect(page.getByRole("heading", { name: /좋은|오늘도/ })).toBeVisible();
@@ -496,7 +499,7 @@ test("flushes one queued inbox task after reconnecting", async ({ page }, testIn
   await cleanupTasksByTitle(title);
 });
 
-test("shows route loading feedback for main and tab navigation", async ({ page }, testInfo) => {
+interceptedNavigationTest("shows route loading feedback for main and tab navigation", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Desktop navigation owns the representative link checks");
 
   await verifyDelayedNavigation(
