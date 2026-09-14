@@ -315,11 +315,11 @@ function AvailableItemDialog({ creditCards, today, item, trigger, open, onOpenCh
   const [paymentMethod, setPaymentMethod] = useState<AvailableItem["paymentMethod"]>(
     item?.paymentMethod ?? "cash",
   );
-  const [creditCardId, setCreditCardId] = useState<string | null>(
-    item ? item.creditCardId ?? null : creditCards[0]?.id ?? null,
+  const [creditCard, setCreditCard] = useState<LedgerState["creditCards"][number] | null>(
+    item ? creditCards.find((card) => card.id === item.creditCardId) ?? null : creditCards[0] ?? null,
   );
   const selectedCreditCard = paymentMethod === "credit-card"
-    ? creditCards.find((card) => card.id === creditCardId)
+    ? creditCards.find((card) => card.id === creditCard?.id) ?? creditCard
     : undefined;
   const controlled = open !== undefined;
   const actualOpen = controlled ? open : internalOpen;
@@ -327,7 +327,7 @@ function AvailableItemDialog({ creditCards, today, item, trigger, open, onOpenCh
     if (!controlled) setInternalOpen(next);
     if (next) {
       setPaymentMethod(item?.paymentMethod ?? "cash");
-      setCreditCardId(item ? item.creditCardId ?? null : creditCards[0]?.id ?? null);
+      setCreditCard(item ? creditCards.find((card) => card.id === item.creditCardId) ?? null : creditCards[0] ?? null);
     }
     onOpenChange?.(next);
   }
@@ -400,8 +400,8 @@ function AvailableItemDialog({ creditCards, today, item, trigger, open, onOpenCh
                 <CreditCardSelect
                   id="available-credit-card"
                   creditCards={creditCards}
-                  value={creditCardId}
-                  onValueChange={setCreditCardId}
+                  value={creditCard}
+                  onValueChange={setCreditCard}
                 />
               </Field>
               {selectedCreditCard ? (

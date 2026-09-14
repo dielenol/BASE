@@ -1,6 +1,10 @@
 "use client";
 
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useRef, useState } from "react";
+
+import { CreditCardDialog } from "@/components/ledger-credit-card-dialog";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { CREDIT_CARD_CATALOG, findRegisteredCatalogCard } from "@/modules/ledger/credit-card-catalog";
 import type { CreditCard } from "@/modules/ledger/domain";
 
 const MANUAL_CARD_VALUE = "__manual-card__";
@@ -13,25 +17,64 @@ export function CreditCardSelect({
 }: {
   id: string;
   creditCards: readonly CreditCard[];
-  value: string | null;
-  onValueChange: (value: string | null) => void;
+  value: CreditCard | null;
+  onValueChange: (value: CreditCard | null) => void;
 }) {
+  const [registrationName, setRegistrationName] = useState<string | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const registeredCards = value && !creditCards.some((card) => card.id === value.id)
+    ? [...creditCards, value]
+    : creditCards;
+  const unregisteredCards = CREDIT_CARD_CATALOG.filter((card) => (
+    !findRegisteredCatalogCard(registeredCards, card.name)
+  ));
+
   return (
-    <Select
-      value={value ?? MANUAL_CARD_VALUE}
-      onValueChange={(nextValue) => {
-        onValueChange(nextValue === MANUAL_CARD_VALUE ? null : nextValue);
-      }}
-    >
-      <SelectTrigger id={id} className="w-full">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {creditCards.map((card) => (
-          <SelectItem key={card.id} value={card.id}>{card.name}</SelectItem>
-        ))}
-        <SelectItem value={MANUAL_CARD_VALUE}>직접 입력(기존 방식)</SelectItem>
-      </SelectContent>
-    </Select>
+    <>
+      <Select
+        value={value?.id ?? MANUAL_CARD_VALUE}
+        onValueChange={(nextValue) => {
+          const catalogCard = unregisteredCards.find((card) => `catalog:${card.id}` === nextValue);
+          if (catalogCard) {
+            setRegistrationName(catalogCard.name);
+          } else if (nextValue === MANUAL_CARD_VALUE) {
+            onValueChange(null);
+          } else {
+            const registeredCard = registeredCards.find((card) => card.id === nextValue);
+            if (registeredCard) onValueChange(registeredCard);
+          }
+        }}
+      >
+        <SelectTrigger ref={triggerRef} id={id} className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent onCloseAutoFocus={(event) => {
+          if (registrationName) event.preventDefault();
+        }}>
+          {registeredCards.map((card) => (
+            <SelectItem key={card.id} value={card.id}>{card.name}</SelectItem>
+          ))}
+          {unregisteredCards.length > 0 && <SelectGroup>
+            <SelectLabel>보유 카드 · 처음 선택 시 결제 정보 설정</SelectLabel>
+            {unregisteredCards.map((card) => (
+              <SelectItem key={card.id} value={`catalog:${card.id}`}>{card.name}</SelectItem>
+            ))}
+          </SelectGroup>}
+          <SelectItem value={MANUAL_CARD_VALUE}>직접 입력(기존 방식)</SelectItem>
+        </SelectContent>
+      </Select>
+      <CreditCardDialog
+        key={registrationName}
+        trigger={null}
+        defaultName={registrationName ?? undefined}
+        open={registrationName !== null}
+        onOpenChange={(open) => { if (!open) setRegistrationName(null); }}
+        onSaved={onValueChange}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          triggerRef.current?.focus();
+        }}
+      />
+    </>
   );
 }

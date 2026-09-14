@@ -74,8 +74,8 @@ export function LedgerEntryDialog({
   const [paymentMethod, setPaymentMethod] = useState(
     entry ? getEntryPaymentMethod(entry) : "credit-card",
   );
-  const [creditCardId, setCreditCardId] = useState<string | null>(
-    entry ? getEntryCreditCard(entry, creditCards)?.id ?? null : creditCards[0]?.id ?? null,
+  const [creditCard, setCreditCard] = useState<CreditCard | null>(
+    entry ? getEntryCreditCard(entry, creditCards) ?? null : creditCards[0] ?? null,
   );
   const [settled, setSettled] = useState(entry?.settled ?? false);
   const [pending, startTransition] = useTransition();
@@ -83,7 +83,7 @@ export function LedgerEntryDialog({
   const isFixed = fixedMode || cadence === "fixed";
   const entityLabel = fixedMode ? "고정 항목" : "원장 항목";
   const selectedCreditCard = paymentMethod === "credit-card"
-    ? creditCards.find((card) => card.id === creditCardId)
+    ? creditCards.find((card) => card.id === creditCard?.id) ?? creditCard
     : undefined;
 
   function handleOpenChange(nextOpen: boolean) {
@@ -92,7 +92,7 @@ export function LedgerEntryDialog({
       setCadence(fixedMode ? "fixed" : entry?.cadence ?? defaultCadence);
       setRepeat(fixedMode ? entry?.repeat ?? "monthly" : entry?.repeat ?? defaultRepeat);
       setPaymentMethod(entry ? getEntryPaymentMethod(entry) : "credit-card");
-      setCreditCardId(entry ? getEntryCreditCard(entry, creditCards)?.id ?? null : creditCards[0]?.id ?? null);
+      setCreditCard(entry ? getEntryCreditCard(entry, creditCards) ?? null : creditCards[0] ?? null);
       setSettled(entry?.settled ?? false);
     }
     onOpenChange?.(nextOpen);
@@ -275,8 +275,8 @@ export function LedgerEntryDialog({
                 <CreditCardSelect
                   id="entry-credit-card"
                   creditCards={creditCards}
-                  value={creditCardId}
-                  onValueChange={setCreditCardId}
+                  value={creditCard}
+                  onValueChange={setCreditCard}
                 />
               </Field>
               {selectedCreditCard ? (

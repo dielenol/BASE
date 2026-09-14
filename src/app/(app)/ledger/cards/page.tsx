@@ -26,7 +26,7 @@ export default async function LedgerCardsPage() {
     <>
       <LedgerNavigation />
       <LedgerCreditCardManager creditCards={state.creditCards} usageCounts={usageCounts} />
-      <LedgerCreditCardBenefitGuide />
+      <LedgerCreditCardBenefitGuide creditCards={state.creditCards} />
     </>
   );
 }

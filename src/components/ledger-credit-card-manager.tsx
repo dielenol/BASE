@@ -1,10 +1,11 @@
 "use client";
 
-import { CreditCard as CreditCardIcon, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { CreditCard as CreditCardIcon, Loader2, Pencil, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type ReactNode } from "react";
+import { useTransition } from "react";
 import { toast } from "sonner";
 
+import { CreditCardDialog } from "@/components/ledger-credit-card-dialog";
 import { PageHeader } from "@/components/page-header";
 import {
   AlertDialog,
@@ -20,17 +21,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { pageGuides } from "@/content/page-guides";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import type { CreditCard } from "@/modules/ledger/domain";
@@ -103,112 +93,6 @@ export function LedgerCreditCardManager({
   );
 }
 
-function CreditCardDialog({
-  creditCard,
-  trigger,
-}: {
-  creditCard?: CreditCard;
-  trigger?: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const [pending, startTransition] = useTransition();
-  const router = useRouter();
-
-  function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const payload = {
-      name: String(data.get("name") || "").trim(),
-      statementClosingDay: Number(data.get("statementClosingDay")),
-      paymentDay: Number(data.get("paymentDay")),
-    };
-    startTransition(async () => {
-      const errorMessage = creditCard
-        ? "신용카드 정보를 수정하지 못했습니다."
-        : "신용카드를 등록하지 못했습니다.";
-      try {
-        await requestJson(
-          creditCard
-            ? `/api/v1/ledger/credit-cards/${creditCard.id}`
-            : "/api/v1/ledger/credit-cards",
-          {
-            method: creditCard ? "PATCH" : "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(payload),
-          },
-          errorMessage,
-        );
-        toast.success(creditCard ? "신용카드 정보를 수정했습니다." : "신용카드를 등록했습니다.");
-        setOpen(false);
-        router.refresh();
-      } catch (error) {
-        toast.error(getClientRequestMessage(error, errorMessage));
-      }
-    });
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={(nextOpen) => !pending && setOpen(nextOpen)}>
-      <DialogTrigger asChild>
-        {trigger ?? <Button><Plus />카드 등록</Button>}
-      </DialogTrigger>
-      <DialogContent preventOutsideDismiss>
-        <form onSubmit={submit} className="space-y-4">
-          <DialogHeader>
-            <DialogTitle>{creditCard ? "신용카드 수정" : "신용카드 등록"}</DialogTitle>
-            <DialogDescription>
-              사용일이 청구 마감일을 지나면 다음 청구 주기의 결제일에 현금이 빠지는 것으로 계산합니다.
-            </DialogDescription>
-          </DialogHeader>
-          <Field label="카드명" id="credit-card-name">
-            <Input
-              id="credit-card-name"
-              name="name"
-              maxLength={100}
-              required
-              autoFocus
-              defaultValue={creditCard?.name}
-            />
-          </Field>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="청구 마감일" id="credit-card-closing-day">
-              <Input
-                id="credit-card-closing-day"
-                name="statementClosingDay"
-                type="number"
-                min="1"
-                max="31"
-                required
-                defaultValue={creditCard?.statementClosingDay ?? 31}
-              />
-            </Field>
-            <Field label="결제일" id="credit-card-payment-day">
-              <Input
-                id="credit-card-payment-day"
-                name="paymentDay"
-                type="number"
-                min="1"
-                max="31"
-                required
-                defaultValue={creditCard?.paymentDay ?? 14}
-              />
-            </Field>
-          </div>
-          <p className="text-xs leading-5 text-muted-foreground">
-            29~31일은 해당 월의 마지막 날짜로 자동 보정합니다.
-          </p>
-          <DialogFooter>
-            <Button type="submit" disabled={pending}>
-              {pending ? <Loader2 className="animate-spin" /> : creditCard ? <Pencil /> : <Plus />}
-              {creditCard ? "수정" : "등록"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function DeleteCreditCardButton({
   creditCard,
   usageCount,
@@ -267,8 +151,4 @@ function DeleteCreditCardButton({
       </AlertDialogContent>
     </AlertDialog>
   );
-}
-
-function Field({ label, id, children }: { label: string; id: string; children: ReactNode }) {
-  return <div className="space-y-2"><Label htmlFor={id}>{label}</Label>{children}</div>;
 }

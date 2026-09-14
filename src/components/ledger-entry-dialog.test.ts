@@ -47,6 +47,9 @@ beforeEach(() => {
     unobserve() {}
     disconnect() {}
   });
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true, value: vi.fn(),
+  });
 });
 
 afterEach(() => {
@@ -147,6 +150,45 @@ describe("LedgerEntryDialog fixed entries", () => {
       paymentMethod: "credit-card",
       creditCardId: registeredCard.id,
       cardPaymentDay: null,
+    });
+  });
+
+  it.each([false, true])("links a newly registered guide card while preserving the draft (fixed: %s)", async (fixedMode) => {
+    const card = { ...registeredCard, name: "Z work Edition2" };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ creditCard: card }), {
+        status: 201, headers: { "content-type": "application/json" },
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ entry: { id: "created-entry" } }), {
+        status: 201, headers: { "content-type": "application/json" },
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(ControlledLedgerEntryDialog, {
+      creditCards: [], fixedMode, trigger: null, open: true,
+    }));
+    const entryDialog = screen.getByRole("dialog");
+    fireEvent.change(within(entryDialog).getByLabelText("항목명"), { target: { value: "작성 중인 구독" } });
+    fireEvent.change(within(entryDialog).getByLabelText("금액"), { target: { value: "12900" } });
+    fireEvent.keyDown(within(entryDialog).getByLabelText("등록 카드"), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: card.name }));
+    const cardDialog = screen.getByRole("dialog", { name: "신용카드 등록" });
+    fireEvent.change(within(cardDialog).getByLabelText("청구 마감일"), { target: { value: "25" } });
+    fireEvent.change(within(cardDialog).getByLabelText("결제일"), { target: { value: "14" } });
+    fireEvent.click(within(cardDialog).getByRole("button", { name: "등록" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "신용카드 등록" })).not.toBeInTheDocument());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(within(entryDialog).getByLabelText("항목명")).toHaveValue("작성 중인 구독");
+    expect(within(entryDialog).getByLabelText("금액")).toHaveValue("12,900");
+    expect(within(entryDialog).getByLabelText("등록 카드")).toHaveTextContent(card.name);
+    expect(within(entryDialog).getByText("매월 25일 청구 마감 · 14일 결제")).toBeInTheDocument();
+    fireEvent.submit(entryDialog.querySelector("form")!);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const [url, request] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe("/api/v1/ledger");
+    expect(JSON.parse(String(request.body))).toMatchObject({
+      title: "작성 중인 구독", amount: 12_900, paymentMethod: "credit-card",
+      account: card.name, creditCardId: card.id, cardPaymentDay: null,
+      cadence: fixedMode ? "fixed" : "variable",
     });
   });
 });

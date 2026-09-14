@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 
+import { CreditCardDialog } from "@/components/ledger-credit-card-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,6 +23,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { CREDIT_CARD_CATALOG, findRegisteredCatalogCard, type CreditCardCatalogId } from "@/modules/ledger/credit-card-catalog";
+import type { CreditCard } from "@/modules/ledger/domain";
 
 type CardBenefit = {
   annualFee: string;
@@ -41,9 +44,8 @@ type CardBenefit = {
   status: string;
 };
 
-const cards: CardBenefit[] = [
-  {
-    name: "Z work Edition2",
+const benefits: Record<CreditCardCatalogId, Omit<CardBenefit, "name">> = {
+  "hyundai-z-work-edition2": {
     headline: "출퇴근·생활 5개 영역 10% 청구 할인",
     annualFee: "연 2만원",
     performance: "전월 50만원 / 100만원",
@@ -63,8 +65,7 @@ const cards: CardBenefit[] = [
     caution: "할인받은 결제 건 전체가 다음 달 실적에서 빠집니다. 대상점은 대부분 1일 1회이며, 후불형 기후동행카드 이용은 2026년 8월 31일 종료됩니다.",
     sourceUrl: "https://www.hyundaicard.com/cpc/cr/CPCCR0201_01.hc?cardWcd=ZWE2",
   },
-  {
-    name: "SmileCard Edition2",
+  "hyundai-smilecard-edition2": {
     headline: "실적 없이 스마일캐시 1~2% 적립",
     annualFee: "연 1만원",
     performance: "조건 없음",
@@ -84,8 +85,7 @@ const cards: CardBenefit[] = [
     caution: "스마일페이 2%는 지원 가맹점에서 스마일페이로 결제해야 적용됩니다. 무이자할부와 공과금·상품권 등은 적립에서 제외됩니다.",
     sourceUrl: "https://www.hyundaicard.com/cpc/cr/CPCCR0201_01.hc?cardWcd=ESPE2",
   },
-  {
-    name: "넥슨 현대카드",
+  "hyundai-nexon": {
     headline: "전월 30만원이면 넥슨 포인트 2% 적립",
     annualFee: "연 1만원",
     performance: "전월 30만원",
@@ -105,8 +105,7 @@ const cards: CardBenefit[] = [
     caution: "넥슨 결제액은 전월 30만원 실적에서 제외됩니다. 포인트 사용처가 제한되고 적립월부터 60개월 후 소멸하므로 게임 이용이 적다면 SmileCard가 더 단순합니다.",
     sourceUrl: "https://www.hyundaicard.com/cpc/cr/CPCCR0201_01.hc?cardWcd=NXHC",
   },
-  {
-    name: "네이버 현대카드",
+  "hyundai-naver": {
     headline: "네이버 쇼핑 5% 적립과 멤버십 이용권",
     annualFee: "연 1만원",
     performance: "전월 30만원",
@@ -126,8 +125,7 @@ const cards: CardBenefit[] = [
     caution: "5%는 결제 화면에 네이버플러스 적립 대상 아이콘이 있는 주문만 적용됩니다. 전월 30만원 미달 시 다음 달 적립과 멤버십 혜택이 제공되지 않습니다.",
     sourceUrl: "https://www.hyundaicard.com/cpc/cr/CPCCR0201_01.hc?cardWcd=NVHC",
   },
-  {
-    name: "현대카드 ZERO Edition2(할인형)",
+  "hyundai-zero-edition2-discount": {
     headline: "실적·한도 없이 0.7~1.5% 청구 할인",
     annualFee: "연 1만원",
     performance: "조건 없음",
@@ -147,7 +145,7 @@ const cards: CardBenefit[] = [
     caution: "간편결제 1.5%는 온라인 결제가 원칙입니다. 오프라인 간편결제는 음식점·마트 등 생활 필수 업종으로 잡힐 때만 1.5%가 적용되고, 무이자할부는 할인되지 않습니다.",
     sourceUrl: "https://www.hyundaicard.com/cpc/cr/CPCCR0201_01.hc?cardWcd=ZROE2",
   },
-];
+};
 
 const priorities = [
   {
@@ -177,7 +175,7 @@ const priorities = [
   },
 ];
 
-export function LedgerCreditCardBenefitGuide() {
+export function LedgerCreditCardBenefitGuide({ creditCards }: { creditCards: CreditCard[] }) {
   return (
     <section className="mt-6 space-y-4" aria-labelledby="credit-card-benefit-guide-title">
       <div className="space-y-1">
@@ -188,7 +186,7 @@ export function LedgerCreditCardBenefitGuide() {
           <Badge variant="outline">2026. 8. 28. 공식 자료 기준</Badge>
         </div>
         <p className="text-sm text-muted-foreground">
-          혜택률만 비교하지 않고 전월 실적, 월 한도, 포인트 사용처까지 반영한 추천입니다.
+          각 카드를 결제수단으로 등록하거나, 원장·고정 항목의 카드 선택에서 청구 마감일과 결제일을 설정할 수 있습니다.
         </p>
       </div>
 
@@ -230,7 +228,13 @@ export function LedgerCreditCardBenefitGuide() {
       </Card>
 
       <div className="grid gap-4 xl:grid-cols-2">
-        {cards.map((card) => <BenefitCard key={card.name} card={card} />)}
+        {CREDIT_CARD_CATALOG.map((card) => (
+          <BenefitCard
+            key={card.id}
+            card={{ ...benefits[card.id], name: card.name }}
+            creditCard={findRegisteredCatalogCard(creditCards, card.name)}
+          />
+        ))}
       </div>
 
       <p className="text-xs leading-5 text-muted-foreground">
@@ -240,7 +244,7 @@ export function LedgerCreditCardBenefitGuide() {
   );
 }
 
-function BenefitCard({ card }: { card: CardBenefit }) {
+function BenefitCard({ card, creditCard }: { card: CardBenefit; creditCard?: CreditCard }) {
   return (
     <Card size="sm" className="h-full">
       <CardHeader className="grid grid-cols-[4.5rem_1fr] gap-4 border-b sm:grid-cols-[5.5rem_1fr]">
@@ -293,17 +297,30 @@ function BenefitCard({ card }: { card: CardBenefit }) {
           <p className="text-xs leading-5">{card.caution}</p>
         </div>
 
-        <Button variant="outline" size="sm" asChild>
-          <a
-            href={card.sourceUrl}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={`${card.name} 공식 혜택 보기`}
-          >
-            현대카드 공식 혜택
-            <ExternalLink data-icon="inline-end" aria-hidden="true" />
-          </a>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <CreditCardDialog
+            creditCard={creditCard}
+            defaultName={card.name}
+            trigger={<Button size="sm" aria-label={`${card.name} ${creditCard ? "결제 정보 수정" : "결제수단으로 등록"}`}>
+              {creditCard ? "결제 정보 수정" : "결제수단으로 등록"}
+            </Button>}
+          />
+          {creditCard && <Badge variant="secondary">등록됨</Badge>}
+          <Button variant="outline" size="sm" asChild>
+            <a
+              href={card.sourceUrl}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`${card.name} 공식 혜택 보기`}
+            >
+              현대카드 공식 혜택
+              <ExternalLink data-icon="inline-end" aria-hidden="true" />
+            </a>
+          </Button>
+        </div>
+        {creditCard && <p className="text-xs text-muted-foreground">
+          매월 {creditCard.statementClosingDay}일 청구 마감 · {creditCard.paymentDay}일 결제
+        </p>}
       </CardContent>
     </Card>
   );

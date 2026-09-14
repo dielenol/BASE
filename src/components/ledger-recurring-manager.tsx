@@ -403,11 +403,11 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
   const [paymentMethod, setPaymentMethod] = useState(
     entry ? getEntryPaymentMethod(entry) : "bank-account",
   );
-  const [creditCardId, setCreditCardId] = useState<string | null>(
-    entry ? getEntryCreditCard(entry, creditCards)?.id ?? null : creditCards[0]?.id ?? null,
+  const [creditCard, setCreditCard] = useState<LedgerState["creditCards"][number] | null>(
+    entry ? getEntryCreditCard(entry, creditCards) ?? null : creditCards[0] ?? null,
   );
   const selectedCreditCard = paymentMethod === "credit-card"
-    ? creditCards.find((card) => card.id === creditCardId)
+    ? creditCards.find((card) => card.id === creditCard?.id) ?? creditCard
     : undefined;
   const [pending, startTransition] = useTransition();
   const router = useRouter();
@@ -500,7 +500,7 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
           if (next) {
             setLoanKind(entry?.loan?.loanKind ?? "amortized");
             setPaymentMethod(entry ? getEntryPaymentMethod(entry) : "bank-account");
-            setCreditCardId(entry ? getEntryCreditCard(entry, creditCards)?.id ?? null : creditCards[0]?.id ?? null);
+            setCreditCard(entry ? getEntryCreditCard(entry, creditCards) ?? null : creditCards[0] ?? null);
           }
           else setDeleteOpen(false);
         }}
@@ -593,8 +593,8 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
                   <CreditCardSelect
                     id="loan-credit-card"
                     creditCards={creditCards}
-                    value={creditCardId}
-                    onValueChange={setCreditCardId}
+                    value={creditCard}
+                    onValueChange={setCreditCard}
                   />
                 </Field>
                 {selectedCreditCard ? (

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const viewports = [
   { name: "desktop", width: 1440, height: 1000, scrollsCalendar: false },
@@ -140,7 +140,9 @@ test("uses a registered card billing cycle for fixed items and available cash", 
     expect(cardCreationResponse.status()).toBe(201);
     expect(creditCardId).toBeTruthy();
     await expect(page.getByText("신용카드를 등록했습니다.")).toBeVisible();
-    await expect(page.getByText(`매월 ${statementClosingDay}일 청구 마감 · ${paymentDay}일 결제`))
+    const registeredCardRow = page.locator(".divide-y > div")
+      .filter({ has: page.getByText(cardName, { exact: true }) });
+    await expect(registeredCardRow.getByText(`매월 ${statementClosingDay}일 청구 마감 · ${paymentDay}일 결제`))
       .toBeVisible();
 
     await page.goto("/ledger/recurring");
@@ -150,7 +152,7 @@ test("uses a registered card billing cycle for fixed items and available cash", 
     await dialog.getByLabel("항목명").fill(title);
     await dialog.getByLabel("금액").fill(String(amount));
     await dialog.getByLabel("시작/거래일").click();
-    await page.locator(`[data-calendar-date="${occurrenceDate}"]`).click();
+    await selectCalendarDate(page, occurrenceDate);
     await dialog.getByLabel("매월 발생일").fill(String(Number(occurrenceDate.slice(8, 10))));
     await dialog.getByLabel("등록 카드").click();
     await page.getByRole("option", { name: cardName }).click();
@@ -190,7 +192,7 @@ test("uses a registered card billing cycle for fixed items and available cash", 
       .getByRole("link", { name: "가용현금" })
       .click();
     await page.getByLabel("종료일").click();
-    await page.locator(`[data-calendar-date="${paymentDate}"]`).click();
+    await selectCalendarDate(page, paymentDate);
 
     const matchingRows = page.locator("tbody tr").filter({ hasText: title });
     await expect(matchingRows).toHaveCount(2);
@@ -235,6 +237,16 @@ test("uses a registered card billing cycle for fixed items and available cash", 
     }
   }
 });
+
+async function selectCalendarDate(page: Page, dateKey: string) {
+  const [year, month] = dateKey.split("-").map(Number);
+  const calendar = page.getByRole("dialog", { name: "날짜 선택 달력" });
+  await calendar.getByRole("combobox", { name: "연도 선택" }).click();
+  await page.getByRole("option", { name: `${year}년`, exact: true }).click();
+  await calendar.getByRole("combobox", { name: "월 선택" }).click();
+  await page.getByRole("option", { name: `${month}월`, exact: true }).click();
+  await calendar.locator(`[data-calendar-date="${dateKey}"]`).click();
+}
 
 function getSeoulDateKey() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
