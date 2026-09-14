@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
 import {
+  creditCards,
   ledgerEntries,
   projects,
   tasks,
@@ -322,6 +323,78 @@ describe("weekly review persistence", () => {
       })).rejects.toMatchObject({ status: 409, code: "REVIEW_ALREADY_COMPLETED" });
     } finally {
       await deleteUsers(owner.id, stranger.id);
+    }
+  });
+
+  it.each([
+    { sameCard: false, expense: 800, previousComparableExpense: 500 },
+    { sameCard: true, expense: 400, previousComparableExpense: 250 },
+  ])("reconciles both review periods with card identity (same card: $sameCard)", async ({
+    sameCard,
+    expense,
+    previousComparableExpense,
+  }) => {
+    const [owner] = await createUsers(1);
+    const now = new Date("2026-08-26T03:00:00.000Z");
+
+    try {
+      const [scheduledCard, otherCard] = await getDb().insert(creditCards).values(
+        ["고정비 카드", "다른 카드"].map((name) => ({
+          userId: owner.id,
+          name,
+          statementClosingDay: 14,
+          paymentDay: 25,
+        })),
+      ).returning();
+      for (const [date, amount] of [["2026-08-25", 400], ["2026-08-18", 250]] as const) {
+        const entry = {
+          ...ledgerRow(owner.id, randomUUID(), date, "expense", amount, "included"),
+          title: `정기 결제 ${date}`,
+          account: scheduledCard.name,
+          paymentMethod: "credit-card",
+        };
+        await getDb().insert(ledgerEntries).values([
+          { ...entry, cadence: "fixed", repeat: "monthly" },
+          {
+            ...entry,
+            id: randomUUID(),
+            settled: true,
+            source: "hyundai-card",
+            account: sameCard ? scheduledCard.name : otherCard.name,
+            creditCardId: sameCard ? scheduledCard.id : otherCard.id,
+          },
+        ]);
+      }
+
+      const expectedMetrics = {
+        income: 0,
+        expense,
+        cashFlow: -expense,
+        previousComparableExpense,
+        expenseDelta: expense - previousComparableExpense,
+        expenseChangeRate: 0.6,
+      };
+      const preview = await getWeeklyReviewPreview(owner.id, owner.timeZone, "2026-08-24", now);
+      expect(preview.ledger).toEqual(expectedMetrics);
+
+      const draft = await saveWeeklyReviewDraft(owner.id, owner.timeZone, {
+        currentStep: 5,
+        wentWell: "카드별 고정비 대조",
+        blockers: "",
+        focusItems: ["지출 확인", "고정비 확인", "다음 주 계획"],
+        baseUpdatedAt: null,
+      }, now);
+      const completed = await completeWeeklyReview(owner.id, owner.timeZone, draft.id, {
+        currentStep: 5,
+        wentWell: draft.wentWell,
+        blockers: draft.blockers,
+        focusItems: draft.focusItems,
+        baseUpdatedAt: draft.updatedAt,
+      }, now);
+      expect(completed.snapshot?.ledger).toEqual(expectedMetrics);
+      expect((await getWeeklyReviewPageState(owner.id)).history[0].snapshot?.ledger).toEqual(expectedMetrics);
+    } finally {
+      await deleteUsers(owner.id);
     }
   });
 

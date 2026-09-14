@@ -489,8 +489,8 @@ async function readLedgerMetrics(
     includeImportReview: false,
     includeClassificationSuggestions: false,
   }, database, serializeReads);
-  const current = summarizeLedgerOccurrences(getOccurrences(state.entries, periodStart, periodEnd));
-  const previous = summarizeLedgerOccurrences(getOccurrences(state.entries, previousStart, previousEnd));
+  const current = summarizeLedgerOccurrences(getOccurrences(state.entries, periodStart, periodEnd, state.creditCards));
+  const previous = summarizeLedgerOccurrences(getOccurrences(state.entries, previousStart, previousEnd, state.creditCards));
   return {
     ...current,
     previousComparableExpense: previous.expense,
