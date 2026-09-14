@@ -39,6 +39,8 @@ export type CreditCard = {
   id: string;
   name: string;
   catalogCardId?: string | null;
+  importAccounts?: string[];
+  monthlyTargetAmount?: number | null;
   statementClosingDay: number;
   paymentDay: number;
 };

@@ -37,11 +37,11 @@ export function LedgerCreditCardManager({
       <PageHeader
         eyebrow="Credit cards"
         title="신용카드"
-        description="카드별 청구 마감일과 실제 결제일을 한곳에서 관리합니다."
+        description="원장·고정 지출을 카드별로 연결하고 월 사용액과 결제 주기를 관리합니다."
         guide={pageGuides.ledgerCards}
         actions={<CreditCardDialog />}
       />
-      <Card>
+      <Card className="mb-4">
         <CardHeader>
           <CardTitle role="heading" aria-level={2}>등록 카드</CardTitle>
           <CardDescription>{creditCards.length}개 등록됨</CardDescription>
@@ -102,6 +102,7 @@ function DeleteCreditCardButton({
 }) {
   const [pending, startTransition] = useTransition();
   const router = useRouter();
+  const importAccountCount = creditCard.importAccounts?.length ?? 0;
 
   function remove() {
     startTransition(async () => {
@@ -130,8 +131,8 @@ function DeleteCreditCardButton({
         <AlertDialogHeader>
           <AlertDialogTitle>{creditCard.name} 카드를 삭제할까요?</AlertDialogTitle>
           <AlertDialogDescription>
-            {usageCount > 0
-              ? `현재 ${usageCount}개 항목이 연결되어 있어 먼저 각 항목에서 카드 연결을 해제해야 합니다.`
+            {usageCount > 0 || importAccountCount > 0
+              ? `현재 ${usageCount}개 항목이 연결되어 있습니다.${importAccountCount > 0 ? ` 동기화 번호 ${importAccountCount}개도 연결되어 있습니다.` : ""} 먼저 항목과 동기화 번호의 카드 연결을 해제해주세요.`
               : "카드의 청구 마감일과 결제일 설정이 삭제됩니다."}
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -139,7 +140,7 @@ function DeleteCreditCardButton({
           <AlertDialogCancel disabled={pending}>취소</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
-            disabled={pending || usageCount > 0}
+            disabled={pending || usageCount > 0 || importAccountCount > 0}
             onClick={(event) => {
               event.preventDefault();
               remove();

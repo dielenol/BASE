@@ -34,6 +34,17 @@ export const creditCardSchema = z.object({
   catalogCardId: z.enum(CREDIT_CARD_CATALOG.map((card) => card.id)).optional().nullable(),
   statementClosingDay: z.number().int().min(1).max(31),
   paymentDay: z.number().int().min(1).max(31),
+  monthlyTargetAmount: z.number().int().nonnegative().max(2_147_483_647).optional().nullable(),
+});
+
+// Only persist the masked identifier that the Hyundai statement actually supplies.
+export const hyundaiCardImportAccountSchema = z.string().max(200)
+  .regex(/^현대카드 [0-9*]{4}(?:-[0-9*]{4}){3}$/)
+  .refine((value) => value.includes("*") && /[0-9]/.test(value), "마스킹된 현대카드 식별값을 선택해주세요.");
+
+export const creditCardImportLinkSchema = z.object({
+  account: hyundaiCardImportAccountSchema,
+  creditCardId: z.string().uuid().nullable(),
 });
 
 export const ledgerEntrySchema = z.object({
@@ -115,7 +126,9 @@ export const ledgerBulkUpdateSchema = z.object({
     category: z.enum(CATEGORIES).optional(),
     aggregationStatus: z.enum(["included", "excluded", "review"]).optional(),
     paymentMethod: z.enum(PAYMENT_METHODS).optional().nullable(),
-  }).refine((value) => Object.keys(value).length > 0, "변경할 값을 선택해주세요."),
+    creditCardId: z.string().uuid().optional().nullable(),
+  }).refine((value) => Object.values(value).some((item) => item !== undefined), "변경할 값을 선택해주세요.")
+    .refine((value) => value.creditCardId === undefined || value.paymentMethod === "credit-card", "카드를 연결하거나 해제하려면 신용카드 결제수단을 선택해주세요."),
 });
 
 export const availableItemSchema = z.object({

@@ -478,6 +478,8 @@ export const creditCards = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     catalogCardId: text("catalog_card_id"),
+    importAccounts: text("import_accounts").array().notNull().default(sql`'{}'::text[]`),
+    monthlyTargetAmount: integer("monthly_target_amount"),
     statementClosingDay: integer("statement_closing_day").notNull(),
     paymentDay: integer("payment_day").notNull(),
     ...timestamps,
@@ -495,6 +497,7 @@ export const creditCards = pgTable(
       sql`${table.statementClosingDay} between 1 and 31`,
     ),
     check("credit_cards_payment_day_check", sql`${table.paymentDay} between 1 and 31`),
+    check("credit_cards_monthly_target_amount_check", sql`${table.monthlyTargetAmount} >= 0`),
   ],
 );
 

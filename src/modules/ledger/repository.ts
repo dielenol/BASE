@@ -50,6 +50,7 @@ import {
   type MerchantAlias,
 } from "@/modules/ledger/domain";
 import { canLinkRecurringOccurrence } from "@/modules/ledger/recurring-reconciliation";
+import { creditCardImportLinkSchema } from "@/modules/ledger/schemas";
 import {
   buildLedgerIdentityFromEntry,
   LEDGER_IMPORT_PARSER_VERSION,
@@ -325,20 +326,29 @@ export async function deleteLedgerEntry(userId: string, entryId: string) {
 export async function updateLedgerEntriesBulk(
   userId: string,
   entryIds: string[],
-  patch: Pick<Partial<LedgerEntry>, "category" | "aggregationStatus" | "paymentMethod">,
+  patch: Pick<Partial<LedgerEntry>, "category" | "aggregationStatus" | "paymentMethod" | "creditCardId">,
 ) {
   const uniqueIds = [...new Set(entryIds)];
   return getDb().transaction(async (tx) => {
     await lockRecurringLinks(tx, userId);
+    if (patch.creditCardId !== undefined && patch.paymentMethod !== "credit-card") {
+      throw new PublicHttpError(400, "INVALID_CREDIT_CARD_ASSIGNMENT", "카드를 연결하거나 해제하려면 신용카드 결제수단을 선택해주세요.");
+    }
+    await assertCreditCardAssignment(tx, userId, patch.creditCardId, patch.paymentMethod);
     const beforeRows = await tx
       .select()
       .from(ledgerEntries)
-      .where(and(eq(ledgerEntries.userId, userId), inArray(ledgerEntries.id, uniqueIds)));
+      .where(and(eq(ledgerEntries.userId, userId), inArray(ledgerEntries.id, uniqueIds))).for("update");
+    if (beforeRows.length !== uniqueIds.length) {
+      throw new PublicHttpError(404, "ENTRY_NOT_FOUND", "선택한 원장 항목을 찾을 수 없습니다.");
+    }
     const updated = await tx
       .update(ledgerEntries)
       .set({
         ...toStorageEntry(patch),
-        ...(patch.paymentMethod !== undefined && patch.paymentMethod !== "credit-card"
+        ...(patch.creditCardId !== undefined
+          ? { creditCardId: patch.creditCardId, cardPaymentDay: null }
+          : patch.paymentMethod !== undefined && patch.paymentMethod !== "credit-card"
           ? { creditCardId: null, cardPaymentDay: null }
           : {}),
         classificationSource: "manual",
@@ -418,7 +428,7 @@ export async function previewLedgerImport(
   batch: LedgerImportBatch,
 ) {
   const db = getDb();
-  const [entryRows, settingRows, tombstoneRows] = await Promise.all([
+  const [entryRows, settingRows, tombstoneRows, creditCardRows] = await Promise.all([
     db
       .select({
         id: ledgerEntries.id,
@@ -440,6 +450,8 @@ export async function previewLedgerImport(
       })
       .from(ledgerImportTombstones)
       .where(eq(ledgerImportTombstones.userId, userId)),
+    db.select({ id: creditCards.id, name: creditCards.name, importAccounts: creditCards.importAccounts })
+      .from(creditCards).where(eq(creditCards.userId, userId)),
   ]);
   const settings = Object.fromEntries(settingRows.map((row) => [row.key, row.value]));
   const rules = normalizeClassificationRules(settings.classificationRules);
@@ -483,7 +495,7 @@ export async function previewLedgerImport(
   );
 
   const entries = batch.entries.map((entry) => {
-    const classified = prepareImportedEntry(entry, source, batch.fileName, null, rules, aliases);
+    const classified = prepareImportedEntry(entry, source, batch.fileName, null, rules, aliases, creditCardRows);
     const sourceKey = classified.sourceKey ?? classified.id;
     const fingerprint = classified.fingerprint ?? "";
     const duplicateKey = classified.duplicateKey ?? "";
@@ -531,7 +543,7 @@ export async function commitLedgerImport(
       tx.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
       tx.select().from(ledgerImportTombstones).where(eq(ledgerImportTombstones.userId, userId)),
       tx
-        .select({ id: creditCards.id, name: creditCards.name })
+        .select({ id: creditCards.id, name: creditCards.name, importAccounts: creditCards.importAccounts })
         .from(creditCards)
         .where(eq(creditCards.userId, userId)),
     ]);
@@ -1122,18 +1134,77 @@ export function readCreditCards(userId: string) {
     .then((rows) => rows.map(toDomainCreditCard));
 }
 
+export async function saveCreditCardImportLink(
+  userId: string,
+  input: { account: string; creditCardId: string | null },
+) {
+  const { account, creditCardId } = creditCardImportLinkSchema.parse(input);
+  return getDb().transaction(async (tx) => {
+    // Use the same first lock as imports, ledger edits and recurring decisions so the
+    // alias and all affected entries change together, including concurrent imports.
+    await lockRecurringLinks(tx, userId);
+    await assertCreditCardAssignment(tx, userId, creditCardId, "credit-card");
+    const cards = await tx.select().from(creditCards)
+      .where(eq(creditCards.userId, userId)).for("update");
+    const previousCards = cards.filter((card) => card.importAccounts.includes(account));
+    if (previousCards.length > 1) {
+      throw new PublicHttpError(409, "CREDIT_CARD_IMPORT_LINK_CONFLICT", "같은 동기화 식별값이 여러 카드에 연결되어 있습니다.");
+    }
+    const rows = await tx.select().from(ledgerEntries).where(and(
+      eq(ledgerEntries.userId, userId), eq(ledgerEntries.source, "hyundai-card"),
+      eq(ledgerEntries.account, account),
+    )).for("update");
+    // A saved alias may outlive deleted import rows. Allow its removal, but never
+    // establish or reassign an identity which the user has not actually imported.
+    if (rows.length === 0 && (creditCardId !== null || previousCards.length === 0)) {
+      throw new PublicHttpError(404, "CARD_IMPORT_ACCOUNT_NOT_FOUND", "동기화 내역에 있는 현대카드 식별값을 선택해주세요.");
+    }
+    const previousCardId = previousCards[0]?.id ?? null;
+    const updatedAt = new Date();
+    for (const card of cards) {
+      const aliases = card.importAccounts.filter((value) => value !== account);
+      if (card.id === creditCardId) aliases.push(account);
+      if (aliases.length > 100) {
+        throw new PublicHttpError(400, "CREDIT_CARD_IMPORT_LINK_LIMIT", "카드당 동기화 식별값은 최대 100개까지 연결할 수 있습니다.");
+      }
+      if (aliases.length === card.importAccounts.length && aliases.every((value) => card.importAccounts.includes(value))) continue;
+      await tx.update(creditCards).set({ importAccounts: aliases, updatedAt })
+        .where(and(eq(creditCards.userId, userId), eq(creditCards.id, card.id)));
+    }
+    const eligibleRows = rows.filter((row) =>
+      row.paymentMethod === "credit-card" && row.cardPaymentDay === null &&
+      (row.creditCardId === null || row.creditCardId === previousCardId || row.creditCardId === creditCardId),
+    );
+    const changedIds = eligibleRows.filter((row) =>
+      creditCardId === null
+        ? previousCardId !== null && row.creditCardId === previousCardId
+        : row.creditCardId !== creditCardId,
+    ).map((row) => row.id);
+    if (changedIds.length > 0) {
+      const updated = await tx.update(ledgerEntries).set({ creditCardId, cardPaymentDay: null, updatedAt })
+        .where(and(eq(ledgerEntries.userId, userId), inArray(ledgerEntries.id, changedIds))).returning();
+      for (const row of updated) await clearInvalidRecurringLinks(tx, userId, toDomainEntry(row), updatedAt);
+    }
+    return { updatedCount: changedIds.length, skippedCount: rows.length - eligibleRows.length };
+  });
+}
+
 export async function createCreditCard(
   userId: string,
-  input: Omit<CreditCard, "id">,
+  input: Omit<CreditCard, "id" | "importAccounts">,
 ) {
   assertValidCreditCardCatalogId(input.catalogCardId);
   try {
     return await getDb().transaction(async (tx) => {
+      await lockRecurringLinks(tx, userId);
       await assertUniqueCreditCardName(tx, userId, input.name);
       await assertUniqueCreditCardCatalogId(tx, userId, input.catalogCardId);
       const [card] = await tx
         .insert(creditCards)
-        .values({ userId, ...input })
+        .values({
+          userId, ...toStorageCreditCard(input), name: input.name,
+          statementClosingDay: input.statementClosingDay, paymentDay: input.paymentDay,
+        })
         .returning();
       return toDomainCreditCard(card);
     });
@@ -1145,11 +1216,12 @@ export async function createCreditCard(
 export async function updateCreditCard(
   userId: string,
   creditCardId: string,
-  input: Partial<Omit<CreditCard, "id">>,
+  input: Partial<Omit<CreditCard, "id" | "importAccounts">>,
 ) {
   assertValidCreditCardCatalogId(input.catalogCardId);
   try {
     return await getDb().transaction(async (tx) => {
+      await lockRecurringLinks(tx, userId);
       const [existing] = await tx
         .select()
         .from(creditCards)
@@ -1169,7 +1241,7 @@ export async function updateCreditCard(
       await assertUniqueCreditCardCatalogId(tx, userId, catalogCardId, creditCardId);
       const [card] = await tx
         .update(creditCards)
-        .set({ ...input, catalogCardId, updatedAt: new Date() })
+        .set({ ...toStorageCreditCard(input), catalogCardId, updatedAt: new Date() })
         .where(and(eq(creditCards.userId, userId), eq(creditCards.id, creditCardId)))
         .returning();
       return card ? toDomainCreditCard(card) : null;
@@ -1182,8 +1254,9 @@ export async function updateCreditCard(
 export async function deleteCreditCard(userId: string, creditCardId: string) {
   try {
     return await getDb().transaction(async (tx) => {
+      await lockRecurringLinks(tx, userId);
       const [existing] = await tx
-        .select({ id: creditCards.id })
+        .select({ id: creditCards.id, importAccounts: creditCards.importAccounts })
         .from(creditCards)
         .where(and(eq(creditCards.userId, userId), eq(creditCards.id, creditCardId)))
         .limit(1);
@@ -1210,7 +1283,7 @@ export async function deleteCreditCard(userId: string, creditCardId: string) {
           )
           .limit(1),
       ]);
-      if (linkedEntry.length > 0 || linkedAvailableItem.length > 0) {
+      if (linkedEntry.length > 0 || linkedAvailableItem.length > 0 || existing.importAccounts.length > 0) {
         throw creditCardInUseError();
       }
       await tx
@@ -1274,8 +1347,13 @@ const MIN_CARD_NAME_MATCH_LENGTH = 3;
  */
 export function matchImportedCreditCardId(
   account: string,
-  cards: readonly { id: string; name: string }[],
+  cards: readonly Pick<CreditCard, "id" | "name" | "importAccounts">[],
 ) {
+  const aliasMatches = cards.filter((card) => card.importAccounts?.includes(account));
+  if (aliasMatches.length > 0) return aliasMatches.length === 1 ? aliasMatches[0].id : null;
+  // A masked number is an identity, never a product-name prefix. Full numbers likewise
+  // must not be mistaken for a card name by the legacy fallback.
+  if (/[*•●]/.test(account) || /\d{4}(?:[\s-]?\d{4}){2,}/.test(account)) return null;
   const normalizedAccount = normalizeCardMatchText(account);
   if (normalizedAccount.length < MIN_CARD_NAME_MATCH_LENGTH) return null;
   const matches = cards.filter((card) => {
@@ -1293,7 +1371,7 @@ function prepareImportedEntry(
   syncedAt: Date | null,
   rules: readonly ClassificationRule[],
   aliases: readonly MerchantAlias[],
-  creditCards: readonly { id: string; name: string }[] = [],
+  creditCards: readonly Pick<CreditCard, "id" | "name" | "importAccounts">[] = [],
 ) {
   const aliased = applyOrderedMerchantAliasesToEntry({
     ...entry,
@@ -1310,10 +1388,10 @@ function prepareImportedEntry(
     },
     rules,
   );
-  // Matched after the rules run: a rule can switch `paymentMethod` to credit-card, and an
-  // entry that already carries a card id keeps its own `cardPaymentDay`.
+  // Match after rules can switch the payment method, while preserving explicit card or
+  // per-entry billing choices instead of replacing them with an automatic match.
   const matchedCreditCardId =
-    classified.paymentMethod === "credit-card" && !classified.creditCardId
+    classified.paymentMethod === "credit-card" && !classified.creditCardId && classified.cardPaymentDay == null
       ? matchImportedCreditCardId(classified.account, creditCards)
       : null;
   return matchedCreditCardId
@@ -1357,8 +1435,20 @@ function toDomainCreditCard(row: typeof creditCards.$inferSelect): CreditCard {
     id: row.id,
     name: row.name,
     catalogCardId: row.catalogCardId,
+    importAccounts: row.importAccounts,
+    monthlyTargetAmount: row.monthlyTargetAmount,
     statementClosingDay: row.statementClosingDay,
     paymentDay: row.paymentDay,
+  };
+}
+
+function toStorageCreditCard(input: Partial<Omit<CreditCard, "id" | "importAccounts">>) {
+  return {
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.catalogCardId !== undefined ? { catalogCardId: input.catalogCardId } : {}),
+    ...(input.statementClosingDay !== undefined ? { statementClosingDay: input.statementClosingDay } : {}),
+    ...(input.paymentDay !== undefined ? { paymentDay: input.paymentDay } : {}),
+    ...(input.monthlyTargetAmount !== undefined ? { monthlyTargetAmount: input.monthlyTargetAmount } : {}),
   };
 }
 

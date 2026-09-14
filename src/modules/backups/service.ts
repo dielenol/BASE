@@ -2,7 +2,7 @@ import "server-only";
 
 import { MAX_TODAY_DIGEST_SCHEDULES } from "@life-os/notification-core";
 import { put } from "@vercel/blob";
-import { desc, eq, getTableColumns, inArray } from "drizzle-orm";
+import { desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
@@ -60,6 +60,7 @@ import { decryptSecret, encryptSecret, sha256 } from "@/lib/crypto";
 import { requireEnv } from "@/lib/env";
 import { PublicHttpError } from "@/lib/errors";
 import { ensureNotificationDefaultsAndSchedulesInTransaction } from "@/modules/notifications/repository";
+import { creditCardSchema, hyundaiCardImportAccountSchema } from "@/modules/ledger/schemas";
 
 type BackupTransaction = Parameters<
   Parameters<ReturnType<typeof getDb>["transaction"]>[0]
@@ -453,6 +454,7 @@ export async function restoreEncryptedBackup(
   const restoresWeeklyReviews = Object.hasOwn(envelope.data, "weeklyReviews");
   const restoresLearning = Object.hasOwn(envelope.data, "learningProfiles");
   const restored = await getDb().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ledger-recurring:${userId}`}, 0))`);
     if (restoresLearning) {
       await tx.delete(learningCurriculumConditionActivations).where(eq(learningCurriculumConditionActivations.userId, userId));
       await tx.delete(learningCompetencyEvidence).where(eq(learningCompetencyEvidence.userId, userId));
@@ -730,6 +732,20 @@ function assertBackupRelations(envelope: BackupEnvelope) {
   for (const record of rows("ledgerEntries")) {
     reference("ledgerEntries", record, "creditCardId", "creditCards");
     reference("ledgerEntries", record, "recurringEntryId", "ledgerEntries");
+  }
+  const cardImportAccounts = new Set<string>();
+  for (const record of rows("creditCards")) {
+    const aliases = z.array(hyundaiCardImportAccountSchema).max(100).safeParse(record.importAccounts ?? []);
+    const target = creditCardSchema.shape.monthlyTargetAmount.safeParse(record.monthlyTargetAmount);
+    if (!aliases.success || !target.success || record.importAccounts === null) {
+      throw new PublicHttpError(400, "INVALID_BACKUP_CREDIT_CARD", "카드 동기화 식별값 또는 월 목표 금액이 유효하지 않습니다.");
+    }
+    for (const account of aliases.data) {
+      if (cardImportAccounts.has(account)) {
+        throw new PublicHttpError(400, "INVALID_BACKUP_CREDIT_CARD_LINK", "카드 동기화 식별값은 한 카드에만 연결할 수 있습니다.");
+      }
+      cardImportAccounts.add(account);
+    }
   }
   for (const record of rows("availableItems")) {
     reference("availableItems", record, "creditCardId", "creditCards");

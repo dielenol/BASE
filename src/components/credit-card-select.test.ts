@@ -43,6 +43,16 @@ function openCards() {
 }
 
 describe("CreditCardSelect", () => {
+  it("shows an unlinked label and blocks selection while saving", () => {
+    const onValueChange = vi.fn();
+    render(createElement(CreditCardSelect, {
+      id: "card", creditCards: [card], value: null, onValueChange,
+      disabled: true, emptyLabel: "카드 미연결",
+    }));
+    expect(screen.getByRole("combobox")).toBeDisabled();
+    expect(screen.getByRole("combobox")).toHaveTextContent("카드 미연결");
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
   it("offers all five guide cards even before any card is registered", () => {
     render(createElement(CreditCardSelect, {
       id: "card", creditCards: [], value: null, onValueChange: vi.fn(),
@@ -108,6 +118,7 @@ describe("CreditCardSelect", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
       name: savedCard.name, catalogCardId: "hyundai-naver", statementClosingDay: 25, paymentDay: 14,
+      monthlyTargetAmount: null,
     });
     expect(submitParent).not.toHaveBeenCalled();
     expect(screen.getByLabelText("지출명")).toHaveValue("작성 중인 지출");

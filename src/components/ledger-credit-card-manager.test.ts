@@ -61,6 +61,7 @@ describe("LedgerCreditCardManager", () => {
       name: card.name,
       statementClosingDay: 25,
       paymentDay: 14,
+      monthlyTargetAmount: null,
     });
     expect(toast.success).toHaveBeenCalledWith("신용카드를 등록했습니다.");
     expect(refresh).toHaveBeenCalledOnce();

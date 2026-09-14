@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { CreditCardSelect } from "@/components/credit-card-select";
 import { LedgerEntryDialog } from "@/components/ledger-entry-dialog";
+import { LedgerCardMonthlyOverview } from "@/components/ledger-card-monthly-overview";
 import { PageHeader } from "@/components/page-header";
 import {
   AlertDialog,
@@ -93,6 +94,7 @@ export function LedgerFixedManager({ state, today }: { state: LedgerState; today
         guide={pageGuides.ledgerRecurring}
         actions={<LedgerEntryDialog creditCards={state.creditCards} fixedMode defaultCadence="fixed" defaultRepeat="monthly" trigger={<Button><Plus />고정 항목</Button>} />}
       />
+      <LedgerCardMonthlyOverview state={state} today={today} />
       <Card>
             <CardHeader><CardTitle role="heading" aria-level={2}>고정 수입·지출</CardTitle><CardDescription>{recurring.length}개 등록됨</CardDescription></CardHeader>
             <CardContent className="space-y-3">

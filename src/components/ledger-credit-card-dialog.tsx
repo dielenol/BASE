@@ -60,6 +60,8 @@ export function CreditCardDialog({
       name: String(data.get("name") || "").trim(),
       statementClosingDay: Number(data.get("statementClosingDay")),
       paymentDay: Number(data.get("paymentDay")),
+      monthlyTargetAmount: String(data.get("monthlyTargetAmount") ?? "").trim()
+        ? Number(data.get("monthlyTargetAmount")) : null,
       ...(catalogCardId ? { catalogCardId } : {}),
     };
     startTransition(async () => {
@@ -140,6 +142,12 @@ export function CreditCardDialog({
           <p className="text-xs leading-5 text-muted-foreground">
             29~31일은 해당 월의 마지막 날짜로 자동 보정합니다.
           </p>
+          <Field label="월 사용 목표 (선택)" id={`${id}-monthly-target`}>
+            <Input id={`${id}-monthly-target`} name="monthlyTargetAmount" type="number"
+              min="0" max="2147483647" step="1" placeholder="예: 300000"
+              defaultValue={creditCard?.monthlyTargetAmount ?? ""} />
+            <p className="text-xs text-muted-foreground">매월 1일~말일 원장 사용액과 비교합니다. 카드사의 혜택 인정 실적과는 다를 수 있습니다.</p>
+          </Field>
           <DialogFooter>
             <Button type="submit" disabled={pending}>
               {pending ? <Loader2 className="animate-spin" /> : creditCard ? <Pencil /> : <Plus />}

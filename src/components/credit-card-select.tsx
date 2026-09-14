@@ -14,11 +14,15 @@ export function CreditCardSelect({
   creditCards,
   value,
   onValueChange,
+  disabled = false,
+  emptyLabel = "직접 입력(기존 방식)",
 }: {
   id: string;
   creditCards: readonly CreditCard[];
   value: CreditCard | null;
   onValueChange: (value: CreditCard | null) => void;
+  disabled?: boolean;
+  emptyLabel?: string;
 }) {
   const [registrationId, setRegistrationId] = useState<CreditCardCatalogId | null>(null);
   const registrationCard = CREDIT_CARD_CATALOG.find((card) => card.id === registrationId);
@@ -33,6 +37,7 @@ export function CreditCardSelect({
   return (
     <>
       <Select
+        disabled={disabled}
         value={value?.id ?? MANUAL_CARD_VALUE}
         onValueChange={(nextValue) => {
           const catalogCard = unregisteredCards.find((card) => `catalog:${card.id}` === nextValue);
@@ -61,7 +66,7 @@ export function CreditCardSelect({
               <SelectItem key={card.id} value={`catalog:${card.id}`}>{card.name}</SelectItem>
             ))}
           </SelectGroup>}
-          <SelectItem value={MANUAL_CARD_VALUE}>직접 입력(기존 방식)</SelectItem>
+          <SelectItem value={MANUAL_CARD_VALUE}>{emptyLabel}</SelectItem>
         </SelectContent>
       </Select>
       <CreditCardDialog

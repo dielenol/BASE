@@ -17,6 +17,7 @@ import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { LedgerEntryDialog } from "@/components/ledger-entry-dialog";
+import { LedgerCardAssignButton } from "@/components/ledger-card-assign-button";
 import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { LedgerImportDialog } from "@/components/ledger-import-dialog";
@@ -44,6 +45,8 @@ import {
   buildLoanSummary,
   formatCurrency,
   getEntryAggregationStatus,
+  getEntryCreditCard,
+  getEntryPaymentMethod,
   getInstallmentProgress,
   getMonthStart,
   getMonthEnd,
@@ -81,6 +84,7 @@ export function LedgerDashboard({
   const [kind, setKind] = useState("all");
   const [category, setCategory] = useState("all");
   const [aggregation, setAggregation] = useState("all");
+  const [cardFilter, setCardFilter] = useState("all");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkCategory, setBulkCategory] = useState<Category>("기타");
   const [bulkAggregation, setBulkAggregation] = useState<EntryAggregationStatus>("included");
@@ -93,14 +97,18 @@ export function LedgerDashboard({
     .reduce((sum, entry) => sum + entry.amount, 0);
 
   const filtered = analytics.monthlyOccurrences.filter((entry) => {
+    const card = getEntryCreditCard(entry, state.creditCards);
     const normalizedQuery = query.trim().toLowerCase();
     const matchesQuery =
       !normalizedQuery ||
-      `${entry.title} ${entry.account} ${entry.memo ?? ""}`.toLowerCase().includes(normalizedQuery);
+      `${entry.title} ${entry.account} ${card?.name ?? ""} ${entry.memo ?? ""}`.toLowerCase().includes(normalizedQuery);
     return (
       matchesQuery &&
       (kind === "all" || entry.kind === kind) &&
       (category === "all" || entry.category === category) &&
+      (cardFilter === "all" || (cardFilter === "unlinked"
+        ? getEntryPaymentMethod(entry) === "credit-card" && !card
+        : card?.id === cardFilter)) &&
       (aggregation === "all" || getEntryAggregationStatus(entry) === aggregation)
     );
   });
@@ -220,6 +228,12 @@ export function LedgerDashboard({
               <FilterSelect value={category} onChange={setCategory} options={{ all: "전체 카테고리", ...Object.fromEntries(CATEGORIES.map((item) => [item, item])) }} />
               <FilterSelect value={aggregation} onChange={setAggregation} options={{ all: "전체 집계", ...AGGREGATION_STATUS_LABELS }} />
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-48 flex-1 sm:max-w-72">
+                <FilterSelect label="원장 카드 필터" value={cardFilter} onChange={(value) => { setCardFilter(value); setSelectedIds([]); }} options={{ all: "전체 카드·결제수단", unlinked: "신용카드 · 연결 필요", ...Object.fromEntries(state.creditCards.map((card) => [card.id, card.name])) }} />
+              </div>
+              <Button variant="outline" size="sm" asChild><IntentPrefetchLink href="/ledger/cards">카드별 월 지출·동기화 연결</IntentPrefetchLink></Button>
+            </div>
             {selectedIds.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted p-2">
                 <Badge>{selectedIds.length}개 선택</Badge>
@@ -227,6 +241,7 @@ export function LedgerDashboard({
                 <FilterSelect value={bulkAggregation} onChange={(value) => setBulkAggregation(value as EntryAggregationStatus)} options={AGGREGATION_STATUS_LABELS} />
                 <FilterSelect value={bulkPaymentMethod} onChange={(value) => setBulkPaymentMethod(value as EntryPaymentMethod | "keep")} options={{ keep: "결제수단 유지", ...PAYMENT_METHOD_LABELS }} />
                 <Button size="sm" onClick={applyBulkUpdate} disabled={pending}>{pending && <Loader2 className="animate-spin" />}일괄 적용</Button>
+                <LedgerCardAssignButton entryIds={selectedIds} creditCards={state.creditCards} onSaved={() => setSelectedIds([])} />
                 <Button size="sm" variant="ghost" onClick={() => setSelectedIds([])}>선택 해제</Button>
               </div>
             )}
@@ -261,6 +276,7 @@ export function LedgerDashboard({
 
 function LedgerRow({ entry, sourceEntry, creditCards, selected, onSelectedChange }: { entry: LedgerOccurrence; sourceEntry: LedgerEntry; creditCards: CreditCard[]; selected: boolean; onSelectedChange: (checked: boolean) => void }) {
   const status = getEntryAggregationStatus(entry);
+  const card = getEntryCreditCard(entry, creditCards);
   const [editorOpen, setEditorOpen] = useState(false);
   return (
     <div className="flex items-center gap-3 py-3">
@@ -279,7 +295,7 @@ function LedgerRow({ entry, sourceEntry, creditCards, selected, onSelectedChange
         onClick={() => setEditorOpen(true)}
       >
         <p className="truncate text-sm font-medium">{entry.title}</p>
-        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{entry.occurrenceDate} · {entry.category} · {entry.account}</p>
+        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{entry.occurrenceDate} · {entry.category} · {card?.name ?? entry.account}{card && card.name !== entry.account ? ` · ${entry.account}` : ""}</p>
       </Button>
       <div className="shrink-0 text-right"><p className="text-sm font-semibold tabular-nums">{formatCurrency(entry.amount)}</p>{entry.recurringMatch ? <Badge variant="outline" className="mt-1">반복 연결</Badge> : entry.repeat !== "none" ? <Badge variant="outline" className="mt-1">미연결 예정</Badge> : null}{status !== "included" && <Badge variant={status === "review" ? "destructive" : "outline"} className="mt-1">{AGGREGATION_STATUS_LABELS[status]}</Badge>}</div>
       <Button
@@ -321,8 +337,8 @@ function DateField({ label, name, value }: { label: string; name: string; value:
   return <div><Label htmlFor={name} className="text-[11px]">{label}</Label><DatePicker id={name} name={name} defaultValue={value} className="mt-1 w-36" required /></div>;
 }
 
-function FilterSelect({ value, onChange, options }: { value: string; onChange: (value: string) => void; options: Record<string, string> }) {
-  return <Select value={value} onValueChange={onChange}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(options).map(([option, label]) => <SelectItem key={option} value={option}>{label}</SelectItem>)}</SelectContent></Select>;
+function FilterSelect({ value, onChange, options, label }: { value: string; onChange: (value: string) => void; options: Record<string, string>; label?: string }) {
+  return <Select value={value} onValueChange={onChange}><SelectTrigger aria-label={label} className="w-full"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(options).map(([option, label]) => <SelectItem key={option} value={option}>{label}</SelectItem>)}</SelectContent></Select>;
 }
 
 function monthHref(month: string, periodStart: string, periodEnd: string) {
