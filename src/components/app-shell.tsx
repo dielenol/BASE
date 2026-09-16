@@ -13,17 +13,15 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
       <InboxSyncProvider>
         <div className="min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
           <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col border-r bg-sidebar lg:flex">
-            <div className="flex h-20 items-center gap-3 px-6">
+            <div className="flex h-20 shrink-0 items-center gap-3 px-6">
               <BrandMark className="size-9" />
               <div>
                 <div className="font-heading text-sm font-semibold tracking-tight">Life OS</div>
                 <div className="text-[11px] text-muted-foreground">나만의 운영체제</div>
               </div>
             </div>
-            <div className="flex-1 px-3 py-2">
-              <AppNavigation />
-            </div>
-            <div className="border-t p-3">
+            <AppNavigation />
+            <div className="shrink-0 border-t p-3">
               <div className="mb-2 min-w-0 px-2">
                 <div className="truncate text-xs font-medium">{user.displayName || "Life OS Owner"}</div>
                 <div className="truncate text-[11px] text-muted-foreground">{user.email}</div>
