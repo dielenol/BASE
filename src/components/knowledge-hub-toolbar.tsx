@@ -66,6 +66,7 @@ export function KnowledgeHubToolbar({
           "페이지를 만들지 못했습니다.",
         );
         router.push(`/knowledge/pages/${result.document.id}`);
+        router.refresh();
       } catch (error) {
         toast.error(getClientRequestMessage(error, "페이지를 만들지 못했습니다."));
       }

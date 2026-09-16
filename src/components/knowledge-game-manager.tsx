@@ -80,8 +80,8 @@ export function KnowledgeGameManager({
         setEditing(undefined);
         setEditingIconAssetId(null);
         setOpen(false);
-        if (editing) router.refresh();
-        else router.push(`/games/${result.game.id}`);
+        if (!editing) router.push(`/games/${result.game.id}`);
+        router.refresh();
       } catch (error) {
         toast.error(getClientRequestMessage(error, "게임을 저장하지 못했습니다."));
       }

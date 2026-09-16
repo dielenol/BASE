@@ -202,6 +202,7 @@ function TreePanel({
           "페이지를 만들지 못했습니다.",
         );
         router.push(knowledgeDocumentHref(result.document));
+        router.refresh();
         onNavigate?.();
       } catch (error) {
         toast.error(getClientRequestMessage(error, "페이지를 만들지 못했습니다."));
@@ -298,6 +299,7 @@ function TreePanel({
         );
         toast.success("페이지를 복제했습니다.");
         router.push(knowledgeDocumentHref(result.document));
+        router.refresh();
         onNavigate?.();
       } catch (error) {
         toast.error(getClientRequestMessage(error, "페이지를 복제하지 못했습니다."));
@@ -327,6 +329,7 @@ function TreePanel({
                 ? "/games"
                 : "/knowledge",
           );
+          router.refresh();
           onNavigate?.();
           return;
         }

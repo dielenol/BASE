@@ -136,13 +136,6 @@ export function KnowledgeEditor({
     coverAssetId: document.coverAssetId,
     coverPosition: document.coverPosition,
   });
-  const persistedMetadataRef = useRef({
-    title: document.title,
-    icon: document.icon,
-    iconAssetId: document.iconAssetId,
-    coverAssetId: document.coverAssetId,
-    coverPosition: document.coverPosition,
-  });
   const coverDragRef = useRef<{
     pointerId: number;
     startY: number;
@@ -246,19 +239,6 @@ export function KnowledgeEditor({
         // cut-and-paste-into-another-document, both of which destroyed the blob. They are
         // reclaimed by `pnpm knowledge:cleanup-assets`, which is run by hand — there is no
         // scheduled sweep yet.
-        const metadataChanged =
-          snapshot.title !== persistedMetadataRef.current.title ||
-          snapshot.icon !== persistedMetadataRef.current.icon ||
-          snapshot.iconAssetId !== persistedMetadataRef.current.iconAssetId ||
-          snapshot.coverAssetId !== persistedMetadataRef.current.coverAssetId ||
-          snapshot.coverPosition !== persistedMetadataRef.current.coverPosition;
-        persistedMetadataRef.current = {
-          title: snapshot.title,
-          icon: snapshot.icon,
-          iconAssetId: snapshot.iconAssetId,
-          coverAssetId: snapshot.coverAssetId,
-          coverPosition: snapshot.coverPosition,
-        };
         if (active) updateSaveState("saved");
         void (async () => {
           const persistedLocally = await (snapshot.localDraftPersistence ?? Promise.resolve(false));
@@ -284,10 +264,10 @@ export function KnowledgeEditor({
             }
           }
         })();
-        // Intentionally not guarded by `active`: the trailing save after navigating away is
-        // what refreshes the page tree with the new title. It is skipped only while deleting,
-        // where the refresh would re-render a document that is already gone.
-        if (metadataChanged && !deletingRef.current) router.refresh();
+        // Body-only saves also change hub previews and recent-document ordering. Keep
+        // refreshing after navigation so trailing saves update the destination too.
+        // Deletion refreshes only after leaving the document that is about to disappear.
+        if (!deletingRef.current) router.refresh();
       } else if (active) {
         updateSaveState("dirty");
       }
@@ -669,6 +649,7 @@ export function KnowledgeEditor({
       }
       toast.success("문서를 휴지통으로 옮겼습니다.");
       router.replace(onDeletedHref);
+      router.refresh();
     } catch (error) {
       deletingRef.current = false;
       toast.error(getClientRequestMessage(error, "문서를 휴지통으로 옮기지 못했습니다."));
@@ -708,6 +689,7 @@ export function KnowledgeEditor({
       }
       toast.success("내 변경 내용을 새 페이지로 보존했습니다.");
       router.push(knowledgeDocumentHref(result.document));
+      router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "로컬 사본을 만들지 못했습니다.");
       setCopyingConflict(false);
