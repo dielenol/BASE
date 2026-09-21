@@ -9,7 +9,7 @@ type PushSubscriptionStub = {
 };
 
 type ServiceWorkerListener = (event: {
-  data?: { json(): unknown };
+  data?: { json(): unknown } | string;
   notification?: { close(): void; data?: { url?: string } };
   request?: { method: string; mode: string; url: string };
   oldSubscription?: PushSubscriptionStub;
@@ -24,7 +24,8 @@ function loadServiceWorker() {
   const navigate = vi.fn(async () => undefined);
   const focus = vi.fn(async () => undefined);
   const openWindow = vi.fn(async () => undefined);
-  const cachePut = vi.fn(async () => undefined);
+  const cachePut = vi.fn<(request: unknown, response: Response) => Promise<void>>(async () => undefined);
+  const cacheDelete = vi.fn(async () => true);
   const cacheMatch = vi.fn<(request: unknown) => Promise<unknown>>(async () => undefined);
   const cacheOpen = vi.fn(async () => ({
     addAll: vi.fn(async () => undefined),
@@ -51,7 +52,7 @@ function loadServiceWorker() {
   vm.runInNewContext(source, {
     self,
     caches: {
-      delete: vi.fn(async () => true),
+      delete: cacheDelete,
       keys: vi.fn(async () => []),
       match: vi.fn(async () => undefined),
       open: cacheOpen,
@@ -68,6 +69,8 @@ function loadServiceWorker() {
     openWindow,
     cacheMatch,
     cachePut,
+    cacheOpen,
+    cacheDelete,
     fetchRequest,
     subscribe,
   };
@@ -192,15 +195,160 @@ describe("service worker notification contract", () => {
       clone: () => clone,
     });
     let response: Promise<unknown> | undefined;
+    let cacheWrite: Promise<unknown> | undefined;
 
     listeners.get("fetch")?.({
       request,
       respondWith: (promise) => { response = promise; },
-      waitUntil: vi.fn(),
+      waitUntil: (promise) => { cacheWrite = promise; },
     });
     await response;
+    await cacheWrite;
 
     expect(cachePut).toHaveBeenCalledWith(request, clone);
+  });
+
+  it("delivers the first streamed chunk while its cache copy is still being written", async () => {
+    const { listeners, cachePut, fetchRequest } = loadServiceWorker();
+    const request = { method: "GET", mode: "navigate", url: "https://life-os.example/today" };
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const networkResponse = new Response(new ReadableStream<Uint8Array>({
+      start(stream) {
+        controller = stream;
+        stream.enqueue(new TextEncoder().encode("first chunk"));
+      },
+    }));
+    Object.defineProperty(networkResponse, "url", { value: request.url });
+    fetchRequest.mockResolvedValue(networkResponse);
+    let cachedText: string | undefined;
+    cachePut.mockImplementation(async (_request, copy) => { cachedText = await copy.text(); });
+    let response: Promise<unknown> | undefined;
+    let cacheWrite: Promise<unknown> | undefined;
+    listeners.get("fetch")?.({
+      request,
+      respondWith: (promise) => { response = promise; },
+      waitUntil: (promise) => { cacheWrite = promise; },
+    });
+
+    expect(await response).toBe(networkResponse);
+    const reader = networkResponse.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe("first chunk");
+    expect(cachedText).toBeUndefined();
+    controller.enqueue(new TextEncoder().encode(" last chunk"));
+    controller.close();
+    await cacheWrite;
+    expect(cachedText).toBe("first chunk last chunk");
+    reader.releaseLock();
+  });
+
+  it.each(["open", "write"])("keeps the network response when cache %s fails", async (failure) => {
+    const { listeners, cachePut, cacheOpen, cacheMatch, fetchRequest } = loadServiceWorker();
+    const request = { method: "GET", mode: "navigate", url: "https://life-os.example/calendar" };
+    const networkResponse = { ok: true, redirected: false, url: request.url, clone: () => ({}) };
+    fetchRequest.mockResolvedValue(networkResponse);
+    if (failure === "open") cacheOpen.mockRejectedValueOnce(new Error("storage unavailable"));
+    else cachePut.mockRejectedValueOnce(new Error("storage full"));
+    let response: Promise<unknown> | undefined;
+    let cacheWrite: Promise<unknown> | undefined;
+    listeners.get("fetch")?.({
+      request,
+      respondWith: (promise) => { response = promise; },
+      waitUntil: (promise) => { cacheWrite = promise; },
+    });
+
+    await expect(response).resolves.toBe(networkResponse);
+    await expect(cacheWrite).resolves.toBeUndefined();
+    expect(cacheMatch).not.toHaveBeenCalled();
+  });
+
+  it("does not cache a response from a request started before logout", async () => {
+    const { listeners, cachePut, cacheDelete, fetchRequest } = loadServiceWorker();
+    const request = { method: "GET", mode: "navigate", url: "https://life-os.example/today" };
+    const fetchGate = Promise.withResolvers<unknown>();
+    fetchRequest.mockReturnValue(fetchGate.promise);
+    let response: Promise<unknown> | undefined;
+    let cacheWrite: Promise<unknown> | undefined;
+    let clear: Promise<unknown> | undefined;
+    listeners.get("fetch")?.({
+      request,
+      respondWith: (promise) => { response = promise; },
+      waitUntil: (promise) => { cacheWrite = promise; },
+    });
+    listeners.get("message")?.({
+      data: "CLEAR_PRIVATE_CACHE",
+      waitUntil: (promise) => { clear = promise; },
+    });
+    await clear;
+    fetchGate.resolve({ ok: true, redirected: false, url: request.url, clone: () => ({}) });
+    await response;
+    await cacheWrite;
+
+    expect(cacheDelete).toHaveBeenCalled();
+    expect(cachePut).not.toHaveBeenCalled();
+  });
+
+  it("clears private data immediately and after a cache write already in flight", async () => {
+    const { listeners, cachePut, cacheDelete, fetchRequest } = loadServiceWorker();
+    const request = { method: "GET", mode: "navigate", url: "https://life-os.example/today" };
+    const started = Promise.withResolvers<void>();
+    const writeGate = Promise.withResolvers<void>();
+    const events: string[] = [];
+    cachePut.mockImplementation(async () => {
+      started.resolve();
+      await writeGate.promise;
+      events.push("write");
+    });
+    cacheDelete.mockImplementation(async () => { events.push("clear"); return true; });
+    fetchRequest.mockResolvedValue({ ok: true, redirected: false, url: request.url, clone: () => ({}) });
+    let response: Promise<unknown> | undefined;
+    let cacheWrite: Promise<unknown> | undefined;
+    let clear: Promise<unknown> | undefined;
+    listeners.get("fetch")?.({
+      request,
+      respondWith: (promise) => { response = promise; },
+      waitUntil: (promise) => { cacheWrite = promise; },
+    });
+    await started.promise;
+    await response;
+    listeners.get("message")?.({
+      data: "CLEAR_PRIVATE_CACHE",
+      waitUntil: (promise) => { clear = promise; },
+    });
+    expect(events).toEqual(["clear"]);
+    writeGate.resolve();
+    await Promise.all([cacheWrite, clear]);
+    expect(events).toEqual(["clear", "write", "clear"]);
+  });
+
+  it("keeps subsequent-session writes behind the logout clear", async () => {
+    const { listeners, cachePut, cacheDelete, fetchRequest } = loadServiceWorker();
+    const request = { method: "GET", mode: "navigate", url: "https://life-os.example/today" };
+    const started = Promise.withResolvers<void>();
+    const oldWrite = Promise.withResolvers<void>();
+    const events: string[] = [];
+    cachePut.mockImplementationOnce(async () => {
+      started.resolve();
+      await oldWrite.promise;
+      events.push("old write");
+    }).mockImplementationOnce(async () => { events.push("new write"); });
+    cacheDelete.mockImplementation(async () => { events.push("clear"); return true; });
+    fetchRequest.mockResolvedValue({ ok: true, redirected: false, url: request.url, clone: () => ({}) });
+    const lifetimes: Promise<unknown>[] = [];
+    const dispatchFetch = () => listeners.get("fetch")?.({
+      request,
+      respondWith: vi.fn(),
+      waitUntil: (promise) => { lifetimes.push(promise); },
+    });
+    dispatchFetch();
+    await started.promise;
+    listeners.get("message")?.({
+      data: "CLEAR_PRIVATE_CACHE",
+      waitUntil: (promise) => { lifetimes.push(promise); },
+    });
+    dispatchFetch();
+    oldWrite.resolve();
+    await Promise.all(lifetimes);
+    expect(events).toEqual(["clear", "old write", "clear", "new write"]);
   });
 
   it("does not cache a Today notification acknowledgement URL", async () => {

@@ -1,5 +1,8 @@
 const CACHE = "life-os-private-v3";
 const OFFLINE_URL = "/offline";
+let privateCacheGeneration = 0;
+const pendingCacheWrites = new Set();
+let privateCacheClear = Promise.resolve();
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll([OFFLINE_URL])));
@@ -33,30 +36,39 @@ self.addEventListener("fetch", (event) => {
     (url.pathname === "/today" || url.pathname === "/calendar") &&
     !url.searchParams.has("notificationJobId");
   if (request.mode === "navigate" || cacheableApi) {
+    const generation = privateCacheGeneration;
+    const networkResponse = fetch(request);
+    // Clone before handing the response to the browser, but let HTML stream while
+    // the cache consumes its own body. A storage failure must not hide a good response.
+    const cacheWrite = networkResponse.then((response) => {
+      if (
+        generation !== privateCacheGeneration ||
+        !response.ok || response.redirected || response.url !== request.url ||
+        !(cacheableNavigation || cacheableApi)
+      ) return;
+
+      const copy = response.clone();
+      const pending = privateCacheClear.then(async () => {
+        if (generation !== privateCacheGeneration) return;
+        const cache = await caches.open(CACHE);
+        if (generation === privateCacheGeneration) await cache.put(request, copy);
+      }).catch(() => undefined);
+      pendingCacheWrites.add(pending);
+      void pending.then(() => pendingCacheWrites.delete(pending));
+      return pending;
+    }).catch(() => undefined);
+    event.waitUntil(cacheWrite);
     event.respondWith(
-      fetch(request)
-        .then(async (response) => {
-          if (
-            response.ok &&
-            !response.redirected &&
-            response.url === request.url &&
-            (cacheableNavigation || cacheableApi)
-          ) {
-            const cache = await caches.open(CACHE);
-            await cache.put(request, response.clone());
-          }
-          return response;
-        })
-        .catch(async () => {
-          const cache = await caches.open(CACHE);
-          const cached = await cache.match(request);
-          if (cached) return cached;
-          if (request.mode === "navigate") return cache.match(OFFLINE_URL);
-          return new Response(JSON.stringify({ error: "OFFLINE" }), {
-            status: 503,
-            headers: { "content-type": "application/json" },
-          });
-        }),
+      networkResponse.catch(async () => {
+        const cache = await caches.open(CACHE);
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        if (request.mode === "navigate") return cache.match(OFFLINE_URL);
+        return new Response(JSON.stringify({ error: "OFFLINE" }), {
+          status: 503,
+          headers: { "content-type": "application/json" },
+        });
+      }),
     );
   }
 });
@@ -140,5 +152,18 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 self.addEventListener("message", (event) => {
-  if (event.data === "CLEAR_PRIVATE_CACHE") event.waitUntil(caches.delete(CACHE));
+  if (event.data === "CLEAR_PRIVATE_CACHE") {
+    privateCacheGeneration += 1;
+    // Clear immediately, and again after already-started writes. Responses from
+    // requests started before logout cannot populate the next private cache.
+    const cleared = Promise.all([
+      privateCacheClear,
+      caches.delete(CACHE),
+      Promise.allSettled([...pendingCacheWrites]),
+    ]).then(() => caches.delete(CACHE));
+    // Cache writes from a subsequent sign-in start after the final clear, so an
+    // old request finishing late cannot erase the new session's offline copy.
+    privateCacheClear = cleared.catch(() => undefined);
+    event.waitUntil(cleared);
+  }
 });
