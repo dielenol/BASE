@@ -27,6 +27,7 @@ export default defineConfig({
       AUTH_GOOGLE_ID: "calendar-test-client",
       AUTH_GOOGLE_SECRET: "calendar-test-secret",
       GOOGLE_WEBHOOK_SECRET: "calendar-test-webhook-secret",
+      BLOB_READ_WRITE_TOKEN: "backup-test-blob-token",
     },
     environment: "node",
     include: ["tests/integration/**/*.test.ts", "learning/tests/integration/**/*.test.ts"],
