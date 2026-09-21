@@ -553,7 +553,7 @@ export function GlossaryLauncher({ className }: { className?: string }) {
       type="button"
       variant="outline"
       disabled={!hydrated}
-      className={cn("w-full justify-between", className)}
+      className={cn("w-full justify-between transition-colors", className)}
       onClick={openSearch}
     >
       용어 검색하기 <Search aria-hidden />
