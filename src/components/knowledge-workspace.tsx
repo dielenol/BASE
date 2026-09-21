@@ -5,6 +5,7 @@ import { KnowledgeEditorLoader } from "@/components/knowledge-editor-loader";
 import { KnowledgeIcon } from "@/components/knowledge-icon";
 import { KnowledgePageTree } from "@/components/knowledge-page-tree";
 import { KnowledgeQuickSwitcher } from "@/components/knowledge-quick-switcher";
+import { RelatedKnowledge } from "@/components/related-knowledge";
 import type { KnowledgePageBodyV1 } from "@/modules/knowledge/domain";
 import { knowledgeDocumentHref } from "@/modules/knowledge/paths";
 
@@ -109,6 +110,7 @@ export function KnowledgeWorkspace({
           <KnowledgeQuickSwitcher documents={serializedTree} activeDocumentId={document.id} />
         </div>
         <div className="mx-auto max-w-4xl px-4 py-3 sm:px-8 sm:py-5">
+          <RelatedKnowledge entityType="document" entityId={document.id} />
           <KnowledgeEditorLoader
             key={document.id}
             document={{

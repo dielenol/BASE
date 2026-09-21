@@ -123,8 +123,12 @@ function parseMarkdownBlocks(source: string): MarkdownBlock[] {
 }
 
 function renderInlineMarkdown(text: string) {
-  const parts = text.split(/(\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|~~[^~\n]+~~|`[^`\n]+`)/g);
+  const parts = text.split(/(\[[^\]\n]+\]\([^\s)]+\)|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|~~[^~\n]+~~|`[^`\n]+`)/g);
   return parts.map((part, index) => {
+    const link = /^\[([^\]\n]+)\]\(([^\s)]+)\)$/.exec(part);
+    if (link && isSafeMarkdownHref(link[2])) {
+      return <a key={index} href={link[2]} className="font-medium text-primary underline underline-offset-4" rel="noreferrer">{link[1]}</a>;
+    }
     if ((part.startsWith("**") && part.endsWith("**")) || (part.startsWith("__") && part.endsWith("__"))) {
       return <strong key={index}>{part.slice(2, -2)}</strong>;
     }
@@ -135,4 +139,11 @@ function renderInlineMarkdown(text: string) {
     if (part.startsWith("`") && part.endsWith("`")) return <code key={index} className="rounded bg-muted px-1 py-0.5 text-xs">{part.slice(1, -1)}</code>;
     return <Fragment key={index}>{part}</Fragment>;
   });
+}
+
+export function isSafeMarkdownHref(href: string) {
+  if (/[\\\u0000-\u0020]/.test(href)) return false;
+  if (href.startsWith("/") && !href.startsWith("//")) return true;
+  try { return ["https:", "http:"].includes(new URL(href).protocol); }
+  catch { return false; }
 }

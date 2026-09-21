@@ -1,5 +1,6 @@
 import { AppNavigation } from "@/components/app-navigation";
 import { BrandMark } from "@/components/brand-mark";
+import { GlobalSearch } from "@/components/global-search";
 import { InboxSyncProvider } from "@/components/inbox-sync-provider";
 import { MobileNavigation } from "@/components/mobile-navigation";
 import { QuickAdd } from "@/components/quick-add";
@@ -32,6 +33,7 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
 
           <div id="app-shell-content" className="relative min-w-0 lg:col-start-2">
             <main className="mx-auto min-h-dvh w-full max-w-[1500px] px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-12 lg:pt-8">
+              <GlobalSearch />
               {children}
             </main>
           </div>

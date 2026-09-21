@@ -184,7 +184,7 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
     await expect(treeNavigation.getByRole("link", { name: "서버 명령어", exact: true })).toBeVisible();
     if (testInfo.project.name === "mobile-chromium") await page.keyboard.press("Escape");
 
-    await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+Shift+k" : "Control+Shift+k");
     const switcher = page.getByRole("dialog", { name: "페이지 찾기" });
     await switcher.getByPlaceholder("페이지 이름 검색").fill(gameName);
     await switcher.getByRole("option", { name: new RegExp(gameName) }).click();
