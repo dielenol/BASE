@@ -56,7 +56,7 @@ LIFE_OS_WORKER_READY_TOKEN
 
 worker에는 `AUTH_SECRET`, Google OAuth/token 암호화 키, Blob·backup 비밀을 주입하지 않는다. Worker용 PostgreSQL role에는 아래 범위만 부여한다.
 
-- `SELECT`: `users`, `tasks`, `time_blocks`, `notification_preferences`, `today_digest_schedules`, `today_digest_acknowledgements`, `notification_dispatch_control`
+- `SELECT`: `users`, `tasks`, `projects`, `time_blocks`, `notification_preferences`, `today_digest_schedules`, `today_digest_acknowledgements`, `notification_dispatch_control`
 - `SELECT/UPDATE/DELETE`: `push_subscriptions`
 - `SELECT/INSERT/UPDATE/DELETE`: `notification_jobs`, `notification_job_deliveries`, `worker_heartbeats`
 - migration 및 Auth/Google/backup 테이블 권한 없음
@@ -125,6 +125,26 @@ Settings에서 다음 값도 함께 본다.
 migration 이후에도 구 app 인스턴스가 늦게 만든 legacy digest job이 있을 수 있다. 새 worker는 이를 동일 날짜·시각의 backfill schedule로 소진하고 다음 horizon부터 `today-digest:{scheduleId}:{localDate}`를 사용한다. 이미 발송된 legacy 날짜에 canonical job을 다시 만들어 중복 발송하지 않는다.
 
 운영 DB 명령은 production `DATABASE_URL`이 명시된 제한된 셸에서만 실행한다. 명령 출력에는 owner 전환 결과만 남고 연결 문자열은 출력하지 않는다.
+
+### 작업 마감·프로젝트 검토 알림으로 업그레이드
+
+기존 worker role에도 `projects`의 `SELECT` 권한을 추가해야 한다. 작업·프로젝트 알림 설정이 꺼져 있어도 recovery scan은 이 테이블을 조회하므로 권한이 빠지면 PostgreSQL `42501` 오류가 발생하고 `/readyz`가 HTTP 503을 반환한다. 테이블 migration만으로 기존 role의 ACL이 자동 갱신되지는 않는다.
+
+1. Vercel 배포로 새 알림 종류를 포함한 migration을 적용한다.
+2. DB 관리 연결에서 대상 DB와 worker role을 확인하고 아래 권한만 추가한다. 운영 role 이름이 다르면 실제 worker role로 바꾼다.
+
+   ```sql
+   GRANT SELECT ON TABLE public.projects TO life_os_worker;
+
+   SELECT
+     has_table_privilege('life_os_worker', 'public.projects', 'SELECT') AS can_read,
+     has_table_privilege('life_os_worker', 'public.projects', 'INSERT') AS can_insert,
+     has_table_privilege('life_os_worker', 'public.projects', 'UPDATE') AS can_update,
+     has_table_privilege('life_os_worker', 'public.projects', 'DELETE') AS can_delete;
+   ```
+
+   기대 결과는 `can_read = true`, 나머지는 `false`다. `projects` 변경 권한이나 전체 schema 권한을 추가하지 않는다.
+3. 새 worker를 배포하고 성공한 DB scan 뒤 인증된 `/readyz`의 HTTP 200, `ready: true`, 목표 `sourceRevision`을 확인한다. Settings에서도 최근 scan과 `42501` 오류 해소를 확인한다. 이미 배포된 worker에 권한을 보완했다면 재시작 또는 다음 recovery scan 뒤 같은 검증을 수행한다.
 
 ## 롤백
 

@@ -754,4 +754,78 @@ describe("PostgresNotificationStore", () => {
       expect((await admin.query(`select 1 from notification_jobs where user_id = $1 and status in ('pending', 'processing')`, [owner])).rowCount).toBe(0);
     } finally { await admin.query(`delete from users where id in ($1, $2)`, [owner, stranger]); }
   });
+
+  it("reconciles and prepares project reminders with the documented read-only project grant", async () => {
+    const owner = randomUUID();
+    const projectId = randomUUID();
+    const roleName = `life_os_worker_test_${randomUUID().replaceAll("-", "")}`;
+    const rolePassword = randomUUID();
+    const roleIdentifier = quoteIdentifier(roleName);
+    const databaseName = new URL(databaseUrl).pathname.split("/").filter(Boolean).at(-1)!;
+    const restrictedUrl = new URL(databaseUrl);
+    restrictedUrl.username = roleName;
+    restrictedUrl.password = rolePassword;
+    const restrictedStore = new PostgresNotificationStore(
+      { ...makeConfig(), databaseUrl: restrictedUrl.toString() },
+      silentLogger,
+    );
+    const restrictedQueries = new Pool({ connectionString: restrictedUrl.toString(), max: 1 });
+    let roleCreated = false;
+
+    try {
+      await admin.query(`create role ${roleIdentifier} login password ${quoteLiteral(rolePassword)}`);
+      roleCreated = true;
+      await admin.query(`grant connect on database ${quoteIdentifier(databaseName)} to ${roleIdentifier}`);
+      await admin.query(`grant usage on schema public to ${roleIdentifier}`);
+      // Match docs/notifications-worker.md, initially omitting the newly needed
+      // projects grant to reproduce the existing-deployment upgrade failure.
+      await admin.query(`grant select on users, tasks, time_blocks, notification_preferences,
+        today_digest_schedules, today_digest_acknowledgements, notification_dispatch_control to ${roleIdentifier}`);
+      await admin.query(`grant select, update, delete on push_subscriptions to ${roleIdentifier}`);
+      await admin.query(`grant select, insert, update, delete on notification_jobs,
+        notification_job_deliveries, worker_heartbeats to ${roleIdentifier}`);
+      await admin.query(`grant usage on type notification_dispatch_owner, notification_job_status,
+        notification_kind, notification_preference_kind, notification_delivery_status,
+        notification_worker_mode to ${roleIdentifier}`);
+      await admin.query(`insert into users (id, email, time_zone) values ($1, $2, 'Asia/Seoul')`, [owner, `worker-acl-${owner}@life-os.local`]);
+      await admin.query(`insert into projects (id, user_id, name, status, review_interval_days, created_at)
+        values ($1, $2, '검토 권한 테스트', 'active', 7, '2035-12-20T00:00:00Z')`, [projectId, owner]);
+      await admin.query(`insert into notification_preferences (user_id, kind, enabled, local_time)
+        values ($1, 'project_review', true, '09:00')`, [owner]);
+      await admin.query(`insert into push_subscriptions (user_id, endpoint, p256dh, auth)
+        values ($1, $2, 'key', 'auth')`, [owner, `https://push.example.invalid/${owner}`]);
+      await restrictedStore.connect();
+
+      await expect(restrictedStore.reconcileSchedules(now)).rejects.toMatchObject({ code: "42501" });
+      await admin.query(`grant select on public.projects to ${roleIdentifier}`);
+      expect((await restrictedStore.reconcileSchedules(now)).workReminderJobs).toBe(2);
+      expect((await restrictedStore.reconcileSchedules(now)).workReminderJobs).toBe(0);
+      const claimed = await restrictedStore.claimDueJobs({ now, limit: 100, leaseToken: randomUUID(), leaseMs: 120_000 });
+      const projectJob = claimed.find((job) => job.userId === owner && job.sourceId === projectId);
+      expect(projectJob).toBeDefined();
+      expect(await prepareNotification(restrictedStore, projectJob!, now)).toMatchObject({
+        status: "ready", message: { body: "검토 권한 테스트", url: `/projects/${projectId}` },
+      });
+      const privileges = await restrictedQueries.query<{ can_read: boolean; can_insert: boolean; can_update: boolean; can_delete: boolean }>(
+        `select has_table_privilege(current_user, 'public.projects', 'SELECT') as can_read,
+          has_table_privilege(current_user, 'public.projects', 'INSERT') as can_insert,
+          has_table_privilege(current_user, 'public.projects', 'UPDATE') as can_update,
+          has_table_privilege(current_user, 'public.projects', 'DELETE') as can_delete`,
+      );
+      expect(privileges.rows[0]).toEqual({ can_read: true, can_insert: false, can_update: false, can_delete: false });
+      await expect(restrictedQueries.query(`insert into projects (user_id, name) values ($1, 'forbidden')`, [owner])).rejects.toMatchObject({ code: "42501" });
+      await expect(restrictedQueries.query(`update projects set last_reviewed_at = $2 where id = $1`, [projectId, now])).rejects.toMatchObject({ code: "42501" });
+      await expect(restrictedQueries.query(`delete from projects where id = $1`, [projectId])).rejects.toMatchObject({ code: "42501" });
+      expect((await admin.query(`select name, last_reviewed_at from projects where id = $1`, [projectId])).rows[0])
+        .toEqual({ name: "검토 권한 테스트", last_reviewed_at: null });
+    } finally {
+      await restrictedStore.close().catch(() => undefined);
+      await restrictedQueries.end();
+      await admin.query(`delete from users where id = $1`, [owner]);
+      if (roleCreated) {
+        await admin.query(`drop owned by ${roleIdentifier}`);
+        await admin.query(`drop role ${roleIdentifier}`);
+      }
+    }
+  });
 });
