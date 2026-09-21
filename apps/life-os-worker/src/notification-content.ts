@@ -2,6 +2,8 @@ import {
   getDateKeyInTimeZone,
   getDigestSchedule,
   getTimeBlockReminderSchedule,
+  isWorkReminderSourceDue,
+  parseWorkReminderScheduleKey,
   parseTodayDigestScheduleKey,
 } from "@life-os/notification-core";
 
@@ -91,6 +93,46 @@ export async function prepareNotification(
         tag: `time-block-${job.sourceId ?? job.id}`,
       },
       urgency: "high",
+    };
+  }
+
+  if (job.kind === "task_due" || job.kind === "project_review") {
+    const parsed = parseWorkReminderScheduleKey(job.scheduleKey);
+    if (!parsed || parsed.kind !== job.kind || parsed.sourceId !== job.sourceId
+      || job.sourceType !== (job.kind === "task_due" ? "task" : "project")) {
+      return { status: "skip", code: "SCHEDULE_KEY_INVALID" };
+    }
+    const context = await store.loadWorkReminderContext(job);
+    if (!context) return { status: "stale" };
+    if (!context.enabled) return { status: "skip", code: "PREFERENCE_DISABLED" };
+    if (!context.title || !context.localTime || !context.sourceStatus) return { status: "skip", code: "SOURCE_MISSING" };
+    if (context.deletedAt || (job.kind === "task_due"
+      ? ["done", "canceled", "skipped"].includes(context.sourceStatus)
+      : !["active", "on_hold"].includes(context.sourceStatus))) {
+      return { status: "skip", code: "SOURCE_INACTIVE" };
+    }
+    let expected;
+    try {
+      expected = getDigestSchedule({ localDate: parsed.localDate, localTime: context.localTime, timeZone: context.timeZone });
+    } catch {
+      return { status: "skip", code: "PREFERENCE_INVALID" };
+    }
+    if (expected.scheduledAt.getTime() !== job.scheduledAt.getTime()
+      || expected.expiresAt.getTime() !== job.expiresAt.getTime()
+      || getDateKeyInTimeZone(now, context.timeZone) !== parsed.localDate) {
+      return { status: "skip", code: "SCHEDULE_STALE" };
+    }
+    if (!isWorkReminderSourceDue({ ...context, kind: job.kind, localDate: parsed.localDate, at: now })) {
+      return { status: "skip", code: "SOURCE_NOT_DUE" };
+    }
+    return {
+      status: "ready", urgency: "normal",
+      message: {
+        title: job.kind === "task_due" ? "작업 마감 확인" : "프로젝트 검토 시간",
+        body: context.title,
+        url: job.kind === "task_due" ? `/tasks?taskId=${encodeURIComponent(parsed.sourceId)}` : `/projects/${encodeURIComponent(parsed.sourceId)}`,
+        tag: job.scheduleKey,
+      },
     };
   }
 

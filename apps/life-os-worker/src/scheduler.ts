@@ -96,7 +96,7 @@ export class NotificationScheduler {
     const recoveryDue = this.#forceRecovery
       || this.#lastRecoveryAt === null
       || now.getTime() - this.#lastRecoveryAt >= this.config.recoveryIntervalMs;
-    let reconciliation = { digestJobs: 0, timeBlockJobs: 0, canceledJobs: 0 };
+    let reconciliation = { digestJobs: 0, timeBlockJobs: 0, workReminderJobs: 0, canceledJobs: 0 };
     let recoveredLeases = 0;
     let expiredJobs = 0;
     if (recoveryDue) {

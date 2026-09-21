@@ -4,6 +4,7 @@ import {
   buildFreeTimeSlots,
   eventOccursOnDay,
   getBusyMinutes,
+  getRemainingPlanningWindow,
   layoutDayEvents,
 } from "@/modules/calendar/layout";
 
@@ -14,6 +15,15 @@ const events = [
 ];
 
 describe("calendar layout", () => {
+  it("starts recommendations after now and respects custom activity hours", () => {
+    const window = getRemainingPlanningWindow("2026-09-22", "Asia/Seoul", "10:00", "18:30", new Date("2026-09-22T15:02:30+09:00"));
+    expect(window).toEqual({ startMinute: 905, endMinute: 1110, workMinutes: 205 });
+    const slots = buildFreeTimeSlots([], "2026-09-22", "Asia/Seoul", window.startMinute, window.endMinute);
+    expect(slots[0].startsAt).toBe("2026-09-22T06:05:00.000Z");
+    expect(getRemainingPlanningWindow("2026-09-22", "Asia/Seoul", "10:00", "18:30", new Date("2026-09-22T20:00:00+09:00"))).toEqual({ startMinute: 1110, endMinute: 1110, workMinutes: 0 });
+    expect(getRemainingPlanningWindow("2026-09-22", "Asia/Seoul", "10:00", "18:30", new Date("2026-09-22T08:00:00+09:00"))).toEqual({ startMinute: 600, endMinute: 1110, workMinutes: 510 });
+  });
+
   it("positions minute-accurate events and assigns overlap columns", () => {
     const positioned = layoutDayEvents(events, "2026-07-14", "Asia/Seoul");
     expect(positioned).toEqual([

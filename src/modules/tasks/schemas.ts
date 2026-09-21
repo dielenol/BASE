@@ -50,6 +50,11 @@ export const updateTaskRequestSchema = updateTaskSchema.extend({
 export const taskListQuerySchema = z.object({
   view: z.enum(["inbox", "today", "upcoming", "waiting", "someday", "routines", "completed", "trash", "all"]).default("all"),
   projectId: z.string().uuid().optional(),
+  tagId: z.string().uuid().optional(),
+  upcomingBy: z.enum(["planned", "due", "either"]).default("either"),
+  range: z.enum(["7", "30", "all"]).default("7"),
+  sort: z.enum(["priority", "planned", "due", "created", "title", "completed"]).default("priority"),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
   query: z.string().trim().max(200).optional(),
   completedOn: dateKeySchema.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),

@@ -18,6 +18,9 @@ import {
   getTimeBlockReminderSchedule,
   getTimeBlockScheduleKey,
   getTodayDigestScheduleKey,
+  getWorkReminderScheduleKey,
+  getWorkReminderSchedules,
+  parseWorkReminderScheduleKey,
   isNotificationExpired,
   isValidDigestLocalTime,
   parseTodayDigestScheduleKey,
@@ -26,6 +29,27 @@ import {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("daily task and project reminder scheduling", () => {
+  it("uses the user's local due date and retains overdue tasks in the catch-up window", () => {
+    const input = { kind: "task_due" as const, localTime: "09:00", timeZone: "America/Los_Angeles", reviewDueAt: null, now: new Date("2026-09-23T01:00:00Z") };
+    expect(getWorkReminderSchedules({ ...input, dueOn: "2026-09-23" }).map((row) => row.localDate)).toEqual(["2026-09-23", "2026-09-24"]);
+    expect(getWorkReminderSchedules({ ...input, now: new Date("2026-09-22T18:00:00Z"), dueOn: "2026-09-21" })[0]).toMatchObject({
+      localDate: "2026-09-22", scheduledAt: new Date("2026-09-22T16:00:00Z"),
+    });
+    expect(getWorkReminderSchedules({ ...input, now: new Date("2026-09-22T15:00:00Z"), dueOn: "2026-09-23" }).map((row) => row.localDate)).toEqual(["2026-09-23"]);
+  });
+
+  it("queues projects only once their review interval has elapsed and keeps date-based keys stable", () => {
+    const schedules = getWorkReminderSchedules({ kind: "project_review", localTime: "10:00", timeZone: "Asia/Seoul", dueOn: null,
+      reviewDueAt: new Date("2026-09-22T04:00:00Z"), now: new Date("2026-09-22T00:00:00Z") });
+    expect(schedules.map((row) => row.localDate)).toEqual(["2026-09-23"]);
+    const key = getWorkReminderScheduleKey("project_review", "project-one", schedules[0].localDate);
+    expect(parseWorkReminderScheduleKey(key)).toEqual({ kind: "project_review", sourceId: "project-one", localDate: "2026-09-23" });
+    expect(parseWorkReminderScheduleKey("task_due:one:2026-02-30")).toBeNull();
+    expect(parseWorkReminderScheduleKey("task_due:one:extra:2026-09-23")).toBeNull();
+  });
 });
 
 describe("digest scheduling", () => {

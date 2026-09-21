@@ -20,6 +20,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh, push }),
 }));
 
+vi.mock("@/components/related-knowledge", () => ({ RelatedKnowledge: () => null }));
+
 vi.mock("sonner", () => ({ toast }));
 
 afterEach(() => {

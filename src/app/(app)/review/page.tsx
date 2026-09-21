@@ -3,6 +3,9 @@ import { Suspense } from "react";
 
 import { LearningOverviewCard } from "@/components/learning-overview-card";
 import { PageHeader } from "@/components/page-header";
+import { Pagination } from "@/components/ui/pagination";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { WeeklyReviewFocusStatus } from "@/components/weekly-review-focus-status";
 import { ReviewFlow } from "@/components/review-flow";
 import {
   WeeklyReviewInsights,
@@ -13,24 +16,24 @@ import { requirePageUser } from "@/modules/auth/page";
 import { getWeeklyReviewWeekStart } from "@/modules/reviews/domain";
 import { getWeeklyReviewPageState } from "@/modules/reviews/repository";
 import { isProjectReviewDue } from "@/modules/tasks/domain";
-import { getReviewTaskCounts, listProjects } from "@/modules/tasks/repository";
+import { getReviewTaskCounts, listProjects, listTasks } from "@/modules/tasks/repository";
 
 export const metadata: Metadata = { title: "주간 리뷰" };
 
-export default async function ReviewPage() {
+export default async function ReviewPage({ searchParams }: PageProps<"/review">) {
+  const params = await searchParams;
   const user = await requirePageUser();
   const now = new Date();
-  const [taskCounts, projectRows, reviewState] = await Promise.all([
+  const currentWeekStart = getWeeklyReviewWeekStart(now, user.timeZone);
+  const [taskCounts, projectRows, reviewState, focusTasks] = await Promise.all([
     getReviewTaskCounts(user.id),
     listProjects(user.id),
-    getWeeklyReviewPageState(user.id),
+    getWeeklyReviewPageState(user.id, Math.max(1, Number(params.page) || 1), currentWeekStart),
+    listTasks(user.id, { view: "all" }),
   ]);
-  const currentWeekStart = getWeeklyReviewWeekStart(now, user.timeZone);
   const reviewProjects = projectRows.filter((project) => isProjectReviewDue(project));
   const previewWeekStart = reviewState.activeReview?.weekStart ?? currentWeekStart;
-  const currentWeekCompleted = reviewState.history.some(
-    (review) => review.weekStart === currentWeekStart,
-  );
+  const currentWeekCompleted = reviewState.currentWeekCompleted;
   const steps = [
     { title: "인박스 비우기", description: "모든 항목의 의미와 다음 행동을 결정합니다.", count: taskCounts.inbox, href: "/inbox" },
     { title: "지연·오늘 확인", description: "마감이 지났거나 오늘 계획된 작업을 다시 약속합니다.", count: taskCounts.today, href: "/tasks?view=today" },
@@ -51,14 +54,18 @@ export default async function ReviewPage() {
           <LearningOverviewCard userId={user.id} timeZone={user.timeZone} weekStart={previewWeekStart} />
         </Suspense>
       </div>
+      {reviewState.previousReview && <Card className="mb-5"><CardHeader><CardTitle>지난 집중 과제 확인</CardTitle><CardDescription>{reviewState.previousReview.weekStart} 주의 약속과 현재 달성 상태</CardDescription></CardHeader><CardContent><WeeklyReviewFocusStatus review={reviewState.previousReview} /></CardContent></Card>}
+      <Pagination page={reviewState.page} pageCount={reviewState.pageCount} total={reviewState.total} label="리뷰" hrefForPage={(page) => `/review?page=${page}`} />
       <ReviewFlow
-        key={`${reviewState.activeReview?.id ?? "none"}:${reviewState.activeReview?.updatedAt ?? "none"}`}
+        key={`${reviewState.page}:${reviewState.activeReview?.id ?? "none"}:${reviewState.activeReview?.updatedAt ?? "none"}`}
         steps={steps}
         projects={reviewProjects}
         initialReview={reviewState.activeReview}
         initialHistory={reviewState.history}
         currentWeekStart={currentWeekStart}
         timeZone={user.timeZone}
+        focusTaskOptions={focusTasks}
+        completedCurrentWeek={currentWeekCompleted}
         insights={reviewState.activeReview || !currentWeekCompleted ? (
           <Suspense fallback={<WeeklyReviewInsightsSkeleton />}>
             <WeeklyReviewInsights

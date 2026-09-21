@@ -8,6 +8,9 @@ import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
 import { ProjectIcon, ProjectIconPicker } from "@/components/project-icon";
+import { RelatedKnowledge } from "@/components/related-knowledge";
+import { TaskPagination } from "@/components/task-pagination";
+import type { TaskHierarchyContext } from "@/modules/tasks/hierarchy";
 import { TaskList } from "@/components/task-list";
 import {
   AlertDialog,
@@ -35,7 +38,8 @@ import { getProjectNextReviewAt, getProjectTaskPresentation, isProjectReviewDue 
 import type { ProjectIconName } from "@/modules/tasks/project-icons";
 import type { ProjectSummary, TaskSummary } from "@/modules/tasks/types";
 
-type ProjectDetailValue = ProjectSummary & { tasks: TaskSummary[] };
+type ProjectDetailValue = ProjectSummary & { tasks: TaskSummary[]; taskPage?: { total: number; page: number; pageCount: number; hierarchyContext: TaskHierarchyContext } };
+type TaskSort = "priority" | "planned" | "due" | "created" | "title";
 type Area = { id: string; name: string };
 
 const STATUS_LABELS = {
@@ -45,7 +49,7 @@ const STATUS_LABELS = {
   archived: "보관",
 } as const;
 
-export function ProjectDetail({ project, areas, timeZone }: { project: ProjectDetailValue; areas: Area[]; timeZone: string }) {
+export function ProjectDetail({ project, areas, timeZone, sort = "priority" }: { project: ProjectDetailValue; areas: Area[]; timeZone: string; sort?: TaskSort }) {
   const [status, setStatus] = useState(project.status);
   const [icon, setIcon] = useState<ProjectIconName>(project.icon);
   const [color, setColor] = useState(project.color);
@@ -159,11 +163,16 @@ export function ProjectDetail({ project, areas, timeZone }: { project: ProjectDe
           <CardHeader><CardTitle>프로젝트 작업</CardTitle><CardDescription>{taskPresentation.completionInherited ? "프로젝트가 완료된 동안 모든 작업을 완료로 표시합니다. 실제 작업 상태는 그대로 보존됩니다." : "실제 완료 작업 수로 진행률을 계산합니다."}</CardDescription></CardHeader>
           <CardContent className="px-5">
             <form aria-label="프로젝트 작업 추가" onSubmit={createTask} className="mb-3 flex gap-2"><Input aria-label="프로젝트 작업 제목" value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="다음 행동 추가" maxLength={240} /><Button type="submit" disabled={pending || !taskTitle.trim()}><Plus />추가</Button></form>
+            <form className="mb-3 flex flex-wrap items-end gap-2"><div className="min-w-40 space-y-2"><Label htmlFor="project-task-sort">작업 정렬</Label><SearchableSelect id="project-task-sort" name="sort" defaultValue={sort} options={[{value: "priority", label: "우선순위"}, {value: "planned", label: "계획일"}, {value: "due", label: "마감일"}, {value: "created", label: "등록순"}, {value: "title", label: "제목"}]} /></div><Button type="submit" variant="outline">적용</Button></form>
+            {project.taskPage && <TaskPagination {...project.taskPage} pathname={`/projects/${project.id}`} params={{ sort }} />}
             <Progress value={taskPresentation.progress * 100} className="mb-3" />
             {project.tasks.length > 0 ? (
               <TaskList
                 key={taskPresentation.completionInherited ? "inherited" : "actual"}
+                preSorted
                 tasks={project.tasks}
+                hierarchyContext={project.taskPage?.hierarchyContext}
+                sortBy={sort}
                 projects={[project]}
                 selectable
                 groupBy="status"
@@ -177,6 +186,7 @@ export function ProjectDetail({ project, areas, timeZone }: { project: ProjectDe
             )}
           </CardContent>
         </Card>
+        <div className="order-3 xl:col-span-2"><RelatedKnowledge entityType="project" entityId={project.id} /></div>
         <Card className="order-3 h-fit">
           <CardHeader><CardTitle>프로젝트 설정</CardTitle><CardDescription>상태·영역·검토 주기를 관리합니다.</CardDescription></CardHeader>
           <CardContent>

@@ -10,17 +10,20 @@ import { TaskList } from "@/components/task-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import type { TaskHierarchyContext } from "@/modules/tasks/hierarchy";
 import type { TaskProjectOption, TaskSummary } from "@/modules/tasks/types";
 
 type InboxTaskPanelProps = {
   tasks: TaskSummary[];
+  hierarchyContext?: TaskHierarchyContext;
+  reconciliationTaskIds?: string[];
   projects: TaskProjectOption[];
   timeZone: string;
 };
 
-export function InboxTaskPanel({ tasks, projects, timeZone }: InboxTaskPanelProps) {
+export function InboxTaskPanel({ tasks, projects, timeZone, hierarchyContext, reconciliationTaskIds }: InboxTaskPanelProps) {
   const { pendingTasks, acknowledgeTasks } = useInboxSync();
-  const serverTaskIds = useMemo(() => tasks.map((task) => task.id), [tasks]);
+  const serverTaskIds = useMemo(() => reconciliationTaskIds ?? tasks.map((task) => task.id), [tasks, reconciliationTaskIds]);
   const serverTaskIdSet = useMemo(() => new Set(serverTaskIds), [serverTaskIds]);
   const visiblePendingTasks = pendingTasks.filter(
     (task) => !task.serverId || !serverTaskIdSet.has(task.serverId),
@@ -41,7 +44,7 @@ export function InboxTaskPanel({ tasks, projects, timeZone }: InboxTaskPanelProp
           </div>
         )}
         {tasks.length > 0 ? (
-          <TaskList tasks={tasks} projects={projects} selectable timeZone={timeZone} />
+          <TaskList preSorted tasks={tasks} hierarchyContext={hierarchyContext} projects={projects} selectable timeZone={timeZone} />
         ) : visiblePendingTasks.length === 0 ? (
           <div className="pt-4">
             <EmptyState

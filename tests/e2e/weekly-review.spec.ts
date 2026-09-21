@@ -20,6 +20,7 @@ test("restores autosaved progress, requires three focus items, completes, and ed
   test.slow();
   const userId = await resetWeeklyReviews(page);
   let failFirstSave = true;
+  let focusTaskId: string | undefined;
 
   try {
     await page.route("**/api/v1/reviews/draft", async (route) => {
@@ -54,6 +55,12 @@ test("restores autosaved progress, requires three focus items, completes, and ed
     await page.getByLabel("집중 과제 2").fill("두 번째 집중 과제");
     await expect(page.locator("[data-review-complete]")).toBeDisabled();
     await page.getByLabel("집중 과제 3").fill("세 번째 집중 과제");
+    const focusResponse = page.waitForResponse((response) => response.url().endsWith("/focus-tasks") && response.request().method() === "POST");
+    await page.getByRole("button", { name: "새 작업으로 만들기" }).first().click();
+    focusTaskId = (await (await focusResponse).json()).review.focusTaskIds[0];
+    expect(focusTaskId).toBeTruthy();
+    await expect(page.getByRole("link", { name: "연결 작업 열기" })).toHaveAttribute("href", `/tasks?taskId=${focusTaskId}`);
+
 
     await visibleStepButton(page, 3).click();
     await page.getByRole("button", { name: "대상 열기" }).click();
@@ -68,9 +75,13 @@ test("restores autosaved progress, requires three focus items, completes, and ed
     await expect(page.getByLabel("잘된 점")).toHaveValue("이번 주 자동 저장이 잘 작동했다.");
     await expect(page.getByLabel("집중 과제 3")).toHaveValue("세 번째 집중 과제");
 
+    const completion = await page.request.patch(`/api/v1/tasks/${focusTaskId}`, { data: { status: "done" } });
+    expect(completion.ok()).toBeTruthy();
     await page.locator("[data-review-complete]").click();
     await expect(page.locator("[data-review-completed-current]")).toBeVisible({ timeout: 20_000 });
+    await page.reload();
     const historyCard = page.locator("[data-review-history-card]").first();
+    await expect(historyCard.getByText("달성", { exact: true })).toBeVisible();
     await expect(historyCard).toContainText("이번 주 자동 저장이 잘 작동했다.");
     await expect(historyCard).toContainText("첫 번째 집중 과제");
     await expect(historyCard).toContainText("완료 작업 예상시간");
@@ -91,6 +102,32 @@ test("restores autosaved progress, requires three focus items, completes, and ed
     expect(rows).toHaveLength(1);
     expect(rows[0].completed_at).not.toBeNull();
     expect(rows[0].snapshot).toMatchObject({ version: 1 });
+  } finally {
+    await deleteWeeklyReviews(userId);
+    if (focusTaskId) await page.request.delete(`/api/v1/tasks/${focusTaskId}`);
+  }
+});
+
+test("opens review records older than twelve weeks without offering a duplicate current review", async ({ page }) => {
+  test.slow();
+  const userId = await resetWeeklyReviews(page);
+  try {
+    const monday = getMondayKey(getSeoulDateKey());
+    for (let index = 0; index <= 12; index += 1) {
+      const values = { wentWell: `보관 회고 ${index}`, blockers: "", focusItems: ["첫째", "둘째", "셋째"] as [string, string, string] };
+      const draft = await insertDraft(userId, addDateKeyDays(monday, -7 * index), values);
+      const completion = await page.request.post(`/api/v1/reviews/${draft.id}/complete`, {
+        data: { ...values, currentStep: 5, baseUpdatedAt: draft.updated_at.toISOString() },
+      });
+      expect(completion.ok(), await completion.text()).toBe(true);
+    }
+    await page.goto("/review");
+    await expect(page.locator("[data-review-history-card]")).toHaveCount(12);
+    await page.getByRole("link", { name: "다음 페이지" }).click();
+    await expect(page).toHaveURL(/page=2/);
+    await expect(page.locator("[data-review-history-card]")).toHaveCount(1);
+    await expect(page.locator("[data-review-history-card]")).toContainText("보관 회고 12");
+    await expect(page.locator("[data-review-completed-current]")).toBeVisible();
   } finally {
     await deleteWeeklyReviews(userId);
   }
@@ -220,7 +257,7 @@ test("keeps Review inputs and actions usable on Galaxy Z Fold cover and main scr
 
           await devicePage.getByLabel("집중 과제 1").fill(`${name} 집중 과제`);
           await expect(visibleSaveState(devicePage, "saved")).toBeVisible({ timeout: 10_000 });
-          const previousButton = devicePage.getByRole("button", { name: "이전" });
+          const previousButton = devicePage.locator("[data-review-current]").getByRole("button", { name: "이전", exact: true });
           const completeButton = devicePage.locator("[data-review-complete]");
           await expect(previousButton).toBeVisible();
           await expect(completeButton).toBeVisible();
@@ -287,12 +324,14 @@ async function insertDraft(
   const client = createTestClient();
   await client.connect();
   try {
-    await client.query(
+    const result = await client.query<{ id: string; updated_at: Date }>(
       `insert into weekly_reviews
         (user_id, week_start, current_step, went_well, blockers, focus_items)
-       values ($1, $2, 5, $3, $4, $5::jsonb)`,
+       values ($1, $2, 5, $3, $4, $5::jsonb)
+       returning id, updated_at`,
       [userId, weekStart, values.wentWell, values.blockers, JSON.stringify(values.focusItems)],
     );
+    return result.rows[0];
   } finally {
     await client.end();
   }

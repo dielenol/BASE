@@ -56,6 +56,7 @@ export function TodayPlanner({
   calendarAvailable = true,
   canScheduleTasks = true,
   workMinutes,
+  workHoursLabel = "08:00–20:00",
   today,
   tomorrow,
   timeZone,
@@ -69,6 +70,7 @@ export function TodayPlanner({
   calendarAvailable?: boolean;
   canScheduleTasks?: boolean;
   workMinutes: number;
+  workHoursLabel?: string;
   today: string;
   tomorrow: string;
   timeZone: string;
@@ -294,7 +296,11 @@ export function TodayPlanner({
   }
 
   function schedule(task: TodayTaskSummary, duration: number) {
-    const slot = freeSlots.find((candidate) => candidate.durationMinutes >= duration);
+    const earliest = Math.ceil(Date.now() / 300_000) * 300_000;
+    const slot = freeSlots.map((candidate) => {
+      const startsAt = Math.max(earliest, new Date(candidate.startsAt).getTime());
+      return { ...candidate, startsAt: new Date(startsAt).toISOString(), durationMinutes: (new Date(candidate.endsAt).getTime() - startsAt) / 60_000 };
+    }).find((candidate) => candidate.durationMinutes >= duration);
     if (!slot) {
       toast.error("남은 빈 시간이 부족합니다. Calendar에서 직접 조정해주세요.");
       return;
@@ -320,10 +326,10 @@ export function TodayPlanner({
   return (
     <div className="grid gap-4">
       <Card data-today-capacity className="order-2 xl:order-1">
-        <CardHeader className="flex-row items-start justify-between space-y-0"><div><CardTitle>오늘의 용량</CardTitle><CardDescription>{calendarAvailable ? "08:00–20:00 기준 일정과 예상 작업 시간을 합산합니다." : "Calendar 연결을 확인한 뒤 정확한 남은 시간을 계산합니다."}</CardDescription></div><Badge variant={calendarAvailable && remainingMinutes < 0 ? "destructive" : "outline"}>{calendarAvailable ? remainingMinutes < 0 ? `${Math.abs(remainingMinutes)}분 과부하` : `${remainingMinutes}분 여유` : "계산 보류"}</Badge></CardHeader>
+        <CardHeader className="flex-row items-start justify-between space-y-0"><div><CardTitle>오늘의 용량</CardTitle><CardDescription>{calendarAvailable ? `${workHoursLabel} 중 현재 시각 이후 일정과 예상 작업 시간을 합산합니다.` : "Calendar 연결을 확인한 뒤 정확한 남은 시간을 계산합니다."}</CardDescription></div><Badge variant={calendarAvailable && remainingMinutes < 0 ? "destructive" : "outline"}>{calendarAvailable ? remainingMinutes < 0 ? `${Math.abs(remainingMinutes)}분 과부하` : `${remainingMinutes}분 여유` : "계산 보류"}</Badge></CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-3 gap-2 text-center"><CapacityMetric label="일정" value={calendarAvailable ? busyMinutes : null} /><CapacityMetric label="작업" value={plannedMinutes} /><CapacityMetric label="미산정" value={unestimated} suffix="개" /></div>
-          {calendarAvailable ? <Progress value={Math.min(100, ((busyMinutes + plannedMinutes) / workMinutes) * 100)} /> : <p role="status" className="rounded-lg bg-muted p-3 text-xs leading-5 text-muted-foreground">일정이 확인되지 않아 여유 시간과 추천 빈 시간을 표시하지 않습니다.</p>}
+          {calendarAvailable ? <Progress value={Math.min(100, workMinutes > 0 ? ((busyMinutes + plannedMinutes) / workMinutes) * 100 : 100)} /> : <p role="status" className="rounded-lg bg-muted p-3 text-xs leading-5 text-muted-foreground">일정이 확인되지 않아 여유 시간과 추천 빈 시간을 표시하지 않습니다.</p>}
           {calendarAvailable && <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">{freeSlots.slice(0, 4).map((slot) => <Badge key={slot.startsAt} variant="outline">{formatTime(slot.startsAt, timeZone)}–{formatTime(slot.endsAt, timeZone)} · {slot.durationMinutes}분</Badge>)}{freeSlots.length === 0 && <span>추천할 빈 시간이 없습니다.</span>}</div>}
         </CardContent>
       </Card>

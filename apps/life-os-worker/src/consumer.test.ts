@@ -362,4 +362,26 @@ describe("NotificationConsumer", () => {
       errorCode: "TODAY_ALREADY_ACKNOWLEDGED",
     });
   });
+
+  it("rechecks task completion after loading delivery targets", async () => {
+    const schedule = getDigestSchedule({ localDate: "2026-08-17", localTime: "09:00", timeZone: "Asia/Seoul" });
+    const sourceId = "00000000-0000-4000-8000-000000000010";
+    const workJob: ClaimedJob = { ...job, kind: "task_due", sourceType: "task", sourceId,
+      scheduleKey: `task_due:${sourceId}:2026-08-17`, scheduledAt: schedule.scheduledAt, expiresAt: schedule.expiresAt };
+    let contextLoads = 0;
+    const completeJob = vi.fn(async () => true);
+    const push: PushGateway = { send: vi.fn() };
+    const store = {
+      claimDueJobs: async () => [workJob], renewLeases: async () => 1, verifyClaim: async () => true,
+      loadWorkReminderContext: async () => ({
+        enabled: true, localTime: "09:00", timeZone: "Asia/Seoul", title: "할 일", deletedAt: null,
+        sourceStatus: ++contextLoads === 1 ? "active" : "done", dueOn: "2026-08-17", reviewDueAt: null,
+      }),
+      getOrCreateDeliveryTargets: async () => [target], completeJob,
+    } as unknown as NotificationStore;
+    await new NotificationConsumer(makeConfig(), store, push, silentLogger, () => now).runDueBatch(now);
+    expect(contextLoads).toBe(2);
+    expect(push.send).not.toHaveBeenCalled();
+    expect(completeJob).toHaveBeenCalledWith(workJob, expect.objectContaining({ status: "skipped", errorCode: "SOURCE_INACTIVE" }), now);
+  });
 });

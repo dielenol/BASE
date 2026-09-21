@@ -34,6 +34,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { TaskTagManager } from "@/components/task-tag-manager";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -557,6 +558,7 @@ export function TaskDetailSheet({
                 </Field>
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2"><Label htmlFor={`task-tag-search-${detail.id}`}>태그</Label>{selectedTagIds.length > 0 && <span className="text-xs text-muted-foreground">{selectedTagIds.length}개 선택</span>}</div>
+                  <TaskTagManager tags={tags} onChanged={(nextTags) => { setTags(nextTags); setSelectedTagIds((ids) => ids.filter((id) => nextTags.some((tag) => tag.id === id))); if (editorOptionsRef.current) editorOptionsRef.current = { ...editorOptionsRef.current, tags: nextTags }; }} />
                   {tags.length > 0 && <Input id={`task-tag-search-${detail.id}`} value={tagQuery} onChange={(event) => setTagQuery(event.target.value)} placeholder="태그 검색" />}
                   <div className="flex flex-wrap gap-2">
                     {tags.length === 0 ? <p className="text-xs text-muted-foreground">등록된 태그가 없습니다.</p> : visibleTags.length === 0 ? <p className="text-xs text-muted-foreground">검색된 태그가 없습니다.</p> : visibleTags.map((tag) => <label key={tag.id} className="flex min-h-10 items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs"><Checkbox checked={selectedTagIds.includes(tag.id)} aria-label={`${tag.name} 태그`} onCheckedChange={(checked) => setSelectedTagIds((current) => checked === true ? [...new Set([...current, tag.id])] : current.filter((id) => id !== tag.id))} /><span className="size-2 rounded-full" style={{ backgroundColor: tag.color }} />{tag.name}</label>)}

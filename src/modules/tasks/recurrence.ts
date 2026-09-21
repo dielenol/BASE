@@ -12,6 +12,7 @@ import {
   asc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   notInArray,
   sql,
@@ -31,6 +32,7 @@ import {
 import { PublicHttpError } from "@/lib/errors";
 import { startOfZonedDay, zonedDateTimeToUtc } from "@/lib/time-zone";
 import { deleteTimeBlock } from "@/modules/calendar/mutations";
+import { withWorkReminderTransaction, type WorkReminderSync } from "@/modules/notifications/repository";
 import {
   getDateKey,
 } from "@/modules/tasks/domain";
@@ -126,7 +128,7 @@ export async function createRecurringSeries(
     after: firstOccurrenceAt,
   });
 
-  const series = await getDb().transaction(async (tx) => {
+  const series = await withWorkReminderTransaction(userId, async (tx, syncWorkReminders) => {
     const [created] = await tx
       .insert(taskSeries)
       .values({
@@ -182,6 +184,7 @@ export async function createRecurringSeries(
         .where(and(eq(tasks.userId, userId), inArray(tasks.id, descendantIds)));
     }
 
+    if (source.template.dueOffsetDays !== null) await syncWorkReminders("task_due", [attached.id]);
     return created;
   });
 
@@ -396,7 +399,7 @@ export async function advanceRecurringSeries(
   completedOccurrenceAt: Date,
   now = new Date(),
 ) {
-  return getDb().transaction(async (tx) => {
+  return withWorkReminderTransaction(userId, async (tx, syncWorkReminders) => {
     await lockSeries(tx, seriesId);
     const [series] = await tx
       .select()
@@ -433,7 +436,7 @@ export async function advanceRecurringSeries(
       after,
     });
     const created = occurrence
-      ? await createOccurrence(tx, series, occurrence)
+      ? await createOccurrence(tx, series, occurrence, syncWorkReminders, now)
       : null;
     const nextOccurrenceAt = occurrence
       ? getNextSeriesOccurrence({
@@ -461,6 +464,7 @@ export async function prepareRecurringOccurrenceReopen(
     plannedOn: string | null;
     seriesOccurrenceAt: Date;
   },
+  syncWorkReminders: WorkReminderSync,
   now = new Date(),
 ) {
   await lockSeries(tx, seriesId);
@@ -478,6 +482,7 @@ export async function prepareRecurringOccurrenceReopen(
 
   const openRoots = await listOpenSeriesRoots(tx, userId, seriesId);
   const today = getDateKey(now, series.timeZone);
+  const removedDueTaskIds: string[] = [];
   for (const root of openRoots) {
     if (root.id === taskId || !root.seriesOccurrenceAt) continue;
     const plannedOn =
@@ -500,6 +505,11 @@ export async function prepareRecurringOccurrenceReopen(
         now,
       );
     } else {
+      const dueTasks = await tx.select({ id: tasks.id }).from(tasks).where(and(
+        eq(tasks.userId, userId), eq(tasks.seriesId, seriesId),
+        eq(tasks.seriesOccurrenceAt, root.seriesOccurrenceAt), isNotNull(tasks.dueOn),
+      ));
+      removedDueTaskIds.push(...dueTasks.map((task) => task.id));
       await tx
         .delete(tasks)
         .where(
@@ -511,6 +521,7 @@ export async function prepareRecurringOccurrenceReopen(
         );
     }
   }
+  if (removedDueTaskIds.length > 0) await syncWorkReminders("task_due", removedDueTaskIds, now);
 
   const nextOccurrenceAt = series.isActive
     ? getNextOccurrenceAfterOpenRoot(series, occurrence)
@@ -589,7 +600,7 @@ export async function rolloverRecurringTasks(
   for (const { series: candidate, roots: candidateRoots } of seriesById.values()) {
     if (!seriesNeedsRollover(candidate, candidateRoots, now)) continue;
 
-    const changes = await getDb().transaction(async (tx) => {
+    const changes = await withWorkReminderTransaction(userId, async (tx, syncWorkReminders) => {
       await lockSeries(tx, candidate.id);
       const [series] = await tx
         .select()
@@ -698,7 +709,7 @@ export async function rolloverRecurringTasks(
       let created = 0;
 
       for (let attempt = 0; occurrence && attempt < 16; attempt += 1) {
-        const root = await createOccurrence(tx, series, occurrence);
+        const root = await createOccurrence(tx, series, occurrence, syncWorkReminders, now);
         if (root) {
           created = 1;
           break;
@@ -811,7 +822,7 @@ export async function removeTodayRecurringCarryovers(
       await deleteTimeBlock(userId, timeBlockId);
     }
 
-    const changes = await getDb().transaction(async (tx) => {
+    const changes = await withWorkReminderTransaction(userId, async (tx, syncWorkReminders) => {
       await lockSeries(tx, candidate.id);
       const [series] = await tx
         .select()
@@ -862,7 +873,7 @@ export async function removeTodayRecurringCarryovers(
         let createdOccurrence: Date | null = null;
 
         while (occurrence) {
-          const rootId = await createOccurrence(tx, series, occurrence);
+          const rootId = await createOccurrence(tx, series, occurrence, syncWorkReminders, now);
           if (rootId) {
             created = 1;
             createdOccurrence = occurrence;
@@ -901,6 +912,8 @@ export async function removeTodayRecurringCarryovers(
               tx,
               series,
               currentOccurrence,
+              async () => undefined,
+              now,
             );
             if (rootId) {
               await skipOccurrence(
@@ -1398,6 +1411,8 @@ async function createOccurrence(
   tx: Transaction,
   series: SeriesRow,
   occurrence: Date,
+  syncWorkReminders: WorkReminderSync,
+  now: Date,
 ) {
   const template = await sanitizeTemplateReferences(
     tx,
@@ -1405,6 +1420,7 @@ async function createOccurrence(
     normalizeTemplate(series),
   );
   const plannedOn = getDateKey(occurrence, series.timeZone);
+  const dueTaskIds: string[] = [];
 
   const insertNode = async (
     node: TaskSeriesTemplateNode,
@@ -1434,6 +1450,7 @@ async function createOccurrence(
       .returning({ id: tasks.id });
     const task = rows[0];
     if (!task) return null;
+    if (node.dueOffsetDays !== null) dueTaskIds.push(task.id);
 
     if (node.tagIds.length > 0) {
       await tx
@@ -1447,7 +1464,9 @@ async function createOccurrence(
     return task.id;
   };
 
-  return insertNode(template, null, 0);
+  const root = await insertNode(template, null, 0);
+  if (dueTaskIds.length > 0) await syncWorkReminders("task_due", dueTaskIds, now);
+  return root;
 }
 
 async function sanitizeTemplateReferences(

@@ -10,6 +10,7 @@ const reviewTextFields = {
   wentWell: z.string().trim().max(4_000),
   blockers: z.string().trim().max(4_000),
   focusItems: focusItemsSchema,
+  focusTaskIds: z.tuple([z.string().uuid().nullable(), z.string().uuid().nullable(), z.string().uuid().nullable()]).optional(),
 };
 
 export const saveWeeklyReviewDraftSchema = z.object({

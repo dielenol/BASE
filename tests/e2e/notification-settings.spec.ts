@@ -15,6 +15,8 @@ type PreferencesResponse = {
       }>;
     };
     timeBlockReminder: { enabled: boolean; leadMinutes: number };
+    taskDue: { enabled: boolean; localTime: string };
+    projectReview: { enabled: boolean; localTime: string };
   };
   diagnostics: {
     activeSubscriptions: number;
@@ -81,6 +83,36 @@ test("rejects unsupported reminder lead times", async ({ page }) => {
   });
 
   expect(response.status()).toBe(400);
+});
+
+test("configures task and project reminders independently with responsive time controls", async ({ page }) => {
+  const response = await page.request.get("/api/v1/notifications/preferences");
+  expect(response.ok()).toBe(true);
+  const initial = await response.json() as PreferencesResponse;
+  try {
+    await page.goto("/settings");
+    const taskSwitch = page.getByRole("switch", { name: "작업 마감 알림 사용", exact: true });
+    await expect(taskSwitch).toBeChecked({ checked: initial.preferences.taskDue.enabled });
+    await taskSwitch.click();
+    await expect(taskSwitch).toBeChecked({ checked: !initial.preferences.taskDue.enabled });
+    const nextTime = initial.preferences.projectReview.localTime === "14:05" ? "14:10" : "14:05";
+    await selectTime(page, "프로젝트 검토 알림 시각", nextTime);
+    const save = page.getByRole("button", { name: "프로젝트 검토 알림 시각 저장", exact: true });
+    await save.click();
+    await expect(page.getByText("프로젝트 검토 알림 시각을 저장했습니다.")).toBeVisible();
+    const updated = await (await page.request.get("/api/v1/notifications/preferences")).json() as PreferencesResponse;
+    expect(updated.preferences.taskDue.enabled).toBe(!initial.preferences.taskDue.enabled);
+    expect(updated.preferences.projectReview).toEqual({ ...initial.preferences.projectReview, localTime: nextTime });
+    const time = page.getByRole("button", { name: "프로젝트 검토 알림 시각", exact: true });
+    const boxes = await Promise.all([time.boundingBox(), save.boundingBox()]);
+    expect(boxes.every(Boolean)).toBe(true);
+    expect(Math.abs(boxes[0]!.y + boxes[0]!.height / 2 - boxes[1]!.y - boxes[1]!.height / 2)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  } finally {
+    for (const [kind, preference] of [["task_due", initial.preferences.taskDue], ["project_review", initial.preferences.projectReview]] as const) {
+      expect((await page.request.put("/api/v1/notifications/preferences", { data: { kind, ...preference } })).ok()).toBe(true);
+    }
+  }
 });
 
 test("adds, updates, and deletes multiple Today digest schedules", async ({ page }) => {

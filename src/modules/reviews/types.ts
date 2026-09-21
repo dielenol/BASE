@@ -12,6 +12,8 @@ export type WeeklyReviewPayload = {
   wentWell: string;
   blockers: string;
   focusItems: WeeklyReviewFocusItems;
+  focusTaskIds?: Array<string | null>;
+  focusTasks?: Array<{ id: string; title: string; status: string; deleted: boolean }>;
   snapshot: WeeklyReviewSnapshotV1 | null;
   completedAt: string | null;
   createdAt: string;
@@ -22,4 +24,5 @@ export type WeeklyReviewDraftValues = {
   wentWell: string;
   blockers: string;
   focusItems: WeeklyReviewFocusItems;
+  focusTaskIds?: Array<string | null>;
 };

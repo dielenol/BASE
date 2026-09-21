@@ -8,6 +8,7 @@ import {
   WeeklyReviewReflectionTextFields,
   type WeeklyReviewReflectionValues,
 } from "@/components/weekly-review-reflection-fields";
+import { WeeklyReviewFocusStatus } from "@/components/weekly-review-focus-status";
 import { WeeklyReviewSnapshot } from "@/components/weekly-review-snapshot";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -98,7 +99,7 @@ export function WeeklyReviewHistory({
       <div>
         <h2 id="review-history-title" className="text-lg font-semibold">최근 리뷰</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          완료된 최근 12주의 지표는 당시 값 그대로 보존됩니다.
+          완료 당시 지표는 그대로 보존하며 연결 작업의 달성 상태는 현재 기준입니다.
         </p>
       </div>
       {reviews.length === 0 ? (
@@ -129,9 +130,7 @@ export function WeeklyReviewHistory({
                   <ReflectionSummary label="막힌 점" value={review.blockers} />
                   <div>
                     <p className="text-xs font-medium text-muted-foreground">집중 과제</p>
-                    <ol className="mt-1 list-inside list-decimal space-y-1 break-words">
-                      {review.focusItems.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}
-                    </ol>
+                    <WeeklyReviewFocusStatus review={review} />
                   </div>
                 </div>
                 <Button type="button" variant="outline" className="min-h-10" onClick={() => openEditor(review)}>

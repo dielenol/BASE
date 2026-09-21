@@ -421,14 +421,16 @@ describe("task and project persistence", () => {
     const querySpy = vi.spyOn(getPool(), "query");
     try {
       const detail = await getProjectDetail(ownerId, project.id);
-      const { tasks: taskRows, ...summary } = detail;
+      const { tasks: taskRows, taskPage, ...summary } = detail;
       expect(detail).toMatchObject({
         id: project.id,
         completedTaskCount: 1,
         totalTaskCount: 203,
         openTaskCount: 201,
       });
-      expect(taskRows).toHaveLength(200);
+      expect(taskRows).toHaveLength(50);
+      expect(taskPage).toMatchObject({ total: 203, pageCount: 5, page: 1 });
+      expect((await getProjectDetail(ownerId, project.id, { page: 5 })).tasks).toHaveLength(3);
       expect(taskRows.every((task) => task.projectId === project.id && !task.deletedAt)).toBe(true);
 
       const queryCalls: readonly (readonly unknown[])[] = querySpy.mock.calls;

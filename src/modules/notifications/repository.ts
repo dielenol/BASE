@@ -5,12 +5,19 @@ import { randomUUID } from "node:crypto";
 import {
   DEFAULT_TIME_BLOCK_REMINDER_LEAD_MINUTES,
   DEFAULT_TODAY_DIGEST_LOCAL_TIME,
+  DEFAULT_WORK_REMINDER_LOCAL_TIMES,
+  WORK_REMINDER_KINDS,
   MAX_TODAY_DIGEST_SCHEDULES,
   NOTIFICATION_DISPATCH_CONTROL_ID,
   NOTIFICATION_OWNER_LOCK_KEY,
   NOTIFICATION_RECOVERY_SCAN_INTERVAL_MS,
   getDateKeyInTimeZone,
   getNextDigestSchedule,
+  getDigestSchedule,
+  getWorkReminderScheduleKey,
+  getWorkReminderSchedules,
+  isWorkReminderSourceDue,
+  parseWorkReminderScheduleKey,
   getTestNotificationSchedule,
   getTimeBlockReminderSchedule,
   parseTodayDigestScheduleKey,
@@ -18,6 +25,7 @@ import {
   timeBlockReminderScheduleKey,
   testNotificationScheduleKey,
 } from "@life-os/notification-core";
+import type { WorkReminderKind } from "@life-os/notification-core";
 import {
   and,
   asc,
@@ -39,6 +47,7 @@ import {
   notificationJobDeliveries,
   notificationJobs,
   notificationPreferences,
+  projects,
   pushSubscriptions,
   tasks,
   timeBlocks,
@@ -52,10 +61,28 @@ import type {
   NotificationPreferenceUpdate,
   TodayDigestScheduleInput,
 } from "@/modules/notifications/schemas";
+import { scheduleWorkerWake } from "@/modules/notifications/wake";
 
 export type NotificationTransaction = Parameters<
   Parameters<ReturnType<typeof getDb>["transaction"]>[0]
 >[0];
+
+export type WorkReminderSync = (kind: WorkReminderKind, sourceIds: string[], now?: Date) => Promise<void>;
+
+export async function withWorkReminderTransaction<T>(
+  userId: string,
+  work: (tx: NotificationTransaction, sync: WorkReminderSync) => Promise<T>,
+) {
+  let jobsChanged = false;
+  const result = await getDb().transaction((tx) => work(tx, async (kind, sourceIds, now) => {
+    const changed = await syncWorkReminderSourcesInTransaction(tx, userId, kind, sourceIds, now);
+    jobsChanged ||= changed;
+  }));
+  // This also runs from recurrence preparation outside a Next request. Only
+  // wake after commit; an unavailable worker is handled by its recovery scan.
+  if (jobsChanged) await scheduleWorkerWake().catch(() => undefined);
+  return result;
+}
 
 type TimeBlockReminderSource = {
   id: string;
@@ -198,6 +225,14 @@ export async function getNotificationOverview(userId: string, now = new Date()) 
         leadMinutes:
           timeBlockReminder?.leadMinutes ?? DEFAULT_TIME_BLOCK_REMINDER_LEAD_MINUTES,
       },
+      taskDue: {
+        enabled: preferenceRows.find((row) => row.kind === "task_due")?.enabled ?? false,
+        localTime: preferenceRows.find((row) => row.kind === "task_due")?.localTime ?? DEFAULT_WORK_REMINDER_LOCAL_TIMES.task_due,
+      },
+      projectReview: {
+        enabled: preferenceRows.find((row) => row.kind === "project_review")?.enabled ?? false,
+        localTime: preferenceRows.find((row) => row.kind === "project_review")?.localTime ?? DEFAULT_WORK_REMINDER_LOCAL_TIMES.project_review,
+      },
     },
     diagnostics: {
       activeSubscriptions: subscriptionRows.length,
@@ -328,6 +363,17 @@ export async function updateNotificationPreference(
         enabled: input.enabled && hasActiveSubscription,
         schedules,
         now,
+      });
+      return preference;
+    }
+
+    if (input.kind === "task_due" || input.kind === "project_review") {
+      const values = { userId, kind: input.kind, enabled: input.enabled, localTime: input.localTime, leadMinutes: null, updatedAt: now };
+      const [preference] = await tx.insert(notificationPreferences).values(values)
+        .onConflictDoUpdate({ target: [notificationPreferences.userId, notificationPreferences.kind], set: values }).returning();
+      await syncWorkReminderJobsInTransaction(tx, {
+        userId, kind: input.kind, enabled: input.enabled && hasActiveSubscription,
+        localTime: input.localTime, timeZone: user.timeZone, now,
       });
       return preference;
     }
@@ -849,6 +895,26 @@ export async function retryNotificationJob(
       }
     }
 
+    if (job.kind === "task_due" || job.kind === "project_review") {
+      const parsed = parseWorkReminderScheduleKey(job.scheduleKey);
+      const [preference] = await tx.select().from(notificationPreferences).where(and(
+        eq(notificationPreferences.userId, userId), eq(notificationPreferences.kind, job.kind),
+      )).limit(1);
+      const [user] = await tx.select({ timeZone: users.timeZone }).from(users).where(eq(users.id, userId)).limit(1);
+      const source = (await readWorkReminderSources(tx, userId, job.kind)).find((row) => row.id === job.sourceId);
+      const localDate = user ? getDateKeyInTimeZone(now, user.timeZone) : null;
+      const expected = parsed && user && preference?.localTime
+        ? getDigestSchedule({ localDate: parsed.localDate, localTime: preference.localTime, timeZone: user.timeZone }) : null;
+      if (!preference?.enabled || !parsed || !source || !localDate
+        || parsed.kind !== job.kind || parsed.sourceId !== job.sourceId || parsed.localDate !== localDate
+        || job.sourceType !== (job.kind === "task_due" ? "task" : "project")
+        || !expected || expected.scheduledAt.getTime() !== job.scheduledAt.getTime()
+        || expected.expiresAt.getTime() !== job.expiresAt.getTime()
+        || !isWorkReminderSourceDue({ ...source, kind: job.kind, localDate, at: now })) {
+        throw new PublicHttpError(409, "NOTIFICATION_SOURCE_UNAVAILABLE", "알림 설정 또는 원본 작업·프로젝트가 변경되어 다시 보낼 수 없습니다.");
+      }
+    }
+
     const successfulDeliveries = await tx
       .select({
         endpointHash: notificationJobDeliveries.endpointHash,
@@ -935,6 +1001,9 @@ export async function ensureNotificationDefaultsAndSchedulesInTransaction(
         localTime: null,
         leadMinutes: DEFAULT_TIME_BLOCK_REMINDER_LEAD_MINUTES,
       },
+      ...WORK_REMINDER_KINDS.map((kind) => ({
+        userId, kind, enabled: false, localTime: DEFAULT_WORK_REMINDER_LOCAL_TIMES[kind], leadMinutes: null,
+      })),
     ])
     .onConflictDoNothing();
 
@@ -1013,6 +1082,101 @@ export async function rebuildNotificationSchedulesInTransaction(
       now,
     });
   }
+  for (const kind of WORK_REMINDER_KINDS) {
+    const preference = preferences.find((row) => row.kind === kind);
+    await syncWorkReminderJobsInTransaction(tx, {
+      userId, kind, enabled: Boolean(preference?.enabled && hasActiveSubscription && user[0]),
+      localTime: preference?.localTime ?? DEFAULT_WORK_REMINDER_LOCAL_TIMES[kind],
+      timeZone: user[0]?.timeZone ?? "UTC", now,
+    });
+  }
+}
+
+async function readWorkReminderSources(tx: NotificationTransaction, userId: string, kind: WorkReminderKind, sourceIds?: string[]) {
+  if (kind === "task_due") {
+    const rows = await tx.select({ id: tasks.id, dueOn: tasks.dueOn }).from(tasks).where(and(
+      eq(tasks.userId, userId), isNull(tasks.deletedAt), sql`${tasks.dueOn} is not null`,
+      notInArray(tasks.status, ["done", "canceled", "skipped"]),
+      sourceIds ? inArray(tasks.id, sourceIds) : undefined,
+    ));
+    return rows.map((row) => ({ ...row, reviewDueAt: null as Date | null }));
+  }
+  const rows = await tx.select({
+    id: projects.id,
+    reviewDueAt: sql<Date>`coalesce(${projects.lastReviewedAt}, ${projects.createdAt}) + ${projects.reviewIntervalDays} * interval '24 hours'`.mapWith(projects.createdAt),
+  }).from(projects).where(and(
+    eq(projects.userId, userId), isNull(projects.deletedAt), inArray(projects.status, ["active", "on_hold"]),
+    sourceIds ? inArray(projects.id, sourceIds) : undefined,
+  ));
+  return rows.map((row) => ({ ...row, dueOn: null as string | null }));
+}
+
+export async function syncWorkReminderSourcesInTransaction(
+  tx: NotificationTransaction,
+  userId: string,
+  kind: WorkReminderKind,
+  sourceIds: string[],
+  now = new Date(),
+) {
+  if (sourceIds.length === 0) return false;
+  const [preference] = await tx.select({ localTime: notificationPreferences.localTime, timeZone: users.timeZone })
+    .from(notificationPreferences).innerJoin(users, eq(users.id, notificationPreferences.userId))
+    .where(and(eq(notificationPreferences.userId, userId), eq(notificationPreferences.kind, kind), eq(notificationPreferences.enabled, true)))
+    .limit(1);
+  if (!preference?.localTime) return false;
+  const enabled = await hasActivePushSubscriptionInTransaction(tx, userId, now);
+  return syncWorkReminderJobsInTransaction(tx, {
+    userId, kind, enabled, localTime: preference.localTime, timeZone: preference.timeZone,
+    sourceIds: [...new Set(sourceIds)], now,
+  });
+}
+
+async function syncWorkReminderJobsInTransaction(tx: NotificationTransaction, input: {
+  userId: string; kind: WorkReminderKind; enabled: boolean; localTime: string; timeZone: string; now: Date; sourceIds?: string[];
+}) {
+  const validKeys: string[] = [];
+  let changed = false;
+  if (input.enabled) {
+    const sources = await readWorkReminderSources(tx, input.userId, input.kind, input.sourceIds);
+    for (const source of sources) {
+      for (const schedule of getWorkReminderSchedules({ ...input, ...source })) {
+        const scheduleKey = getWorkReminderScheduleKey(input.kind, source.id, schedule.localDate);
+        validKeys.push(scheduleKey);
+        const values = {
+          kind: input.kind, sourceType: input.kind === "task_due" ? "task" : "project", sourceId: source.id,
+          status: "pending" as const, scheduledAt: schedule.scheduledAt, expiresAt: schedule.expiresAt,
+          availableAt: schedule.scheduledAt > input.now ? schedule.scheduledAt : input.now,
+          attempts: 0, leaseToken: null, leaseExpiresAt: null, completedAt: null,
+          lastErrorCode: null, lastErrorMessage: null, updatedAt: input.now,
+        };
+        // Once dispatch has begun, a preference edit must not start another
+        // delivery for the same source and local date. Explicit retries retain
+        // successful endpoints through retryNotificationJob's existing path.
+        const written = await tx.insert(notificationJobs).values({ userId: input.userId, scheduleKey, ...values })
+          .onConflictDoUpdate({
+            target: [notificationJobs.userId, notificationJobs.scheduleKey],
+            set: { ...values, revision: sql`${notificationJobs.revision} + 1` },
+            setWhere: sql`${notificationJobs.attempts} = 0
+              and ${notificationJobs.status} not in ('sent', 'processing')
+              and not exists (select 1 from notification_job_deliveries as delivery where delivery.job_id = ${notificationJobs.id} and delivery.status = 'sent')
+              and (${notificationJobs.scheduledAt} <> ${schedule.scheduledAt}
+                or ${notificationJobs.expiresAt} <> ${schedule.expiresAt}
+                or ${notificationJobs.status} = 'canceled')`,
+          }).returning({ id: notificationJobs.id });
+        changed ||= written.length > 0;
+      }
+    }
+  }
+  const canceled = await tx.update(notificationJobs).set({
+    revision: sql`${notificationJobs.revision} + 1`, status: "canceled",
+    leaseToken: null, leaseExpiresAt: null, completedAt: input.now, updatedAt: input.now,
+  }).where(and(
+    eq(notificationJobs.userId, input.userId), eq(notificationJobs.kind, input.kind),
+    input.sourceIds ? inArray(notificationJobs.sourceId, input.sourceIds) : undefined,
+    inArray(notificationJobs.status, [...RESCHEDULABLE_STATUSES]),
+    validKeys.length ? notInArray(notificationJobs.scheduleKey, validKeys) : undefined,
+  )).returning({ id: notificationJobs.id });
+  return changed || canceled.length > 0;
 }
 
 export async function syncTimeBlockReminderJobInTransaction(
@@ -1081,32 +1245,34 @@ export async function rescheduleTodayDigestForTimeZoneInTransaction(
   now = new Date(),
 ) {
   const preferences = await tx
-    .select({
-      enabled: notificationPreferences.enabled,
-    })
+    .select()
     .from(notificationPreferences)
     .where(
       and(
         eq(notificationPreferences.userId, userId),
-        eq(notificationPreferences.kind, "today_digest"),
+        inArray(notificationPreferences.kind, ["today_digest", ...WORK_REMINDER_KINDS]),
       ),
-    )
-    .limit(1);
+    );
   const hasActiveSubscription = await hasActivePushSubscriptionInTransaction(
     tx,
     userId,
     now,
   );
-  const preference = preferences[0];
+  const preference = preferences.find((row) => row.kind === "today_digest");
   const schedules = await getTodayDigestSchedulesInTransaction(tx, userId);
-  if (!preference) return;
-  await syncAllTodayDigestJobsInTransaction(tx, {
-    userId,
-    timeZone,
-    enabled: preference.enabled && hasActiveSubscription,
-    schedules,
-    now,
-  });
+  if (preference) {
+    await syncAllTodayDigestJobsInTransaction(tx, {
+      userId, timeZone, enabled: preference.enabled && hasActiveSubscription, schedules, now,
+    });
+  }
+  for (const kind of WORK_REMINDER_KINDS) {
+    const workPreference = preferences.find((row) => row.kind === kind);
+    await syncWorkReminderJobsInTransaction(tx, {
+      userId, kind, timeZone, now,
+      enabled: Boolean(workPreference?.enabled && hasActiveSubscription),
+      localTime: workPreference?.localTime ?? DEFAULT_WORK_REMINDER_LOCAL_TIMES[kind],
+    });
+  }
 }
 
 export async function getNotificationDispatchOwner() {

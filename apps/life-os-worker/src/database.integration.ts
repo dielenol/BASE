@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { WorkerConfig } from "./config.js";
 import { PostgresNotificationStore } from "./database.js";
 import type { WorkerLogger } from "./logger.js";
+import { prepareNotification } from "./notification-content.js";
 
 const { Pool } = pg;
 const now = new Date("2036-01-01T00:00:00.000Z");
@@ -164,10 +165,10 @@ describe("PostgresNotificationStore", () => {
 
   it("continues the migrated future digest horizon without a cutover-day catch-up", async () => {
     const first = await store.reconcileSchedules(now);
-    expect(first).toEqual({ digestJobs: 1, timeBlockJobs: 1, canceledJobs: 0 });
+    expect(first).toEqual({ digestJobs: 1, timeBlockJobs: 1, workReminderJobs: 0, canceledJobs: 0 });
 
     const second = await store.reconcileSchedules(now);
-    expect(second).toEqual({ digestJobs: 0, timeBlockJobs: 0, canceledJobs: 0 });
+    expect(second).toEqual({ digestJobs: 0, timeBlockJobs: 0, workReminderJobs: 0, canceledJobs: 0 });
     const jobs = await admin.query<{ kind: string; schedule_key: string }>(
       `select kind, schedule_key from notification_jobs where user_id = $1 order by schedule_key`,
       [userId],
@@ -714,5 +715,43 @@ describe("PostgresNotificationStore", () => {
       [userId],
     );
     expect(active.rowCount).toBe(0);
+  });
+
+  it("recovers daily work reminders, revalidates sources and ownership, and protects sent daily keys", async () => {
+    const owner = randomUUID(); const stranger = randomUUID(); const dueTask = randomUUID(); const foreignTask = randomUUID(); const reviewProject = randomUUID(); const trashedProject = randomUUID();
+    try {
+      await admin.query(`insert into users (id, email, time_zone) values ($1, $2, 'Asia/Seoul'), ($3, $4, 'Asia/Seoul')`, [owner, `work-${owner}@life-os.local`, stranger, `work-${stranger}@life-os.local`]);
+      await admin.query(`insert into tasks (id, user_id, title, status, due_on) values ($1, $2, 'due work', 'active', '2036-01-01'), ($3, $4, 'foreign work', 'active', '2036-01-01')`, [dueTask, owner, foreignTask, stranger]);
+      await admin.query(`insert into projects (id, user_id, name, status, review_interval_days, created_at) values ($1, $2, 'review work', 'on_hold', 7, '2035-12-20T00:00:00Z')`, [reviewProject, owner]);
+      await admin.query(`insert into projects (id, user_id, name, status, review_interval_days, created_at, deleted_at) values ($1, $2, 'trashed review', 'active', 7, '2035-12-20T00:00:00Z', $3)`, [trashedProject, owner, now]);
+      await admin.query(`insert into notification_preferences (user_id, kind, enabled, local_time) values ($1, 'task_due', true, '09:00'), ($1, 'project_review', true, '09:00')`, [owner]);
+      await admin.query(`insert into push_subscriptions (user_id, endpoint, p256dh, auth) values ($1, $2, 'key', 'auth')`, [owner, `https://push.example.invalid/${owner}`]);
+      expect((await store.reconcileSchedules(now)).workReminderJobs).toBe(4);
+      expect((await store.reconcileSchedules(now)).workReminderJobs).toBe(0);
+      const claimed = (await store.claimDueJobs({ now, limit: 100, leaseToken: randomUUID(), leaseMs: 120_000 })).filter((job) => job.userId === owner);
+      expect(claimed).toHaveLength(2);
+      const taskJob = claimed.find((job) => job.kind === "task_due")!;
+      const projectJob = claimed.find((job) => job.kind === "project_review")!;
+      expect(await prepareNotification(store, taskJob, now)).toMatchObject({ status: "ready", message: { url: `/tasks?taskId=${dueTask}` } });
+      expect(await prepareNotification(store, projectJob, now)).toMatchObject({ status: "ready", message: { url: `/projects/${reviewProject}` } });
+      await admin.query(`update projects set deleted_at = $2 where id = $1`, [reviewProject, now]);
+      expect(await prepareNotification(store, projectJob, now)).toEqual({ status: "skip", code: "SOURCE_INACTIVE" });
+      await admin.query(`update projects set deleted_at = null where id = $1`, [reviewProject]);
+      await admin.query(`update tasks set status = 'done', completed_at = $2 where id = $1`, [dueTask, now]);
+      await admin.query(`update projects set last_reviewed_at = $2 where id = $1`, [reviewProject, now]);
+      expect(await prepareNotification(store, taskJob, now)).toEqual({ status: "skip", code: "SOURCE_INACTIVE" });
+      expect(await prepareNotification(store, projectJob, now)).toEqual({ status: "skip", code: "SOURCE_NOT_DUE" });
+      await admin.query(`update notification_jobs set source_id = $2 where id = $1`, [taskJob.id, foreignTask]);
+      expect((await store.loadWorkReminderContext(taskJob))?.title).toBeNull();
+      await admin.query(`update tasks set status = 'active', completed_at = null where id = $1`, [dueTask]);
+      await admin.query(`update notification_jobs set source_id = $2, status = 'sent', completed_at = $3, lease_token = null, lease_expires_at = null where id = $1`, [taskJob.id, dueTask, now]);
+      await admin.query(`update notification_preferences set local_time = '10:00' where user_id = $1`, [owner]);
+      await store.reconcileSchedules(now);
+      const sent = await admin.query(`select status, scheduled_at from notification_jobs where id = $1`, [taskJob.id]);
+      expect(sent.rows[0]).toEqual({ status: "sent", scheduled_at: now });
+      await admin.query(`update notification_preferences set enabled = false where user_id = $1`, [owner]);
+      await store.reconcileSchedules(now);
+      expect((await admin.query(`select 1 from notification_jobs where user_id = $1 and status in ('pending', 'processing')`, [owner])).rowCount).toBe(0);
+    } finally { await admin.query(`delete from users where id in ($1, $2)`, [owner, stranger]); }
   });
 });

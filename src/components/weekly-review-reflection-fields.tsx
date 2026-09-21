@@ -1,3 +1,6 @@
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -54,12 +57,16 @@ export function WeeklyReviewReflectionFields({
   onBlur,
   idPrefix,
   disabled = false,
+  tasks = [],
+  onCreateTask,
 }: {
   values: WeeklyReviewDraftValues;
   onChange: (values: WeeklyReviewDraftValues) => void;
   onBlur?: () => void;
   idPrefix: string;
   disabled?: boolean;
+  tasks?: Array<{ id: string; title: string }>;
+  onCreateTask?: (index: number) => void;
 }) {
   return (
     <div className="space-y-5" data-review-reflection-fields>
@@ -97,6 +104,13 @@ export function WeeklyReviewReflectionFields({
                     onChange({ ...values, focusItems });
                   }}
                 />
+                <Label htmlFor={`${id}-task`}>실행 작업 연결</Label>
+                <SearchableSelect id={`${id}-task`} value={values.focusTaskIds?.[index] ?? ""} disabled={disabled} searchPlaceholder="작업 검색" options={[{ value: "", label: "연결 없음" }, ...tasks.map((task) => ({ value: task.id, label: task.title }))]} onValueChange={(taskId) => {
+                  const focusTaskIds = [0, 1, 2].map((position) => values.focusTaskIds?.[position] ?? null);
+                  focusTaskIds[index] = taskId || null;
+                  onChange({ ...values, focusTaskIds });
+                }} />
+                {values.focusTaskIds?.[index] ? <Button type="button" variant="outline" size="sm" asChild><Link href={`/tasks?taskId=${values.focusTaskIds[index]}`}>연결 작업 열기</Link></Button> : onCreateTask && <Button type="button" variant="outline" size="sm" disabled={disabled || !item.trim()} onClick={() => onCreateTask(index)}>새 작업으로 만들기</Button>}
               </div>
             );
           })}

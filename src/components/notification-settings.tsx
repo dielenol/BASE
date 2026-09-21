@@ -33,6 +33,10 @@ import { TimePicker } from "@/components/ui/time-picker";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 
 const leadOptions = [5, 10, 15, 30, 60] as const;
+const workReminderOptions = [
+  { kind: "task_due", key: "taskDue", label: "작업 마감", description: "마감일이 오늘이거나 지난 미완료 작업을 매일 알려줍니다." },
+  { kind: "project_review", key: "projectReview", label: "프로젝트 검토", description: "진행 중·보류 프로젝트의 검토 주기가 지나면 매일 알려줍니다." },
+] as const;
 
 type DigestSchedule = {
   id: string;
@@ -58,6 +62,8 @@ type NotificationSettingsResponse = {
       schedules: DigestSchedule[];
     };
     timeBlockReminder: { enabled: boolean; leadMinutes: number };
+    taskDue: { enabled: boolean; localTime: string };
+    projectReview: { enabled: boolean; localTime: string };
   };
   diagnostics: {
     activeSubscriptions: number;
@@ -85,6 +91,7 @@ type NotificationSettingsResponse = {
 export function NotificationSettings({ timeZone }: { timeZone: string }) {
   const [settings, setSettings] = useState<NotificationSettingsResponse>();
   const [digestTimes, setDigestTimes] = useState<Record<string, string>>({});
+  const [workReminderTimes, setWorkReminderTimes] = useState({ task_due: "09:00", project_review: "10:00" });
   const [newDigestTime, setNewDigestTime] = useState("14:00");
   const [newDigestOnlyIfUnacknowledged, setNewDigestOnlyIfUnacknowledged] =
     useState(true);
@@ -100,6 +107,7 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
           "알림 설정을 불러오지 못했습니다.",
         );
         setSettings(next);
+        setWorkReminderTimes({ task_due: next.preferences.taskDue.localTime, project_review: next.preferences.projectReview.localTime });
         setDigestTimes(Object.fromEntries(
           next.preferences.todayDigest.schedules.map((schedule) => [
             schedule.id,
@@ -120,6 +128,7 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
     action: string,
     body:
       | { kind: "today_digest"; enabled: boolean; localTime: string }
+      | { kind: "task_due" | "project_review"; enabled: boolean; localTime: string }
       | { kind: "time_block_reminder"; enabled: boolean; leadMinutes: number },
     successMessage: string,
   ) {
@@ -509,6 +518,51 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
               </div>
             </div>
           </div>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-3">
+            {workReminderOptions.map(({ kind, key, label, description }) => {
+              const preference = settings.preferences[key];
+              const draftTime = workReminderTimes[kind];
+              return (
+                <div key={kind} className="space-y-3 rounded-xl border p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <Label htmlFor={`notification-${kind}-enabled`} className="text-sm">{label}</Label>
+                      <p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p>
+                    </div>
+                    <Switch
+                      id={`notification-${kind}-enabled`}
+                      aria-label={`${label} 알림 사용`}
+                      checked={preference.enabled}
+                      disabled={Boolean(pendingAction)}
+                      onCheckedChange={(enabled) => updatePreference(`${kind}-toggle`, { kind, enabled, localTime: draftTime }, `${label} 알림을 ${enabled ? "켰습니다" : "껐습니다"}.`)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor={`notification-${kind}-time`} className="text-xs">{label} 알림 시각</Label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <TimePicker
+                        id={`notification-${kind}-time`}
+                        ariaLabel={`${label} 알림 시각`}
+                        className="w-36"
+                        value={draftTime}
+                        minuteStep={5}
+                        onValueChange={(localTime) => setWorkReminderTimes((current) => ({ ...current, [kind]: localTime }))}
+                        disabled={Boolean(pendingAction)}
+                        required
+                      />
+                      <Button type="button" variant="outline" aria-label={`${label} 알림 시각 저장`}
+                        disabled={Boolean(pendingAction) || draftTime === preference.localTime}
+                        onClick={() => updatePreference(`${kind}-time`, { kind, enabled: preference.enabled, localTime: draftTime }, `${label} 알림 시각을 저장했습니다.`)}>
+                        {pendingAction === `${kind}-time` ? <Loader2 className="animate-spin" /> : <Save />}
+                        저장
+                      </Button>
+                    </div>
+                  </div>
+                  <p className="text-xs leading-5 text-muted-foreground">항목마다 하루 한 번 알립니다. 변경한 시각은 아직 발송을 시작하지 않은 알림부터 적용됩니다.</p>
+                </div>
+              );
+            })}
+          </div>
           <div className="rounded-xl bg-muted/50 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -557,6 +611,8 @@ function workerStatusLabel(status: string | undefined, mode: string | undefined)
 function notificationKindLabel(kind: string) {
   if (kind === "today_digest") return "Today 요약";
   if (kind === "time_block_reminder") return "시간 블록";
+  if (kind === "task_due") return "작업 마감";
+  if (kind === "project_review") return "프로젝트 검토";
   if (kind === "test") return "테스트";
   return "알림";
 }

@@ -13,6 +13,7 @@ import { signIn } from "@/auth";
 import { BackupSettings } from "@/components/backup-settings";
 import { CalendarSettings } from "@/components/calendar-settings";
 import { CustomEmojiSettings } from "@/components/custom-emoji-settings";
+import { DayWindowSettings } from "@/components/day-window-settings";
 import { PageHeader } from "@/components/page-header";
 import { NotificationSettings } from "@/components/notification-settings";
 import { ThemeSettings } from "@/components/theme-settings";
@@ -116,6 +117,7 @@ export default async function SettingsPage() {
           />
         </SettingsCard>
         <div className="grid gap-4 lg:grid-cols-2">
+          <SettingsCard icon={Clock3} title="활동 시간" description="Today에서 계획할 수 있는 하루의 시작과 끝을 정합니다."><DayWindowSettings start={user.dayStartTime} end={user.dayEndTime} /></SettingsCard>
           <SettingsCard icon={Bell} title="알림" description="Today 요약과 시간 블록 리마인더를 Life OS Web Push로 보냅니다."><NotificationSettings timeZone={user.timeZone} /></SettingsCard>
           <SettingsCard icon={Clock3} title="시간대" description="Calendar·Today·날짜 계산의 표시 기준입니다."><TimeZoneSettings currentTimeZone={user.timeZone} /></SettingsCard>
           <SettingsCard icon={Palette} title="화면" description="PWA와 웹에서 같은 테마를 사용합니다."><ThemeSettings /></SettingsCard>

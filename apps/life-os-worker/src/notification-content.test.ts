@@ -2,10 +2,11 @@ import {
   getDigestSchedule,
   getTimeBlockReminderSchedule,
   getTodayDigestScheduleKey,
+  getWorkReminderScheduleKey,
 } from "@life-os/notification-core";
 import { describe, expect, it } from "vitest";
 
-import type { ClaimedJob, NotificationStore } from "./database.js";
+import type { ClaimedJob, NotificationStore, WorkReminderContext } from "./database.js";
 import { prepareNotification } from "./notification-content.js";
 
 const digestScheduleId = "00000000-0000-4000-8000-000000000010";
@@ -31,6 +32,53 @@ function makeJob(overrides: Partial<ClaimedJob> = {}): ClaimedJob {
 }
 
 describe("notification content preparation", () => {
+  const workSourceId = "00000000-0000-4000-8000-000000000004";
+  const workSchedule = getDigestSchedule({ localDate: "2026-08-17", localTime: "09:00", timeZone: "Asia/Seoul" });
+  const workContext: WorkReminderContext = {
+    enabled: true, localTime: "09:00", timeZone: "Asia/Seoul", title: "마감 작업", sourceStatus: "active", deletedAt: null,
+    dueOn: "2026-08-16", reviewDueAt: new Date("2026-08-16T00:00:00Z"),
+  };
+  const workJob = (kind: "task_due" | "project_review") => makeJob({
+    kind, sourceType: kind === "task_due" ? "task" : "project", sourceId: workSourceId,
+    scheduleKey: getWorkReminderScheduleKey(kind, workSourceId, "2026-08-17"), ...workSchedule,
+  });
+
+  it.each(["task_due", "project_review"] as const)("links a due %s directly to its owned source", async (kind) => {
+    const store = { loadWorkReminderContext: async () => workContext } as unknown as NotificationStore;
+    expect(await prepareNotification(store, workJob(kind), workSchedule.scheduledAt)).toMatchObject({
+      status: "ready", message: { body: "마감 작업", url: kind === "task_due" ? `/tasks?taskId=${workSourceId}` : `/projects/${workSourceId}`,
+        tag: getWorkReminderScheduleKey(kind, workSourceId, "2026-08-17") },
+    });
+  });
+
+  it.each([
+    { changed: { enabled: false }, code: "PREFERENCE_DISABLED" },
+    { changed: { title: null }, code: "SOURCE_MISSING" },
+    { changed: { sourceStatus: "done" }, code: "SOURCE_INACTIVE" },
+    { changed: { deletedAt: new Date("2026-08-16T00:00:00Z") }, code: "SOURCE_INACTIVE" },
+    { changed: { dueOn: "2026-08-18" }, code: "SOURCE_NOT_DUE" },
+    { changed: { localTime: "10:00" }, code: "SCHEDULE_STALE" },
+  ])("revalidates task eligibility before delivery: $code", async ({ changed, code }) => {
+    const store = { loadWorkReminderContext: async () => ({ ...workContext, ...changed }) } as unknown as NotificationStore;
+    expect(await prepareNotification(store, workJob("task_due"), workSchedule.scheduledAt)).toEqual({ status: "skip", code });
+  });
+
+  it("skips a project reviewed after its job was claimed", async () => {
+    const store = { loadWorkReminderContext: async () => ({ ...workContext, reviewDueAt: new Date("2026-08-24T00:00:00Z") }) } as unknown as NotificationStore;
+    expect(await prepareNotification(store, workJob("project_review"), workSchedule.scheduledAt)).toEqual({ status: "skip", code: "SOURCE_NOT_DUE" });
+  });
+
+  it("skips a project moved to trash after its job was claimed", async () => {
+    const store = { loadWorkReminderContext: async () => ({ ...workContext, deletedAt: workSchedule.scheduledAt }) } as unknown as NotificationStore;
+    expect(await prepareNotification(store, workJob("project_review"), workSchedule.scheduledAt)).toEqual({ status: "skip", code: "SOURCE_INACTIVE" });
+  });
+
+  it("rejects a mismatched source and a claim lost during a settings update", async () => {
+    const store = { loadWorkReminderContext: async () => null } as unknown as NotificationStore;
+    expect(await prepareNotification(store, { ...workJob("task_due"), sourceId: digestScheduleId }, workSchedule.scheduledAt)).toEqual({ status: "skip", code: "SCHEDULE_KEY_INVALID" });
+    expect(await prepareNotification(store, workJob("task_due"), workSchedule.scheduledAt)).toEqual({ status: "stale" });
+  });
+
   it("revalidates a time block and produces a stable collapse tag", async () => {
     const startsAt = new Date("2026-08-17T01:00:00.000Z");
     const schedule = getTimeBlockReminderSchedule({ startsAt, leadMinutes: 10 });

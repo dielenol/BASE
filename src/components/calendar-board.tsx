@@ -36,6 +36,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TimePicker } from "@/components/ui/time-picker";
@@ -173,6 +175,12 @@ export function CalendarBoard({
     calendars.filter((calendar) => calendar.isSelected).map((calendar) => calendar.id),
   );
   const [taskTrayOpen, setTaskTrayOpen] = useState(false);
+  const [taskQuery, setTaskQuery] = useState("");
+  const [taskProject, setTaskProject] = useState("");
+  const [taskLimit, setTaskLimit] = useState(30);
+  const matchingTasks = tasks.filter((task) => (!taskProject || task.projectId === taskProject) && `${task.title} ${task.notes ?? ""}`.toLocaleLowerCase("ko-KR").includes(taskQuery.trim().toLocaleLowerCase("ko-KR")));
+  const visibleTasks = matchingTasks.slice(0, taskLimit);
+  const taskProjects = [...new Map(tasks.filter((task) => task.projectId).map((task) => [task.projectId!, { value: task.projectId!, label: task.projectName ?? "프로젝트" }])).values()];
   const [conflict, setConflict] = useState<Placement | null>(null);
   const [schedulingTask, setSchedulingTask] = useState<TaskSchedulingRequest | null>(null);
   const [now, setNow] = useState(() => new Date(initialNow));
@@ -303,7 +311,7 @@ export function CalendarBoard({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h2 id="calendar-task-tray-title" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">배치할 작업</h2>
-                <Badge variant="outline">{tasks.length}</Badge>
+                <Badge variant="outline">{matchingTasks.length}/{tasks.length}</Badge>
               </div>
               <Button
                 type="button"
@@ -323,9 +331,11 @@ export function CalendarBoard({
               aria-labelledby="calendar-task-tray-title"
               className={cn("mt-3", taskTrayOpen ? "block" : "hidden xl:block")}
             >
+              <div className="mb-3 space-y-2"><Label htmlFor="calendar-task-search">배치 작업 검색</Label><Input id="calendar-task-search" value={taskQuery} onChange={(event) => { setTaskQuery(event.target.value); setTaskLimit(30); }} placeholder="작업 제목 또는 메모" /><Label htmlFor="calendar-task-project">프로젝트</Label><SearchableSelect id="calendar-task-project" value={taskProject} onValueChange={(value) => { setTaskProject(value); setTaskLimit(30); }} options={[{ value: "", label: "전체 프로젝트" }, ...taskProjects]} /></div>
               {!canScheduleTasks && <p className="mb-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">{health.title} <Link href="/settings" className="font-medium underline underline-offset-2">설정 열기</Link></p>}
               {tasks.length > 0 && canScheduleTasks && <p className="mb-2 text-[11px] leading-4 text-muted-foreground">작업을 누르면 시간을 직접 고를 수 있고, 이동 핸들로 끌어 놓을 수도 있습니다.</p>}
-              <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">{tasks.map((task) => <DraggableTask key={task.id} task={task} disabled={!canScheduleTasks} onSchedule={() => setSchedulingTask({ task })} />)}{tasks.length === 0 && <p className="rounded-lg bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">활성 작업이 없습니다. 인박스를 정리한 뒤 여기로 드래그하세요.</p>}</div>
+              <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">{visibleTasks.map((task) => <DraggableTask key={task.id} task={task} disabled={!canScheduleTasks} onSchedule={() => setSchedulingTask({ task })} />)}{matchingTasks.length === 0 && <p className="rounded-lg bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">조건에 맞는 배치 작업이 없습니다.</p>}</div>
+              {visibleTasks.length < matchingTasks.length && <Button type="button" variant="outline" className="mt-3 w-full" onClick={() => setTaskLimit((limit) => limit + 30)}>작업 더 보기 ({visibleTasks.length}/{matchingTasks.length})</Button>}
             </div>
           </div>
         </aside>

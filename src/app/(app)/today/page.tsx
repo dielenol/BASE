@@ -29,7 +29,7 @@ import { pageGuides } from "@/content/page-guides";
 import { measureServerOperation } from "@/lib/server-performance";
 import { startOfZonedDay } from "@/lib/time-zone";
 import { requirePageUser } from "@/modules/auth/page";
-import { buildFreeTimeSlots, getBusyMinutes } from "@/modules/calendar/layout";
+import { buildFreeTimeSlots, getBusyMinutes, getRemainingPlanningWindow } from "@/modules/calendar/layout";
 import { getCalendarHealth, listCalendarEvents } from "@/modules/calendar/repository";
 import {
   buildLedgerAnalytics,
@@ -123,6 +123,9 @@ export default async function TodayPage({ searchParams }: PageProps<"/today">) {
             <TodayPlan
               tasksPromise={tasksPromise}
               calendarPromise={calendarPromise}
+              now={now}
+              dayStartTime={user.dayStartTime}
+              dayEndTime={user.dayEndTime}
               today={todayKey}
               tomorrow={tomorrowKey}
               timeZone={user.timeZone}
@@ -239,12 +242,18 @@ async function TodayStats({
 }
 
 async function TodayPlan({
+  now,
+  dayStartTime,
+  dayEndTime,
   tasksPromise,
   calendarPromise,
   today,
   tomorrow,
   timeZone,
 }: {
+  now: Date;
+  dayStartTime: string;
+  dayEndTime: string;
   tasksPromise: ReturnType<typeof loadTodayTasks>;
   calendarPromise: ReturnType<typeof loadTodayCalendar>;
   today: string;
@@ -253,8 +262,9 @@ async function TodayPlan({
 }) {
   const [{ todayTasks, completedTasks, todayTaskHierarchy }, { events, health }] = await Promise.all([tasksPromise, calendarPromise]);
   const busyEvents = health.canReadEvents ? events.filter((event) => event.busy) : [];
-  const busyMinutes = getBusyMinutes(busyEvents, today, timeZone);
-  const freeSlots = buildFreeTimeSlots(busyEvents, today, timeZone);
+  const window = getRemainingPlanningWindow(today, timeZone, dayStartTime, dayEndTime, now);
+  const busyMinutes = getBusyMinutes(busyEvents, today, timeZone, window.startMinute, window.endMinute);
+  const freeSlots = buildFreeTimeSlots(busyEvents, today, timeZone, window.startMinute, window.endMinute, 5);
 
   return (
     <TodayPlanner
@@ -265,13 +275,14 @@ async function TodayPlan({
       freeSlots={freeSlots}
       busyMinutes={busyMinutes}
       scheduledBlocks={health.canReadEvents
-        ? events.flatMap((event) => event.taskId && event.timeBlockId
+        ? events.flatMap((event) => event.taskId && event.timeBlockId && event.endsAt > now
           ? [{ taskId: event.taskId, startsAt: event.startsAt.toISOString(), endsAt: event.endsAt.toISOString() }]
           : [])
         : []}
       calendarAvailable={health.canReadEvents}
       canScheduleTasks={health.canScheduleTasks}
-      workMinutes={12 * 60}
+      workMinutes={window.workMinutes}
+      workHoursLabel={`${dayStartTime}–${dayEndTime}`}
       today={today}
       tomorrow={tomorrow}
       timeZone={timeZone}

@@ -4,6 +4,7 @@ import type {
   NotificationDispatchOwner,
   NotificationJobStatus,
   NotificationKind,
+  WorkReminderKind,
 } from "@life-os/notification-core";
 import {
   NOTIFICATION_DISPATCH_CONTROL_ID,
@@ -13,6 +14,8 @@ import {
   getTimeBlockReminderSchedule,
   getTodayDigestScheduleKey,
   getTimeBlockScheduleKey,
+  getWorkReminderScheduleKey,
+  getWorkReminderSchedules,
   parseTodayDigestScheduleKey,
 } from "@life-os/notification-core";
 import pg, { type PoolClient, type QueryResultRow } from "pg";
@@ -51,6 +54,17 @@ export interface TimeBlockContext {
 export interface DigestTaskSummary {
   title: string;
   dueOn: string | null;
+}
+
+export interface WorkReminderContext {
+  enabled: boolean;
+  localTime: string | null;
+  timeZone: string;
+  title: string | null;
+  sourceStatus: string | null;
+  deletedAt: Date | null;
+  dueOn: string | null;
+  reviewDueAt: Date | null;
 }
 
 export interface DigestContext {
@@ -126,6 +140,7 @@ export interface NotificationStore {
   verifyClaim(job: ClaimedJob): Promise<boolean>;
   loadTimeBlockContext(job: ClaimedJob): Promise<TimeBlockContext | null>;
   loadDigestContext(job: ClaimedJob, localDate: string): Promise<DigestContext | null>;
+  loadWorkReminderContext(job: ClaimedJob): Promise<WorkReminderContext | null>;
   getOrCreateDeliveryTargets(job: ClaimedJob, now: Date): Promise<PushDeliveryTarget[]>;
   recordDeliverySuccess(target: PushDeliveryTarget, now: Date): Promise<void>;
   recordDeliveryGone(target: PushDeliveryTarget, now: Date): Promise<void>;
@@ -145,6 +160,7 @@ export interface NotificationStore {
 export interface ReconciliationResult {
   digestJobs: number;
   timeBlockJobs: number;
+  workReminderJobs: number;
   canceledJobs: number;
 }
 
@@ -229,11 +245,13 @@ export class PostgresNotificationStore implements NotificationStore {
       await client.query("begin");
       const digestResult = await this.#reconcileDigestSchedules(client, now);
       const timeBlockResult = await this.#reconcileTimeBlockSchedules(client, now);
+      const workResult = await this.#reconcileWorkReminderSchedules(client, now);
       await client.query("commit");
       return {
         digestJobs: digestResult.upserted,
         timeBlockJobs: timeBlockResult.upserted,
-        canceledJobs: digestResult.canceled + timeBlockResult.canceled,
+        workReminderJobs: workResult.upserted,
+        canceledJobs: digestResult.canceled + timeBlockResult.canceled + workResult.canceled,
       };
     } catch (error) {
       await client.query("rollback").catch(() => undefined);
@@ -670,6 +688,65 @@ export class PostgresNotificationStore implements NotificationStore {
     return { upserted, canceled: canceledResult.rowCount ?? 0 };
   }
 
+  async #reconcileWorkReminderSchedules(client: PoolClient, now: Date): Promise<{ upserted: number; canceled: number }> {
+    const sources = await client.query<{
+      id: string; userId: string; kind: WorkReminderKind; localTime: string; timeZone: string;
+      dueOn: string | null; reviewDueAt: Date | null;
+    }>(
+      `select source.id, source.user_id as "userId", source.kind,
+         preference.local_time as "localTime", life_user.time_zone as "timeZone",
+         source.due_on as "dueOn", source.review_due_at as "reviewDueAt"
+       from (
+         select id, user_id, 'task_due' as kind, due_on::text as due_on, null::timestamptz as review_due_at
+         from tasks where deleted_at is null and status not in ('done', 'canceled', 'skipped') and due_on is not null
+         union all
+         select id, user_id, 'project_review' as kind, null::text as due_on,
+           coalesce(last_reviewed_at, created_at) + review_interval_days * interval '24 hours' as review_due_at
+         from projects where deleted_at is null and status in ('active', 'on_hold')
+       ) as source
+       inner join notification_preferences as preference on preference.user_id = source.user_id
+         and preference.kind::text = source.kind and preference.enabled = true and preference.local_time is not null
+       inner join users as life_user on life_user.id = source.user_id
+       where exists (select 1 from push_subscriptions as subscription where subscription.user_id = source.user_id
+         and (subscription.expires_at is null or subscription.expires_at > $1))`,
+      [now],
+    );
+    const validKeys: string[] = [];
+    let upserted = 0;
+    for (const source of sources.rows) {
+      for (const schedule of getWorkReminderSchedules({ ...source, now })) {
+        const scheduleKey = getWorkReminderScheduleKey(source.kind, source.id, schedule.localDate);
+        validKeys.push(`${source.userId}:${scheduleKey}`);
+        const result = await client.query(
+          `insert into notification_jobs (
+             user_id, kind, schedule_key, source_type, source_id, revision, status,
+             scheduled_at, expires_at, available_at, attempts, created_at, updated_at
+           ) values ($1, $2, $3, $4, $5, 1, 'pending', $6, $7, $8, 0, $9, $9)
+           on conflict (user_id, schedule_key) do update set
+             revision = notification_jobs.revision + 1, status = 'pending',
+             scheduled_at = excluded.scheduled_at, expires_at = excluded.expires_at,
+             available_at = excluded.available_at, lease_token = null, lease_expires_at = null,
+             completed_at = null, last_error_code = null, last_error_message = null, updated_at = excluded.updated_at
+           where notification_jobs.attempts = 0 and notification_jobs.status not in ('sent', 'processing')
+             and not exists (select 1 from notification_job_deliveries as delivery where delivery.job_id = notification_jobs.id and delivery.status = 'sent')
+             and (notification_jobs.scheduled_at <> excluded.scheduled_at
+               or notification_jobs.expires_at <> excluded.expires_at or notification_jobs.status = 'canceled')`,
+          [source.userId, source.kind, scheduleKey, source.kind === "task_due" ? "task" : "project", source.id,
+            schedule.scheduledAt, schedule.expiresAt, schedule.scheduledAt > now ? schedule.scheduledAt : now, now],
+        );
+        upserted += result.rowCount ?? 0;
+      }
+    }
+    const canceled = await client.query(
+      `update notification_jobs as job set revision = job.revision + 1, status = 'canceled',
+         lease_token = null, lease_expires_at = null, completed_at = $1, updated_at = $1
+       where job.kind in ('task_due', 'project_review') and job.status in ('pending', 'processing', 'partial', 'dead')
+         and not ((job.user_id::text || ':' || job.schedule_key) = any($2::text[]))`,
+      [now, validKeys],
+    );
+    return { upserted, canceled: canceled.rowCount ?? 0 };
+  }
+
   async recoverStaleLeases(now: Date): Promise<number> {
     const result = await this.#pool.query(
       `update notification_jobs set
@@ -938,6 +1015,25 @@ export class PostgresNotificationStore implements NotificationStore {
          and job.lease_token = $3
          and job.status = 'processing'
          and job.lease_expires_at > now()`,
+      [job.id, job.revision, job.leaseToken],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async loadWorkReminderContext(job: ClaimedJob): Promise<WorkReminderContext | null> {
+    const result = await this.#pool.query<QueryResultRow & WorkReminderContext>(
+      `select coalesce(preference.enabled, false) as enabled, preference.local_time as "localTime",
+         life_user.time_zone as "timeZone", coalesce(task.title, project.name) as title,
+         coalesce(task.status::text, project.status::text) as "sourceStatus", coalesce(task.deleted_at, project.deleted_at) as "deletedAt",
+         task.due_on::text as "dueOn",
+         coalesce(project.last_reviewed_at, project.created_at) + project.review_interval_days * interval '24 hours' as "reviewDueAt"
+       from notification_jobs as job
+       inner join users as life_user on life_user.id = job.user_id
+       left join notification_preferences as preference on preference.user_id = job.user_id and preference.kind::text = job.kind::text
+       left join tasks as task on job.kind = 'task_due' and task.id = job.source_id and task.user_id = job.user_id
+       left join projects as project on job.kind = 'project_review' and project.id = job.source_id and project.user_id = job.user_id
+       where job.id = $1 and job.revision = $2 and job.lease_token = $3
+         and job.status = 'processing' and job.lease_expires_at > now()`,
       [job.id, job.revision, job.leaseToken],
     );
     return result.rows[0] ?? null;

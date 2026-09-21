@@ -92,4 +92,5 @@ export type ProjectSummary = {
   completedTaskCount: number;
   totalTaskCount: number;
   openTaskCount: number;
+  nextActionCount?: number;
 };

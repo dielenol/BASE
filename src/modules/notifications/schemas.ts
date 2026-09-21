@@ -3,7 +3,7 @@ import { z } from "zod";
 const localTimeSchema = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "HH:mm 형식의 시각을 입력해주세요.")
-  .refine((value) => Number(value.slice(3)) % 5 === 0, "요약 시각은 5분 단위여야 합니다.");
+  .refine((value) => Number(value.slice(3)) % 5 === 0, "알림 시각은 5분 단위여야 합니다.");
 
 export const todayDigestScheduleInputSchema = z.object({
   localTime: localTimeSchema,
@@ -37,6 +37,16 @@ export const notificationPreferenceUpdateSchema = z.discriminatedUnion("kind", [
     kind: z.literal("time_block_reminder"),
     enabled: z.boolean(),
     leadMinutes: leadMinutesSchema,
+  }),
+  z.object({
+    kind: z.literal("task_due"),
+    enabled: z.boolean(),
+    localTime: localTimeSchema,
+  }),
+  z.object({
+    kind: z.literal("project_review"),
+    enabled: z.boolean(),
+    localTime: localTimeSchema,
   }),
 ]);
 

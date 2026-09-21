@@ -1,5 +1,13 @@
 import { z } from "zod";
 
+const dayTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+export const dayWindowSchema = z.object({
+  dayStartTime: dayTimeSchema,
+  dayEndTime: dayTimeSchema,
+}).refine((input) => input.dayStartTime < input.dayEndTime, {
+  message: "활동 종료 시각은 시작 시각보다 늦어야 합니다.", path: ["dayEndTime"],
+});
+
 export function isValidTimeZone(value: string) {
   try {
     new Intl.DateTimeFormat("en", { timeZone: value }).format();

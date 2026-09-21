@@ -7,6 +7,11 @@ import {
 } from "@/modules/notifications/schemas";
 
 describe("notification preference input", () => {
+  it.each(["task_due", "project_review"])("requires a five-minute local time for %s", (kind) => {
+    expect(notificationPreferenceUpdateSchema.parse({ kind, enabled: false, localTime: "09:05" })).toEqual({ kind, enabled: false, localTime: "09:05" });
+    expect(notificationPreferenceUpdateSchema.safeParse({ kind, enabled: true, localTime: "09:03" }).success).toBe(false);
+    expect(notificationPreferenceUpdateSchema.safeParse({ kind, enabled: true, leadMinutes: 10 }).success).toBe(false);
+  });
   it("accepts supported digest times and reminder leads", () => {
     expect(notificationPreferenceUpdateSchema.parse({
       kind: "today_digest",

@@ -72,7 +72,7 @@ describe("weekly review persistence", () => {
         },
         history: [],
       });
-      expect(await getWeeklyReviewPageState(stranger.id)).toEqual({
+      expect(await getWeeklyReviewPageState(stranger.id)).toMatchObject({
         activeReview: null,
         history: [],
       });
@@ -446,6 +446,10 @@ describe("weekly review persistence", () => {
       expect(state.history).toHaveLength(12);
       expect(state.history[0].wentWell).toBe("회고 12");
       expect(state.history.at(-1)?.wentWell).toBe("회고 1");
+      expect(state).toMatchObject({ total: 13, page: 1, pageCount: 2 });
+      const archive = await getWeeklyReviewPageState(owner.id, 2);
+      expect(archive.history).toHaveLength(1);
+      expect(archive.history[0].wentWell).toBe("회고 0");
     } finally {
       await deleteUsers(owner.id);
     }

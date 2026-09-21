@@ -5,13 +5,16 @@ import { EmptyState } from "@/components/empty-state";
 import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { PageHeader } from "@/components/page-header";
 import { PendingLinkIndicator } from "@/components/pending-link-indicator";
+import { TaskDeepLink } from "@/components/task-deep-link";
+import { TaskPagination } from "@/components/task-pagination";
+import { TaskTagManager } from "@/components/task-tag-manager";
 import { TaskList } from "@/components/task-list";
 import { TaskFilterBar } from "@/components/task-filter-bar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { pageGuides } from "@/content/page-guides";
 import { requirePageUser } from "@/modules/auth/page";
-import { listProjectOptions, listTasks } from "@/modules/tasks/repository";
+import { TaskNotFoundError, getTaskDetail, listProjectOptions, listTaskPage, listTags } from "@/modules/tasks/repository";
 
 export const metadata: Metadata = { title: "할 일" };
 
@@ -31,18 +34,27 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
   const params = await searchParams;
   const view = views.some(([key]) => key === params.view) ? (params.view as (typeof views)[number][0]) : "all";
   const query = typeof params.q === "string" ? params.q : undefined;
-  const projectId = typeof params.projectId === "string" ? params.projectId : undefined;
+  const projectId = validUuid(params.projectId);
   const group = params.group === "project" || params.group === "status" || params.group === "planned" ? params.group : "none";
   const sort = params.sort === "planned" || params.sort === "due" || params.sort === "created" || params.sort === "title" ? params.sort : "priority";
-  const [taskRows, projectRows] = await Promise.all([
-    listTasks(user.id, { view, query, projectId, limit: 200 }),
+  const tagId = validUuid(params.tagId);
+  const upcomingBy = params.upcomingBy === "planned" || params.upcomingBy === "due" ? params.upcomingBy : "either";
+  const range = params.range === "30" || params.range === "all" ? params.range : "7";
+  const page = Math.max(1, Number(params.page) || 1);
+  const taskId = typeof params.taskId === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(params.taskId) ? params.taskId : undefined;
+  const [taskPage, projectRows, tagRows, linkedTask] = await Promise.all([
+    listTaskPage(user.id, { view, query, projectId, tagId, upcomingBy, range, sort, page }),
     listProjectOptions(user.id),
+    listTags(user.id),
+    taskId ? getTaskDetail(user.id, taskId).catch((error: unknown) => { if (error instanceof TaskNotFoundError) return null; throw error; }) : null,
   ]);
+  const taskRows = taskPage.tasks;
   return (
     <>
       <PageHeader
         eyebrow="GTD"
         title="할 일"
+        actions={<TaskTagManager tags={tagRows} />}
         description={view === "today"
           ? "계획일이 오늘이거나 마감일이 오늘까지 지난 미완료 작업을 봅니다."
           : view === "routines"
@@ -83,13 +95,19 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
         sort={sort}
         completed={view === "completed"}
         projects={projectRows}
+        tags={tagRows}
+        tagId={tagId}
+        upcomingBy={upcomingBy}
+        range={range}
       />
+      {linkedTask && <TaskDeepLink key={linkedTask.id} task={linkedTask} />}
+      <TaskPagination {...taskPage} pathname="/tasks" params={params} />
       <Card>
         <CardContent className="px-5">
           {taskRows.length > 0
             ? view === "completed"
-              ? <TaskList tasks={taskRows} groupBy="completed" sortBy="completed" timeZone={user.timeZone} />
-              : <TaskList tasks={taskRows} projects={projectRows} preloadDetails selectable groupBy={group} sortBy={sort} timeZone={user.timeZone} />
+              ? <TaskList preSorted tasks={taskRows} hierarchyContext={taskPage.hierarchyContext} groupBy="completed" sortBy="completed" timeZone={user.timeZone} />
+              : <TaskList preSorted tasks={taskRows} hierarchyContext={taskPage.hierarchyContext} projects={projectRows} preloadDetails selectable groupBy={group} sortBy={sort} timeZone={user.timeZone} />
             : <EmptyState
                 icon={view === "completed" ? CheckCircle2 : ListTodo}
                 title={view === "completed" ? "완료 기록이 없습니다" : "표시할 작업이 없습니다"}
@@ -99,4 +117,8 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
       </Card>
     </>
   );
+}
+
+function validUuid(value: string | string[] | undefined) {
+  return typeof value === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value) ? value : undefined;
 }

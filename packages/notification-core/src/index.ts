@@ -1,6 +1,8 @@
 export const NOTIFICATION_PREFERENCE_KINDS = [
   "today_digest",
   "time_block_reminder",
+  "task_due",
+  "project_review",
 ] as const;
 
 export const NOTIFICATION_KINDS = [...NOTIFICATION_PREFERENCE_KINDS, "test"] as const;
@@ -34,6 +36,12 @@ export type NotificationDispatchOwner = (typeof NOTIFICATION_DISPATCH_OWNERS)[nu
 export type NotificationWorkerMode = (typeof NOTIFICATION_WORKER_MODES)[number];
 
 export const DEFAULT_TODAY_DIGEST_LOCAL_TIME = "10:00";
+export const WORK_REMINDER_KINDS = ["task_due", "project_review"] as const;
+export type WorkReminderKind = (typeof WORK_REMINDER_KINDS)[number];
+export const DEFAULT_WORK_REMINDER_LOCAL_TIMES: Record<WorkReminderKind, string> = {
+  task_due: "09:00",
+  project_review: "10:00",
+};
 export const MAX_TODAY_DIGEST_SCHEDULES = 12;
 export const TIME_BLOCK_REMINDER_LEAD_MINUTES = [5, 10, 15, 30, 60] as const;
 export type TimeBlockReminderLeadMinutes =
@@ -241,6 +249,57 @@ export function getNotificationTtlSeconds(expiresAt: Date, now = new Date()) {
 
 export function getTimeBlockScheduleKey(timeBlockId: string) {
   return `time-block:${assertScheduleKeyPart(timeBlockId)}`;
+}
+
+export function getWorkReminderScheduleKey(kind: WorkReminderKind, sourceId: string, localDate: string) {
+  parseDateKey(localDate);
+  return `${kind}:${assertScheduleKeyPart(sourceId)}:${localDate}`;
+}
+
+export function parseWorkReminderScheduleKey(scheduleKey: string): {
+  kind: WorkReminderKind;
+  sourceId: string;
+  localDate: string;
+} | null {
+  const match = /^(task_due|project_review):([^:]+):(\d{4}-\d{2}-\d{2})$/.exec(scheduleKey);
+  if (!match) return null;
+  try {
+    parseDateKey(match[3]);
+    return { kind: match[1] as WorkReminderKind, sourceId: assertScheduleKeyPart(match[2]), localDate: match[3] };
+  } catch {
+    return null;
+  }
+}
+
+export function isWorkReminderSourceDue(input: {
+  kind: WorkReminderKind;
+  dueOn: string | null;
+  reviewDueAt: Date | null;
+  localDate: string;
+  at: Date;
+}) {
+  return input.kind === "task_due"
+    ? input.dueOn !== null && input.dueOn <= input.localDate
+    : input.reviewDueAt !== null && input.reviewDueAt <= input.at;
+}
+
+// Seed two local dates so the normal queue timer can deliver without waiting
+// for the recovery scan. The same local-date key survives preference changes.
+export function getWorkReminderSchedules(input: {
+  kind: WorkReminderKind;
+  localTime: string;
+  timeZone: string;
+  dueOn: string | null;
+  reviewDueAt: Date | null;
+  now: Date;
+}): DigestSchedule[] {
+  const first = getNextDigestSchedule(input);
+  const second = getNextDigestSchedule({ ...input, now: first.expiresAt });
+  return [first, second].filter((schedule) => isWorkReminderSourceDue({
+    ...input,
+    localDate: schedule.localDate,
+    at: schedule.scheduledAt > input.now ? schedule.scheduledAt : input.now,
+  }));
 }
 
 export function getTodayDigestScheduleKey(scheduleId: string, localDate: string) {

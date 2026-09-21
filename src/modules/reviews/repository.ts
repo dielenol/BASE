@@ -6,6 +6,7 @@ import {
   desc,
   eq,
   gte,
+  inArray,
   isNotNull,
   isNull,
   lt,
@@ -13,6 +14,8 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { getDateKey } from "@/modules/tasks/domain";
+import { addDays, format, parseISO } from "date-fns";
 import { getDb } from "@/db/client";
 import {
   projects,
@@ -57,26 +60,38 @@ type ReviewRepositoryTransaction = Parameters<
 >[0];
 type ReviewReadDatabase = ReturnType<typeof getDb> | ReviewRepositoryTransaction;
 
-export async function getWeeklyReviewPageState(userId: string) {
-  const [activeRows, historyRows] = await Promise.all([
-    getDb()
-      .select()
-      .from(weeklyReviews)
-      .where(and(eq(weeklyReviews.userId, userId), isNull(weeklyReviews.completedAt)))
-      .orderBy(asc(weeklyReviews.createdAt))
-      .limit(1),
-    getDb()
-      .select()
-      .from(weeklyReviews)
-      .where(and(eq(weeklyReviews.userId, userId), isNotNull(weeklyReviews.completedAt)))
-      .orderBy(desc(weeklyReviews.completedAt))
-      .limit(12),
+export async function getWeeklyReviewPageState(userId: string, requestedPage = 1, currentWeekStart?: string) {
+  const completedWeeks = await getDb().select({ weekStart: weeklyReviews.weekStart }).from(weeklyReviews)
+    .where(and(eq(weeklyReviews.userId, userId), isNotNull(weeklyReviews.completedAt)));
+  const total = completedWeeks.length;
+  const pageCount = Math.max(1, Math.ceil(total / 12));
+  const page = Math.min(pageCount, Math.max(1, Math.floor(requestedPage)));
+  const [activeRows, historyRows, previousRows] = await Promise.all([
+    getDb().select().from(weeklyReviews).where(and(eq(weeklyReviews.userId, userId), isNull(weeklyReviews.completedAt))).orderBy(asc(weeklyReviews.createdAt)).limit(1),
+    getDb().select().from(weeklyReviews).where(and(eq(weeklyReviews.userId, userId), isNotNull(weeklyReviews.completedAt))).orderBy(desc(weeklyReviews.weekStart)).limit(12).offset((page - 1) * 12),
+    currentWeekStart ? getDb().select().from(weeklyReviews).where(and(eq(weeklyReviews.userId, userId), isNotNull(weeklyReviews.completedAt), lt(weeklyReviews.weekStart, currentWeekStart))).orderBy(desc(weeklyReviews.weekStart)).limit(1) : Promise.resolve([]),
   ]);
-
+  const payloads = await attachFocusTaskState(userId, [...historyRows, ...previousRows].map(toWeeklyReviewPayload));
   return {
     activeReview: activeRows[0] ? toWeeklyReviewPayload(activeRows[0]) : null,
-    history: historyRows.map(toWeeklyReviewPayload),
+    history: payloads.slice(0, historyRows.length),
+    previousReview: payloads[historyRows.length] ?? null,
+    currentWeekCompleted: completedWeeks.some((review) => review.weekStart === currentWeekStart),
+    page, pageCount, total,
   };
+}
+
+async function attachFocusTaskState(userId: string, reviews: WeeklyReviewPayload[]) {
+  const ids = [...new Set(reviews.flatMap((review) => review.focusTaskIds ?? []).filter((id): id is string => Boolean(id)))];
+  const linked = ids.length ? await getDb().select({ id: tasks.id, title: tasks.title, status: tasks.status, deletedAt: tasks.deletedAt }).from(tasks).where(and(eq(tasks.userId, userId), inArray(tasks.id, ids))) : [];
+  return reviews.map((review) => ({ ...review, focusTasks: linked.filter((task) => review.focusTaskIds?.includes(task.id)).map((task) => ({ id: task.id, title: task.title, status: task.status, deleted: Boolean(task.deletedAt) })) }));
+}
+
+async function assertOwnedFocusTasks(database: ReviewReadDatabase, userId: string, ids: Array<string | null> | undefined) {
+  const taskIds = [...new Set((ids ?? []).filter((id): id is string => Boolean(id)))];
+  if (!taskIds.length) return;
+  const owned = await database.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.userId, userId), inArray(tasks.id, taskIds), isNull(tasks.deletedAt)));
+  if (owned.length !== taskIds.length) throw new PublicHttpError(400, "INVALID_FOCUS_TASK", "연결할 작업을 사용할 수 없습니다. 삭제 여부를 확인해주세요.");
 }
 
 export async function saveWeeklyReviewDraft(
@@ -85,6 +100,7 @@ export async function saveWeeklyReviewDraft(
   input: SaveWeeklyReviewDraftInput,
   now = new Date(),
 ) {
+  await assertOwnedFocusTasks(getDb(), userId, input.focusTaskIds);
   const [active] = await getDb()
     .select()
     .from(weeklyReviews)
@@ -103,6 +119,7 @@ export async function saveWeeklyReviewDraft(
           wentWell: input.wentWell,
           blockers: input.blockers,
           focusItems: input.focusItems,
+          focusTaskIds: input.focusTaskIds ?? [null, null, null],
           createdAt: now,
           updatedAt: now,
         })
@@ -127,6 +144,7 @@ export async function saveWeeklyReviewDraft(
       wentWell: input.wentWell,
       blockers: input.blockers,
       focusItems: input.focusItems,
+      focusTaskIds: input.focusTaskIds ?? active.focusTaskIds,
       updatedAt: nextRevisionAt(active.updatedAt, now),
     })
     .where(and(
@@ -160,6 +178,7 @@ export async function completeWeeklyReview(
       if (existing.completedAt) return toWeeklyReviewPayload(existing);
       if (!input.baseUpdatedAt) throw reviewSaveConflict();
       assertMatchingRevision(existing.updatedAt, input.baseUpdatedAt);
+      await assertOwnedFocusTasks(tx, userId, input.focusTaskIds ?? existing.focusTaskIds);
 
       const snapshot = await buildWeeklyReviewSnapshot(
         userId,
@@ -176,6 +195,7 @@ export async function completeWeeklyReview(
           wentWell: input.wentWell,
           blockers: input.blockers,
           focusItems: input.focusItems,
+          focusTaskIds: input.focusTaskIds ?? existing.focusTaskIds,
           snapshot,
           completedAt: now,
           updatedAt: nextRevisionAt(existing.updatedAt, now),
@@ -525,6 +545,7 @@ function toWeeklyReviewPayload(
     wentWell: review.wentWell,
     blockers: review.blockers,
     focusItems: review.focusItems,
+    focusTaskIds: [0, 1, 2].map((index) => review.focusTaskIds?.[index] ?? null),
     snapshot: review.snapshot,
     completedAt: review.completedAt?.toISOString() ?? null,
     createdAt: review.createdAt.toISOString(),
@@ -539,7 +560,8 @@ function draftMatches(
   return review.currentStep === input.currentStep &&
     review.wentWell === input.wentWell &&
     review.blockers === input.blockers &&
-    review.focusItems.every((item, index) => item === input.focusItems[index]);
+    review.focusItems.every((item, index) => item === input.focusItems[index]) &&
+    (input.focusTaskIds === undefined || input.focusTaskIds.every((id, index) => id === (review.focusTaskIds?.[index] ?? null)));
 }
 
 function assertMatchingRevision(updatedAt: Date, baseUpdatedAt: string) {
@@ -580,4 +602,24 @@ function hasDatabaseCode(error: unknown, code: string): boolean {
   if (typeof error !== "object" || error === null) return false;
   if ("code" in error && error.code === code) return true;
   return "cause" in error && hasDatabaseCode(error.cause, code);
+}
+
+
+export async function createWeeklyFocusTask(userId: string, reviewId: string, index: number, baseUpdatedAt: string, timeZone = "Asia/Seoul", now = new Date()) {
+  if (!Number.isInteger(index) || index < 0 || index > 2) throw new PublicHttpError(400, "INVALID_FOCUS_INDEX", "집중 과제 위치가 올바르지 않습니다.");
+  return getDb().transaction(async (tx) => {
+    const [review] = await tx.select().from(weeklyReviews).where(and(eq(weeklyReviews.id, reviewId), eq(weeklyReviews.userId, userId))).limit(1).for("update");
+    if (!review) throw reviewNotFound();
+    if (review.completedAt) throw new PublicHttpError(409, "REVIEW_COMPLETED", "완료한 리뷰의 집중 과제 연결은 변경할 수 없습니다.");
+    const focusTaskIds = [0, 1, 2].map((item) => review.focusTaskIds?.[item] ?? null);
+    // The persisted index is an idempotency key when a response is lost.
+    if (focusTaskIds[index]) return toWeeklyReviewPayload(review);
+    assertMatchingRevision(review.updatedAt, baseUpdatedAt);
+    const title = review.focusItems[index]?.trim();
+    if (!title) throw new PublicHttpError(400, "FOCUS_TITLE_REQUIRED", "집중 과제 내용을 먼저 입력해주세요.");
+    const [task] = await tx.insert(tasks).values({ userId, title, status: "active", plannedOn: [format(addDays(parseISO(review.weekStart), 7), "yyyy-MM-dd"), getDateKey(now, timeZone)].sort().at(-1)! }).returning({ id: tasks.id });
+    focusTaskIds[index] = task.id;
+    const [updated] = await tx.update(weeklyReviews).set({ focusTaskIds, updatedAt: nextRevisionAt(review.updatedAt, now) }).where(eq(weeklyReviews.id, reviewId)).returning();
+    return toWeeklyReviewPayload(updated);
+  });
 }

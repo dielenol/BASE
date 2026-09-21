@@ -17,6 +17,11 @@ import { PageHeader } from "@/components/page-header";
 import { ProjectIcon } from "@/components/project-icon";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SearchableSelect } from "@/components/ui/searchable-select";
+import { filterProjects } from "@/modules/tasks/project-filters";
 import { Progress } from "@/components/ui/progress";
 import { pageGuides } from "@/content/page-guides";
 import { cn } from "@/lib/utils";
@@ -86,14 +91,19 @@ const PROJECT_STATUS_GROUPS = [
   },
 ] as const satisfies readonly ProjectStatusGroup[];
 
-export default async function ProjectsPage() {
+export default async function ProjectsPage({ searchParams }: PageProps<"/projects">) {
+  const params = await searchParams;
+  const query = typeof params.q === "string" ? params.q : "";
+  const areaId = typeof params.areaId === "string" ? params.areaId : "";
+  const attention = typeof params.attention === "string" ? params.attention : "";
   const user = await requirePageUser();
   const [projectRows, areaRows] = await Promise.all([listProjects(user.id), listAreas(user.id)]);
   const now = new Date();
+  const visibleProjects = filterProjects(projectRows, { query, areaId, attention }, now);
   const projectGroups = PROJECT_STATUS_GROUPS
     .map((group) => ({
       ...group,
-      projects: projectRows
+      projects: visibleProjects
         .filter((project) => project.status === group.status)
         .map((project) => ({
           ...project,
@@ -106,6 +116,14 @@ export default async function ProjectsPage() {
   return (
     <>
       <PageHeader eyebrow="Outcomes" title="프로젝트" description="완료 가능한 결과물과 다음 행동을 영역별로 관리합니다." guide={pageGuides.projects} actions={<><AreaManagerDialog areas={areaRows} /><CreateProjectDialog areas={areaRows} /></>} />
+      <form className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="space-y-2"><Label htmlFor="project-search">프로젝트 검색</Label><Input id="project-search" name="q" defaultValue={query} placeholder="이름과 완료 기준 검색" /></div>
+        <div className="space-y-2"><Label htmlFor="project-area-filter">영역</Label><SearchableSelect id="project-area-filter" name="areaId" defaultValue={areaId} options={[{ value: "", label: "전체 영역" }, { value: "none", label: "영역 없음" }, ...areaRows.map((area) => ({ value: area.id, label: area.name }))]} /></div>
+        <div className="space-y-2"><Label htmlFor="project-attention-filter">점검 대상</Label><SearchableSelect id="project-attention-filter" name="attention" defaultValue={attention} options={[{ value: "", label: "전체" }, { value: "review", label: "검토 필요" }, { value: "no-next-action", label: "다음 행동 없음" }]} /></div>
+        <div className="flex items-end gap-2"><Button type="submit" variant="outline">필터 적용</Button><Button variant="ghost" asChild><Link href="/projects">초기화</Link></Button></div>
+      </form>
+      <p className="mb-4 text-sm text-muted-foreground">전체 {projectRows.length}개 중 {visibleProjects.length}개</p>
+      {projectRows.length > 0 && visibleProjects.length === 0 && <EmptyState icon={FolderKanban} title="조건에 맞는 프로젝트가 없습니다" description="검색어나 영역, 점검 대상 조건을 바꿔 보세요." />}
       {projectRows.length === 0 ? <EmptyState icon={FolderKanban} title="프로젝트가 없습니다" description="완료 기준이 있는 결과물을 하나 만들어 보세요." /> : (
         <div className="space-y-9" data-project-status-groups>
           {projectGroups.map((group) => {

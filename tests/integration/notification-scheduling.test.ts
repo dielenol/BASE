@@ -228,7 +228,7 @@ describe("durable notification scheduling", () => {
         .select()
         .from(notificationPreferences)
         .where(eq(notificationPreferences.userId, userId)),
-    ).toHaveLength(2);
+    ).toHaveLength(4);
     expect(
       await getDb()
         .select()

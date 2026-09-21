@@ -63,6 +63,7 @@ type TaskListProps = {
   completionInherited?: boolean;
   projects?: TaskProjectOption[];
   preloadDetails?: boolean;
+  preSorted?: boolean;
   groupBy?: "none" | "project" | "status" | "planned" | "completed";
   collapsibleGroups?: boolean;
   defaultCollapsedGroups?: readonly string[];
@@ -78,6 +79,7 @@ export function TaskList({
   completionInherited = false,
   projects = [],
   preloadDetails = false,
+  preSorted = false,
   groupBy = "none",
   collapsibleGroups = false,
   defaultCollapsedGroups = NO_COLLAPSED_GROUPS,
@@ -97,18 +99,19 @@ export function TaskList({
   const router = useRouter();
   const groupContentIdPrefix = useId();
   const minimumTaskDate = getDateKey(new Date(), timeZone);
-  const completedLast = groupBy === "none" && sortBy === "priority";
+  const completedLast = !preSorted && groupBy === "none" && sortBy === "priority";
+  const serverOrder = useMemo(() => new Map(tasks.map((task, index) => [task.id, index])), [tasks]);
   const groupedTasks = useMemo(
     () => groupTaskBranches(
       buildTaskHierarchyBranches(
         tasks,
-        (left, right) => compareTasks(left, right, sortBy, completedLast),
+        (left, right) => preSorted ? serverOrder.get(left.id)! - serverOrder.get(right.id)! : compareTasks(left, right, sortBy, completedLast),
       ),
       groupBy,
       timeZone,
       completionInherited,
     ),
-    [completedLast, completionInherited, groupBy, sortBy, tasks, timeZone],
+    [completedLast, completionInherited, groupBy, sortBy, tasks, timeZone, preSorted, serverOrder],
   );
   const groupsAreCollapsible = collapsibleGroups && groupBy !== "none";
   const navigableTasks = groupedTasks

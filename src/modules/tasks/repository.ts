@@ -15,6 +15,8 @@ import {
 } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
 import { startOfZonedDay } from "@/lib/time-zone";
+import { withWorkReminderTransaction } from "@/modules/notifications/repository";
+import { paginateTaskBranches } from "@/modules/tasks/pagination";
 import { buildTaskChildren } from "@/modules/tasks/task-children";
 import { canTransitionTask, getDateKey, getUpcomingDateKey, taskCompletionPatch } from "@/modules/tasks/domain";
 import {
@@ -56,12 +58,16 @@ type TaskWriteOptions = {
   cascadeDescendants?: boolean;
 };
 
-type ListTasksInput = {
+export type ListTasksInput = {
   view: "inbox" | "today" | "upcoming" | "waiting" | "someday" | "routines" | "completed" | "trash" | "all";
   projectId?: string;
   query?: string;
   completedOn?: string;
-  limit: number;
+  limit?: number;
+  sort?: "priority" | "planned" | "due" | "created" | "title" | "completed";
+  tagId?: string;
+  upcomingBy?: "planned" | "due" | "either";
+  range?: "7" | "30" | "all";
 };
 
 type PreparedTaskRead = {
@@ -119,7 +125,7 @@ async function listTasksPrepared(
   { now, timeZone }: PreparedTaskRead,
 ) {
   const today = getDateKey(now, timeZone);
-  const upcoming = getUpcomingDateKey(now, 7, timeZone);
+  const upcoming = getUpcomingDateKey(now, input.range === "30" ? 30 : 7, timeZone);
   const conditions = [eq(tasks.userId, userId)];
 
   if (input.view === "trash") {
@@ -173,8 +179,10 @@ async function listTasksPrepared(
   if (input.view === "upcoming") {
     conditions.push(
       and(
-        gt(tasks.plannedOn, today),
-        lte(tasks.plannedOn, upcoming),
+        or(
+          ...(input.upcomingBy !== "due" ? [and(gt(tasks.plannedOn, today), input.range === "all" ? undefined : lte(tasks.plannedOn, upcoming))] : []),
+          ...(input.upcomingBy !== "planned" ? [and(gt(tasks.dueOn, today), input.range === "all" ? undefined : lte(tasks.dueOn, upcoming))] : []),
+        ),
         notInArray(tasks.status, ["done", "canceled", "skipped"]),
         or(isNull(tasks.seriesId), isNull(tasks.parentTaskId)),
       )!,
@@ -189,14 +197,19 @@ async function listTasksPrepared(
     );
   }
   if (input.projectId) conditions.push(eq(tasks.projectId, input.projectId));
+  if (input.tagId) conditions.push(inArray(tasks.id, getDb().select({ id: taskTags.taskId }).from(taskTags).where(eq(taskTags.tagId, input.tagId))));
   if (input.query) {
     conditions.push(or(ilike(tasks.title, `%${input.query}%`), ilike(tasks.notes, `%${input.query}%`))!);
   }
 
-  const orderBy = input.view === "completed"
-    ? [desc(tasks.completedAt), desc(tasks.createdAt)]
-    : [desc(tasks.priority), asc(tasks.plannedOn), asc(tasks.dueOn), desc(tasks.createdAt)];
-  const rows = await getDb()
+  const sort = input.view === "completed" ? "completed" : input.sort ?? "priority";
+  const orderBy = sort === "completed" ? [desc(tasks.completedAt)]
+    : sort === "title" ? [asc(tasks.title)]
+      : sort === "planned" ? [asc(tasks.plannedOn)]
+        : sort === "due" ? [asc(tasks.dueOn)]
+          : sort === "created" ? [desc(tasks.createdAt)]
+            : [sql`case when ${tasks.status} = 'done' then 1 else 0 end`, desc(tasks.priority), asc(tasks.plannedOn), asc(tasks.dueOn)];
+  const query = getDb()
     .select(taskSummaryColumns)
     .from(tasks)
     .leftJoin(taskSeries, and(
@@ -206,19 +219,25 @@ async function listTasksPrepared(
     .leftJoin(projects, eq(tasks.projectId, projects.id))
     .leftJoin(areas, eq(tasks.areaId, areas.id))
     .where(and(...conditions))
-    .orderBy(...orderBy)
-    .limit(input.limit);
+    .orderBy(...orderBy, desc(tasks.createdAt), asc(tasks.id));
+  const rows = await (input.limit === undefined ? query : query.limit(input.limit));
   return rows.map((task) => withTaskMetadata(task, timeZone));
+}
+
+export async function listTaskPage(userId: string, input: ListTasksInput & { page?: number; pageSize?: number; includeAllIds?: boolean }, now = new Date()) {
+  const rows = await listTasks(userId, { ...input, limit: undefined }, now);
+  const result = paginateTaskBranches(rows, input.page, input.pageSize ?? 50);
+  return { ...result, allTaskIds: input.includeAllIds ? rows.map((task) => task.id) : undefined, hierarchyContext: await getTaskHierarchyContext(userId, result.tasks) };
 }
 
 export async function listSchedulableTasks(
   userId: string,
-  limit = 30,
+  limit?: number,
   now = new Date(),
 ) {
   await ensureRecurringTasksPrepared(userId, now);
   const timeZone = await getUserTimeZone(userId);
-  const rows = await getDb()
+  const query = getDb()
     .select(taskSummaryColumns)
     .from(tasks)
     .leftJoin(taskSeries, and(
@@ -240,8 +259,8 @@ export async function listSchedulableTasks(
       asc(tasks.plannedOn),
       asc(tasks.dueOn),
       desc(tasks.createdAt),
-    )
-    .limit(limit);
+    );
+  const rows = await (limit === undefined ? query : query.limit(limit));
   return rows.map((task) => withTaskMetadata(task, timeZone));
 }
 
@@ -547,7 +566,7 @@ export async function createTask(
   options: TaskWriteOptions = {},
 ) {
   assertTaskDatesNotInPast(input, options.minimumDate);
-  return getDb().transaction(async (tx) => {
+  return withWorkReminderTransaction(userId, async (tx, syncWorkReminders) => {
     if (input.areaId) {
       const [area] = await tx
         .select({ id: areas.id })
@@ -625,6 +644,7 @@ export async function createTask(
       await tx.insert(taskTags).values(ownedTags.map((tag) => ({ taskId: task.id, tagId: tag.id })));
     }
 
+    if (task.dueOn) await syncWorkReminders("task_due", [task.id]);
     return task;
   });
 }
@@ -635,7 +655,7 @@ export async function updateTask(
   input: UpdateTaskInput,
   options: TaskWriteOptions = {},
 ) {
-  const result = await getDb().transaction(async (tx) => {
+  const result = await withWorkReminderTransaction(userId, async (tx, syncWorkReminders) => {
     const [existing] = await tx
       .select()
       .from(tasks)
@@ -849,6 +869,7 @@ export async function updateTask(
             : patch.plannedOn,
           seriesOccurrenceAt: existing.seriesOccurrenceAt,
         },
+        syncWorkReminders,
         now,
       );
     }
@@ -936,6 +957,12 @@ export async function updateTask(
         }
       : null;
 
+    if (statusChanged || restoreChanged || updated.dueOn !== existing.dueOn) {
+      await syncWorkReminders("task_due", [...new Set([
+        taskId,
+        ...(!selfOnlyRequested ? [...statusDescendantIds, ...restoreDescendantIds] : []),
+      ])], now);
+    }
     return { updated, recurringCompletion };
   });
 
@@ -955,7 +982,7 @@ export async function softDeleteTask(
   taskId: string,
   options: Pick<TaskWriteOptions, "hierarchyConfirmed"> = {},
 ) {
-  return getDb().transaction(async (tx) => {
+  return withWorkReminderTransaction(userId, async (tx, syncWorkReminders) => {
     const [existing] = await tx
       .select()
       .from(tasks)
@@ -982,6 +1009,7 @@ export async function softDeleteTask(
         isNull(tasks.deletedAt),
       ))
       .returning();
+    await syncWorkReminders("task_due", deleted.map((task) => task.id), now);
     return deleted.find((task) => task.id === taskId)!;
   });
 }
@@ -992,7 +1020,7 @@ export async function softDeleteTasksBulk(
   options: Pick<TaskWriteOptions, "hierarchyConfirmed"> = {},
 ) {
   const uniqueIds = [...new Set(taskIds)];
-  return getDb().transaction(async (tx) => {
+  return withWorkReminderTransaction(userId, async (tx, syncWorkReminders) => {
     const ownedTasks = await tx
       .select({ id: tasks.id })
       .from(tasks)
@@ -1045,6 +1073,7 @@ export async function softDeleteTasksBulk(
         "하나 이상의 작업을 찾을 수 없습니다.",
       );
     }
+    await syncWorkReminders("task_due", targetIds, now);
     return deleted.map((task) => task.id);
   });
 }
@@ -1054,7 +1083,7 @@ export async function hardDeleteTask(
   taskId: string,
   options: Pick<TaskWriteOptions, "hierarchyConfirmed"> = {},
 ) {
-  return getDb().transaction(async (tx) => {
+  return withWorkReminderTransaction(userId, async (tx, syncWorkReminders) => {
     const [existing] = await tx
       .select({ id: tasks.id, title: tasks.title })
       .from(tasks)
@@ -1076,6 +1105,7 @@ export async function hardDeleteTask(
       .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId), isNotNull(tasks.deletedAt)))
       .returning({ id: tasks.id });
     if (!deleted) throw new TaskNotFoundError();
+    await syncWorkReminders("task_due", [taskId, ...descendantIds]);
     return deleted;
   });
 }
@@ -1115,7 +1145,7 @@ export async function updateTasksBulk(
     }
     return [...new Set([...updated.map((task) => task.id), ...descendantIds])];
   }
-  return getDb().transaction(async (tx) => {
+  return withWorkReminderTransaction(userId, async (tx, syncWorkReminders) => {
     const ownedTasks = await tx
       .select({
         id: tasks.id,
@@ -1237,6 +1267,9 @@ export async function updateTasksBulk(
         .returning({ id: tasks.id });
       for (const task of moved) updatedIds.add(task.id);
     }
+    if (patch.status !== undefined || Object.hasOwn(patch, "dueOn")) {
+      await syncWorkReminders("task_due", [...updatedIds], now);
+    }
     return [...updatedIds];
   });
 }
@@ -1311,6 +1344,7 @@ function projectSummaryQuery(userId: string, projectId?: string) {
       createdAt: projects.createdAt,
       completedTaskCount: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'done' and ${tasks.seriesId} is null and ${tasks.deletedAt} is null)::int`,
       totalTaskCount: sql<number>`count(${tasks.id}) filter (where (${tasks.seriesId} is null or ${tasks.status} not in ('done', 'canceled', 'skipped')) and ${tasks.deletedAt} is null)::int`,
+      nextActionCount: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'active' and ${tasks.deletedAt} is null)::int`,
       openTaskCount: sql<number>`count(${tasks.id}) filter (where ${tasks.status} not in ('done', 'canceled', 'skipped') and ${tasks.deletedAt} is null)::int`,
     })
     .from(projects)
@@ -1345,7 +1379,7 @@ export async function createProject(
     reviewIntervalDays: number;
   },
 ) {
-  return getDb().transaction(async (tx) => {
+  return withWorkReminderTransaction(userId, async (tx, syncWorkReminders) => {
     if (input.areaId) {
       const [area] = await tx
         .select({ id: areas.id })
@@ -1358,11 +1392,12 @@ export async function createProject(
       .insert(projects)
       .values({ userId, ...input })
       .returning();
+    await syncWorkReminders("project_review", [project.id]);
     return project;
   });
 }
 
-export async function getProjectDetail(userId: string, projectId: string) {
+export async function getProjectDetail(userId: string, projectId: string, input: { page?: number; sort?: ListTasksInput["sort"] } = {}) {
   // Route parameters can be malformed; preserve a missing-project response
   // instead of passing an invalid UUID to PostgreSQL.
   const [project] = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(projectId)
@@ -1371,8 +1406,8 @@ export async function getProjectDetail(userId: string, projectId: string) {
   if (!project) {
     throw new PublicHttpError(404, "PROJECT_NOT_FOUND", "프로젝트를 찾을 수 없습니다.");
   }
-  const taskRows = await listTasks(userId, { view: "all", projectId, limit: 200 });
-  return { ...project, tasks: taskRows };
+  const taskPage = await listTaskPage(userId, { view: "all", projectId, ...input });
+  return { ...project, tasks: taskPage.tasks, taskPage };
 }
 
 export async function updateProject(
@@ -1380,7 +1415,7 @@ export async function updateProject(
   projectId: string,
   input: UpdateProjectInput,
 ) {
-  return getDb().transaction(async (tx) => {
+  return withWorkReminderTransaction(userId, async (tx, syncWorkReminders) => {
     const [existing] = await tx
       .select()
       .from(projects)
@@ -1411,12 +1446,16 @@ export async function updateProject(
       })
       .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
       .returning();
+    if (reviewed || (restore && existing.deletedAt) || updated.status !== existing.status
+      || updated.reviewIntervalDays !== existing.reviewIntervalDays) {
+      await syncWorkReminders("project_review", [projectId]);
+    }
     return updated;
   });
 }
 
 export async function softDeleteProject(userId: string, projectId: string) {
-  return getDb().transaction(async (tx) => {
+  return withWorkReminderTransaction(userId, async (tx, syncWorkReminders) => {
     const [project] = await tx
       .update(projects)
       .set({ deletedAt: new Date(), updatedAt: new Date() })
@@ -1435,6 +1474,7 @@ export async function softDeleteProject(userId: string, projectId: string) {
       .update(tasks)
       .set({ projectId: null, updatedAt: new Date() })
       .where(and(eq(tasks.userId, userId), eq(tasks.projectId, projectId)));
+    await syncWorkReminders("project_review", [projectId]);
     return project;
   });
 }
@@ -1631,4 +1671,16 @@ function throwHierarchyConfirmation({
       ...(allowSelfOnly ? { allowSelfOnly } : {}),
     },
   );
+}
+
+export async function updateTag(userId: string, tagId: string, input: { name: string; color: string }) {
+  const [tag] = await getDb().update(tags).set(input).where(and(eq(tags.id, tagId), eq(tags.userId, userId))).returning();
+  if (!tag) throw new PublicHttpError(404, "TAG_NOT_FOUND", "태그를 찾을 수 없습니다.");
+  return tag;
+}
+
+export async function deleteTag(userId: string, tagId: string) {
+  const [tag] = await getDb().delete(tags).where(and(eq(tags.id, tagId), eq(tags.userId, userId))).returning({ id: tags.id });
+  if (!tag) throw new PublicHttpError(404, "TAG_NOT_FOUND", "태그를 찾을 수 없습니다.");
+  return tag;
 }

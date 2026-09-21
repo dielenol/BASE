@@ -27,6 +27,26 @@ export type FreeTimeSlot = {
   durationMinutes: number;
 };
 
+export function getRemainingPlanningWindow(
+  day: string,
+  timeZone: string,
+  startTime = "08:00",
+  endTime = "20:00",
+  now = new Date(),
+) {
+  const toMinute = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
+  const configuredStart = toMinute(startTime);
+  const endMinute = toMinute(endTime);
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(now);
+  const part = (name: string) => parts.find((item) => item.type === name)!.value;
+  const nowDay = `${part("year")}-${part("month")}-${part("day")}`;
+  const nowMinute = Number(part("hour")) * 60 + Number(part("minute")) + (Number(part("second")) + now.getMilliseconds() / 1000) / 60;
+  const earliest = nowDay < day ? configuredStart : nowDay > day ? endMinute : Math.ceil(nowMinute / 5) * 5;
+  const startMinute = Math.min(endMinute, Math.max(configuredStart, earliest));
+  const workMinutes = Math.max(0, (minuteToDate(day, endMinute, timeZone).getTime() - minuteToDate(day, startMinute, timeZone).getTime()) / 60_000);
+  return { startMinute, endMinute, workMinutes };
+}
+
 export function layoutDayEvents(
   events: readonly CalendarInterval[],
   day: string,

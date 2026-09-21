@@ -44,6 +44,8 @@ const settingsPayload = {
       ],
     },
     timeBlockReminder: { enabled: true, leadMinutes: 10 },
+    taskDue: { enabled: false, localTime: "09:00" },
+    projectReview: { enabled: false, localTime: "10:00" },
   },
   diagnostics: {
     activeSubscriptions: 1,
@@ -87,6 +89,8 @@ describe("NotificationSettings", () => {
     expect(screen.getByRole("checkbox", { name: "18:00 오늘 확인 후 건너뛰기" })).toBeChecked();
     expect(screen.getByText("예약 대기", { exact: false })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "테스트 발송" })).toBeEnabled();
+    expect(screen.getByRole("switch", { name: "작업 마감 알림 사용" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "프로젝트 검토 알림 사용" })).not.toBeChecked();
   });
 
   it("does not present a shadow worker as active delivery", async () => {
@@ -124,6 +128,22 @@ describe("NotificationSettings", () => {
       }),
     ));
     expect(toast.success).toHaveBeenCalledWith("Today 요약을 껐습니다.");
+  });
+
+  it("enables work reminders independently and saves a five-minute local time", async () => {
+    const fetchMock = vi.fn(async () => Response.json(settingsPayload));
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(NotificationSettings, { timeZone: "Asia/Seoul" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "작업 마감 알림 사용" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/v1/notifications/preferences", expect.objectContaining({
+      method: "PUT", body: JSON.stringify({ kind: "task_due", enabled: true, localTime: "09:00" }),
+    })));
+    await waitFor(() => expect(screen.getByRole("button", { name: "프로젝트 검토 알림 시각" })).toBeEnabled());
+    selectTime("프로젝트 검토 알림 시각", "14:05");
+    fireEvent.click(screen.getByRole("button", { name: "프로젝트 검토 알림 시각 저장" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/v1/notifications/preferences", expect.objectContaining({
+      method: "PUT", body: JSON.stringify({ kind: "project_review", enabled: false, localTime: "14:05" }),
+    })));
   });
 
   it("queues test deliveries and retries failed jobs", async () => {

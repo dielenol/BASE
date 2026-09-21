@@ -107,6 +107,7 @@ const routine: TodayTaskSummary = {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -390,6 +391,7 @@ describe("TodayPlanner routines", () => {
   });
 
   it("requires an explicit duration before placing an unestimated task", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-07-22T00:00:00Z"));
     const fetchMock = vi.fn().mockResolvedValue(
       Response.json({ timeBlock: { id: "block-1" } }, { status: 201 }),
     );

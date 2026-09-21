@@ -84,6 +84,8 @@ export function ReviewFlow({
   currentWeekStart,
   timeZone,
   insights,
+  focusTaskOptions = [],
+  completedCurrentWeek = false,
 }: {
   steps: ReviewStep[];
   projects: ProjectSummary[];
@@ -92,6 +94,8 @@ export function ReviewFlow({
   currentWeekStart: string;
   timeZone: string;
   insights: ReactNode;
+  focusTaskOptions?: Array<{ id: string; title: string }>;
+  completedCurrentWeek?: boolean;
 }) {
   const initialValues = toDraftValues(initialReview);
   const [stepIndex, setStepIndex] = useState(initialValues.currentStep);
@@ -102,6 +106,9 @@ export function ReviewFlow({
   const [saveState, setSaveState] = useState<ReviewSaveState>("saved");
   const [completionError, setCompletionError] = useState<string | null>(null);
   const [completing, setCompleting] = useState(false);
+  const [creatingFocus, setCreatingFocus] = useState(false);
+  const creatingFocusRef = useRef(false);
+  const [focusOptions, setFocusOptions] = useState(focusTaskOptions);
   const [discarding, setDiscarding] = useState(false);
   const [projectPending, startProjectTransition] = useTransition();
   const router = useRouter();
@@ -125,7 +132,7 @@ export function ReviewFlow({
   const allSteps = [...steps, finalStep];
   const currentStep = allSteps[stepIndex] ?? allSteps[0];
   const currentProject = projects[0];
-  const currentWeekCompleted = history.some((item) => item.weekStart === currentWeekStart);
+  const currentWeekCompleted = completedCurrentWeek || history.some((item) => item.weekStart === currentWeekStart);
   const isStaleDraft = Boolean(review && review.weekStart !== currentWeekStart);
 
   const updateSaveState = useCallback((next: ReviewSaveState) => {
@@ -319,6 +326,27 @@ export function ReviewFlow({
     }
   }
 
+  async function createFocusTask(index: number) {
+    if (creatingFocusRef.current) return;
+    creatingFocusRef.current = true; setCreatingFocus(true);
+    try {
+      if (!await ensureDraftSaved()) return;
+      const result = await requestJson<{ review: WeeklyReviewPayload }>(`/api/v1/reviews/${reviewIdRef.current}/focus-tasks`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ index, baseUpdatedAt: baseUpdatedAtRef.current }),
+      });
+      baseUpdatedAtRef.current = result.review.updatedAt;
+      const next = toDraftValues(result.review);
+      latestValuesRef.current = next; setValues(next); setReview(result.review);
+      updateSaveState("saved");
+      const id = next.focusTaskIds?.[index];
+      if (id) setFocusOptions((options) => options.some((option) => option.id === id) ? options : [...options, { id, title: next.focusItems[index] }]);
+      toast.success("집중 과제를 실행 작업으로 만들었습니다.");
+    } catch (error) {
+      if (error instanceof ClientRequestError && error.status === 409) { terminalConflictRef.current = true; updateSaveState("conflict"); }
+      toast.error(getClientRequestMessage(error, "집중 과제 작업을 만들지 못했습니다."));
+    } finally { creatingFocusRef.current = false; setCreatingFocus(false); }
+  }
+
   async function completeReview() {
     if (latestValuesRef.current.focusItems.some((item) => !item.trim())) {
       setCompletionError("다음 주 집중 과제 3개를 모두 입력해주세요.");
@@ -395,7 +423,7 @@ export function ReviewFlow({
   }
 
   function updateHistoryReview(updated: WeeklyReviewPayload) {
-    setHistory((current) => current.map((item) => item.id === updated.id ? updated : item));
+    setHistory((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated, focusTasks: updated.focusTasks ?? item.focusTasks } : item));
   }
 
   const showFlow = Boolean(review) || !currentWeekCompleted;
@@ -490,7 +518,7 @@ export function ReviewFlow({
                     steps={allSteps}
                     stepIndex={stepIndex}
                     onSelect={selectStep}
-                    disabled={saveState === "conflict" || completing || discarding}
+                    disabled={saveState === "conflict" || completing || discarding || creatingFocus}
                   />
                 </div>
               </details>
@@ -499,7 +527,7 @@ export function ReviewFlow({
                   steps={allSteps}
                   stepIndex={stepIndex}
                   onSelect={selectStep}
-                  disabled={saveState === "conflict" || completing || discarding}
+                  disabled={saveState === "conflict" || completing || discarding || creatingFocus}
                 />
               </div>
             </CardContent>
@@ -520,7 +548,9 @@ export function ReviewFlow({
                     onChange={(next) => updateDraft(next)}
                     onBlur={() => void flushPendingSave()}
                     idPrefix="weekly-review"
-                    disabled={saveState === "conflict" || completing}
+                    disabled={saveState === "conflict" || completing || creatingFocus}
+                    tasks={focusOptions}
+                    onCreateTask={(index) => void createFocusTask(index)}
                   />
                   {completionError && (
                     <p role="alert" className="text-sm text-destructive">{completionError}</p>
@@ -534,7 +564,7 @@ export function ReviewFlow({
                       className="min-h-10"
                       onClick={completeReview}
                       disabled={
-                        completing
+                        (completing || creatingFocus)
                         || saveState === "conflict"
                         || values.focusItems.some((item) => !item.trim())
                       }
@@ -607,7 +637,7 @@ export function ReviewFlow({
                   variant="outline"
                   className="min-h-10"
                   onClick={() => selectStep(stepIndex - 1)}
-                  disabled={stepIndex === 0 || saveState === "conflict" || completing}
+                  disabled={stepIndex === 0 || saveState === "conflict" || completing || creatingFocus}
                 >
                   <ArrowLeft /> 이전
                 </Button>
@@ -615,7 +645,7 @@ export function ReviewFlow({
                   type="button"
                   className="min-h-10"
                   onClick={() => selectStep(stepIndex + 1)}
-                  disabled={stepIndex === allSteps.length - 1 || saveState === "conflict" || completing}
+                  disabled={stepIndex === allSteps.length - 1 || saveState === "conflict" || completing || creatingFocus}
                 >
                   다음 <ArrowRight />
                 </Button>
@@ -702,7 +732,7 @@ function ReviewDate({ label, value }: { label: string; value: string }) {
 }
 
 function emptyDraftValues(): WeeklyReviewDraftValues {
-  return { currentStep: 0, wentWell: "", blockers: "", focusItems: ["", "", ""] };
+  return { currentStep: 0, wentWell: "", blockers: "", focusItems: ["", "", ""], focusTaskIds: [null, null, null] };
 }
 
 function toDraftValues(review: WeeklyReviewPayload | null): WeeklyReviewDraftValues {
@@ -712,6 +742,7 @@ function toDraftValues(review: WeeklyReviewPayload | null): WeeklyReviewDraftVal
         wentWell: review.wentWell,
         blockers: review.blockers,
         focusItems: [...review.focusItems],
+        focusTaskIds: [0, 1, 2].map((index) => review.focusTaskIds?.[index] ?? null),
       }
     : emptyDraftValues();
 }
