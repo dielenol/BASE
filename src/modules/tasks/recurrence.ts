@@ -536,21 +536,59 @@ export async function rolloverRecurringTasks(
   ];
   if (onlySeriesId) conditions.push(eq(taskSeries.id, onlySeriesId));
 
-  const seriesRows = await getDb()
-    .select()
+  // Read schedule state and open roots in one snapshot. Historical tasks and
+  // potentially large templates are only needed once a series needs repair.
+  const rows = await getDb()
+    .select({
+      series: {
+        id: taskSeries.id,
+        rrule: taskSeries.rrule,
+        startsAt: taskSeries.startsAt,
+        timeZone: taskSeries.timeZone,
+        isActive: taskSeries.isActive,
+        nextOccurrenceAt: taskSeries.nextOccurrenceAt,
+        generatedThrough: taskSeries.generatedThrough,
+      },
+      root: {
+        id: tasks.id,
+        plannedOn: tasks.plannedOn,
+        seriesOccurrenceAt: tasks.seriesOccurrenceAt,
+      },
+    })
     .from(taskSeries)
+    .leftJoin(tasks, and(
+      eq(tasks.seriesId, taskSeries.id),
+      eq(tasks.userId, userId),
+      isNull(tasks.parentTaskId),
+      isNull(tasks.deletedAt),
+      notInArray(tasks.status, closedStatuses),
+    ))
     .where(and(...conditions))
     .orderBy(asc(taskSeries.createdAt));
+  const seriesById = new Map<string, {
+    series: (typeof rows)[number]["series"];
+    roots: Array<NonNullable<(typeof rows)[number]["root"]>>;
+  }>();
+  for (const { series, root } of rows) {
+    let entry = seriesById.get(series.id);
+    if (!entry) {
+      entry = { series, roots: [] };
+      seriesById.set(series.id, entry);
+    }
+    if (root) entry.roots.push(root);
+  }
 
   const result = {
-    series: seriesRows.length,
+    series: seriesById.size,
     created: 0,
     skipped: 0,
     deleted: 0,
     detached: 0,
   };
 
-  for (const candidate of seriesRows) {
+  for (const { series: candidate, roots: candidateRoots } of seriesById.values()) {
+    if (!seriesNeedsRollover(candidate, candidateRoots, now)) continue;
+
     const changes = await getDb().transaction(async (tx) => {
       await lockSeries(tx, candidate.id);
       const [series] = await tx
@@ -569,6 +607,11 @@ export async function rolloverRecurringTasks(
 
       const today = getDateKey(now, series.timeZone);
       let roots = await listOpenSeriesRoots(tx, userId, series.id);
+      // Another request may have prepared this series while we waited for its
+      // lock. All decisions that can mutate data use this fresh state.
+      if (!seriesNeedsRollover(series, roots, now)) {
+        return { created: 0, skipped: 0, deleted: 0, detached: 0 };
+      }
       const pastOrToday = roots.filter(
         (root) =>
           root.seriesOccurrenceAt &&
@@ -616,17 +659,14 @@ export async function rolloverRecurringTasks(
 
       roots = keep ? [keep] : [];
       if (!series.isActive) {
-        await tx
-          .update(taskSeries)
-          .set({ nextOccurrenceAt: null, generatedThrough: null, updatedAt: now })
-          .where(eq(taskSeries.id, series.id));
+        await updateSeriesProgress(tx, series, null, now);
         return { created: 0, skipped, deleted, detached };
       }
       const keepOccurrenceOn = keep?.seriesOccurrenceAt
         ? getDateKey(keep.seriesOccurrenceAt, series.timeZone)
         : null;
       const carriedOver = Boolean(keepOccurrenceOn && keepOccurrenceOn < today);
-      if (keep?.seriesOccurrenceAt && carriedOver) {
+      if (keep?.seriesOccurrenceAt && carriedOver && keep.plannedOn !== today) {
         await carryOccurrence(
           tx,
           userId,
@@ -645,10 +685,7 @@ export async function rolloverRecurringTasks(
           series,
           currentRoot,
         );
-        await tx
-          .update(taskSeries)
-          .set({ nextOccurrenceAt, generatedThrough: null, updatedAt: now })
-          .where(eq(taskSeries.id, series.id));
+        await updateSeriesProgress(tx, series, nextOccurrenceAt, now);
         return { created: 0, skipped, deleted, detached };
       }
 
@@ -680,10 +717,7 @@ export async function rolloverRecurringTasks(
             after: occurrence,
           })
         : null;
-      await tx
-        .update(taskSeries)
-        .set({ nextOccurrenceAt, generatedThrough: null, updatedAt: now })
-        .where(eq(taskSeries.id, series.id));
+      await updateSeriesProgress(tx, series, nextOccurrenceAt, now);
 
       return { created, skipped, deleted, detached };
     });
@@ -695,6 +729,58 @@ export async function rolloverRecurringTasks(
   }
 
   return result;
+}
+
+function seriesNeedsRollover(
+  series: Pick<SeriesRow,
+    "rrule" | "startsAt" | "timeZone" | "isActive" | "nextOccurrenceAt" | "generatedThrough"
+  >,
+  roots: ReadonlyArray<{ plannedOn: string | null; seriesOccurrenceAt: Date | null }>,
+  now: Date,
+) {
+  if (roots.length > 1) return true;
+  if (!series.isActive) {
+    return series.nextOccurrenceAt !== null || series.generatedThrough !== null;
+  }
+
+  const today = getDateKey(now, series.timeZone);
+  const root = roots[0];
+  if (!root?.seriesOccurrenceAt) {
+    // A null next-occurrence pointer alone does not mean a series is finished:
+    // manual deletion or older data may have left a live series without a root.
+    return series.nextOccurrenceAt !== null || series.generatedThrough !== null ||
+      getNextSeriesOccurrence({
+        rrule: series.rrule,
+        startsAt: series.startsAt,
+        after: subMilliseconds(startOfZonedDay(today, series.timeZone), 1),
+      }) !== null;
+  }
+
+  if (
+    getDateKey(root.seriesOccurrenceAt, series.timeZone) < today &&
+    root.plannedOn !== today
+  ) return true;
+
+  const nextOccurrenceAt = getNextOccurrenceAfterOpenRoot(series, root);
+  return series.generatedThrough !== null ||
+    series.nextOccurrenceAt?.getTime() !== nextOccurrenceAt?.getTime();
+}
+
+async function updateSeriesProgress(
+  tx: Transaction,
+  series: SeriesRow,
+  nextOccurrenceAt: Date | null,
+  now: Date,
+) {
+  if (
+    series.generatedThrough === null &&
+    series.nextOccurrenceAt?.getTime() === nextOccurrenceAt?.getTime()
+  ) return;
+
+  await tx
+    .update(taskSeries)
+    .set({ nextOccurrenceAt, generatedThrough: null, updatedAt: now })
+    .where(eq(taskSeries.id, series.id));
 }
 
 export async function removeTodayRecurringCarryovers(
