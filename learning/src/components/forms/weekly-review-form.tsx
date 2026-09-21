@@ -20,9 +20,10 @@ type ReviewDefaults = {
   blockers: string;
   nextPlan: string;
   energyScore: number;
+  updatedAt?: string;
 };
 
-export function WeeklyReviewForm({ defaults }: { defaults?: ReviewDefaults }) {
+export function WeeklyReviewForm({ defaults, weekStart, currentWeek }: { defaults?: ReviewDefaults; weekStart?: string; currentWeek?: string }) {
   const formRef = usePreservedForm();
   const [state, action, pending] = useActionState(
     saveWeeklyReviewAction,
@@ -30,6 +31,8 @@ export function WeeklyReviewForm({ defaults }: { defaults?: ReviewDefaults }) {
   );
   return (
     <form ref={formRef} action={action} className="space-y-6">
+      {weekStart ? <input type="hidden" name="weekStart" value={weekStart} /> : null}
+      {defaults?.updatedAt ? <input type="hidden" name="baseUpdatedAt" value={defaults.updatedAt} /> : null}
       <WeeklyReviewFields
         key={JSON.stringify([
           defaults?.wins ?? "",
@@ -40,9 +43,10 @@ export function WeeklyReviewForm({ defaults }: { defaults?: ReviewDefaults }) {
         defaults={defaults}
         state={state}
         pending={pending}
+        current={!weekStart || weekStart === currentWeek}
       />
       <ActionMessage state={state} />
-      <SubmitButton disabled={pending} pendingLabel="회고 저장 중">이번 주 회고 저장</SubmitButton>
+      <SubmitButton disabled={pending} pendingLabel="회고 저장 중">{!weekStart || weekStart === currentWeek ? "이번 주 회고 저장" : "선택한 주 회고 저장"}</SubmitButton>
     </form>
   );
 }
@@ -51,10 +55,12 @@ function WeeklyReviewFields({
   defaults,
   state,
   pending,
+  current,
 }: {
   defaults?: ReviewDefaults;
   state: ActionState;
   pending: boolean;
+  current: boolean;
 }) {
   const id = useId();
   const [draft, setDraft] = useState(() => ({
@@ -84,7 +90,7 @@ function WeeklyReviewFields({
   return (
     <>
       <ReviewField
-        label="이번 주에 남긴 증거"
+        label={current ? "이번 주에 남긴 증거" : "선택한 주에 남긴 증거"}
         {...fieldProps("wins")}
         placeholder="완료한 lesson, 구현, 테스트, 설명할 수 있게 된 것을 구체적으로 적으세요."
         minLength={20}
@@ -103,7 +109,7 @@ function WeeklyReviewFields({
       />
       <fieldset>
         <legend id={`${id}-energy-label`} className="text-sm font-medium">
-          이번 주 에너지
+          {current ? "이번 주 에너지" : "선택한 주 에너지"}
         </legend>
         <RadioGroup
           name="energyScore"

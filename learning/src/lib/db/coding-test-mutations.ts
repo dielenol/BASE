@@ -90,6 +90,7 @@ export async function recordCodingTestAttempt(input: {
       userId: input.userId,
       lessonId: input.attempt.problemId,
       activityType: "practice",
+      source: "coding_test",
       durationMinutes: input.attempt.durationMinutes,
       note: `코딩 테스트 · ${input.attempt.problemId} · ${input.attempt.result}`,
       studiedOn: input.studiedOn,

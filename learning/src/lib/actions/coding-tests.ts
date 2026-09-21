@@ -6,7 +6,7 @@ import { requireOwnerResource } from "@learning/lib/auth/owner";
 import { getCodingTestProblemById } from "@learning/lib/coding-tests/registry";
 import { codingTestAttemptInputSchema } from "@learning/lib/coding-tests/schemas";
 import { recordCodingTestAttempt } from "@learning/lib/db/coding-test-mutations";
-import { getKoreanDate } from "@learning/lib/db/queries";
+import { getLearningCalendar } from "@learning/lib/db/history";
 import { userFacingError } from "@learning/lib/errors/user-facing-error";
 import type { ActionState } from "./state";
 import { actionFailure, actionSuccess } from "./state";
@@ -32,15 +32,19 @@ export async function saveCodingTestAttemptAction(
     });
     const problem = getCodingTestProblemById(input.problemId);
     if (!problem) throw userFacingError("코딩 테스트 문제를 찾을 수 없습니다.");
+    const { today } = await getLearningCalendar(userId);
 
     const { duplicate } = await recordCodingTestAttempt({
       userId,
       unitId: problem.unitId,
-      studiedOn: getKoreanDate(),
+      studiedOn: today,
       attempt: input,
     });
 
     revalidatePath("/learning");
+    revalidatePath("/learning/review");
+    revalidatePath("/today");
+    revalidatePath("/review");
     revalidatePath("/learning/coding-tests");
     revalidatePath(`/learning/coding-tests/${problem.unitSlug}`);
     revalidatePath(`/learning/coding-tests/${problem.unitSlug}/${problem.slug}`);

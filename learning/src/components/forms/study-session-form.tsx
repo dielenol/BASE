@@ -9,44 +9,72 @@ import {
 } from "@/components/ui/select";
 
 import { Clock3 } from "lucide-react";
-import { useActionState } from "react";
+import { useActionState, useId, useState } from "react";
 
 import { ActionMessage } from "@learning/components/forms/action-message";
 import { SubmitButton } from "@learning/components/forms/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DatePicker } from "@/components/ui/date-picker";
 import { logStudySessionAction } from "@learning/lib/actions/learning";
+import { updateStudySessionAction } from "@learning/lib/actions/study-sessions";
 import { initialActionState } from "@learning/lib/actions/action-state";
+import { getLearningDate } from "@learning/lib/domain/calendar";
+import { usePreservedForm } from "@learning/components/forms/use-preserved-form";
 
-export function StudySessionForm() {
-  const [state, action] = useActionState(
-    logStudySessionAction,
-    initialActionState,
-  );
+export type StudySessionDefaults = {
+  id: string;
+  studiedOn: string;
+  durationMinutes: number;
+  activityType: string;
+  note: string | null;
+  updatedAt: string;
+};
+
+export function StudySessionForm({ today = getLearningDate(), defaults, onSaved }: {
+  today?: string;
+  defaults?: StudySessionDefaults;
+  onSaved?: () => void;
+}) {
+  const id = useId();
+  const formRef = usePreservedForm();
+  const [date, setDate] = useState(defaults?.studiedOn ?? today);
+  const [state, action, pending] = useActionState(async (previous: typeof initialActionState, data: FormData) => {
+    const result = await (defaults ? updateStudySessionAction : logStudySessionAction)(previous, data);
+    if (result.status === "success") onSaved?.();
+    return result;
+  }, initialActionState);
 
   return (
-    <form action={action} className="space-y-4">
+    <form ref={formRef} action={action} className="space-y-4">
+      {defaults ? <><input type="hidden" name="sessionId" value={defaults.id} /><input type="hidden" name="baseUpdatedAt" value={defaults.updatedAt} /></> : null}
+      <div className="space-y-2">
+        <Label htmlFor={`${id}-studiedOn`}>공부한 날짜</Label>
+        <DatePicker id={`${id}-studiedOn`} name="studiedOn" value={date} onValueChange={setDate} todayValue={today} ariaLabel="공부한 날짜" required disabled={pending} />
+        <p className="text-xs text-muted-foreground">오늘까지의 실제 학습 시간을 기록하세요.</p>
+      </div>
       <div className="grid grid-cols-[1fr_1.3fr] gap-3">
         <div className="space-y-2">
-          <Label htmlFor="durationMinutes">학습 시간</Label>
+          <Label htmlFor={`${id}-durationMinutes`}>학습 시간</Label>
           <div className="relative">
             <Clock3 className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              id="durationMinutes"
+              id={`${id}-durationMinutes`}
               name="durationMinutes"
               min={1}
               max={720}
               type="number"
-              defaultValue={45}
+              defaultValue={defaults?.durationMinutes ?? 45}
+              readOnly={pending}
               className="pl-9"
               required
             />
           </div>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="activityType">활동</Label>
-          <Select name="activityType" defaultValue="theory">
-            <SelectTrigger id="activityType" className="w-full">
+          <Label htmlFor={`${id}-activityType`}>활동</Label>
+          <Select name="activityType" defaultValue={defaults?.activityType ?? "theory"} disabled={pending}>
+            <SelectTrigger id={`${id}-activityType`} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -59,17 +87,19 @@ export function StudySessionForm() {
         </div>
       </div>
       <div className="space-y-2">
-        <Label htmlFor="note">한 줄 기록</Label>
+        <Label htmlFor={`${id}-note`}>한 줄 기록</Label>
         <Input
-          id="note"
+          id={`${id}-note`}
           name="note"
           placeholder="오늘 무엇을 이해했나요?"
           maxLength={1000}
+          defaultValue={defaults?.note ?? ""}
+          readOnly={pending}
         />
       </div>
       <ActionMessage state={state} />
-      <SubmitButton className="w-full" pendingLabel="기록 중">
-        학습 시간 기록
+      <SubmitButton className="w-full" pendingLabel="기록 중" disabled={pending}>
+        {defaults ? "학습 기록 수정" : "학습 시간 기록"}
       </SubmitButton>
     </form>
   );

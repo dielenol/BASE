@@ -15,6 +15,7 @@ import {
 import Link from "next/link";
 
 import { StudySessionForm } from "@learning/components/forms/study-session-form";
+import { StudySessionHistory } from "@learning/components/learning/study-session-history";
 import { PageHeading } from "@learning/components/shared/page-heading";
 import { StatusBadge } from "@learning/components/shared/status-badge";
 import { Badge } from "@/components/ui/badge";
@@ -59,6 +60,8 @@ import {
 } from "@learning/lib/db/curriculum-queries";
 import { summarizeGlossaryReviews } from "@learning/lib/glossary/review";
 import { getLessonById } from "@learning/lib/content/registry";
+import { getLearningCalendar, getStudySessionHistory } from "@learning/lib/db/history";
+import { learningPageSchema } from "@learning/lib/domain/calendar";
 import {
   getAiUsageToday,
   getDueReviewRows,
@@ -81,9 +84,10 @@ const diagnosticAreaLabels: Record<string, string> = {
   ai: "AI",
 };
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ sessionPage?: string }> }) {
   const user = await requireOwnerPageUser();
   const userId = user.id;
+  const [calendar, query] = await Promise.all([getLearningCalendar(userId), searchParams]);
   const [
     progressRows,
     weeklyMinutes,
@@ -97,9 +101,10 @@ export default async function DashboardPage() {
     careerStories,
     competencyEvidenceRows,
     activeConditionalRequirementEntries,
+    sessionHistory,
   ] = await Promise.all([
     getProgressRows(userId),
-    getWeeklyStudyMinutes(userId),
+    getWeeklyStudyMinutes(userId, calendar.weekStart),
     getRecentAssignments(userId, 4),
     getLatestDiagnostic(userId),
     getLatestWeeklyReview(userId),
@@ -121,6 +126,7 @@ export default async function DashboardPage() {
           ] as const,
       ),
     ),
+    getStudySessionHistory(userId, learningPageSchema.parse(query.sessionPage)),
   ]);
   const glossarySummary = summarizeGlossaryReviews(
     glossaryEntries.length,
@@ -500,14 +506,30 @@ export default async function DashboardPage() {
         <Card className="bg-card/65">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Flame className="size-4 text-primary" /> 오늘의 기록
+              <Flame className="size-4 text-primary" /> 학습 시간 기록
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <StudySessionForm />
+            <StudySessionForm today={calendar.today} />
           </CardContent>
         </Card>
       </section>
+
+      <StudySessionHistory
+        rows={sessionHistory.rows.map((session) => ({
+          id: session.id,
+          studiedOn: session.studiedOn,
+          durationMinutes: session.durationMinutes,
+          activityType: session.activityType,
+          note: session.note,
+          source: session.source,
+          updatedAt: session.updatedAt.toISOString(),
+        }))}
+        page={sessionHistory.page}
+        pageCount={sessionHistory.pageCount}
+        total={sessionHistory.total}
+        today={calendar.today}
+      />
 
       <section className="grid gap-6 lg:grid-cols-[1.2fr_.8fr]">
         <Card className="bg-card/65">
@@ -576,7 +598,7 @@ export default async function DashboardPage() {
               </p>
             )}
             <Button asChild className="mt-5 w-full" variant="outline">
-              <Link href="/learning/review">
+              <Link href={review ? `/learning/review?week=${review.weekStart}` : "/learning/review"}>
                 {review ? "회고 업데이트" : "첫 회고 작성"}
               </Link>
             </Button>

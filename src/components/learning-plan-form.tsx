@@ -13,7 +13,7 @@ export function LearningPlanForm({ lessonSlug, today }: { lessonSlug: string; to
   const [plannedOn, setPlannedOn] = useState(today);
   const [minutes, setMinutes] = useState("40");
   const [pending, setPending] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; message: string; taskId?: string } | null>(null);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
@@ -22,7 +22,8 @@ export function LearningPlanForm({ lessonSlug, today }: { lessonSlug: string; to
       const response = await fetch("/api/learning/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lessonSlug, plannedOn, durationMinutes: Number(minutes) }) });
       const body = await response.json();
       if (!response.ok) throw new Error("학습 계획을 저장하지 못했습니다. 날짜와 시간을 확인하고 다시 시도하세요.");
-      setResult({ ok: true, message: body.reused ? "이 수업의 같은 날짜 계획이 이미 있습니다. 할 일에서 시간을 조정할 수 있습니다." : "Life OS 할 일에 학습 계획을 추가했습니다." });
+      if (typeof body.taskId !== "string") throw new Error("학습 계획 결과를 확인하지 못했습니다. 다시 시도하세요.");
+      setResult({ ok: true, taskId: body.taskId, message: body.reused ? "이 수업의 같은 날짜 계획이 이미 있습니다. 할 일에서 시간을 조정할 수 있습니다." : "Life OS 할 일에 학습 계획을 추가했습니다." });
     } catch (error) {
       setResult({ ok: false, message: error instanceof Error ? error.message : "연결을 확인하고 다시 시도하세요." });
     } finally { setPending(false); }
@@ -38,7 +39,7 @@ export function LearningPlanForm({ lessonSlug, today }: { lessonSlug: string; to
           <Button type="submit" disabled={pending}>{pending ? "계획 추가 중…" : "할 일에 학습 계획 추가"}</Button>
         </form>
         {result ? <p role={result.ok ? "status" : "alert"} className="text-sm">{result.message}</p> : null}
-        {result?.ok ? <div className="flex gap-4 text-sm"><Link className="text-primary underline" href="/tasks?view=all">할 일 확인</Link><Link className="text-primary underline" href="/calendar">캘린더에서 시간 배치</Link></div> : null}
+        {result?.ok && result.taskId ? <div className="flex flex-wrap gap-4 text-sm"><Link className="text-primary underline" href={`/tasks?taskId=${encodeURIComponent(result.taskId)}`}>할 일 확인</Link><Link className="text-primary underline" href="/calendar">캘린더에서 시간 배치</Link></div> : null}
       </CardContent>
     </Card>
   );

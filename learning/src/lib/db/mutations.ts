@@ -199,7 +199,7 @@ export async function verifyAssignmentEvidence(
           eq(submissions.userId, userId),
         ),
       )
-      .orderBy(desc(submissions.createdAt))
+      .orderBy(desc(submissions.createdAt), desc(submissions.id))
       .limit(1);
     if (!submission) throw userFacingError("검증할 제출이 없습니다.");
 

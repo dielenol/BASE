@@ -25,6 +25,7 @@ import {
   getCareerEvidenceSources,
   getCareerStories,
 } from "@learning/lib/db/career-queries";
+import { getLearningCalendar } from "@learning/lib/db/history";
 
 type CareerUnitPageProps = { params: Promise<{ unitSlug: string }> };
 
@@ -47,11 +48,12 @@ export default async function CareerUnitPage({ params }: CareerUnitPageProps) {
   const showEvidenceBank = unit.metadata.kind === "evidence";
   const showQuestionIndex = unit.metadata.kind === "index";
 
-  const [stories, sources] = await Promise.all([
+  const [stories, sources, calendar] = await Promise.all([
     showEvidenceBank ? getCareerStories(userId) : Promise.resolve([]),
     showEvidenceBank
       ? getCareerEvidenceSources(userId)
       : Promise.resolve({ submissions: [], weeklyReviews: [] }),
+    getLearningCalendar(userId),
   ]);
   const storyByPrompt = new Map(
     stories.map((story) => [story.promptId, story]),
@@ -124,7 +126,7 @@ export default async function CareerUnitPage({ params }: CareerUnitPageProps) {
                     <div key={submission.id}>
                       <p className="text-xs font-medium text-foreground">
                         제출 ·{" "}
-                        {submission.createdAt.toLocaleDateString("ko-KR")}
+                        {submission.createdAt.toLocaleDateString("ko-KR", { timeZone: calendar.timeZone })}
                       </p>
                       <p className="mt-1 line-clamp-2">
                         {submission.implementationSummary}

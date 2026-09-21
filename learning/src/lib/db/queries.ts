@@ -1,7 +1,9 @@
-import { and, count, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 
 import type { AssignmentSpec, FeedbackReport } from "@learning/lib/content/schemas";
+import { getLearningDate, getLearningWeekStart, shiftLearningDate } from "@learning/lib/domain/calendar";
 import { getDb } from "./client";
+import { getLearningCalendar } from "./history";
 import {
   aiRuns,
   assignmentInstances,
@@ -16,21 +18,11 @@ import {
 } from "./schema";
 
 export function getKoreanDate(date = new Date()) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
+  return getLearningDate(date);
 }
 
 export function getWeekStart(date = new Date()) {
-  const koreanDate = getKoreanDate(date);
-  const atNoonUtc = new Date(`${koreanDate}T12:00:00Z`);
-  const day = atNoonUtc.getUTCDay();
-  const daysFromMonday = day === 0 ? 6 : day - 1;
-  atNoonUtc.setUTCDate(atNoonUtc.getUTCDate() - daysFromMonday);
-  return atNoonUtc.toISOString().slice(0, 10);
+  return getLearningWeekStart(date);
 }
 
 export async function ensureUser(userId: string) {
@@ -152,7 +144,8 @@ export async function getLatestDiagnostic(userId: string) {
   return diagnostic;
 }
 
-export async function getWeeklyStudyMinutes(userId: string) {
+export async function getWeeklyStudyMinutes(userId: string, selectedWeek?: string) {
+  const week = selectedWeek ?? (await getLearningCalendar(userId)).weekStart;
   const [result] = await getDb()
     .select({
       minutes: sql<number>`coalesce(sum(${studySessions.durationMinutes}), 0)::int`,
@@ -161,14 +154,16 @@ export async function getWeeklyStudyMinutes(userId: string) {
     .where(
       and(
         eq(studySessions.userId, userId),
-        gte(studySessions.studiedOn, getWeekStart()),
+        gte(studySessions.studiedOn, week),
+        lt(studySessions.studiedOn, shiftLearningDate(week, 7)),
       ),
     );
   return result?.minutes ?? 0;
 }
 
 /** 이번 주 학습 시간을 활동 유형별로 나눈 합계. */
-export async function getWeeklyMinutesByActivity(userId: string) {
+export async function getWeeklyMinutesByActivity(userId: string, selectedWeek?: string) {
+  const week = selectedWeek ?? (await getLearningCalendar(userId)).weekStart;
   const rows = await getDb()
     .select({
       activityType: studySessions.activityType,
@@ -178,7 +173,8 @@ export async function getWeeklyMinutesByActivity(userId: string) {
     .where(
       and(
         eq(studySessions.userId, userId),
-        gte(studySessions.studiedOn, getWeekStart()),
+        gte(studySessions.studiedOn, week),
+        lt(studySessions.studiedOn, shiftLearningDate(week, 7)),
       ),
     )
     .groupBy(studySessions.activityType);
@@ -236,7 +232,7 @@ export async function getLatestSubmission(
         eq(submissions.assignmentInstanceId, assignmentId),
       ),
     )
-    .orderBy(desc(submissions.createdAt))
+    .orderBy(desc(submissions.createdAt), desc(submissions.id))
     .limit(1);
   return submission;
 }

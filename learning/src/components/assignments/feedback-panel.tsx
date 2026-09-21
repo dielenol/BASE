@@ -10,9 +10,11 @@ import type { FeedbackReport } from "@learning/lib/content/schemas";
 export function FeedbackPanel({
   assignmentId,
   initialFeedback,
+  readOnly = false,
 }: {
   assignmentId: string;
   initialFeedback: FeedbackReport | null;
+  readOnly?: boolean;
 }) {
   const [feedback, setFeedback] = useState(initialFeedback);
   const [pending, setPending] = useState(false);
@@ -24,7 +26,7 @@ export function FeedbackPanel({
   }, [assignmentId]);
 
   async function requestFeedback() {
-    if (activeRequest.current) return;
+    if (readOnly || activeRequest.current) return;
     const controller = new AbortController();
     activeRequest.current = controller;
     setPending(true);
@@ -58,6 +60,7 @@ export function FeedbackPanel({
   }
 
   if (!feedback) {
+    if (readOnly) return <p className="text-sm text-muted-foreground">이 제출에는 저장된 AI 피드백이 없습니다.</p>;
     return (
       <div>
         <p className="text-sm leading-6 text-muted-foreground">
@@ -129,7 +132,7 @@ export function FeedbackPanel({
         <FeedbackList title="강점" items={feedback.strengths} />
         <FeedbackList title="다음 행동" items={feedback.nextActions} />
       </div>
-      <Button
+      {!readOnly ? <Button
         type="button"
         variant="outline"
         size="sm"
@@ -138,7 +141,7 @@ export function FeedbackPanel({
       >
         {pending ? <LoaderCircle className="animate-spin" /> : <Bot />}피드백
         다시 받기
-      </Button>
+      </Button> : null}
       {error ? (
         <p role="alert" className="text-xs text-destructive">
           {error}

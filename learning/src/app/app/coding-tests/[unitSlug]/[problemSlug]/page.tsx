@@ -23,6 +23,7 @@ import {
   getCodingTestUnitBySlug,
 } from "@learning/lib/coding-tests/registry";
 import { getCodingTestAttemptHistory } from "@learning/lib/db/queries";
+import { getLearningCalendar } from "@learning/lib/db/history";
 
 type CodingTestProblemPageProps = {
   params: Promise<{ unitSlug: string; problemSlug: string }>;
@@ -53,7 +54,10 @@ export default async function CodingTestProblemPage({
   const problem = getCodingTestProblem(unitSlug, problemSlug);
   if (!unit || !problem) notFound();
 
-  const history = await getCodingTestAttemptHistory(userId, problem.id, 5);
+  const [history, calendar] = await Promise.all([
+    getCodingTestAttemptHistory(userId, problem.id, 5),
+    getLearningCalendar(userId),
+  ]);
   const latestAttempt = history[0];
 
   return (
@@ -245,7 +249,7 @@ export default async function CodingTestProblemPage({
                       <div className="flex items-center justify-between gap-2">
                         <StatusBadge status={attempt.result} />
                         <span className="text-[10px] text-muted-foreground">
-                          {formatKoreanDate(attempt.createdAt)}
+                          {formatLearningDate(attempt.createdAt, calendar.timeZone)}
                         </span>
                       </div>
                       <p className="mt-2 text-xs text-muted-foreground">
@@ -253,7 +257,7 @@ export default async function CodingTestProblemPage({
                         {attempt.spaceComplexity}
                       </p>
                       <p className="mt-1 text-[10px] text-muted-foreground">
-                        다음 복습 {formatKoreanDate(attempt.reviewDueAt)}
+                        다음 복습 {formatLearningDate(attempt.reviewDueAt, calendar.timeZone)}
                       </p>
                       {attempt.solutionUrl ? (
                         <a
@@ -333,9 +337,9 @@ function CheckList({
   );
 }
 
-function formatKoreanDate(date: Date) {
+function formatLearningDate(date: Date, timeZone: string) {
   return new Intl.DateTimeFormat("ko-KR", {
-    timeZone: "Asia/Seoul",
+    timeZone,
     month: "short",
     day: "numeric",
   }).format(date);

@@ -2,18 +2,25 @@ import { ArrowRight, ClipboardCheck } from "lucide-react";
 import Link from "next/link";
 
 import { PageHeading } from "@learning/components/shared/page-heading";
+import { AssignmentHistoryFilters } from "@learning/components/assignments/assignment-history-filters";
 import { StatusBadge } from "@learning/components/shared/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { requireOwnerPage } from "@learning/lib/auth/owner";
 import { getLessonById } from "@learning/lib/content/registry";
-import { getRecentAssignments } from "@learning/lib/db/queries";
+import { getAssignmentHistory } from "@learning/lib/db/history";
+import { learningAssignmentStatusSchema, learningPageSchema } from "@learning/lib/domain/calendar";
+import { Pagination } from "@/components/ui/pagination";
 
 export const metadata = { title: "과제" };
 
-export default async function AssignmentsPage() {
+export default async function AssignmentsPage({ searchParams }: { searchParams: Promise<{ page?: string; status?: string }> }) {
   const userId = await requireOwnerPage();
-  const assignments = await getRecentAssignments(userId, 100);
+  const query = await searchParams;
+  const parsedStatus = learningAssignmentStatusSchema.safeParse(query.status);
+  const status = parsedStatus.success ? parsedStatus.data : undefined;
+  const history = await getAssignmentHistory(userId, { page: learningPageSchema.parse(query.page), status });
+  const assignments = history.rows;
 
   return (
     <div className="space-y-8">
@@ -22,6 +29,7 @@ export default async function AssignmentsPage() {
         title="과제와 제출 증거"
         description="assigned → in progress → submitted → needs revision 또는 verified의 제한된 상태 흐름입니다."
       />
+      <AssignmentHistoryFilters key={status ?? "all"} status={status} />
       {assignments.length ? (
         <div className="grid gap-4 lg:grid-cols-2">
           {assignments.map((assignment) => {
@@ -61,7 +69,7 @@ export default async function AssignmentsPage() {
         <Card className="border-dashed bg-transparent shadow-none">
           <CardContent className="flex flex-col items-center p-12 text-center">
             <ClipboardCheck className="size-8 text-muted-foreground" />
-            <h2 className="mt-4 font-medium">아직 시작한 과제가 없습니다</h2>
+            <h2 className="mt-4 font-medium">{status ? "이 상태의 과제가 없습니다" : "아직 시작한 과제가 없습니다"}</h2>
             <p className="mt-2 text-sm text-muted-foreground">
               공통 콘텐츠의 각 모듈 두 번째 lesson에서 기본 또는 AI 변형 과제를
               시작하세요.
@@ -69,6 +77,7 @@ export default async function AssignmentsPage() {
           </CardContent>
         </Card>
       )}
+      <Pagination page={history.page} pageCount={history.pageCount} total={history.total} label="과제" hrefForPage={(page) => `/learning/assignments?page=${page}${status ? `&status=${status}` : ""}`} />
     </div>
   );
 }

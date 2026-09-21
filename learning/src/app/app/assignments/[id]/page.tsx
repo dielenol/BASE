@@ -18,25 +18,55 @@ import { FeedbackPanel } from "@learning/components/assignments/feedback-panel";
 import { HintPanel } from "@learning/components/assignments/hint-panel";
 import { SubmissionForm } from "@learning/components/assignments/submission-form";
 import { VerificationActions } from "@learning/components/assignments/verification-actions";
+import { SubmissionVersionSelector } from "@learning/components/assignments/submission-version-selector";
 import { WorkshopLink } from "@learning/components/learning/workshop-link";
 import { StatusBadge } from "@learning/components/shared/status-badge";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/ui/pagination";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { requireOwnerPage } from "@learning/lib/auth/owner";
 import { getLessonById } from "@learning/lib/content/registry";
 import { getAssignment, getLatestSubmission } from "@learning/lib/db/queries";
+import { getLearningCalendar, getOwnedSubmission, getSubmissionHistory } from "@learning/lib/db/history";
+import { learningPageSchema } from "@learning/lib/domain/calendar";
 
-type AssignmentPageProps = { params: Promise<{ id: string }> };
+type AssignmentPageProps = {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ submission?: string; compare?: string; submissionPage?: string }>;
+};
 export const metadata: Metadata = { title: "과제" };
 
-export default async function AssignmentPage({ params }: AssignmentPageProps) {
+export default async function AssignmentPage({ params, searchParams }: AssignmentPageProps) {
   const userId = await requireOwnerPage();
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
   const assignment = await getAssignment(userId, id);
   if (!assignment) notFound();
-  const [submission] = await Promise.all([getLatestSubmission(userId, id)]);
+  const query = await searchParams;
+  if (query.submission && !z.uuid().safeParse(query.submission).success) notFound();
+  if (query.compare && query.compare !== "none" && !z.uuid().safeParse(query.compare).success) notFound();
+  const [latestSubmission, history, calendar, selectedSubmission, comparison] = await Promise.all([
+    getLatestSubmission(userId, id),
+    getSubmissionHistory(userId, id, learningPageSchema.parse(query.submissionPage)),
+    getLearningCalendar(userId),
+    query.submission ? getOwnedSubmission(userId, id, query.submission) : undefined,
+    query.compare && query.compare !== "none" ? getOwnedSubmission(userId, id, query.compare) : undefined,
+  ]);
+  if (query.submission && !selectedSubmission) notFound();
+  if (query.compare && query.compare !== "none" && !comparison) notFound();
+  const submission = selectedSubmission ?? latestSubmission;
+  const isLatest = submission?.id === latestSubmission?.id;
+  const comparedSubmission = comparison?.id === submission?.id ? undefined : comparison;
+  const formatter = new Intl.DateTimeFormat("ko-KR", {
+    dateStyle: "medium", timeStyle: "short", timeZone: calendar.timeZone,
+  });
+  const versions = [...new Map(
+    [latestSubmission, selectedSubmission, comparedSubmission, ...history.rows]
+      .filter((row) => row !== undefined)
+      .map((row) => [row.id, row]),
+  ).values()];
   const lesson = getLessonById(assignment.lessonId);
   const canSubmit =
     assignment.status === "in_progress" ||
@@ -167,8 +197,56 @@ export default async function AssignmentPage({ params }: AssignmentPageProps) {
             제출 증거와 회고
           </h2>
         </div>
-        {submission ? <SubmissionEvidence submission={submission} /> : null}
-        {canSubmit ? (
+        {submission ? (
+          <div className="mb-5 space-y-4">
+            <SubmissionVersionSelector
+              key={`${submission.id}:${comparedSubmission?.id ?? "none"}:${history.page}`}
+              assignmentId={id}
+              selectedId={submission.id}
+              compareId={comparedSubmission?.id}
+              page={history.page}
+              versions={versions.map((row) => ({
+                id: row.id,
+                label: `${row.id === latestSubmission?.id ? "최신 · " : ""}${formatter.format(row.createdAt)} · ${row.id.slice(0, 6)}`,
+              }))}
+            />
+            <Pagination
+              page={history.page}
+              pageCount={history.pageCount}
+              total={history.total}
+              label="제출 이력"
+              hrefForPage={(page) => `/learning/assignments/${id}?submissionPage=${page}&submission=${submission.id}${comparedSubmission ? `&compare=${comparedSubmission.id}` : ""}#submission-heading`}
+            />
+            {!isLatest ? (
+              <p className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+                과거 제출을 읽고 있습니다. 제출과 최종 판정은 최신 버전에서 진행하세요.
+                <Button asChild variant="outline" size="sm">
+                  <Link href={`/learning/assignments/${id}`}>최신 제출 보기</Link>
+                </Button>
+              </p>
+            ) : null}
+            {comparedSubmission ? (
+              <section className="grid min-w-0 gap-4 lg:grid-cols-2" aria-label="제출 증거와 피드백 비교">
+                {[submission, comparedSubmission].map((version) => (
+                  <section key={version.id} className="min-w-0 space-y-4">
+                    <h3 className="font-medium">
+                      {version.id === submission.id ? "선택한 제출" : "비교할 제출"} · {formatter.format(version.createdAt)}
+                    </h3>
+                    <SubmissionEvidence submission={version} />
+                    <Card>
+                      <CardContent className="p-5">
+                        <h4 className="mb-3 font-medium">저장된 AI 피드백</h4>
+                        <FeedbackPanel assignmentId={id} initialFeedback={version.aiFeedback} readOnly />
+                      </CardContent>
+                    </Card>
+                  </section>
+                ))}
+              </section>
+            ) : null}
+          </div>
+        ) : null}
+        {submission && !comparedSubmission ? <SubmissionEvidence submission={submission} /> : null}
+        {canSubmit && isLatest ? (
           <Card className="mt-5 bg-card/60">
             <CardContent className="p-5 sm:p-7">
               <SubmissionForm
@@ -187,7 +265,7 @@ export default async function AssignmentPage({ params }: AssignmentPageProps) {
         ) : null}
       </section>
 
-      {submission ? (
+      {submission && !comparedSubmission ? (
         <section className="grid gap-6 lg:grid-cols-[1.25fr_.75fr]">
           <Card className="bg-card/60">
             <CardHeader>
@@ -198,6 +276,7 @@ export default async function AssignmentPage({ params }: AssignmentPageProps) {
                 key={submission.id}
                 assignmentId={assignment.id}
                 initialFeedback={submission.aiFeedback}
+                readOnly={!isLatest}
               />
             </CardContent>
           </Card>
@@ -206,7 +285,9 @@ export default async function AssignmentPage({ params }: AssignmentPageProps) {
               <CardTitle className="text-lg">사람의 최종 판정</CardTitle>
             </CardHeader>
             <CardContent>
-              {assignment.status === "submitted" ? (
+              {!isLatest ? (
+                <p className="text-sm text-muted-foreground">과거 제출은 읽기 전용입니다. 최신 제출에서 최종 판정을 진행하세요.</p>
+              ) : assignment.status === "submitted" ? (
                 <VerificationActions assignmentId={assignment.id} />
               ) : assignment.status === "verified" ? (
                 <div className="rounded-lg border border-primary/25 bg-primary/8 p-4 text-sm text-primary">
@@ -298,6 +379,12 @@ function SubmissionEvidence({
         />
         <EvidenceBlock title="테스트 증거" copy={submission.testEvidence} />
         <EvidenceBlock title="회고" copy={submission.reflection} />
+        {submission.codeExcerpt ? (
+          <div>
+            <p className="text-xs font-medium">코드 발췌</p>
+            <pre className="mt-2 max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-muted p-3 text-xs">{submission.codeExcerpt}</pre>
+          </div>
+        ) : null}
         <div>
           <p className="text-xs font-medium">확인한 기준</p>
           <ul className="mt-3 space-y-2">
@@ -321,7 +408,7 @@ function EvidenceBlock({ title, copy }: { title: string; copy: string }) {
   return (
     <div>
       <p className="text-xs font-medium">{title}</p>
-      <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">
+      <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">
         {copy}
       </p>
     </div>

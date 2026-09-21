@@ -9,6 +9,7 @@ import {
 import Link from "next/link";
 
 import { WeeklyReviewForm } from "@learning/components/forms/weekly-review-form";
+import { LearningWeekPicker } from "@learning/components/learning/learning-week-picker";
 import { PageHeading } from "@learning/components/shared/page-heading";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,12 +20,12 @@ import { lessonCheckRegistry } from "@learning/lib/content/check-questions";
 import { getLessonById, lessons } from "@learning/lib/content/registry";
 import {
   getAllLessonCheckAttempts,
-  getLatestWeeklyReview,
   getUserSettings,
   getWeeklyMinutesByActivity,
   getWeeklyStudyMinutes,
-  getWeekStart,
 } from "@learning/lib/db/queries";
+import { getLearningCalendar, getLearningWeeklyReview } from "@learning/lib/db/history";
+import { selectedLearningWeek, shiftLearningDate } from "@learning/lib/domain/calendar";
 import {
   summarizeCheckMistakes,
   summarizeTrackWeakness,
@@ -65,19 +66,21 @@ const trackByLesson = new Map(
   lessons.map((lesson) => [lesson.metadata.id, lesson.metadata.track]),
 );
 
-export default async function ReviewPage() {
+export default async function ReviewPage({ searchParams }: { searchParams: Promise<{ week?: string }> }) {
   const userId = await requireOwnerPage();
+  const [calendar, query] = await Promise.all([getLearningCalendar(userId), searchParams]);
+  const week = selectedLearningWeek(query.week, calendar.today);
+  const isCurrentWeek = week === calendar.weekStart;
   const [review, minutes, user, minutesByActivity, checkAttempts] =
     await Promise.all([
-      getLatestWeeklyReview(userId),
-      getWeeklyStudyMinutes(userId),
+      getLearningWeeklyReview(userId, week),
+      getWeeklyStudyMinutes(userId, week),
       getUserSettings(userId),
-      getWeeklyMinutesByActivity(userId),
+      getWeeklyMinutesByActivity(userId, week),
       getAllLessonCheckAttempts(userId),
     ]);
 
-  const thisWeek = getWeekStart();
-  const currentReview = review?.weekStart === thisWeek ? review : undefined;
+  const currentReview = review;
   const balance = buildStudyBalance(
     user?.weeklyGoalMinutes ?? 900,
     minutesByActivity,
@@ -92,16 +95,19 @@ export default async function ReviewPage() {
       <PageHeading
         eyebrow="Weekly review"
         title="속도보다 학습의 방향을 조정합니다"
-        description="회고를 기억으로 쓰지 않도록 이번 주의 시간 배분과 누적 오답을 먼저 보여 줍니다. 성과는 완료한 수가 아니라 남긴 증거로, 장애물은 감정이 아니라 재현 가능한 상황으로 기록하세요."
+        description="선택한 주의 시간 배분과 누적 오답을 먼저 보여 줍니다. 성과는 남긴 증거로, 장애물은 재현 가능한 상황으로 기록하고 지난 회고도 다시 확인하세요."
       />
+
+      <LearningWeekPicker key={week} week={week} currentWeek={calendar.weekStart} today={calendar.today} />
+      <p className="text-sm text-muted-foreground">{week} ~ {shiftLearningDate(week, 6)} · {calendar.timeZone} 기준</p>
 
       <section className="grid gap-4 sm:grid-cols-3">
         <ReviewMetric
           icon={Clock3}
-          label="이번 주 학습"
+          label={isCurrentWeek ? "이번 주 학습" : "선택한 주 학습"}
           value={`${minutes}분`}
         />
-        <ReviewMetric icon={CalendarDays} label="회고 주차" value={thisWeek} />
+        <ReviewMetric icon={CalendarDays} label="회고 주차" value={week} />
         <ReviewMetric
           icon={Sparkles}
           label="에너지"
@@ -148,7 +154,7 @@ export default async function ReviewPage() {
             <p className="rounded-lg border border-primary/20 bg-primary/6 p-4 text-sm leading-6">
               {imbalance.deltaMinutes < 0 ? (
                 <>
-                  이번 주는 <strong>{imbalance.label}</strong>이 목표보다{" "}
+                  {isCurrentWeek ? "이번 주는" : "선택한 주는"} <strong>{imbalance.label}</strong>이 목표보다{" "}
                   {Math.abs(imbalance.deltaMinutes)}분 부족합니다. 다음 주
                   계획에 이 유형의 검증 가능한 산출물을 하나 넣으세요.
                 </>
@@ -236,10 +242,13 @@ export default async function ReviewPage() {
       <div className="grid gap-6 lg:grid-cols-[1.25fr_.75fr]">
         <Card className="bg-card/60">
           <CardHeader>
-            <CardTitle className="text-lg">이번 주 체크인</CardTitle>
+            <CardTitle className="text-lg">{isCurrentWeek ? "이번 주 체크인" : "지난 주 체크인"}</CardTitle>
           </CardHeader>
           <CardContent>
             <WeeklyReviewForm
+              key={week}
+              weekStart={week}
+              currentWeek={calendar.weekStart}
               defaults={
                 currentReview
                   ? {
@@ -247,6 +256,7 @@ export default async function ReviewPage() {
                       blockers: currentReview.blockers,
                       nextPlan: currentReview.nextPlan,
                       energyScore: currentReview.energyScore,
+                      updatedAt: currentReview.updatedAt.toISOString(),
                     }
                   : undefined
               }

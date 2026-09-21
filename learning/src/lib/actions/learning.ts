@@ -17,10 +17,10 @@ import {
 } from "@learning/lib/db/mutations";
 import {
   createAssignment,
-  getKoreanDate,
   hasPassedLessonCheck,
-  getWeekStart,
 } from "@learning/lib/db/queries";
+import { getLearningCalendar, saveLearningWeeklyReview } from "@learning/lib/db/history";
+import { learningReviewInputSchema, studySessionInputSchema } from "@learning/lib/domain/calendar";
 import {
   assignmentInstances,
   diagnosticAttempts,
@@ -28,7 +28,6 @@ import {
   lessonProgress,
   studySessions,
   users,
-  weeklyReviews,
 } from "@learning/lib/db/schema";
 import { userFacingError } from "@learning/lib/errors/user-facing-error";
 import {
@@ -320,29 +319,26 @@ export async function logStudySessionAction(
 ): Promise<ActionState> {
   try {
     const userId = await requireOwnerResource();
-    const input = z
-      .object({
-        durationMinutes: z.coerce.number().int().min(1).max(720),
-        activityType: z.enum(["theory", "practice", "project", "review"]),
-        lessonId: z.string().optional(),
-        note: z.string().max(1000).optional(),
-      })
-      .parse({
-        durationMinutes: formData.get("durationMinutes"),
-        activityType: formData.get("activityType"),
-        lessonId: String(formData.get("lessonId") ?? "") || undefined,
-        note: String(formData.get("note") ?? "") || undefined,
-      });
+    const { today } = await getLearningCalendar(userId);
+    const input = studySessionInputSchema.parse({
+      ...Object.fromEntries(formData),
+      studiedOn: formData.get("studiedOn") || today,
+      note: formData.get("note") ?? "",
+    });
+    if (input.studiedOn > today) throw userFacingError("학습 날짜는 오늘 이전으로 선택하세요.");
 
     await getDb()
       .insert(studySessions)
       .values({
         userId,
         ...input,
-        studiedOn: getKoreanDate(),
+        source: "manual",
       });
     revalidatePath("/learning");
-    return actionSuccess("오늘의 학습 시간을 기록했습니다.");
+    revalidatePath("/learning/review");
+    revalidatePath("/today");
+    revalidatePath("/review");
+    return actionSuccess("학습 시간을 기록했습니다.");
   } catch (error) {
     return actionFailure(error);
   }
@@ -354,29 +350,18 @@ export async function saveWeeklyReviewAction(
 ): Promise<ActionState> {
   try {
     const userId = await requireOwnerResource();
-    const input = z
-      .object({
-        wins: z.string().min(20).max(4000),
-        blockers: z.string().min(10).max(4000),
-        nextPlan: z.string().min(20).max(4000),
-        energyScore: z.coerce.number().int().min(1).max(5),
-      })
-      .parse({
-        wins: formData.get("wins"),
-        blockers: formData.get("blockers"),
-        nextPlan: formData.get("nextPlan"),
-        energyScore: formData.get("energyScore"),
-      });
-
-    await getDb()
-      .insert(weeklyReviews)
-      .values({ userId, weekStart: getWeekStart(), ...input })
-      .onConflictDoUpdate({
-        target: [weeklyReviews.userId, weeklyReviews.weekStart],
-        set: { ...input, updatedAt: new Date() },
-      });
+    const { weekStart } = await getLearningCalendar(userId);
+    const input = learningReviewInputSchema.parse({
+      ...Object.fromEntries(formData),
+      weekStart: formData.get("weekStart") || weekStart,
+      baseUpdatedAt: formData.get("baseUpdatedAt") || undefined,
+    });
+    if (input.weekStart > weekStart) throw userFacingError("아직 시작하지 않은 주의 회고는 저장할 수 없습니다.");
+    await saveLearningWeeklyReview(userId, input);
+    revalidatePath("/learning");
     revalidatePath("/learning/review");
-    return actionSuccess("이번 주 회고를 저장했습니다.");
+    revalidatePath("/learning/career", "layout");
+    return actionSuccess(input.weekStart === weekStart ? "이번 주 회고를 저장했습니다." : "선택한 주의 회고를 저장했습니다.");
   } catch (error) {
     return actionFailure(error);
   }

@@ -6,6 +6,7 @@ import AssignmentPage from "@learning/app/app/assignments/[id]/page";
 import { FeedbackPanel } from "@learning/components/assignments/feedback-panel";
 import type { FeedbackReport } from "@learning/lib/content/schemas";
 import { getAssignment, getLatestSubmission } from "@learning/lib/db/queries";
+import { getOwnedSubmission } from "@learning/lib/db/history";
 
 vi.mock("@learning/lib/auth/owner", () => ({
   requireOwnerPage: vi.fn().mockResolvedValue("owner"),
@@ -16,6 +17,11 @@ vi.mock("@learning/lib/content/registry", () => ({
 vi.mock("@learning/lib/db/queries", () => ({
   getAssignment: vi.fn(),
   getLatestSubmission: vi.fn(),
+}));
+vi.mock("@learning/lib/db/history", () => ({
+  getLearningCalendar: vi.fn().mockResolvedValue({ timeZone: "Asia/Seoul", today: "2026-09-22", weekStart: "2026-09-21" }),
+  getSubmissionHistory: vi.fn().mockResolvedValue({ rows: [], total: 0, page: 1, pageCount: 1, offset: 0 }),
+  getOwnedSubmission: vi.fn(),
 }));
 vi.mock("@learning/components/assignments/hint-panel", () => ({
   HintPanel: () => null,
@@ -148,7 +154,7 @@ describe("FeedbackPanel", () => {
     );
     fetchMock.mockResolvedValueOnce(response);
     const { rerender } = render(
-      await AssignmentPage({ params: Promise.resolve({ id: assignment.id }) }),
+      await AssignmentPage({ params: Promise.resolve({ id: assignment.id }), searchParams: Promise.resolve({}) }),
     );
     await userEvent.click(
       screen.getByRole("button", { name: "피드백 다시 받기" }),
@@ -164,7 +170,7 @@ describe("FeedbackPanel", () => {
       aiFeedback: null,
     });
     rerender(
-      await AssignmentPage({ params: Promise.resolve({ id: assignment.id }) }),
+      await AssignmentPage({ params: Promise.resolve({ id: assignment.id }), searchParams: Promise.resolve({}) }),
     );
     expect(oldSignal.aborted).toBe(true);
     expect(screen.queryByText(initialFeedback.summary)).not.toBeInTheDocument();
@@ -207,5 +213,18 @@ describe("FeedbackPanel", () => {
     await act(async () => {
       rejectRequest(new DOMException("Aborted", "AbortError"));
     });
+  });
+
+  it("shows historical evidence and saved feedback without allowing a request against the latest submission", async () => {
+    const historicalId = "a1a397e5-bc71-40cb-a3b8-68c6a0fe8b9c";
+    vi.mocked(getAssignment).mockResolvedValue(assignment);
+    vi.mocked(getLatestSubmission).mockResolvedValue({ ...submission, aiFeedback: updatedFeedback });
+    vi.mocked(getOwnedSubmission).mockResolvedValue({ ...submission, id: historicalId });
+    render(await AssignmentPage({ params: Promise.resolve({ id: assignment.id }), searchParams: Promise.resolve({ submission: historicalId }) }));
+    expect(screen.getByText(initialFeedback.summary)).toBeVisible();
+    expect(screen.getByRole("link", { name: "최신 제출 보기" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "피드백 다시 받기" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "AI 피드백 요청" })).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
