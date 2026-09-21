@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { resetLearningTestProfile } from "./test-database";
+import { openRoadmapRequirement } from "./roadmap-navigation";
 
 async function expectNoCriticalAccessibilityViolations(
   page: import("@playwright/test").Page,
@@ -285,7 +286,7 @@ test("owner explicitly switches and persists the primary route", async ({
 
 test("owner preserves duplicate evidence input and saves a distinct revision", async ({ page }) => {
   // The route is explicit: this scenario also runs without the route-switch test.
-  await page.goto("/learning/roadmap?route=frontend-career");
+  await openRoadmapRequirement(page, "frontend-career", "requirement-fe-target-jd-matrix");
   await expect(
     page.getByRole("heading", { name: "Frontend Career", level: 2 }),
   ).toBeVisible();
@@ -310,6 +311,8 @@ test("owner preserves duplicate evidence input and saves a distinct revision", a
   await requirement.getByRole("checkbox", { name: /자기검증 루브릭/ }).check();
   await requirement.getByRole("button", { name: "증거 시도 저장" }).click();
   await expect(page.getByText("자기검증 증거를 저장했습니다.")).toBeVisible();
+  await expect(page).toHaveURL(/stage=c0-target-baseline/);
+  await expect(page.locator("[data-roadmap-stage]")).toHaveAttribute("data-roadmap-stage", "c0-target-baseline");
 
   const refreshedRequirement = page.locator("#requirement-fe-target-jd-matrix");
   const refreshedPanel = refreshedRequirement.locator("details");
@@ -378,7 +381,7 @@ test("owner activates and clears the real-offer conditional requirement", async 
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/learning/roadmap?route=frontend-career");
+  await openRoadmapRequirement(page, "frontend-career", "requirement-fe-offer-reference");
 
   const routeSummary = page.getByRole("article", {
     name: "Frontend Career 루트 요약",
@@ -424,6 +427,11 @@ test("owner activates and clears the real-offer conditional requirement", async 
   );
   await expect(offerRequirement.getByLabel("비식별 증거 요약")).toBeVisible();
   await expect.poll(requiredTotal).toBe(initialRequiredTotal + 1);
+  // Inspect the final badge colors after the state-change transition completes.
+  await offerRequirement.locator('[data-slot="badge"]').evaluateAll(async (badges) => {
+    await Promise.all(badges.flatMap((badge) => badge.getAnimations())
+      .map((animation) => animation.finished.catch(() => undefined)));
+  });
   await expect
     .poll(() =>
       page.evaluate(

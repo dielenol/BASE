@@ -36,6 +36,7 @@ import {
 import { careerUnits } from "@learning/lib/career/registry";
 import { glossaryEntries } from "@learning/lib/content/glossary";
 import { createEvidenceFingerprint } from "@learning/lib/curricula/evidence";
+import { roadmapStageHref } from "@learning/lib/curricula/navigation";
 import {
   getCareerStories,
   getGlossaryReviewRows,
@@ -590,7 +591,11 @@ function resolveCurriculumAction(
   action: CurriculumNextAction,
   curriculumId: CurriculumDefinition["id"],
 ) {
-  const roadmapHref = `/learning/roadmap?route=${curriculumId}#${action.requirementId}`;
+  const roadmapHref = roadmapStageHref(
+    curriculumId,
+    action.stageId,
+    action.requirementId,
+  );
 
   if (action.sourceRef.kind === "lesson") {
     const lesson = getLessonById(action.sourceRef.id);

@@ -16,6 +16,7 @@ import {
 } from "@learning/components/curricula/competency-evidence-panel";
 import { ConditionalRequirementForm } from "@learning/components/curricula/conditional-requirement-form";
 import { PrimaryCurriculumForm } from "@learning/components/curricula/primary-curriculum-form";
+import { RoadmapStageLocation } from "@learning/components/curricula/roadmap-stage-location";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -24,6 +25,7 @@ import { careerUnits } from "@learning/lib/career/registry";
 import { codingTestUnits } from "@learning/lib/coding-tests/registry";
 import { getLessonById } from "@learning/lib/content/registry";
 import type { CurriculumProgress } from "@learning/lib/curricula/progress";
+import { roadmapStageHref } from "@learning/lib/curricula/navigation";
 import { guidedActivityById } from "@learning/lib/curricula/registry";
 import type {
   CompletionRule,
@@ -153,16 +155,25 @@ export function CurriculumRouteView({
   progress,
   primaryCurriculumId,
   evidenceHistory,
+  selectedStageId,
 }: {
   curriculum: CurriculumDefinition;
   progress: CurriculumProgress;
   primaryCurriculumId: string;
   evidenceHistory: readonly CurriculumEvidenceHistoryItem[];
+  selectedStageId: string;
 }) {
   const isPrimary = curriculum.id === primaryCurriculumId;
 
   return (
     <section aria-labelledby="previewed-curriculum" className="space-y-8">
+      <RoadmapStageLocation
+        selectedStageId={selectedStageId}
+        stages={curriculum.stages.map((stage) => ({
+          id: stage.id,
+          requirementIds: stage.requirements.map((requirement) => requirement.id),
+        }))}
+      />
       <Card className="border-primary/20 bg-primary/6 shadow-none">
         <CardContent className="space-y-5 p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -258,7 +269,10 @@ export function CurriculumRouteView({
                   <p className="text-xs leading-5 text-muted-foreground">
                     {lane.summary}
                   </p>
-                  <LaneActionState laneProgress={laneProgress} />
+                  <LaneActionState
+                    laneProgress={laneProgress}
+                    curriculumId={curriculum.id}
+                  />
                 </CardContent>
               </Card>
             );
@@ -267,6 +281,9 @@ export function CurriculumRouteView({
       </section>
 
       <div className="space-y-10">
+        <p className="text-sm leading-6 text-muted-foreground">
+          전체 단계의 목표와 진도를 확인하고, 살펴볼 단계의 상세 활동을 여세요.
+        </p>
         {curriculum.stages.map((stage, stageIndex) => {
           const stageProgress = progress.stages.find(
             (entry) => entry.stage.id === stage.id,
@@ -280,6 +297,7 @@ export function CurriculumRouteView({
               (entry.requirement.importance === "conditional" && entry.active),
           );
           const completed = required.filter((entry) => entry.satisfied).length;
+          const isSelected = stage.id === selectedStageId;
 
           return (
             <section key={stage.id} aria-labelledby={`stage-${stage.id}`}>
@@ -290,7 +308,7 @@ export function CurriculumRouteView({
                   </p>
                   <h3
                     id={`stage-${stage.id}`}
-                    className="mt-2 text-xl font-semibold tracking-tight"
+                    className="mt-2 scroll-mt-24 text-xl font-semibold tracking-tight"
                   >
                     {stage.title}
                   </h3>
@@ -316,22 +334,41 @@ export function CurriculumRouteView({
                 </p>
               </div>
 
-              <div className="grid gap-4 xl:grid-cols-2">
-                {requirementProgress.map((entry) => (
-                  <RequirementCard
-                    key={entry.requirement.id}
-                    curriculum={curriculum}
-                    entry={entry}
-                    isPrimaryNextAction={
-                      progress.primaryNextAction?.requirementId ===
-                      entry.requirement.id
-                    }
-                    evidenceHistory={evidenceHistory.filter(
-                      (item) => item.competencyId === entry.competency.id,
-                    )}
-                  />
-                ))}
-              </div>
+              <Button
+                asChild
+                variant={isSelected ? "secondary" : "outline"}
+                className="mb-4 h-auto max-w-full whitespace-normal py-2 text-left"
+              >
+                <Link
+                  href={roadmapStageHref(curriculum.id, stage.id)}
+                  prefetch={false}
+                  aria-label={`${stage.title} 상세 활동 보기`}
+                  aria-current={isSelected ? "step" : undefined}
+                >
+                  {isSelected ? "현재 단계" : "이 단계 열기"} · 상세 활동{" "}
+                  {requirementProgress.length}개
+                  <ArrowRight aria-hidden="true" />
+                </Link>
+              </Button>
+
+              {isSelected ? (
+                <div className="grid gap-4 xl:grid-cols-2" data-roadmap-stage={stage.id}>
+                  {requirementProgress.map((entry) => (
+                    <RequirementCard
+                      key={entry.requirement.id}
+                      curriculum={curriculum}
+                      entry={entry}
+                      isPrimaryNextAction={
+                        progress.primaryNextAction?.requirementId ===
+                        entry.requirement.id
+                      }
+                      evidenceHistory={evidenceHistory.filter(
+                        (item) => item.competencyId === entry.competency.id,
+                      )}
+                    />
+                  ))}
+                </div>
+              ) : null}
             </section>
           );
         })}
@@ -377,8 +414,10 @@ function RemainingTimeEstimate({
 
 function LaneActionState({
   laneProgress,
+  curriculumId,
 }: {
   laneProgress: CurriculumProgress["lanes"][number] | undefined;
+  curriculumId: CurriculumDefinition["id"];
 }) {
   if (!laneProgress) return null;
 
@@ -393,7 +432,7 @@ function LaneActionState({
         </p>
         {action ? (
           <SourceActionLink
-            source={resolveActionSource(action)}
+            source={resolveActionSource(action, curriculumId)}
             label="선택 행동 열기"
             ariaLabel={`${laneProgress.lane.title} lane 선택 행동 ${action.title} 열기`}
             className="w-full"
@@ -411,7 +450,7 @@ function LaneActionState({
           <span className="font-medium">{action.title}</span>
         </p>
         <SourceActionLink
-          source={resolveActionSource(action)}
+          source={resolveActionSource(action, curriculumId)}
           label="다음 행동 열기"
           ariaLabel={`${laneProgress.lane.title} lane 다음 행동 ${action.title} 열기`}
           className="w-full"
@@ -676,7 +715,7 @@ function NextActionCallout({
     );
   }
 
-  const source = resolveActionSource(action);
+  const source = resolveActionSource(action, curriculum.id);
   const lane = curriculum.lanes.find((item) => item.id === action.laneId);
 
   return (
@@ -745,7 +784,11 @@ function SourceActionLink({
           {content}
         </a>
       ) : (
-        <Link href={source.href} aria-label={accessibleLabel}>
+        <Link
+          href={source.href}
+          aria-label={accessibleLabel}
+          prefetch={source.href.startsWith("/learning/roadmap") ? false : undefined}
+        >
           {content}
         </Link>
       )}
@@ -794,13 +837,16 @@ function resolveSource(
   };
 }
 
-function resolveActionSource(action: CurriculumAction): SourceView {
+function resolveActionSource(
+  action: CurriculumAction,
+  curriculumId: CurriculumDefinition["id"],
+): SourceView {
   const source = resolveSource(action.sourceRef, action.requirementId);
 
-  return action.completionKind === "competency-evidence"
+  return action.completionKind === "competency-evidence" || source.href.startsWith("#")
     ? {
         ...source,
-        href: `#${action.requirementId}`,
+        href: roadmapStageHref(curriculumId, action.stageId, action.requirementId),
         external: false,
       }
     : source;

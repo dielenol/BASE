@@ -26,6 +26,7 @@ import {
   codingTestUnits,
 } from "@learning/lib/coding-tests/registry";
 import { createEvidenceFingerprint } from "@learning/lib/curricula/evidence";
+import { selectRoadmapStage } from "@learning/lib/curricula/navigation";
 import {
   calculateCurriculumProgress,
   createEvidenceSnapshot,
@@ -50,6 +51,7 @@ import {
 
 type RoadmapSearchParams = {
   route?: string | string[];
+  stage?: string | string[];
   error?: string | string[];
 };
 
@@ -264,6 +266,9 @@ export default async function RoadmapPage({
         progress={previewedProgress}
         primaryCurriculumId={primaryCurriculum.id}
         evidenceHistory={evidenceHistory}
+        selectedStageId={
+          selectRoadmapStage(previewedCurriculum, previewedProgress, query.stage).id
+        }
       />
 
       <p className="text-center text-xs leading-5 text-muted-foreground">

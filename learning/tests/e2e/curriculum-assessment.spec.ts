@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { devices, expect, test } from "@playwright/test";
 import { resetLearningTestProfile } from "./test-database";
+import { openRoadmapRequirement } from "./roadmap-navigation";
 
 test("mock evidence keeps failed attempts separate from passing the practice gate", async ({ page }) => {
   test.setTimeout(90_000);
@@ -10,7 +11,7 @@ test("mock evidence keeps failed attempts separate from passing the practice gat
   await expect(page.getByRole("heading", { name: "직접 작성할 빈 양식 — 회사 별칭별로 하나씩", exact: true })).toBeVisible();
   await page.goto("/learning/workshops/guided-activity-mock-interview");
   await expect(page.getByRole("heading", { name: "실행 전에 고정할 기준과 앱 기록", exact: true })).toBeVisible();
-  await page.goto("/learning/roadmap?route=frontend-career");
+  await openRoadmapRequirement(page, "frontend-career", "requirement-fe-mock-interview");
   const requirement = page.locator("#requirement-fe-mock-interview");
   await requirement.scrollIntoViewIfNeeded();
 
@@ -49,7 +50,7 @@ for (const profile of ["Galaxy Z Fold 7 Cover", "Galaxy Z Fold 7"] as const) {
     const page = await context.newPage();
     try {
       await resetLearningTestProfile();
-      await page.goto("/learning/roadmap?route=frontend-career");
+      await openRoadmapRequirement(page, "frontend-career", "requirement-fe-mock-interview");
       const requirement = page.locator("#requirement-fe-mock-interview");
       await requirement.locator("summary").click();
       await requirement.getByLabel("비식별 증거 요약").fill("Fold 화면 검사를 위한 가상 초안입니다. 실제 면접·채용 성과가 아니며 평가 입력과 기존 증거 삭제 버튼의 가독성을 확인합니다.");
@@ -70,6 +71,9 @@ for (const profile of ["Galaxy Z Fold 7 Cover", "Galaxy Z Fold 7"] as const) {
       await page.evaluate(() => localStorage.setItem("theme", "dark"));
       await page.reload();
       await expect(page.locator("html")).toHaveClass(/dark/);
+      // A streamed replacement can briefly contain the same card twice before
+      // React swaps the completed boundary into the document.
+      await expect(requirement).toHaveCount(1);
       await requirement.locator("summary").click();
       await expect(requirement.getByRole("button", { name: "이 증거 삭제 (복구할 수 없음)" })).toBeVisible();
       const darkResult = await new AxeBuilder({ page }).include("#requirement-fe-mock-interview").analyze();

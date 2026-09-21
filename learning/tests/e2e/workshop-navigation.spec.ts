@@ -1,10 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { openRoadmapRequirement } from "./roadmap-navigation";
 
 test("guided activity opens teaching steps and returns to the correct curriculum evidence", async ({
   page,
 }) => {
-  await page.goto("/learning/roadmap?route=frontend-career");
+  await openRoadmapRequirement(page, "frontend-career", "requirement-fe-browser-platform");
   const activity = page.locator("#requirement-fe-browser-platform");
   await activity
     .getByRole("link", { name: "개념·예시·단계별 실습 가이드 열기" })
@@ -26,7 +27,7 @@ test("guided activity opens teaching steps and returns to the correct curriculum
     .getByRole("link", { name: "Frontend Career · 이 활동에 실습 증거 저장" })
     .click();
   await expect(page).toHaveURL(
-    /route=frontend-career#requirement-fe-browser-platform$/,
+    /route=frontend-career&stage=c1-frontend-core#requirement-fe-browser-platform$/,
   );
   await expect(page.locator("#requirement-fe-browser-platform")).toBeVisible();
 });

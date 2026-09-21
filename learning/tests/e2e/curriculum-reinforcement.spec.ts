@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { openRoadmapRequirement } from "./roadmap-navigation";
 
 const cases = [
   {
@@ -67,7 +68,7 @@ for (const activity of cases) {
     page.on("console", (message) => {
       if (message.type() === "error") errors.push(message.text());
     });
-    await page.goto(`/learning/roadmap?route=${activity.route}`);
+    await openRoadmapRequirement(page, activity.route, `requirement-${activity.prefix}-${activity.id}`);
     const requirement = page.locator(
       `#requirement-${activity.prefix}-${activity.id}`,
     );
@@ -118,7 +119,7 @@ for (const activity of cases) {
       .click();
     await expect(page).toHaveURL(
       new RegExp(
-        `route=${activity.route}#requirement-${activity.prefix}-${activity.id}$`,
+        `route=${activity.route}&stage=[^#]+#requirement-${activity.prefix}-${activity.id}$`,
       ),
     );
     await requirement.locator("summary").click();

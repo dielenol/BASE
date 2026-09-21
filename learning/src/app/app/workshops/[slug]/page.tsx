@@ -7,6 +7,7 @@ import { GlossaryProvider } from "@learning/components/learning/glossary-explore
 import { requireOwnerPage } from "@learning/lib/auth/owner";
 import { getLessonsForModule } from "@learning/lib/content/registry";
 import { curriculumDefinitions } from "@learning/lib/curricula/definitions";
+import { roadmapStageHref } from "@learning/lib/curricula/navigation";
 import { getWorkshop } from "@learning/lib/workshops/registry";
 
 type WorkshopPageProps = { params: Promise<{ slug: string }> };
@@ -84,18 +85,19 @@ export default async function WorkshopPage({ params }: WorkshopPageProps) {
           ))}
           {activity ? (
             curriculumDefinitions.flatMap((curriculum) =>
-              curriculum.stages
-                .flatMap((stage) => stage.requirements)
-                .filter((requirement) => requirement.competencyId === activity)
-                .map((requirement) => (
-                  <Link
-                    key={requirement.id}
-                    href={`/learning/roadmap?route=${curriculum.id}#${requirement.id}`}
-                    className="block text-sm text-primary hover:underline"
-                  >
-                    {curriculum.title} · 이 활동에 실습 증거 저장
-                  </Link>
-                )),
+              curriculum.stages.flatMap((stage) =>
+                stage.requirements
+                  .filter((requirement) => requirement.competencyId === activity)
+                  .map((requirement) => (
+                    <Link
+                      key={requirement.id}
+                      href={roadmapStageHref(curriculum.id, stage.id, requirement.id)}
+                      className="block text-sm text-primary hover:underline"
+                    >
+                      {curriculum.title} · 이 활동에 실습 증거 저장
+                    </Link>
+                  )),
+              ),
             )
           ) : (
             <Link
