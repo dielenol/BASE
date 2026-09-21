@@ -45,14 +45,14 @@ function requirements(
 
 const frontendCareer: CurriculumDefinition = {
   id: "frontend-career",
-  version: 3,
+  version: 4,
   title: "Frontend Career",
   shortTitle: "단기 이직",
   summary:
     "경력직 프론트엔드 이직에 필요한 핵심 기술, 인접 인프라, 코딩 테스트, AX 증거와 채용 실행을 병렬로 운영합니다.",
-  paceLabel: "경력 증거 재사용·주 15시간 기준 10~12주 압축 예시",
+  paceLabel: "주 14시간 · 2027년 8월 목표 · 2028년 3월까지 보완",
   allocationHint:
-    "이직 전에는 이 루트 70%, Fullstack + AX 30%를 권장하며 공통 증거는 두 루트에 동시에 반영됩니다.",
+    "하루 2시간을 FE·프로젝트 6시간, 코테 4시간, 실기·면접 2시간, 경력·회고 2시간으로 나눕니다. Fullstack에서는 CS·네트워크와 제품 협업을 우선 가져오고, 같은 증거는 두 루트에서 재사용합니다.",
   lanes: [
     {
       id: "market-feedback",
@@ -94,6 +94,7 @@ const frontendCareer: CurriculumDefinition = {
       gate: "목표 회사군과 우선순위를 JD 표본으로 설명하고, 공개 가능한 경력 증거와 다음 2주 행동이 연결되어 있어야 합니다.",
       requirements: requirements("fe", [
         ["competency-target-jd-matrix", "career-execution", "required", 2],
+        ["competency-career-deadline-plan", "career-execution", "required", 2],
         [
           "competency-experience-vault",
           "career-execution",
@@ -125,6 +126,7 @@ const frontendCareer: CurriculumDefinition = {
           ["competency-resume-portfolio"],
         ],
         ["competency-web-request-response", "frontend-core", "required", 2],
+        ["competency-os-runtime-network", "frontend-core", "required", 2],
         ["competency-semantic-html", "frontend-core", "required", 3],
         ["competency-responsive-layout", "frontend-core", "required", 3],
         ["competency-accessibility-complexity", "frontend-core", "required", 3],
@@ -208,6 +210,7 @@ const frontendCareer: CurriculumDefinition = {
         ["competency-web-security-secrets", "frontend-core", "required", 3],
         ["competency-cicd-observability", "frontend-core", "required", 3],
         ["competency-release-storytelling", "frontend-core", "required", 4],
+        ["competency-product-collaboration", "career-execution", "required", 3],
         [
           "competency-production-frontend-case-study",
           "frontend-core",
@@ -253,8 +256,8 @@ const frontendCareer: CurriculumDefinition = {
       id: "c3-coding-practical",
       title: "C3. 코딩 테스트·프론트엔드 실기",
       summary:
-        "기본 알고리즘 7개 단원과 timed mock, 프론트엔드 practical을 전 기간 병렬로 반복합니다.",
-      gate: "사전에 정한 형식으로 코딩 mock을 두 번 수행하고 최소 한 번 기준을 통과해야 합니다. 프론트엔드 실기도 시간·필수 조건을 충족해야 하며 자기보고 평가와 실제 채용 합격은 다릅니다.",
+        "범용 코테 대비 10개 단원, 외부의 처음 보는 문제, 과제 구현과 낯선 코드 수정을 전 기간 병렬로 반복합니다.",
+      gate: "기존 코딩 mock·과제 실기의 기준을 충족하고 낯선 코드 실기를 다른 요구로 두 번 기록합니다. 내장 20문제 이후에도 새 문제·오답을 반복하며 월간 점검으로 약점을 갱신합니다. 자기검증은 채용 합격 판정이 아닙니다.",
       requirements: requirements("fe", [
         ["competency-complexity", "coding", "required", 2],
         [
@@ -299,9 +302,9 @@ const frontendCareer: CurriculumDefinition = {
           2,
           ["competency-two-pointers"],
         ],
-        ["competency-graph-search", "coding", "optional", 2],
-        ["competency-heap-greedy", "coding", "optional", 2],
-        ["competency-dynamic-programming", "coding", "optional", 2],
+        ["competency-graph-search", "coding", "required", 2],
+        ["competency-heap-greedy", "coding", "required", 2],
+        ["competency-dynamic-programming", "coding", "required", 2],
         [
           "competency-timed-coding-mock",
           "coding",
@@ -316,6 +319,7 @@ const frontendCareer: CurriculumDefinition = {
           3,
           ["competency-timed-coding-mock"],
         ],
+        ["competency-frontend-codebase-interview", "coding", "required", 3],
       ]),
     },
     {
@@ -386,6 +390,8 @@ const frontendCareer: CurriculumDefinition = {
           2,
           ["competency-mock-interview"],
         ],
+        ["competency-monthly-career-review", "career-execution", "required", 2],
+        ["competency-quarterly-route-review", "market-feedback", "required", 3],
       ]),
     },
     {
@@ -423,6 +429,12 @@ const frontendCareer: CurriculumDefinition = {
       date: "2026-09-09",
       summary:
         "행동 사례·회사별 HR 준비·모의평가 기준을 보강하고 AI 제품 사례를 JD 조건부로 분리했습니다. 변경된 평가 기준의 이전 증거는 보존하고 재검토합니다.",
+    },
+    {
+      version: 4,
+      date: "2026-09-21",
+      summary:
+        "주 14시간·2027년 8월~2028년 3월 목표 계획, 낯선 코드 실기·월간 점검을 추가했습니다. CS·제품 협업·분기 검토와 코테 10단원을 필수로 연결해 필수 항목 수가 늘었습니다. 기존 수업·풀이·증거와 평가 기준은 유지됩니다.",
     },
   ],
 };

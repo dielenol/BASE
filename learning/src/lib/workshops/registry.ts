@@ -1,5 +1,14 @@
 import type { ComponentType } from "react";
 import { workshopMetaSchema } from "./validation";
+import CareerDeadlinePlan, {
+  metadata as careerDeadlinePlanMetadata,
+} from "../../../content/workshops/guided-activity-career-deadline-plan.mdx";
+import FrontendCodebaseInterview, {
+  metadata as frontendCodebaseInterviewMetadata,
+} from "../../../content/workshops/guided-activity-frontend-codebase-interview.mdx";
+import MonthlyCareerReview, {
+  metadata as monthlyCareerReviewMetadata,
+} from "../../../content/workshops/guided-activity-monthly-career-review.mdx";
 import CompanyInterviewPack, {
   metadata as companyInterviewPackMetadata,
 } from "../../../content/workshops/guided-activity-company-interview-pack.mdx";
@@ -165,6 +174,9 @@ import Workshop47, {
 } from "../../../content/workshops/week-16.mdx";
 
 const rawWorkshops: { Content: ComponentType; metadata: unknown }[] = [
+  { Content: CareerDeadlinePlan, metadata: careerDeadlinePlanMetadata },
+  { Content: FrontendCodebaseInterview, metadata: frontendCodebaseInterviewMetadata },
+  { Content: MonthlyCareerReview, metadata: monthlyCareerReviewMetadata },
   { Content: CompanyInterviewPack, metadata: companyInterviewPackMetadata },
   { Content: AgentRuntime, metadata: agentRuntimeMetadata },
   { Content: AiReleaseLifecycle, metadata: aiReleaseLifecycleMetadata },

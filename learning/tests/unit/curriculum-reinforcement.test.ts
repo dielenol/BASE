@@ -86,7 +86,7 @@ describe("Life OS curriculum reinforcement", () => {
         id,
       ).toBe(2);
     }
-    expect(curriculumDefinitions.map((route) => route.version)).toEqual([3, 3]);
+    expect(curriculumDefinitions.map((route) => route.version)).toEqual([4, 3]);
   });
 
   it("preserves official pg_restore links outside internal route rewriting", async () => {

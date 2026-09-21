@@ -9,6 +9,7 @@ const checks = [
   "learning-labs/week-14/browser-check.mjs",
   "learning-labs/week-16/checks.mjs",
   "learning-labs/guided/frontend-platform/browser-check.mjs",
+  "learning-labs/guided/frontend-codebase-interview/verify-browser.mjs",
   "learning-labs/guided/applied-ai/browser-check.mjs",
 ];
 for (const check of checks) {

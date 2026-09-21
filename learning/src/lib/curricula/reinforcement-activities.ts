@@ -5,6 +5,52 @@ const privacyNotice =
 
 export const reinforcementActivities: readonly GuidedActivity[] = [
   {
+    id: "guided-activity-career-deadline-plan",
+    title: "하루 2시간 이직 준비 계획",
+    outcome:
+      "2027년 5월 지원 준비, 8월 첫 입사 목표와 2028년 1~3월 최종 목표를 주 14시간의 일정·실제 결과물·재점검 날짜에 연결한다.",
+    action:
+      "목표 회사 조건과 현재 실력을 확인하고 요일별 120분 블록을 다음 2주에 배치한다. 공고·경력·코테·실기 준비를 함께 진행하고 월간 점검일, 막힌 경우 보완할 범위와 지원 시작 시점을 정한다.",
+    resources: [
+      { title: "LINE Pay Frontend Engineer", url: "https://careers.linecorp.com/jobs/3005/", readingGuide: "자격요건·우대사항·전형안내를 구분해 읽고 기본기, 개발·운영, AI 도구 활용과 코테를 내 증거에 연결한다. 채용 여부와 전형은 다시 확인한다." },
+      { title: "MDN Curriculum", url: "https://developer.mozilla.org/en-US/curriculum/", readingGuide: "Core와 Extensions에서 JS·접근성·성능·보안·테스트의 약점을 골라 다음 2주의 직접 구현 결과와 연결한다." },
+    ],
+    evidencePrompt:
+      "직무·회사 조건의 비식별 요약, 공고 확인일, 목표 시점, 다음 2주 요일별 120분 배치와 첫 결과물, 기준선 미확인 항목, 월간 점검일과 지연 시 줄일 범위를 기록한다.",
+    estimatedMinutes: 120,
+    privacyNotice,
+  },
+  {
+    id: "guided-activity-frontend-codebase-interview",
+    title: "낯선 코드 읽기·라이브 수정",
+    outcome:
+      "처음 보는 코드의 데이터 흐름을 설명하고 실패를 재현한 뒤 제한 시간 안에 버그·추가 요구를 수정하며 테스트·설계 이유·남은 문제를 설명한다.",
+    action:
+      "격리된 개인 사본에서 30분 코드 읽기, 60분 라이브 수정, 30분 피드백을 수행한다. 첫 연습 후 다른 요구 카드 또는 다른 저장소로 독립 시도를 만들고 가이드 사용·AI 사용·실패·미완료를 구분한다.",
+    resources: [
+      { title: "React — Synchronizing with Effects", url: "https://react.dev/learn/synchronizing-with-effects", readingGuide: "Fetching data와 cleanup 설명을 읽고 이전 요청의 늦은 응답이 최신 화면을 덮어쓰는 상황을 시작 코드에서 재현한다." },
+    ],
+    evidencePrompt:
+      "개인 사본·시도 식별자·요구 카드, 사전 읽기/수정/피드백 시간, 재현 입력, 수정 전후 테스트·화면 결과, 여섯 평가 항목, AI·가이드 사용, 남은 실패와 다음 변형을 기록한다. 두 자기검증 기록은 자동 채점이나 채용 합격을 뜻하지 않는다.",
+    estimatedMinutes: 120,
+    privacyNotice,
+  },
+  {
+    id: "guided-activity-monthly-career-review",
+    title: "월간 이직 준비 점검",
+    outcome:
+      "해당 월의 새 문제 풀이·실기·면접·경력 증거를 검토하고 자기평가와 외부 피드백을 구분해 다음 달 가장 중요한 보완 행동 두 개를 정한다.",
+    action:
+      "주간 학습 시간 안에서 수행한 평가 기록을 모아 새 문제 여부, 제한시간과 통과·실패·미실행을 분류한다. 지원 단계별 문제와 경력 증거를 검토하고 다음 달 시간 배분·외부 검토·지원 일정을 조정한다.",
+    resources: [
+      { title: "LINE Frontend Software Engineer", url: "https://careers.linecorp.com/jobs/2657", readingGuide: "자격요건과 전형안내를 읽고 코딩 테스트, 경력기술서·포트폴리오, 코드 품질·협업 중 이번 달 검증하지 못한 항목을 찾는다." },
+    ],
+    evidencePrompt:
+      "점검 월·실제 학습시간, 코테/낯선 코드/면접의 시도 식별자와 결과·미실행 이유, 경력 카드의 근거, 자기검토/외부 피드백 구분, 지원 단계별 막힌 점, 다음 달 보완 두 개·날짜를 기록한다. 이 기록은 준비 활동의 자기점검이며 합격 판정이 아니다.",
+    estimatedMinutes: 120,
+    privacyNotice,
+  },
+  {
     id: "guided-activity-company-interview-pack",
     title: "회사별 면접·HR 준비",
     outcome:

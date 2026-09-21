@@ -1194,6 +1194,8 @@ const evidenceRuleOptionsByActivityId = new Map<
   ["guided-activity-frontend-practical", { requireAssessmentPass: true }],
   ["guided-activity-application-loop", { minimumAttempts: 2 }],
   ["guided-activity-quarterly-route-review", { validForDays: 120 }],
+  ["guided-activity-frontend-codebase-interview", { minimumAttempts: 2 }],
+  ["guided-activity-monthly-career-review", { validForDays: 45 }],
 ]);
 
 const criteriaVersionByActivityId = new Map<string, number>([

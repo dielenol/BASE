@@ -81,7 +81,7 @@ describe("dual curriculum catalog", () => {
       "frontend-career",
       "fullstack-ax",
     ]);
-    expect(validated.guidedActivities).toHaveLength(37);
+    expect(validated.guidedActivities).toHaveLength(40);
   });
 
   it("reuses all 32 lessons, 10 coding units, and 5 career units", () => {
@@ -186,6 +186,15 @@ describe("dual curriculum catalog", () => {
       "competency-market-pilot",
       "competency-application-loop",
       "competency-reference-readiness",
+      "competency-career-deadline-plan",
+      "competency-frontend-codebase-interview",
+      "competency-monthly-career-review",
+      "competency-os-runtime-network",
+      "competency-product-collaboration",
+      "competency-quarterly-route-review",
+      "competency-graph-search",
+      "competency-heap-greedy",
+      "competency-dynamic-programming",
     ]) {
       expect(frontendRequired.has(competencyId), competencyId).toBe(true);
     }
@@ -202,7 +211,7 @@ describe("dual curriculum catalog", () => {
       expect(fullstackRequired.has(competencyId), competencyId).toBe(true);
     }
 
-    expect(frontend.paceLabel).toContain("10~12주");
+    expect(frontend.paceLabel).toContain("주 14시간");
     expect(fullstack.paceLabel).toContain("24~36주");
     expect(
       frontend.stages
@@ -214,9 +223,12 @@ describe("dual curriculum catalog", () => {
     ).toBe("conditional");
   });
 
-  it("contains the v3 checkpoint bundle with actionable guidance", () => {
+  it("contains the current checkpoint bundle with actionable guidance", () => {
     expect(guidedActivities.map((activity) => activity.id).sort()).toEqual(
       [
+        "guided-activity-career-deadline-plan",
+        "guided-activity-frontend-codebase-interview",
+        "guided-activity-monthly-career-review",
         "guided-activity-agent-runtime",
         "guided-activity-ai-release-lifecycle",
         "guided-activity-company-interview-pack",

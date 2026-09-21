@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
+import { CareerPreparationPlan } from "@learning/components/career/career-preparation-plan";
 import {
   CurriculumRouteSummaryCard,
   CurriculumRouteView,
@@ -253,6 +254,10 @@ export default async function RoadmapPage({
           ))}
         </div>
       </section>
+
+      {previewedCurriculum.id === "frontend-career" ? (
+        <CareerPreparationPlan now={new Date()} />
+      ) : null}
 
       <CurriculumRouteView
         curriculum={previewedCurriculum}
