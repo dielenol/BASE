@@ -1,5 +1,5 @@
 import { cleanup, render } from "@testing-library/react";
-import { createElement } from "react";
+import { createElement, useLayoutEffect, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RoadmapStageLocation } from "@learning/components/curricula/roadmap-stage-location";
@@ -25,19 +25,68 @@ function mountStage(selectedStageId = "first") {
 
 beforeEach(() => {
   vi.restoreAllMocks();
-  replace.mockClear();
-  window.history.replaceState(null, "", "/learning/roadmap?route=frontend-career");
+  replace.mockReset();
+  window.history.replaceState(null, "", "/learning/roadmap?route=frontend-career&stage=first");
 });
 afterEach(cleanup);
 
 describe("roadmap URL synchronization", () => {
-  it("pins the chosen default in place without fetching or losing other query values", () => {
+  it("does not discard a stage click that starts before passive hydration effects run", () => {
+    window.history.replaceState(null, "", "/learning/roadmap?route=frontend-career");
+    const destination = "/learning/roadmap?route=frontend-career&stage=second#stage-second";
+    type Navigation = { href: string; discarded: boolean };
+    let pendingNavigation: Navigation | undefined;
+    let clickedNavigation: Navigation | undefined;
+    function navigate(href: string) {
+      if (pendingNavigation) pendingNavigation.discarded = true;
+      pendingNavigation = { href, discarded: false };
+      return pendingNavigation;
+    }
+    replace.mockImplementation((href: string) => { navigate(href); });
+    const replaceHistory = window.history.replaceState.bind(window.history);
+    vi.spyOn(window.history, "replaceState").mockImplementation((data, unused, href) => {
+      // Next's native-history integration dispatches RESTORE, which cancels a
+      // still-pending Link navigation even if its RSC response later succeeds.
+      if (pendingNavigation) pendingNavigation.discarded = true;
+      replaceHistory(data, unused, href);
+    });
+
+    function HydratingRoadmap() {
+      const link = useRef<HTMLAnchorElement>(null);
+      // Replay the click after the hydrated children commit, before passive
+      // effects. Keep its simulated RSC response pending until after render.
+      useLayoutEffect(() => { link.current?.click(); }, []);
+      return createElement("div", null,
+        createElement(RoadmapStageLocation, { selectedStageId: "first", stages }),
+        createElement("a", {
+          ref: link,
+          href: destination,
+          onClick: (event) => {
+            event.preventDefault();
+            clickedNavigation = navigate(destination);
+          },
+        }, "다음 단계"),
+      );
+    }
+
+    render(createElement(HydratingRoadmap));
+    expect(clickedNavigation).toEqual({ href: destination, discarded: false });
+    expect(pendingNavigation).toBe(clickedNavigation);
+    // Resolve the user's response. A later normalization must not have
+    // replaced or discarded this navigation.
+    replaceHistory(null, "", pendingNavigation!.href);
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(destination);
+  });
+
+  it("pins the chosen default through the router without losing other query values or scrolling", () => {
     window.history.replaceState(null, "", "/learning/roadmap?route=frontend-career&error=retained");
     const history = vi.spyOn(window.history, "replaceState");
     mountStage("second");
-    expect(window.location.search).toBe("?route=frontend-career&error=retained&stage=second");
-    expect(history).toHaveBeenCalledOnce();
-    expect(replace).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledExactlyOnceWith(
+      "/learning/roadmap?route=frontend-career&error=retained&stage=second",
+      { scroll: false },
+    );
+    expect(history).not.toHaveBeenCalled();
   });
 
   it("loads a bookmarked hidden requirement while retaining its fragment", () => {
@@ -79,8 +128,9 @@ describe("roadmap URL synchronization", () => {
   it("normalizes duplicate and foreign stage values without navigating to unknown fragments", () => {
     window.history.replaceState(null, "", "/learning/roadmap?route=frontend-career&stage=first&stage=second#%invalid");
     mountStage();
-    expect(window.location.search).toBe("?route=frontend-career&stage=first");
-    expect(window.location.hash).toBe("#%invalid");
-    expect(replace).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledExactlyOnceWith(
+      "/learning/roadmap?route=frontend-career&stage=first#%invalid",
+      { scroll: false },
+    );
   });
 });

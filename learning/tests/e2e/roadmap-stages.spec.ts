@@ -3,6 +3,18 @@ import { devices, expect, test } from "@playwright/test";
 import { curriculumDefinitions } from "../../src/lib/curricula/definitions";
 
 for (const curriculum of curriculumDefinitions) {
+  test(`${curriculum.id}: an immediate stage click wins over default URL normalization`, async ({ page }) => {
+    const destination = curriculum.stages.at(-1)!;
+    await page.goto(`/learning/roadmap?route=${curriculum.id}`);
+    // Click the server-rendered link immediately; waiting for a pinned URL
+    // would hide a hydration effect that cancels an in-flight Link navigation.
+    await page.getByRole("link", { name: `${destination.title} 상세 활동 보기`, exact: true }).click();
+    await expect(page.locator("[data-roadmap-stage]")).toHaveAttribute("data-roadmap-stage", destination.id);
+    await expect(page).toHaveURL((url) => url.searchParams.get("stage") === destination.id);
+    await page.reload();
+    await expect(page.locator("[data-roadmap-stage]")).toHaveAttribute("data-roadmap-stage", destination.id);
+  });
+
   test(`${curriculum.id}: the server sends only one stage and history restores the selection`, async ({ page }) => {
     const first = curriculum.stages[0]!;
     const second = curriculum.stages[1]!;

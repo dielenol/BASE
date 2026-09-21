@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 
 import {
   stageForRoadmapHash,
@@ -19,7 +19,9 @@ export function RoadmapStageLocation({
   const router = useRouter();
   const search = useSearchParams().toString();
 
-  useEffect(() => {
+  // Normalize before hydration replays a Link click. A passive effect can run
+  // after that navigation starts and replace it with the initial stage.
+  useLayoutEffect(() => {
     function synchronizeStage() {
       const url = new URL(window.location.href);
       // A popstate event can arrive before this page unmounts or receives the
@@ -36,14 +38,10 @@ export function RoadmapStageLocation({
         url.searchParams.set("stage", anchorStage);
         router.replace(`${url.pathname}${url.search}${url.hash}`);
       } else if (!stages.some((stage) => stage.id === requestedStage)) {
-        // Pin the server's default without another request, so an evidence
-        // save that changes the next action cannot move the selected stage.
+        // Let the router own the pinned query even when its native-history
+        // integration has not mounted yet, so evidence saves retain this stage.
         url.searchParams.set("stage", selectedStageId);
-        window.history.replaceState(
-          null,
-          "",
-          `${url.pathname}${url.search}${url.hash}`,
-        );
+        router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
       }
     }
 
