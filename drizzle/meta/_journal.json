@@ -169,6 +169,13 @@
       "when": 1789372763608,
       "tag": "0023_credit_card_import_links",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1790009532116,
+      "tag": "0024_product_completion",
+      "breakpoints": true
     }
   ]
 }

@@ -50,6 +50,8 @@ export async function ensureUser(profile: UserProfile) {
         display_name as "displayName",
         avatar_url as "avatarUrl",
         time_zone as "timeZone",
+        day_start_time as "dayStartTime",
+        day_end_time as "dayEndTime",
         last_seen_at as "lastSeenAt",
         created_at as "createdAt",
         updated_at as "updatedAt"
@@ -86,6 +88,8 @@ export async function getUserBySessionIdentity({
         display_name as "displayName",
         avatar_url as "avatarUrl",
         time_zone as "timeZone",
+        day_start_time as "dayStartTime",
+        day_end_time as "dayEndTime",
         last_seen_at as "lastSeenAt",
         created_at as "createdAt",
         updated_at as "updatedAt"

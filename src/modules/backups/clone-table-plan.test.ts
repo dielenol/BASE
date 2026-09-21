@@ -28,4 +28,17 @@ describe("database clone table plan", () => {
       }
     }
   });
+
+  it("copies knowledge favorites and links after their referenced records", () => {
+    const ordered: readonly string[] = cloneTables;
+    for (const table of [schema.knowledgeFavorites, schema.knowledgeLinks]) {
+      const tableIndex = ordered.indexOf(getTableName(table));
+      expect(tableIndex).toBeGreaterThan(-1);
+      for (const foreignKey of getTableConfig(table).foreignKeys) {
+        const parentIndex = ordered.indexOf(getTableName(foreignKey.reference().foreignTable));
+        expect(parentIndex).toBeGreaterThan(-1);
+        expect(parentIndex).toBeLessThan(tableIndex);
+      }
+    }
+  });
 });

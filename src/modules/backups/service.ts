@@ -2,7 +2,7 @@ import "server-only";
 
 import { MAX_TODAY_DIGEST_SCHEDULES } from "@life-os/notification-core";
 import { put } from "@vercel/blob";
-import { desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import { desc, eq, getTableColumns, getTableName, inArray, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
@@ -34,6 +34,8 @@ import {
   collections,
   customEmojis,
   documents,
+  knowledgeFavorites,
+  knowledgeLinks,
   externalCalendars,
   externalEvents,
   games,
@@ -43,6 +45,7 @@ import {
   ledgerImportTombstones,
   ledgerSettings,
   notificationJobs,
+  notificationJobDeliveries,
   notificationPreferences,
   notionImports,
   projects,
@@ -61,6 +64,7 @@ import { requireEnv } from "@/lib/env";
 import { PublicHttpError } from "@/lib/errors";
 import { ensureNotificationDefaultsAndSchedulesInTransaction } from "@/modules/notifications/repository";
 import { creditCardSchema, hyundaiCardImportAccountSchema } from "@/modules/ledger/schemas";
+import { dayWindowSchema } from "@/modules/settings/schemas";
 
 type BackupTransaction = Parameters<
   Parameters<ReturnType<typeof getDb>["transaction"]>[0]
@@ -124,6 +128,7 @@ const backupEnvelopeSchema = z.object({
   exportedAt: z.string().datetime(),
   userId: z.string().uuid(),
   timeZone: z.string(),
+  dayWindow: dayWindowSchema.optional(),
   data: z.record(z.string(), z.array(z.unknown())),
 });
 
@@ -168,6 +173,8 @@ const restoreDatasetNames = [
   "availableItems",
   "games",
   "documents",
+  "knowledgeFavorites",
+  "knowledgeLinks",
   "collections",
   "collectionRecords",
   "notionImports",
@@ -180,7 +187,12 @@ type BackupEnvelope = z.infer<typeof backupEnvelopeSchema>;
 type RestoreDatasetName = (typeof restoreDatasetNames)[number];
 
 export async function buildBackupEnvelope(userId: string) {
-  const db = getDb();
+  // All related datasets must describe one committed state even while other
+  // requests link transactions, documents or tasks during the export.
+  return getDb().transaction((db) => buildBackupSnapshot(db, userId), { isolationLevel: "repeatable read", accessMode: "read only" });
+}
+
+async function buildBackupSnapshot(db: BackupTransaction, userId: string) {
   const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   if (!user) throw new Error("Backup user not found.");
   const [
@@ -206,46 +218,50 @@ export async function buildBackupEnvelope(userId: string) {
     availableRows,
     gameRows,
     documentRows,
+    favoriteRows,
+    knowledgeLinkRows,
     collectionRows,
     collectionRecordRows,
     notionImportRows,
     assetRows,
     customEmojiRows,
     sideProjectRows,
-  ] = await Promise.all([
-    db.select().from(areas).where(eq(areas.userId, userId)),
-    db.select().from(projects).where(eq(projects.userId, userId)),
-    db.select().from(tasks).where(eq(tasks.userId, userId)),
-    db.select().from(weeklyReviews).where(eq(weeklyReviews.userId, userId)),
-    db.select().from(taskSeries).where(eq(taskSeries.userId, userId)),
-    db.select().from(tags).where(eq(tags.userId, userId)),
-    db
+  ] = [
+    await db.select().from(areas).where(eq(areas.userId, userId)),
+    await db.select().from(projects).where(eq(projects.userId, userId)),
+    await db.select().from(tasks).where(eq(tasks.userId, userId)),
+    await db.select().from(weeklyReviews).where(eq(weeklyReviews.userId, userId)),
+    await db.select().from(taskSeries).where(eq(taskSeries.userId, userId)),
+    await db.select().from(tags).where(eq(tags.userId, userId)),
+    await db
       .select({ taskId: taskTags.taskId, tagId: taskTags.tagId })
       .from(taskTags)
       .innerJoin(tasks, eq(taskTags.taskId, tasks.id))
       .where(eq(tasks.userId, userId)),
-    db.select().from(timeBlocks).where(eq(timeBlocks.userId, userId)),
-    db.select().from(notificationPreferences).where(eq(notificationPreferences.userId, userId)),
-    db.select().from(todayDigestSchedules).where(eq(todayDigestSchedules.userId, userId)),
-    db.select().from(externalCalendars).where(eq(externalCalendars.userId, userId)),
-    db.select().from(externalEvents).where(eq(externalEvents.userId, userId)),
-    db.select().from(creditCards).where(eq(creditCards.userId, userId)),
-    db.select().from(ledgerEntries).where(eq(ledgerEntries.userId, userId)),
-    db.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
-    db.select().from(cardSyncs).where(eq(cardSyncs.userId, userId)),
-    db.select().from(ledgerImportTombstones).where(eq(ledgerImportTombstones.userId, userId)),
-    db.select().from(ledgerDuplicateCandidates).where(eq(ledgerDuplicateCandidates.userId, userId)),
-    db.select().from(ledgerClassificationHistory).where(eq(ledgerClassificationHistory.userId, userId)),
-    db.select().from(availableItems).where(eq(availableItems.userId, userId)),
-    db.select().from(games).where(eq(games.userId, userId)),
-    db.select().from(documents).where(eq(documents.userId, userId)),
-    db.select().from(collections).where(eq(collections.userId, userId)),
-    db.select().from(collectionRecords).where(eq(collectionRecords.userId, userId)),
-    db.select().from(notionImports).where(eq(notionImports.userId, userId)),
-    db.select().from(blobAssets).where(eq(blobAssets.userId, userId)),
-    db.select().from(customEmojis).where(eq(customEmojis.userId, userId)),
-    db.select().from(sideProjects).where(eq(sideProjects.userId, userId)),
-  ]);
+    await db.select().from(timeBlocks).where(eq(timeBlocks.userId, userId)),
+    await db.select().from(notificationPreferences).where(eq(notificationPreferences.userId, userId)),
+    await db.select().from(todayDigestSchedules).where(eq(todayDigestSchedules.userId, userId)),
+    await db.select().from(externalCalendars).where(eq(externalCalendars.userId, userId)),
+    await db.select().from(externalEvents).where(eq(externalEvents.userId, userId)),
+    await db.select().from(creditCards).where(eq(creditCards.userId, userId)),
+    await db.select().from(ledgerEntries).where(eq(ledgerEntries.userId, userId)),
+    await db.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
+    await db.select().from(cardSyncs).where(eq(cardSyncs.userId, userId)),
+    await db.select().from(ledgerImportTombstones).where(eq(ledgerImportTombstones.userId, userId)),
+    await db.select().from(ledgerDuplicateCandidates).where(eq(ledgerDuplicateCandidates.userId, userId)),
+    await db.select().from(ledgerClassificationHistory).where(eq(ledgerClassificationHistory.userId, userId)),
+    await db.select().from(availableItems).where(eq(availableItems.userId, userId)),
+    await db.select().from(games).where(eq(games.userId, userId)),
+    await db.select().from(documents).where(eq(documents.userId, userId)),
+    await db.select().from(knowledgeFavorites).where(eq(knowledgeFavorites.userId, userId)),
+    await db.select().from(knowledgeLinks).where(eq(knowledgeLinks.userId, userId)),
+    await db.select().from(collections).where(eq(collections.userId, userId)),
+    await db.select().from(collectionRecords).where(eq(collectionRecords.userId, userId)),
+    await db.select().from(notionImports).where(eq(notionImports.userId, userId)),
+    await db.select().from(blobAssets).where(eq(blobAssets.userId, userId)),
+    await db.select().from(customEmojis).where(eq(customEmojis.userId, userId)),
+    await db.select().from(sideProjects).where(eq(sideProjects.userId, userId)),
+  ] as const;
 
   const [
     learningProfilesRows,
@@ -262,28 +278,29 @@ export async function buildBackupEnvelope(userId: string) {
     learningGlossaryReviewsRows,
     learningCompetencyEvidenceRows,
     learningCurriculumConditionActivationsRows,
-  ] = await Promise.all([
-    db.select().from(learningProfiles).where(eq(learningProfiles.id, userId)),
-    db.select().from(learningDiagnosticAttempts).where(eq(learningDiagnosticAttempts.userId, userId)),
-    db.select().from(learningLessonProgress).where(eq(learningLessonProgress.userId, userId)),
-    db.select().from(learningLessonCheckAttempts).where(eq(learningLessonCheckAttempts.userId, userId)),
-    db.select().from(learningAssignmentInstances).where(eq(learningAssignmentInstances.userId, userId)),
-    db.select().from(learningSubmissions).where(eq(learningSubmissions.userId, userId)),
-    db.select().from(learningStudySessions).where(eq(learningStudySessions.userId, userId)),
-    db.select().from(learningCodingTestAttempts).where(eq(learningCodingTestAttempts.userId, userId)),
-    db.select().from(learningWeeklyReviews).where(eq(learningWeeklyReviews.userId, userId)),
-    db.select().from(learningAiRuns).where(eq(learningAiRuns.userId, userId)),
-    db.select().from(learningCareerStories).where(eq(learningCareerStories.userId, userId)),
-    db.select().from(learningGlossaryReviews).where(eq(learningGlossaryReviews.userId, userId)),
-    db.select().from(learningCompetencyEvidence).where(eq(learningCompetencyEvidence.userId, userId)),
-    db.select().from(learningCurriculumConditionActivations).where(eq(learningCurriculumConditionActivations.userId, userId)),
-  ]);
+  ] = [
+    await db.select().from(learningProfiles).where(eq(learningProfiles.id, userId)),
+    await db.select().from(learningDiagnosticAttempts).where(eq(learningDiagnosticAttempts.userId, userId)),
+    await db.select().from(learningLessonProgress).where(eq(learningLessonProgress.userId, userId)),
+    await db.select().from(learningLessonCheckAttempts).where(eq(learningLessonCheckAttempts.userId, userId)),
+    await db.select().from(learningAssignmentInstances).where(eq(learningAssignmentInstances.userId, userId)),
+    await db.select().from(learningSubmissions).where(eq(learningSubmissions.userId, userId)),
+    await db.select().from(learningStudySessions).where(eq(learningStudySessions.userId, userId)),
+    await db.select().from(learningCodingTestAttempts).where(eq(learningCodingTestAttempts.userId, userId)),
+    await db.select().from(learningWeeklyReviews).where(eq(learningWeeklyReviews.userId, userId)),
+    await db.select().from(learningAiRuns).where(eq(learningAiRuns.userId, userId)),
+    await db.select().from(learningCareerStories).where(eq(learningCareerStories.userId, userId)),
+    await db.select().from(learningGlossaryReviews).where(eq(learningGlossaryReviews.userId, userId)),
+    await db.select().from(learningCompetencyEvidence).where(eq(learningCompetencyEvidence.userId, userId)),
+    await db.select().from(learningCurriculumConditionActivations).where(eq(learningCurriculumConditionActivations.userId, userId)),
+  ] as const;
 
   return {
     version: 1 as const,
     exportedAt: new Date().toISOString(),
     userId,
     timeZone: user.timeZone,
+    dayWindow: { dayStartTime: user.dayStartTime, dayEndTime: user.dayEndTime },
     data: {
       learningProfiles: learningProfilesRows,
       learningDiagnosticAttempts: learningDiagnosticAttemptsRows,
@@ -321,6 +338,8 @@ export async function buildBackupEnvelope(userId: string) {
       availableItems: availableRows,
       games: gameRows,
       documents: documentRows,
+      knowledgeFavorites: favoriteRows,
+      knowledgeLinks: knowledgeLinkRows,
       collections: collectionRows,
       collectionRecords: collectionRecordRows,
       notionImports: notionImportRows,
@@ -391,7 +410,9 @@ export async function previewBackupRestore(userId: string, ciphertext: string) {
       compareRows(
         name,
         current.data[name] ?? [],
-        shouldPreserveCurrentDataset(name, envelope)
+        (name === "knowledgeFavorites" || name === "knowledgeLinks") && !Object.hasOwn(envelope.data, name)
+          ? retainedKnowledgeRows(current.data[name] ?? [], envelope)
+          : shouldPreserveCurrentDataset(name, envelope)
           ? current.data[name] ?? []
           : envelope.data[name] ?? [],
       ),
@@ -402,6 +423,7 @@ export async function previewBackupRestore(userId: string, ciphertext: string) {
     sha256: sha256(ciphertext),
     exportedAt: envelope.exportedAt,
     timeZone: envelope.timeZone,
+    dayWindow: envelope.dayWindow,
     changes,
     totals: Object.values(changes).reduce(
       (total, item) => ({
@@ -454,7 +476,39 @@ export async function restoreEncryptedBackup(
   const restoresWeeklyReviews = Object.hasOwn(envelope.data, "weeklyReviews");
   const restoresLearning = Object.hasOwn(envelope.data, "learningProfiles");
   const restored = await getDb().transaction(async (tx) => {
+    await tx.execute(sql`set local lock_timeout = '5s'`);
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ledger-recurring:${userId}`}, 0))`);
+    // Restore is rare and replaces related rows across the application. Table
+    // locks also cover direct SQL, workers and imports, without requiring every
+    // writer to opt into a new application lock. Reads remain available; writes
+    // finish before this snapshot replacement or wait for its commit.
+    const restoreTables = [
+      users, areas, projects, taskSeries, tasks, weeklyReviews, tags, taskTags,
+      timeBlocks, externalCalendars, externalEvents, calendarMutationQueue,
+      calendarSyncChannels, notificationPreferences, todayDigestSchedules,
+      notificationJobs, notificationJobDeliveries, creditCards, ledgerEntries,
+      ledgerSettings, cardSyncs, ledgerImportTombstones, ledgerDuplicateCandidates,
+      ledgerClassificationHistory, availableItems, games, documents,
+      knowledgeFavorites, knowledgeLinks, collections, collectionRecords,
+      notionImports, blobAssets, customEmojis, sideProjects,
+      ...(restoresLearning ? [learningProfiles, learningDiagnosticAttempts,
+        learningLessonProgress, learningLessonCheckAttempts, learningAssignmentInstances,
+        learningSubmissions, learningStudySessions, learningCodingTestAttempts,
+        learningWeeklyReviews, learningAiRuns, learningCareerStories,
+        learningGlossaryReviews, learningCompetencyEvidence,
+        learningCurriculumConditionActivations] : []),
+    ].sort((left, right) => getTableName(left).localeCompare(getTableName(right)));
+    await tx.execute(sql`lock table ${sql.join(restoreTables.map((table) => sql`${table}`), sql`, `)} in share row exclusive mode`);
+    // Older backups omit these datasets. Preserve only links to restored records,
+    // because replacing their parent documents/projects cascades their removal.
+    const favoriteRows = Object.hasOwn(envelope.data, "knowledgeFavorites")
+      ? restoreRows<typeof knowledgeFavorites.$inferInsert>(envelope, "knowledgeFavorites")
+      : retainedKnowledgeRows(await tx.select().from(knowledgeFavorites).where(eq(knowledgeFavorites.userId, userId)), envelope);
+    const knowledgeLinkRows = Object.hasOwn(envelope.data, "knowledgeLinks")
+      ? restoreRows<typeof knowledgeLinks.$inferInsert>(envelope, "knowledgeLinks")
+      : retainedKnowledgeRows(await tx.select().from(knowledgeLinks).where(eq(knowledgeLinks.userId, userId)), envelope);
+    await tx.delete(knowledgeLinks).where(eq(knowledgeLinks.userId, userId));
+    await tx.delete(knowledgeFavorites).where(eq(knowledgeFavorites.userId, userId));
     if (restoresLearning) {
       await tx.delete(learningCurriculumConditionActivations).where(eq(learningCurriculumConditionActivations.userId, userId));
       await tx.delete(learningCompetencyEvidence).where(eq(learningCompetencyEvidence.userId, userId));
@@ -511,10 +565,10 @@ export async function restoreEncryptedBackup(
     await tx.delete(ledgerDuplicateCandidates).where(eq(ledgerDuplicateCandidates.userId, userId));
     await tx.delete(ledgerClassificationHistory).where(eq(ledgerClassificationHistory.userId, userId));
     await tx.delete(ledgerImportTombstones).where(eq(ledgerImportTombstones.userId, userId));
+    await tx.delete(availableItems).where(eq(availableItems.userId, userId));
     await tx.delete(ledgerEntries).where(eq(ledgerEntries.userId, userId));
     await tx.delete(ledgerSettings).where(eq(ledgerSettings.userId, userId));
     await tx.delete(cardSyncs).where(eq(cardSyncs.userId, userId));
-    await tx.delete(availableItems).where(eq(availableItems.userId, userId));
     await tx.delete(creditCards).where(eq(creditCards.userId, userId));
     await tx.delete(sideProjects).where(eq(sideProjects.userId, userId));
 
@@ -599,6 +653,8 @@ export async function restoreEncryptedBackup(
     await insertRowsInBatches(tx, availableItems, availableRows);
     await insertRowsInBatches(tx, games, gameRows);
     await insertRowsInBatches(tx, documents, sortParentsFirst(documentRows, "parentId"));
+    await insertRowsInBatches(tx, knowledgeFavorites, favoriteRows);
+    await insertRowsInBatches(tx, knowledgeLinks, knowledgeLinkRows);
     await insertRowsInBatches(tx, collections, collectionRows);
     await insertRowsInBatches(tx, collectionRecords, recordRows);
     await insertRowsInBatches(tx, notionImports, importRows);
@@ -607,15 +663,21 @@ export async function restoreEncryptedBackup(
     await insertRowsInBatches(tx, sideProjects, sideProjectRows);
     await tx
       .update(users)
-      .set({ timeZone: envelope.timeZone, updatedAt: new Date() })
+      .set({ timeZone: envelope.timeZone, ...envelope.dayWindow, updatedAt: new Date() })
       .where(eq(users.id, userId));
     await ensureNotificationDefaultsAndSchedulesInTransaction(tx, userId, new Date(), {
       createDigestScheduleWhenMissing:
         restoresNotificationPreferences && !restoresTodayDigestSchedules,
     });
     return Object.fromEntries(
-      restoreDatasetNames.map((name) => [name, (envelope.data[name] ?? []).length]),
+      restoreDatasetNames.map((name) => [name, name === "knowledgeFavorites" ? favoriteRows.length : name === "knowledgeLinks" ? knowledgeLinkRows.length : (envelope.data[name] ?? []).length]),
     );
+  }).catch((error: unknown) => {
+    const cause = error instanceof Error && error.cause ? error.cause : error;
+    if (typeof cause === "object" && cause !== null && "code" in cause && ["55P03", "40P01"].includes(String(cause.code))) {
+      throw new PublicHttpError(409, "BACKUP_RESTORE_BUSY", "다른 저장 작업이 진행 중입니다. 잠시 후 복원 미리보기를 다시 확인해주세요.");
+    }
+    throw error;
   });
   return {
     restored,
@@ -749,10 +811,23 @@ function assertBackupRelations(envelope: BackupEnvelope) {
   }
   for (const record of rows("availableItems")) {
     reference("availableItems", record, "creditCardId", "creditCards");
+    reference("availableItems", record, "linkedEntryId", "ledgerEntries");
+    const status = record.status ?? "planned";
+    if (!["planned", "linked", "cancelled"].includes(String(status)) || (status === "linked") !== (typeof record.linkedEntryId === "string")) {
+      throw new PublicHttpError(400, "INVALID_BACKUP_AVAILABLE_LINK", "현금 예정과 거래의 연결 상태가 유효하지 않습니다.");
+    }
   }
   for (const record of rows("documents")) {
     reference("documents", record, "gameId", "games");
     reference("documents", record, "parentId", "documents");
+  }
+  for (const record of rows("knowledgeFavorites")) reference("knowledgeFavorites", record, "documentId", "documents");
+  for (const record of rows("knowledgeLinks")) {
+    reference("knowledgeLinks", record, "documentId", "documents");
+    reference("knowledgeLinks", record, "projectId", "projects");
+    if ((typeof record.projectId === "string") === (typeof record.lessonSlug === "string")) {
+      throw new PublicHttpError(400, "INVALID_BACKUP_KNOWLEDGE_LINK", "문서 연결 대상이 유효하지 않습니다.");
+    }
   }
   for (const record of rows("collections")) reference("collections", record, "gameId", "games");
   for (const record of rows("collectionRecords")) {
@@ -795,6 +870,7 @@ function rowKey(
   if (name === "taskTags") return `${record.taskId}:${record.tagId}`;
   if (name === "ledgerSettings") return `${record.userId}:${record.key}`;
   if (name === "notificationPreferences") return `${record.userId}:${record.kind}`;
+  if (name === "knowledgeFavorites") return `${record.userId}:${record.documentId}`;
   if (typeof record.id === "string") return record.id;
   return `${name}:${index}:${canonicalValue(record)}`;
 }
@@ -805,7 +881,13 @@ function canonicalValue(value: unknown) {
 
 function restoreRows<T>(envelope: BackupEnvelope, name: RestoreDatasetName) {
   return (envelope.data[name] ?? []).map((value) => {
-    const record = asRecord(value, name);
+    let record = asRecord(value, name);
+    if (name === "learningStudySessions" && record.source === undefined) {
+      const automatic = record.activityType === "practice" && typeof record.lessonId === "string"
+        && ["attempted", "review_needed", "solved"].some((result) => record.note === `코딩 테스트 · ${record.lessonId} · ${result}`)
+        && (envelope.data.learningCodingTestAttempts ?? []).some((attempt) => asRecord(attempt, "learningCodingTestAttempts").problemId === record.lessonId);
+      record = { ...record, source: automatic ? "coding_test" : "manual", updatedAt: record.updatedAt ?? record.createdAt };
+    }
     return Object.fromEntries(
       Object.entries(record).map(([key, item]) => {
         if (key.endsWith("At") && typeof item === "string") {
@@ -819,6 +901,12 @@ function restoreRows<T>(envelope: BackupEnvelope, name: RestoreDatasetName) {
       }),
     ) as T;
   });
+}
+
+function retainedKnowledgeRows<T extends { documentId: string; projectId?: string | null }>(records: T[], envelope: BackupEnvelope) {
+  const documentIds = new Set((envelope.data.documents ?? []).map((row) => asRecord(row, "documents").id));
+  const projectIds = new Set((envelope.data.projects ?? []).map((row) => asRecord(row, "projects").id));
+  return records.filter((row) => documentIds.has(row.documentId) && (!row.projectId || projectIds.has(row.projectId)));
 }
 
 function asRecord(value: unknown, dataset: string) {

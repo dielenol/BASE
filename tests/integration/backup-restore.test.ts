@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { and, eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
 import {
@@ -54,6 +54,42 @@ afterAll(async () => {
 });
 
 describe("backup restore", () => {
+  it("serializes restore with concurrent writes instead of mixing changes into replacement", async () => {
+    const [user] = await getDb().insert(users).values({ email: `backup-lock-${randomUUID()}@life-os.local` }).returning();
+    const [task] = await getDb().insert(tasks).values({ userId: user.id, title: "백업 원본" }).returning();
+    const ciphertext = encryptSecret(JSON.stringify(await buildBackupEnvelope(user.id)), "BACKUP_ENCRYPTION_KEY");
+    await getDb().update(tasks).set({ title: "복원 전 변경" }).where(eq(tasks.id, task.id));
+    const blocker = await getPool().connect();
+    let restoring: Promise<unknown> | undefined;
+    let writing: Promise<unknown> | undefined;
+    let blocked = false;
+    try {
+      await blocker.query("begin"); blocked = true;
+      await blocker.query("lock table tasks in row exclusive mode");
+      restoring = restoreEncryptedBackup(user.id, ciphertext, sha256(ciphertext));
+      await vi.waitFor(async () => {
+        const { rows } = await getPool().query("select count(*)::int as count from pg_locks where database = (select oid from pg_database where datname = current_database()) and relation = 'tasks'::regclass and mode = 'ShareRowExclusiveLock' and not granted");
+        expect(rows[0].count).toBe(1);
+      }, { timeout: 3000, interval: 10 });
+      const newTaskId = randomUUID();
+      writing = getDb().insert(tasks).values({ id: newTaskId, userId: user.id, title: "복원 뒤 저장" }).then(() => undefined);
+      await vi.waitFor(async () => {
+        const { rows } = await getPool().query("select count(*)::int as count from pg_locks where database = (select oid from pg_database where datname = current_database()) and relation = 'tasks'::regclass and mode = 'RowExclusiveLock' and not granted");
+        expect(rows[0].count).toBe(1);
+      }, { timeout: 3000, interval: 10 });
+      await blocker.query("commit"); blocked = false;
+      await Promise.all([restoring, writing]);
+      const saved = await getDb().select().from(tasks).where(eq(tasks.userId, user.id));
+      expect(saved.find((row) => row.id === task.id)?.title).toBe("백업 원본");
+      expect(saved.find((row) => row.id === newTaskId)?.title).toBe("복원 뒤 저장");
+    } finally {
+      if (blocked) await blocker.query("rollback");
+      blocker.release();
+      await Promise.allSettled([restoring, writing]);
+      await getDb().delete(users).where(eq(users.id, user.id));
+    }
+  });
+
   it("restores a legacy credit-card snapshot without a catalog identity", async () => {
     const [legacyUser] = await getDb().insert(users).values({
       email: `backup-legacy-card-${randomUUID()}@life-os.local`,

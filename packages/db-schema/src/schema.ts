@@ -5,6 +5,7 @@ import {
   boolean,
   check,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -69,10 +70,14 @@ export const notionImportStatusEnum = pgEnum("notion_import_status", [
 export const notificationPreferenceKindEnum = pgEnum("notification_preference_kind", [
   "today_digest",
   "time_block_reminder",
+  "task_due",
+  "project_review",
 ]);
 export const notificationKindEnum = pgEnum("notification_kind", [
   "today_digest",
   "time_block_reminder",
+  "task_due",
+  "project_review",
   "test",
 ]);
 export const notificationJobStatusEnum = pgEnum("notification_job_status", [
@@ -109,10 +114,15 @@ export const users = pgTable(
     displayName: text("display_name"),
     avatarUrl: text("avatar_url"),
     timeZone: text("time_zone").default("Asia/Seoul").notNull(),
+    dayStartTime: text("day_start_time").default("08:00").notNull(),
+    dayEndTime: text("day_end_time").default("20:00").notNull(),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     ...timestamps,
   },
-  (table) => [uniqueIndex("users_email_unique").on(sql`lower(${table.email})`)],
+  (table) => [
+    uniqueIndex("users_email_unique").on(sql`lower(${table.email})`),
+    check("users_day_window_check", sql`${table.dayStartTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${table.dayEndTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${table.dayStartTime} < ${table.dayEndTime}`),
+  ],
 );
 
 export const googleConnections = pgTable("google_connections", {
@@ -250,6 +260,7 @@ export const weeklyReviews = pgTable(
       .$type<WeeklyReviewFocusItems>()
       .default(["", "", ""])
       .notNull(),
+    focusTaskIds: jsonb("focus_task_ids").$type<Array<string | null>>().default([]).notNull(),
     snapshot: jsonb("snapshot").$type<WeeklyReviewSnapshotV1>(),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     ...timestamps,
@@ -542,6 +553,7 @@ export const ledgerEntries = pgTable(
     recurringEntryId: text("recurring_entry_id"),
     recurringOccurrenceDate: date("recurring_occurrence_date"),
     recurringDecision: text("recurring_decision").$type<"matched" | "separate">(),
+    skippedOccurrenceDates: jsonb("skipped_occurrence_dates").$type<string[]>().default([]).notNull(),
     ...timestamps,
   },
   (table) => [
@@ -711,6 +723,8 @@ export const availableItems = pgTable(
       onDelete: "no action",
     }),
     memo: text("memo"),
+    status: text("status").$type<"planned" | "linked" | "cancelled">().default("planned").notNull(),
+    linkedEntryId: text("linked_entry_id"),
     position: integer("position").default(0).notNull(),
     ...timestamps,
   },
@@ -718,6 +732,9 @@ export const availableItems = pgTable(
     primaryKey({ columns: [table.userId, table.id] }),
     index("available_items_user_position_idx").on(table.userId, table.position),
     index("available_items_credit_card_idx").on(table.userId, table.creditCardId),
+    foreignKey({ columns: [table.userId, table.linkedEntryId], foreignColumns: [ledgerEntries.userId, ledgerEntries.id], name: "available_items_linked_entry_fk" }).onDelete("restrict"),
+    check("available_items_status_check", sql`(${table.status} in ('planned', 'cancelled') and ${table.linkedEntryId} is null) or (${table.status} = 'linked' and ${table.linkedEntryId} is not null)`),
+    uniqueIndex("available_items_linked_entry_unique").on(table.userId, table.linkedEntryId).where(sql`${table.linkedEntryId} is not null`),
     check(
       "available_items_card_payment_day_check",
       sql`${table.cardPaymentDay} is null or ${table.cardPaymentDay} between 1 and 31`,
@@ -785,6 +802,33 @@ export const documents = pgTable(
       table.parentId,
       table.position,
     ),
+  ],
+);
+
+export const knowledgeFavorites = pgTable(
+  "knowledge_favorites",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    documentId: uuid("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.documentId] })],
+);
+
+export const knowledgeLinks = pgTable(
+  "knowledge_links",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    documentId: uuid("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    lessonSlug: text("lesson_slug"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check("knowledge_links_target_check", sql`(${table.projectId} is not null and ${table.lessonSlug} is null) or (${table.projectId} is null and ${table.lessonSlug} is not null)`),
+    uniqueIndex("knowledge_links_project_unique").on(table.userId, table.documentId, table.projectId).where(sql`${table.projectId} is not null`),
+    uniqueIndex("knowledge_links_lesson_unique").on(table.userId, table.documentId, table.lessonSlug).where(sql`${table.lessonSlug} is not null`),
   ],
 );
 
@@ -936,7 +980,7 @@ export const notificationPreferences = pgTable(
     check(
       "notification_preferences_settings_check",
       sql`(
-        (${table.kind} = 'today_digest' and ${table.localTime} is not null and ${table.leadMinutes} is null)
+        (${table.kind}::text in ('today_digest', 'task_due', 'project_review') and ${table.localTime} is not null and ${table.leadMinutes} is null)
         or
         (${table.kind} = 'time_block_reminder' and ${table.localTime} is null and ${table.leadMinutes} in (5, 10, 15, 30, 60))
       )`,
@@ -1040,6 +1084,10 @@ export const notificationJobs = pgTable(
         (${table.kind} = 'time_block_reminder' and ${table.sourceType} = 'time_block' and ${table.sourceId} is not null)
         or
         (${table.kind} = 'today_digest' and ${table.sourceType} = 'today_digest')
+        or
+        (${table.kind}::text = 'task_due' and ${table.sourceType} = 'task' and ${table.sourceId} is not null)
+        or
+        (${table.kind}::text = 'project_review' and ${table.sourceType} = 'project' and ${table.sourceId} is not null)
         or
         (${table.kind} = 'test' and ${table.sourceType} = 'test' and ${table.sourceId} is null)
       )`,
@@ -1369,10 +1417,15 @@ export const learningStudySessions = pgTable(
     activityType: text("activity_type").notNull(),
     durationMinutes: integer("duration_minutes").notNull(),
     note: text("note"),
+    source: text("source").$type<"manual" | "coding_test">().default("manual").notNull(),
     studiedOn: date("studied_on", { mode: "string" }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("learning_study_session_user_date_idx").on(table.userId, table.studiedOn)],
+  (table) => [
+    index("learning_study_session_user_date_idx").on(table.userId, table.studiedOn),
+    check("learning_study_session_source_check", sql`${table.source} in ('manual', 'coding_test')`),
+  ],
 );
 
 export const learningCodingTestAttempts = pgTable(
