@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 
-import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import {
@@ -24,6 +24,7 @@ import {
   applyOrderedClassificationRulesToEntry,
   applyOrderedMerchantAliasesToEntry,
   buildClassificationSuggestions,
+  buildClassificationSuggestionsFromSamples,
   getEntryAggregationStatus,
   getEntryPaymentMethod,
   getRawOccurrences,
@@ -50,6 +51,7 @@ import {
   type MerchantAlias,
 } from "@/modules/ledger/domain";
 import { canLinkRecurringOccurrence } from "@/modules/ledger/recurring-reconciliation";
+import { expandLedgerReadPeriod, type LedgerReadPeriod } from "@/modules/ledger/read-period";
 import { creditCardImportLinkSchema } from "@/modules/ledger/schemas";
 import {
   buildLedgerIdentityFromEntry,
@@ -64,6 +66,7 @@ import type {
 type ReadLedgerStateOptions = {
   includeImportReview?: boolean;
   includeClassificationSuggestions?: boolean;
+  entryPeriod?: LedgerReadPeriod;
 };
 
 type LedgerRepositoryTransaction = Parameters<
@@ -78,11 +81,22 @@ export async function readLedgerState(
   serializeReads = false,
 ) {
   const includeClassificationSuggestions = options.includeClassificationSuggestions ?? true;
+  const entryPeriod = options.entryPeriod && expandLedgerReadPeriod(options.entryPeriod);
   const entryRowsPromise = db
     .select()
     .from(ledgerEntries)
-    .where(eq(ledgerEntries.userId, userId))
-    .orderBy(desc(ledgerEntries.date));
+    .where(and(
+      eq(ledgerEntries.userId, userId),
+      entryPeriod ? or(
+        and(gte(ledgerEntries.date, entryPeriod.startDate), lte(ledgerEntries.date, entryPeriod.endDate)),
+        // Schedules can start years earlier. Keep their source records for expansion,
+        // linked actuals and the dashboard's loan progress independently of date.
+        ne(ledgerEntries.repeat, "none"),
+        isNotNull(ledgerEntries.installment),
+        isNotNull(ledgerEntries.loan),
+      ) : undefined,
+    ))
+    .orderBy(desc(ledgerEntries.date), asc(ledgerEntries.id));
   const settingRowsPromise = db
     .select()
     .from(ledgerSettings)
@@ -153,7 +167,21 @@ export async function readLedgerState(
         ]);
   const settings = Object.fromEntries(settingRows.map((row) => [row.key, row.value]));
   const entries = entryRows.map(toDomainEntry);
-  const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+  const entriesById = new Map<string, DuplicateEntrySummary>(entries.map((entry) => [entry.id, entry]));
+  if (entryPeriod && candidateRows.length > 0) {
+    const missingIds = [...new Set(candidateRows.flatMap((candidate) => [candidate.existingEntryId, candidate.candidateEntryId]))]
+      .filter((id) => !entriesById.has(id));
+    if (missingIds.length > 0) {
+      const relatedRows = await db.select({
+        id: ledgerEntries.id, title: ledgerEntries.title, amount: ledgerEntries.amount,
+        date: ledgerEntries.date, source: ledgerEntries.source,
+      }).from(ledgerEntries).where(and(eq(ledgerEntries.userId, userId), inArray(ledgerEntries.id, missingIds)));
+      for (const row of relatedRows) entriesById.set(row.id, { ...row, source: row.source as EntrySource | null });
+    }
+  }
+  const classificationSuggestions = !includeClassificationSuggestions ? [] : entryPeriod
+    ? await readPeriodClassificationSuggestions(db, userId, historyRows)
+    : buildClassificationSuggestions(entries, toClassificationHistorySamples(historyRows, entries));
 
   return {
     entries,
@@ -179,13 +207,19 @@ export async function readLedgerState(
       reconciliationStatus:
         row.reconciliationStatus as LedgerImportTombstone["reconciliationStatus"],
     })),
-    classificationSuggestions: includeClassificationSuggestions
-      ? buildClassificationSuggestions(
-          entries,
-          toClassificationHistorySamples(historyRows, entries),
-        )
-      : [],
+    classificationSuggestions,
   };
+}
+
+/** Bounded transaction history for period consumers; exports retain readLedgerState. */
+export function readLedgerPeriodState(
+  userId: string,
+  period: LedgerReadPeriod,
+  options: Omit<ReadLedgerStateOptions, "entryPeriod"> = {},
+  db: LedgerReadDatabase = getDb(),
+  serializeReads = false,
+) {
+  return readLedgerState(userId, { ...options, entryPeriod: period }, db, serializeReads);
 }
 
 export async function createLedgerEntry(userId: string, input: LedgerEntry) {
@@ -342,6 +376,7 @@ export async function updateLedgerEntriesBulk(
     if (beforeRows.length !== uniqueIds.length) {
       throw new PublicHttpError(404, "ENTRY_NOT_FOUND", "선택한 원장 항목을 찾을 수 없습니다.");
     }
+    const updatedAt = new Date();
     const updated = await tx
       .update(ledgerEntries)
       .set({
@@ -354,15 +389,27 @@ export async function updateLedgerEntriesBulk(
         classificationSource: "manual",
         classificationRuleId: null,
         classificationConfidence: 100,
-        updatedAt: new Date(),
+        updatedAt,
       })
       .where(and(eq(ledgerEntries.userId, userId), inArray(ledgerEntries.id, uniqueIds)))
       .returning();
     const beforeById = new Map(beforeRows.map((entry) => [entry.id, entry]));
+    const classificationChanges: Array<typeof ledgerClassificationHistory.$inferInsert> = [];
     for (const entry of updated) {
-      await clearInvalidRecurringLinks(tx, userId, toDomainEntry(entry), new Date());
       const before = beforeById.get(entry.id);
-      if (before) await recordClassificationChange(tx, userId, before, entry, "manual");
+      if (!before) continue;
+      // Category edits (including unchanged aggregation/payment fields sent by the
+      // UI) cannot invalidate a financial link. Preserve its identity untouched.
+      if (getEntryAggregationStatus(toDomainEntry(before)) !== getEntryAggregationStatus(toDomainEntry(entry)) ||
+        before.paymentMethod !== entry.paymentMethod || before.creditCardId !== entry.creditCardId ||
+        before.cardPaymentDay !== entry.cardPaymentDay) {
+        await clearInvalidRecurringLinks(tx, userId, toDomainEntry(entry), updatedAt);
+      }
+      const change = classificationChangeValues(userId, before, entry, "manual");
+      if (change) classificationChanges.push(change);
+    }
+    for (let offset = 0; offset < classificationChanges.length; offset += 500) {
+      await tx.insert(ledgerClassificationHistory).values(classificationChanges.slice(offset, offset + 500));
     }
     return updated.map((entry) => entry.id);
   });
@@ -539,14 +586,13 @@ export async function commitLedgerImport(
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`ledger-import:${userId}:${source}`}, 0))`,
     );
-    const [settingRows, tombstoneRows, creditCardRows] = await Promise.all([
-      tx.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId)),
-      tx.select().from(ledgerImportTombstones).where(eq(ledgerImportTombstones.userId, userId)),
-      tx
-        .select({ id: creditCards.id, name: creditCards.name, importAccounts: creditCards.importAccounts })
-        .from(creditCards)
-        .where(eq(creditCards.userId, userId)),
-    ]);
+    // A transaction owns one pg client; issue its reads serially.
+    const settingRows = await tx.select().from(ledgerSettings).where(eq(ledgerSettings.userId, userId));
+    const tombstoneRows = await tx.select().from(ledgerImportTombstones).where(eq(ledgerImportTombstones.userId, userId));
+    const creditCardRows = await tx
+      .select({ id: creditCards.id, name: creditCards.name, importAccounts: creditCards.importAccounts })
+      .from(creditCards)
+      .where(eq(creditCards.userId, userId));
     const settings = Object.fromEntries(settingRows.map((row) => [row.key, row.value]));
     const rules = normalizeClassificationRules(settings.classificationRules);
     const aliases = normalizeMerchantAliases(settings.merchantAliases);
@@ -659,6 +705,73 @@ export async function commitLedgerImport(
           : []),
     );
     const resolvedPendingTombstones = new Set<string>();
+    let pendingEntries: LedgerEntry[] = [];
+    const pendingSourceKeys = new Set<string>();
+    const pendingFingerprints = new Set<string>();
+    const pendingIds = new Set<string>();
+
+    async function flushPendingEntries() {
+      if (pendingEntries.length === 0) return;
+      const inserted = await tx.insert(ledgerEntries)
+        .values(pendingEntries.map((entry) => toInsertEntry(userId, entry)))
+        .onConflictDoNothing()
+        .returning({ id: ledgerEntries.id });
+      const insertedIds = new Set(inserted.map((entry) => entry.id));
+      const candidates: Array<typeof ledgerDuplicateCandidates.$inferInsert> = [];
+      const reviewIds: string[] = [];
+
+      // Only successful inserts participate in in-batch duplicate decisions. An
+      // unexpected conflict must not leave a candidate pointing at a skipped row.
+      for (const entry of pendingEntries) {
+        if (!insertedIds.has(entry.id)) {
+          skippedCount += 1;
+          continue;
+        }
+        importedCount += 1;
+        sourceKeys.add(entry.sourceKey ?? entry.id);
+        if (entry.fingerprint) fingerprints.add(entry.fingerprint);
+        const duplicateKey = entry.duplicateKey ?? "";
+        const existingEntryId = duplicateKey ? duplicateEntries.get(duplicateKey) : undefined;
+        if (duplicateKey && !existingEntryId) duplicateEntries.set(duplicateKey, entry.id);
+        if (!existingEntryId || !duplicateKey) continue;
+
+        suspectedDuplicateCount += 1;
+        reviewIds.push(entry.id);
+        candidates.push({
+          userId,
+          existingEntryId,
+          candidateEntryId: entry.id,
+          duplicateKey,
+          similarity: 90,
+          reason: "같은 날짜·금액·가맹점",
+          candidateAggregationStatus: getEntryAggregationStatus(entry),
+        });
+      }
+      if (reviewIds.length > 0) {
+        await tx.update(ledgerEntries).set({ aggregationStatus: "review" })
+          .where(and(eq(ledgerEntries.userId, userId), inArray(ledgerEntries.id, reviewIds)));
+        await tx.insert(ledgerDuplicateCandidates).values(candidates).onConflictDoUpdate({
+          target: [
+            ledgerDuplicateCandidates.userId,
+            ledgerDuplicateCandidates.existingEntryId,
+            ledgerDuplicateCandidates.candidateEntryId,
+          ],
+          set: {
+            duplicateKey: sql`excluded.duplicate_key`,
+            similarity: 90,
+            reason: "같은 날짜·금액·가맹점",
+            status: "pending",
+            candidateAggregationStatus: sql`excluded.candidate_aggregation_status`,
+            resolvedAt: null,
+            updatedAt: syncedAt,
+          },
+        });
+      }
+      pendingEntries = [];
+      pendingSourceKeys.clear();
+      pendingFingerprints.clear();
+      pendingIds.clear();
+    }
 
     for (const entry of input.entries) {
       const classified = prepareImportedEntry(
@@ -672,7 +785,6 @@ export async function commitLedgerImport(
       );
       const sourceKey = classified.sourceKey ?? classified.id;
       const fingerprint = classified.fingerprint ?? "";
-      const duplicateKey = classified.duplicateKey ?? "";
       if (
         tombstoneSourceKeys.has(sourceKey) ||
         Boolean(fingerprint && tombstoneFingerprints.has(fingerprint))
@@ -696,63 +808,24 @@ export async function commitLedgerImport(
         ignoredCount += 1;
         continue;
       }
+      // Resolve exact-identity dependencies before deciding whether to skip. This
+      // keeps the original sequential semantics even when an earlier insert conflicts.
+      if (pendingIds.has(classified.id) || pendingSourceKeys.has(sourceKey) ||
+        Boolean(fingerprint && pendingFingerprints.has(fingerprint))) {
+        await flushPendingEntries();
+      }
       if (sourceKeys.has(sourceKey) || Boolean(fingerprint && fingerprints.has(fingerprint))) {
         skippedCount += 1;
         continue;
       }
-
-      const existingEntryId = duplicateKey ? duplicateEntries.get(duplicateKey) : undefined;
-      const candidateAggregationStatus = getEntryAggregationStatus(classified);
-      const pendingEntry = existingEntryId
-        ? { ...classified, aggregationStatus: "review" as const }
-        : classified;
-      const [inserted] = await tx
-        .insert(ledgerEntries)
-        .values(toInsertEntry(userId, pendingEntry))
-        .onConflictDoNothing()
-        .returning({ id: ledgerEntries.id });
-      if (!inserted) {
-        skippedCount += 1;
-        continue;
-      }
-
-      importedCount += 1;
-      sourceKeys.add(sourceKey);
-      if (fingerprint) fingerprints.add(fingerprint);
-      if (duplicateKey && !duplicateEntries.has(duplicateKey)) {
-        duplicateEntries.set(duplicateKey, inserted.id);
-      }
-      if (existingEntryId && duplicateKey) {
-        suspectedDuplicateCount += 1;
-        await tx
-          .insert(ledgerDuplicateCandidates)
-          .values({
-            userId,
-            existingEntryId,
-            candidateEntryId: inserted.id,
-            duplicateKey,
-            similarity: 90,
-            reason: "같은 날짜·금액·가맹점",
-            candidateAggregationStatus,
-          })
-          .onConflictDoUpdate({
-            target: [
-              ledgerDuplicateCandidates.userId,
-              ledgerDuplicateCandidates.existingEntryId,
-              ledgerDuplicateCandidates.candidateEntryId,
-            ],
-            set: {
-              duplicateKey,
-              similarity: 90,
-              reason: "같은 날짜·금액·가맹점",
-              status: "pending",
-              candidateAggregationStatus,
-              resolvedAt: null,
-              updatedAt: syncedAt,
-            },
-          });
-      }
+      pendingEntries.push(classified);
+      pendingIds.add(classified.id);
+      pendingSourceKeys.add(sourceKey);
+      if (fingerprint) pendingFingerprints.add(fingerprint);
+      // Well below PostgreSQL's parameter limit for the full entry projection.
+      if (pendingEntries.length >= 500) await flushPendingEntries();
     }
+    await flushPendingEntries();
 
     const syncRecord = {
       id: `sync-${crypto.randomUUID()}`,
@@ -1452,9 +1525,11 @@ function toStorageCreditCard(input: Partial<Omit<CreditCard, "id" | "importAccou
   };
 }
 
+type DuplicateEntrySummary = Pick<LedgerEntry, "id" | "title" | "amount" | "date" | "source">;
+
 function toDomainDuplicateCandidate(
   row: typeof ledgerDuplicateCandidates.$inferSelect,
-  entriesById: Map<string, LedgerEntry>,
+  entriesById: Map<string, DuplicateEntrySummary>,
 ): LedgerDuplicateCandidate {
   const existing = entriesById.get(row.existingEntryId);
   const candidate = entriesById.get(row.candidateEntryId);
@@ -1468,7 +1543,7 @@ function toDomainDuplicateCandidate(
   };
 }
 
-function duplicateEntrySummary(entry: LedgerEntry) {
+function duplicateEntrySummary(entry: DuplicateEntrySummary) {
   return {
     id: entry.id,
     title: entry.title,
@@ -1715,9 +1790,86 @@ function isProtectedClassification(source: EntryClassificationSource | null | un
   return source === "manual" || source === "legacy";
 }
 
+async function readPeriodClassificationSuggestions(
+  db: LedgerReadDatabase,
+  userId: string,
+  historyRows: Array<typeof ledgerClassificationHistory.$inferSelect>,
+) {
+  const missingNameKeys = [...new Set(historyRows.flatMap((row) => {
+    const name = objectValue(row.afterValue).merchantName;
+    return row.merchantKey && !(typeof name === "string" && name.trim()) ? [row.merchantKey] : [];
+  }))];
+  const historyMerchants = missingNameKeys.length > 0
+    ? await readHistoricalMerchantNames(db, userId, missingNameKeys)
+    : [];
+  const historySamples = toClassificationHistorySamples(historyRows, historyMerchants);
+  if (historySamples.length > 0) return buildClassificationSuggestions([], historySamples);
+
+  // Aggregate raw values in PostgreSQL, then keep JavaScript's exact NFKC, Unicode
+  // punctuation/symbol and payment-method rules. Even singleton groups can merge.
+  const ranked = db.select({
+    ...ledgerMerchantProjection(),
+    account: ledgerEntries.account,
+    category: ledgerEntries.category,
+    aggregationStatus: ledgerEntries.aggregationStatus,
+    paymentMethod: ledgerEntries.paymentMethod,
+    source: ledgerEntries.source,
+  }).from(ledgerEntries).where(and(
+    eq(ledgerEntries.userId, userId),
+    ne(ledgerEntries.category, "기타"),
+    ne(ledgerEntries.classificationSource, "parser"),
+  )).as("classification_sources");
+  const groups = await db.select({
+    merchantKey: ranked.merchantKey,
+    merchantName: ranked.merchantName,
+    account: ranked.account,
+    category: ranked.category,
+    aggregationStatus: ranked.aggregationStatus,
+    paymentMethod: ranked.paymentMethod,
+    source: ranked.source,
+    sampleCount: sql<number>`count(*)::int`,
+    lastPosition: sql<number>`max(${ranked.position})::int`,
+  }).from(ranked).groupBy(
+    ranked.merchantKey, ranked.merchantName, ranked.account, ranked.category,
+    ranked.aggregationStatus, ranked.paymentMethod, ranked.source,
+  ).orderBy(sql`min(${ranked.position})`);
+  return buildClassificationSuggestionsFromSamples(groups.map((group) => ({
+    merchantKey: group.merchantKey || normalizeMerchantKey(group.merchantName),
+    merchantName: group.merchantName,
+    category: group.category as Category,
+    aggregationStatus: getEntryAggregationStatus({ aggregationStatus: group.aggregationStatus }),
+    paymentMethod: getEntryPaymentMethod({ account: group.account, source: group.source as EntrySource | null, paymentMethod: group.paymentMethod }),
+    sampleCount: group.sampleCount,
+    lastPosition: group.lastPosition,
+  })));
+}
+
+function ledgerMerchantProjection() {
+  return {
+    merchantKey: sql<string | null>`nullif(${ledgerEntries.merchantKey}, '')`.as("merchant_key"),
+    merchantName: sql<string>`coalesce(nullif(${ledgerEntries.canonicalMerchant}, ''), ${ledgerEntries.title})`.as("merchant_name"),
+    // The reader uses the same stable ordering. Preserve both first group appearance
+    // and last merchant label without bringing transaction IDs or rows into the app.
+    position: sql<number>`row_number() over (order by ${ledgerEntries.date} desc, ${ledgerEntries.id} asc)`.as("source_position"),
+  };
+}
+
+async function readHistoricalMerchantNames(db: LedgerReadDatabase, userId: string, keys: string[]) {
+  const ranked = db.select(ledgerMerchantProjection()).from(ledgerEntries).where(and(
+    eq(ledgerEntries.userId, userId),
+    or(inArray(ledgerEntries.merchantKey, keys), isNull(ledgerEntries.merchantKey), eq(ledgerEntries.merchantKey, "")),
+  )).as("historical_merchants");
+  const groups = await db.select({ merchantKey: ranked.merchantKey, merchantName: ranked.merchantName })
+    .from(ranked).groupBy(ranked.merchantKey, ranked.merchantName)
+    .orderBy(sql`max(${ranked.position})`);
+  const wantedKeys = new Set(keys);
+  return groups.filter((group) => wantedKeys.has(group.merchantKey || normalizeMerchantKey(group.merchantName)))
+    .map((group) => ({ merchantKey: group.merchantKey, canonicalMerchant: group.merchantName, title: group.merchantName }));
+}
+
 function toClassificationHistorySamples(
   rows: Array<typeof ledgerClassificationHistory.$inferSelect>,
-  entries: readonly LedgerEntry[],
+  entries: readonly Pick<LedgerEntry, "merchantKey" | "canonicalMerchant" | "title">[],
 ) {
   const merchantNames = new Map(
     entries.flatMap((entry) => {
@@ -1813,10 +1965,21 @@ async function recordClassificationChange(
   reason: string,
   ruleId?: string,
 ) {
+  const change = classificationChangeValues(userId, before, after, reason, ruleId);
+  if (change) await tx.insert(ledgerClassificationHistory).values(change);
+}
+
+function classificationChangeValues(
+  userId: string,
+  before: typeof ledgerEntries.$inferSelect,
+  after: typeof ledgerEntries.$inferSelect,
+  reason: string,
+  ruleId?: string,
+): typeof ledgerClassificationHistory.$inferInsert | undefined {
   const beforeEntry = toDomainEntry(before);
   const afterEntry = toDomainEntry(after);
   if (!classificationChanged(beforeEntry, afterEntry)) return;
-  await tx.insert(ledgerClassificationHistory).values({
+  return {
     userId,
     entryId: after.id,
     merchantKey: after.merchantKey,
@@ -1824,7 +1987,7 @@ async function recordClassificationChange(
     afterValue: classificationSnapshot(afterEntry),
     reason,
     ruleId,
-  });
+  };
 }
 
 function duplicateCandidateIsCurrent(

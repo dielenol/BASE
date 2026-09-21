@@ -203,6 +203,13 @@ export type ClassificationHistorySample = Omit<ClassificationSuggestion, "sample
   entryId?: string;
 };
 
+export type ClassificationSuggestionSample = ClassificationHistorySample & {
+  /** Number of distinct transactions represented by a database group. */
+  sampleCount?: number;
+  /** Last source position keeps the same merchant label when raw groups merge. */
+  lastPosition?: number;
+};
+
 export type LedgerSourceFreshness = {
   source: Exclude<EntrySource, "manual">;
   lastImportedAt?: Date | string | null;
@@ -578,10 +585,9 @@ export function normalizeMerchantKey(value: string) {
 }
 
 export function buildClassificationSuggestions(
-  entries: readonly LedgerEntry[],
+  entries: readonly Pick<LedgerEntry, "id" | "title" | "account" | "category" | "classificationSource" | "merchantKey" | "canonicalMerchant" | "aggregationStatus" | "paymentMethod" | "source">[],
   historySamples: readonly ClassificationHistorySample[] = [],
 ): ClassificationSuggestion[] {
-  const groups = new Map<string, { merchantName: string; category: Category; aggregationStatus: EntryAggregationStatus; paymentMethod: EntryPaymentMethod; count: number }>();
   const samples: ClassificationHistorySample[] = historySamples.length > 0
     ? [...historySamples]
     : entries.flatMap((entry) => {
@@ -595,6 +601,14 @@ export function buildClassificationSuggestions(
           paymentMethod: getEntryPaymentMethod(entry),
         }];
       });
+  return buildClassificationSuggestionsFromSamples(samples);
+}
+
+/** Weighted raw merchant groups use the same normalization and history semantics. */
+export function buildClassificationSuggestionsFromSamples(
+  samples: readonly ClassificationSuggestionSample[],
+): ClassificationSuggestion[] {
+  const groups = new Map<string, { merchantName: string; category: Category; aggregationStatus: EntryAggregationStatus; paymentMethod: EntryPaymentMethod; count: number; lastPosition: number }>();
   const seenEntryClassifications = new Set<string>();
   for (const [sampleIndex, sample] of samples.entries()) {
     if (sample.category === "기타") continue;
@@ -605,12 +619,14 @@ export function buildClassificationSuggestions(
     if (seenEntryClassifications.has(distinctKey)) continue;
     seenEntryClassifications.add(distinctKey);
     const current = groups.get(key);
+    const lastPosition = sample.lastPosition ?? sampleIndex;
     groups.set(key, {
-      merchantName: sample.merchantName,
+      merchantName: !current || lastPosition >= current.lastPosition ? sample.merchantName : current.merchantName,
       category: sample.category,
       aggregationStatus: sample.aggregationStatus,
       paymentMethod: sample.paymentMethod,
-      count: (current?.count ?? 0) + 1,
+      count: (current?.count ?? 0) + (sample.sampleCount ?? 1),
+      lastPosition: Math.max(current?.lastPosition ?? lastPosition, lastPosition),
     });
   }
   return [...groups.entries()]

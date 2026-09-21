@@ -31,7 +31,7 @@ import {
   getEntryAggregationStatus,
   getOccurrences,
 } from "@/modules/ledger/domain";
-import { readLedgerState } from "@/modules/ledger/repository";
+import { readLedgerPeriodState } from "@/modules/ledger/repository";
 import {
   getExpenseComparison,
   getWeeklyReviewPeriod,
@@ -485,7 +485,11 @@ async function readLedgerMetrics(
   database: ReviewReadDatabase,
   serializeReads: boolean,
 ) {
-  const state = await readLedgerState(userId, {
+  const dates = [periodStart, periodEnd, previousStart, previousEnd].sort();
+  const state = await readLedgerPeriodState(userId, {
+    startDate: dates[0],
+    endDate: dates[dates.length - 1],
+  }, {
     includeImportReview: false,
     includeClassificationSuggestions: false,
   }, database, serializeReads);

@@ -41,7 +41,8 @@ import {
   buildCashflowProjection,
   normalizeAvailableItems,
 } from "@/modules/ledger/cashflow";
-import { readAvailableItems, readLedgerState } from "@/modules/ledger/repository";
+import { getLedgerAnalyticsReadPeriod } from "@/modules/ledger/read-period";
+import { readAvailableItems, readLedgerPeriodState } from "@/modules/ledger/repository";
 import { getDateKey } from "@/modules/tasks/domain";
 import { listTodayTaskOverview } from "@/modules/tasks/repository";
 import { getTodayDigestAcknowledgement } from "@/modules/notifications/repository";
@@ -171,7 +172,10 @@ async function loadTodayTasks(
 
 async function loadTodayLedger(userId: string, todayKey: string) {
   const [ledgerState, available] = await Promise.all([
-    readLedgerState(userId, { includeClassificationSuggestions: false }),
+    // Six months of analytics also cover the projection's 62-day card lookback.
+    readLedgerPeriodState(userId, getLedgerAnalyticsReadPeriod(getAccountingMonthKey(todayKey)), {
+      includeClassificationSuggestions: false,
+    }),
     readAvailableItems(userId),
   ]);
   const analytics = buildLedgerAnalytics(ledgerState, getAccountingMonthKey(todayKey));
