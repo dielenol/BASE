@@ -21,6 +21,8 @@ export type AvailableItem = {
   cardPaymentDay?: number | null;
   creditCardId?: string | null;
   memo?: string;
+  status?: "planned" | "linked" | "cancelled";
+  linkedEntryId?: string | null;
 };
 
 export type CashflowEventType = "transaction" | "card-charge" | "card-payment";
@@ -86,6 +88,8 @@ export function normalizeAvailableItems(
     cardPaymentDay?: number | null;
     creditCardId?: string | null;
     memo: string | null;
+    status?: string;
+    linkedEntryId?: string | null;
   }>,
   fallbackDate: string,
 ): AvailableItem[] {
@@ -101,6 +105,8 @@ export function normalizeAvailableItems(
         : "cash",
     cardPaymentDay: normalizeCardPaymentDay(item.cardPaymentDay) ?? null,
     creditCardId: item.creditCardId ?? null,
+    status: item.status === "linked" || item.status === "cancelled" ? item.status : "planned",
+    linkedEntryId: item.linkedEntryId ?? null,
     ...(item.memo ? { memo: item.memo } : {}),
   }));
 }
@@ -133,7 +139,7 @@ export function buildCashflowProjection({
           includeVariableEntries,
         )
       : []),
-    ...items.map((item) => toManualSourceItem(item, state)),
+    ...items.filter((item) => !item.status || item.status === "planned").map((item) => toManualSourceItem(item, state)),
   ];
   const { rows: cashflowRows, openingCardOutstanding } = buildCashflowEvents(
     sourceItems,

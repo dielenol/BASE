@@ -546,9 +546,6 @@ test("asks for duration after dropping an unestimated task", async ({ page }, te
 
 test("keeps destructive confirmation recoverable and keyboard accessible", async ({ page }, testInfo) => {
   test.slow();
-  const originalResponse = await page.request.get("/api/v1/ledger/available");
-  expect(originalResponse.ok()).toBe(true);
-  const original = await originalResponse.json() as { items: Record<string, unknown>[] };
   const name = `E2E_DELETE_CONFIRM_${testInfo.project.name}_${Date.now()}`;
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Seoul",
@@ -565,8 +562,8 @@ test("keeps destructive confirmation recoverable and keyboard accessible", async
     paymentMethod: "cash",
     memo: "Q-010",
   };
-  const setup = await page.request.put("/api/v1/ledger/available", {
-    data: [...original.items, item],
+  const setup = await page.request.post("/api/v1/ledger/available", {
+    data: item,
   });
   expect(setup.ok()).toBe(true);
   let failNextSave = true;
@@ -574,8 +571,8 @@ test("keeps destructive confirmation recoverable and keyboard accessible", async
   page.on("pageerror", (error) => pageErrors.push(error.message));
 
   try {
-    await page.route("**/api/v1/ledger/available", async (route) => {
-      if (route.request().method() === "PUT" && failNextSave) {
+    await page.route(`**/api/v1/ledger/available/${item.id}`, async (route) => {
+      if (route.request().method() === "PATCH" && failNextSave) {
         failNextSave = false;
         await route.abort("failed");
         return;
@@ -584,11 +581,11 @@ test("keeps destructive confirmation recoverable and keyboard accessible", async
     });
     await page.goto("/ledger/cashflow");
 
-    const deleteButton = page.getByRole("button", { name: `${name} 삭제` });
+    const deleteButton = page.getByRole("button", { name: `${name} 계획 취소` });
     await deleteButton.focus();
     await deleteButton.press("Enter");
     const confirmation = page.getByRole("alertdialog", {
-      name: `${name} 예정 항목을 삭제할까요?`,
+      name: `${name} 계획을 취소할까요?`,
     });
     await expect(confirmation).toBeVisible();
 
@@ -597,7 +594,7 @@ test("keeps destructive confirmation recoverable and keyboard accessible", async
     await expect(deleteButton).toBeFocused();
 
     await deleteButton.press("Enter");
-    const confirmButton = confirmation.getByRole("button", { name: "삭제" });
+    const confirmButton = confirmation.getByRole("button", { name: "계획 취소" });
     await confirmButton.focus();
     await confirmButton.press("Enter");
     await expect(page.getByText("네트워크 연결을 확인한 뒤 다시 시도해주세요.")).toBeVisible();
@@ -606,13 +603,13 @@ test("keeps destructive confirmation recoverable and keyboard accessible", async
 
     await confirmButton.focus();
     await confirmButton.press("Enter");
-    await expect(page.getByText("예정 항목을 삭제했습니다.")).toBeVisible();
+    await expect(page.getByText("계획을 취소했습니다.")).toBeVisible();
     await expect(confirmation).toBeHidden();
     await expect(deleteButton).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect(pageErrors).toEqual([]);
   } finally {
-    await page.request.put("/api/v1/ledger/available", { data: original.items });
+    await page.request.delete(`/api/v1/ledger/available/${item.id}`);
   }
 });
 

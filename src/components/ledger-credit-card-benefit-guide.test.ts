@@ -16,8 +16,9 @@ describe("LedgerCreditCardBenefitGuide", () => {
     render(createElement(LedgerCreditCardBenefitGuide, { creditCards: [] }));
 
     expect(screen.getByRole("heading", { name: "보유 카드 혜택 가이드" })).toBeInTheDocument();
-    expect(screen.getByText("연 6만원")).toBeInTheDocument();
-    expect(screen.getByText("월 110만원+")).toBeInTheDocument();
+    expect(screen.getByText("0장")).toBeInTheDocument();
+    expect(screen.getByText("연 ₩0")).toBeInTheDocument();
+    expect(screen.getByText("월 ₩0")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Z work Edition2" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "SmileCard Edition2" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "넥슨 현대카드" })).toBeInTheDocument();
@@ -41,6 +42,9 @@ describe("LedgerCreditCardBenefitGuide", () => {
     expect(screen.getByRole("button", { name: "네이버 현대카드 결제 정보 수정" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "네이버 현대카드 결제수단으로 등록" })).not.toBeInTheDocument();
     expect(screen.getByText("등록됨")).toBeInTheDocument();
+    expect(screen.getByText("1장")).toBeInTheDocument();
+    expect(screen.getByText("연 ₩10,000")).toBeInTheDocument();
+    expect(screen.getByText("월 ₩300,000")).toBeInTheDocument();
     expect(screen.getByText("매월 25일 청구 마감 · 14일 결제")).toBeInTheDocument();
   });
 });

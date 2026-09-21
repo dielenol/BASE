@@ -87,6 +87,20 @@ export const ledgerEntrySchema = z.object({
     .nullable(),
 });
 
+// Zod 4 applies nested defaults even through optional(), so PATCH must remove them.
+export const ledgerEntryPatchSchema = ledgerEntrySchema.omit({ id: true }).extend({
+  repeat: ledgerEntrySchema.shape.repeat.removeDefault(),
+  settled: ledgerEntrySchema.shape.settled.removeDefault(),
+  aggregationStatus: ledgerEntrySchema.shape.aggregationStatus.removeDefault(),
+  source: ledgerEntrySchema.shape.source.removeDefault(),
+}).partial();
+
+export const ledgerBudgetMonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+export const monthlyLedgerBudgetSchema = z.object({
+  budgets: z.record(z.enum(CATEGORIES), z.number().int().nonnegative()),
+  excludedCategories: z.array(z.enum(CATEGORIES)),
+});
+
 export const ledgerSettingsSchema = z.object({
   cashReserve: z.number().int().nonnegative(),
   budgets: z.record(z.enum(CATEGORIES), z.number().int().nonnegative()),
@@ -97,6 +111,7 @@ export const ledgerSettingsSchema = z.object({
 
 export const ledgerCashReserveSchema = ledgerSettingsSchema.pick({ cashReserve: true });
 export const ledgerSettingsUpdateSchema = ledgerSettingsSchema.extend({
+  budgetMonth: ledgerBudgetMonthSchema.optional(),
   cashReserve: ledgerSettingsSchema.shape.cashReserve.optional(),
 });
 
@@ -135,10 +150,42 @@ export const availableItemSchema = z.object({
   id: z.string().trim().min(1).max(200).optional(),
   date: dateKeySchema.optional().nullable(),
   name: z.string().trim().min(1).max(100),
-  amount: z.number().int().nonnegative(),
+  amount: z.number().int().nonnegative().max(2_147_483_647),
   kind: z.enum(["income", "expense"]),
   paymentMethod: z.enum(["cash", "bank-account", "credit-card"]),
   cardPaymentDay: z.number().int().min(1).max(31).optional().nullable(),
   creditCardId: z.string().uuid().optional().nullable(),
   memo: z.string().trim().max(200).optional().nullable(),
+});
+
+export const ledgerRecurringChangeSchema = z.object({
+  entryId: z.string().trim().min(1).max(200),
+  occurrenceDate: dateKeySchema,
+  scope: z.enum(["once", "future"]),
+  action: z.enum(["update", "skip"]),
+  patch: ledgerEntryPatchSchema.pick({
+    title: true, amount: true, category: true, date: true, occurrenceDay: true,
+    account: true, memo: true, paymentMethod: true, cardPaymentDay: true,
+    creditCardId: true, aggregationStatus: true,
+  }).partial().optional(),
+}).refine((input) => input.action === "skip" || (input.patch && Object.keys(input.patch).length > 0), "수정할 값을 입력해주세요.");
+
+export const availableItemResolutionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("link"), entryId: z.string().trim().min(1).max(200) }),
+  z.object({ action: z.literal("cancel") }),
+  z.object({
+    action: z.literal("convert"),
+    category: z.enum(CATEGORIES),
+    account: z.string().trim().min(1).max(200),
+    date: dateKeySchema,
+    amount: z.number().int().nonnegative().max(2_147_483_647),
+  }),
+]);
+
+export const ledgerSearchSchema = z.object({
+  query: z.string().trim().max(200).default(""),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  kind: z.enum(["all", "income", "expense"]).default("all"),
+  category: z.union([z.literal("all"), z.enum(CATEGORIES)]).default("all"),
+  aggregation: z.enum(["all", "included", "excluded", "review"]).default("all"),
 });

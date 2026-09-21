@@ -1,8 +1,9 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
+import type { z } from "zod";
 
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import {
@@ -28,6 +29,7 @@ import {
   getEntryAggregationStatus,
   getEntryPaymentMethod,
   getRawOccurrences,
+  getLedgerReconciliation,
   normalizeAggregationStatus,
   normalizeClassificationRules,
   normalizeMerchantAliases,
@@ -49,10 +51,11 @@ import {
   type LedgerEntry,
   type LedgerImportTombstone,
   type MerchantAlias,
+  type MonthlyLedgerBudget,
 } from "@/modules/ledger/domain";
 import { canLinkRecurringOccurrence } from "@/modules/ledger/recurring-reconciliation";
 import { expandLedgerReadPeriod, type LedgerReadPeriod } from "@/modules/ledger/read-period";
-import { creditCardImportLinkSchema } from "@/modules/ledger/schemas";
+import { creditCardImportLinkSchema, monthlyLedgerBudgetSchema, ledgerRecurringChangeSchema, availableItemSchema, availableItemResolutionSchema, ledgerSearchSchema } from "@/modules/ledger/schemas";
 import {
   buildLedgerIdentityFromEntry,
   LEDGER_IMPORT_PARSER_VERSION,
@@ -188,6 +191,11 @@ export async function readLedgerState(
     creditCards: creditCardRows.map(toDomainCreditCard),
     cashReserve: typeof settings.cashReserve === "number" ? settings.cashReserve : 0,
     budgets: { ...DEFAULT_BUDGETS, ...objectValue(settings.budgets) } as Record<Category, number>,
+    monthlyBudgets: Object.fromEntries(settingRows.flatMap((row) => {
+      if (!/^budget:\d{4}-(0[1-9]|1[0-2])$/.test(row.key)) return [];
+      const parsed = monthlyLedgerBudgetSchema.safeParse(row.value);
+      return parsed.success ? [[row.key.slice(7), parsed.data as MonthlyLedgerBudget]] : [];
+    })),
     budgetExcludedCategories: Array.isArray(settings.budgetExcludedCategories)
       ? (settings.budgetExcludedCategories as Category[])
       : [],
@@ -419,6 +427,7 @@ export async function saveLedgerSettings(
   userId: string,
   input: {
     cashReserve?: number;
+    budgetMonth?: string;
     budgets: Record<Category, number>;
     budgetExcludedCategories: Category[];
     classificationRules: ClassificationRule[];
@@ -426,7 +435,14 @@ export async function saveLedgerSettings(
   },
 ) {
   await getDb().transaction(async (tx) => {
-    for (const [key, value] of Object.entries(input)) {
+    const { budgetMonth, budgets, budgetExcludedCategories, ...settings } = input;
+    const values = {
+      ...settings,
+      ...(budgetMonth
+        ? { [`budget:${budgetMonth}`]: { budgets, excludedCategories: budgetExcludedCategories } }
+        : { budgets, budgetExcludedCategories }),
+    };
+    for (const [key, value] of Object.entries(values)) {
       await tx
         .insert(ledgerSettings)
         .values({ userId, key, value })
@@ -1028,6 +1044,8 @@ export async function resolveLedgerDuplicateCandidate(
       if (isImportedSource(entry.source)) {
         await insertTombstone(tx, userId, toDomainEntry(entry), "ignored");
       }
+      await tx.update(availableItems).set({ status: "planned", linkedEntryId: null, updatedAt: now })
+        .where(and(eq(availableItems.userId, userId), eq(availableItems.linkedEntryId, entry.id)));
       await tx
         .delete(ledgerEntries)
         .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entry.id)));
@@ -1385,6 +1403,9 @@ export async function replaceAvailableItems(
   }>,
 ) {
   await getDb().transaction(async (tx) => {
+    await lockRecurringLinks(tx, userId);
+    const resolvedItems = await tx.select({ id: availableItems.id }).from(availableItems).where(and(eq(availableItems.userId, userId), ne(availableItems.status, "planned"))).limit(1);
+    if (resolvedItems.length) throw new PublicHttpError(409, "AVAILABLE_HISTORY_EXISTS", "처리 이력이 있어 전체 교체할 수 없습니다. 항목별로 저장해주세요.");
     await assertAvailableCreditCardAssignments(tx, userId, items);
     await tx.delete(availableItems).where(eq(availableItems.userId, userId));
     if (items.length > 0) {
@@ -1563,6 +1584,7 @@ function toStorageEntry(input: Partial<LedgerEntry>) {
     ...(input.category !== undefined ? { category: input.category } : {}),
     ...(input.date !== undefined ? { date: input.date } : {}),
     ...(input.repeat !== undefined ? { repeat: input.repeat } : {}),
+    ...(input.skippedOccurrenceDates !== undefined ? { skippedOccurrenceDates: input.skippedOccurrenceDates } : {}),
     ...(input.occurrenceDay !== undefined ? { occurrenceDay: input.occurrenceDay } : {}),
     ...(input.endDate !== undefined ? { endDate: input.endDate } : {}),
     ...(input.account !== undefined ? { account: input.account } : {}),
@@ -1601,6 +1623,7 @@ function toInsertEntry(userId: string, input: LedgerEntry) {
     category: input.category,
     date: input.date,
     repeat: input.repeat,
+    skippedOccurrenceDates: input.skippedOccurrenceDates ?? [],
     occurrenceDay: input.occurrenceDay,
     endDate: input.endDate,
     account: input.account,
@@ -2137,6 +2160,8 @@ async function settleDuplicateCandidatesForRemovedEntries(
   removedEntryIds: string[],
   resolvedAt: Date,
 ) {
+  await tx.update(availableItems).set({ status: "planned", linkedEntryId: null, updatedAt: resolvedAt })
+    .where(and(eq(availableItems.userId, userId), inArray(availableItems.linkedEntryId, removedEntryIds)));
   await clearRecurringLinks(tx, userId, removedEntryIds, resolvedAt);
   const removedIds = new Set(removedEntryIds);
   const candidates = await tx
@@ -2263,4 +2288,179 @@ async function upsertReconciliationTombstone(
         eq(ledgerImportTombstones.sourceKey, reconciliation.sourceKey),
       ),
     );
+}
+
+/** Split schedules atomically so historical amounts never change through an occurrence edit. */
+export async function changeLedgerRecurringOccurrence(userId: string, rawInput: z.infer<typeof ledgerRecurringChangeSchema>) {
+  const input = ledgerRecurringChangeSchema.parse(rawInput);
+  return getDb().transaction(async (tx) => {
+    await lockRecurringLinks(tx, userId);
+    const [row] = await tx.select().from(ledgerEntries).where(and(
+      eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, input.entryId),
+    )).for("update");
+    if (!row) throw new PublicHttpError(404, "ENTRY_NOT_FOUND", "반복 항목을 찾을 수 없습니다.");
+    const entry = toDomainEntry(row);
+    if (entry.repeat === "none" || entry.loan || entry.installment) {
+      throw new PublicHttpError(400, "INVALID_RECURRING_ENTRY", "일반 반복 항목에서 회차를 변경해주세요.");
+    }
+    if (getRawOccurrences([entry], input.occurrenceDate, input.occurrenceDate).length !== 1) {
+      throw new PublicHttpError(409, "OCCURRENCE_CHANGED", "해당 회차가 변경되었거나 건너뛴 회차입니다. 새로고침 후 확인해주세요.");
+    }
+    const ledgerState = await readLedgerState(userId, { includeClassificationSuggestions: false }, tx, true);
+    const lastActualDate = ledgerState.entries.filter((item) => item.repeat === "none")
+      .reduce((last, item) => item.date > last ? item.date : last, input.occurrenceDate);
+    const matches = getLedgerReconciliation(ledgerState.entries, input.occurrenceDate,
+      input.scope === "once" ? input.occurrenceDate : lastActualDate, ledgerState.creditCards).matches
+      .filter((match) => match.scheduled.sourceId === entry.id);
+    const links = ledgerState.entries.filter((item) => item.recurringEntryId === entry.id);
+    for (const match of matches.filter((match) => match.automatic)) {
+      const actual = ledgerState.entries.find((item) => item.id === match.actual.sourceId)!;
+      if (!links.some((link) => link.id === actual.id)) links.push({ ...actual,
+        recurringEntryId: entry.id, recurringOccurrenceDate: match.scheduled.occurrenceDate, recurringDecision: "matched" });
+    }
+    if (input.scope === "once" && links.some((link) => link.recurringOccurrenceDate === input.occurrenceDate && link.recurringDecision === "matched")) {
+      throw new PublicHttpError(409, "OCCURRENCE_SETTLED", "이미 실제 거래가 연결된 회차입니다. 원장에서 실제 거래를 수정해주세요.");
+    }
+    const previousDay = new Date(`${input.occurrenceDate}T12:00:00Z`);
+    previousDay.setUTCDate(previousDay.getUTCDate() - 1);
+    const updatedAt = new Date();
+    const oldPatch = input.scope === "once"
+      ? { skippedOccurrenceDates: [...new Set([...(entry.skippedOccurrenceDates ?? []), input.occurrenceDate])] }
+      : { endDate: previousDay.toISOString().slice(0, 10) };
+    await tx.update(ledgerEntries).set({ ...oldPatch, updatedAt }).where(and(
+      eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entry.id),
+    ));
+    let replacement: LedgerEntry | undefined;
+    if (input.action === "update") {
+      const patch = input.patch!;
+      const date = patch.date ?? input.occurrenceDate;
+      if (date < input.occurrenceDate) throw new PublicHttpError(400, "INVALID_RECURRING_START", "변경 시작일은 선택한 회차보다 빠를 수 없습니다.");
+      const paymentMethod = patch.paymentMethod ?? getEntryPaymentMethod(entry);
+      const creditCardId = paymentMethod === "credit-card" ? patch.creditCardId === undefined ? entry.creditCardId : patch.creditCardId : null;
+      await assertCreditCardAssignment(tx, userId, creditCardId, paymentMethod);
+      replacement = {
+        ...entry, ...patch, id: `ledger-${crypto.randomUUID()}`, date,
+        repeat: input.scope === "once" ? "none" : entry.repeat,
+        occurrenceDay: input.scope === "once" ? null : patch.occurrenceDay ?? entry.occurrenceDay,
+        endDate: input.scope === "once" ? null : entry.endDate,
+        skippedOccurrenceDates: input.scope === "once" ? [] : (entry.skippedOccurrenceDates ?? []).filter((day) => day >= input.occurrenceDate),
+        paymentMethod, creditCardId, cardPaymentDay: creditCardId || paymentMethod !== "credit-card" ? null : patch.cardPaymentDay ?? entry.cardPaymentDay,
+        settled: false, source: "manual", sourceKey: null, fingerprint: null,
+        duplicateKey: null, classificationSource: "manual", classificationRuleId: null,
+        classificationConfidence: 100, syncedAt: null, sourceFileName: null,
+        recurringEntryId: null, recurringOccurrenceDate: null, recurringDecision: null,
+      };
+      if (replacement.endDate && replacement.date > replacement.endDate) throw new PublicHttpError(400, "INVALID_RECURRING_START", "변경 시작일이 반복 종료일을 넘습니다.");
+      const identity = buildLedgerIdentityFromEntry(replacement);
+      replacement = { ...replacement, merchantKey: identity.merchantKey, canonicalMerchant: replacement.title, duplicateKey: identity.duplicateKey };
+      await tx.insert(ledgerEntries).values(toInsertEntry(userId, replacement));
+    }
+    // Preserve existing actual transactions, and retain compatible future links on the new series.
+    const cards = await tx.select().from(creditCards).where(eq(creditCards.userId, userId));
+    for (const link of links.filter((link) => input.scope === "future"
+      ? link.recurringOccurrenceDate! >= input.occurrenceDate
+      : link.recurringOccurrenceDate === input.occurrenceDate)) {
+      const date = link.recurringOccurrenceDate!;
+      const [scheduled] = replacement && input.scope === "future" ? getRawOccurrences([replacement], date, date, cards) : [];
+      const [actual] = getRawOccurrences([link], link.date, link.date, cards);
+      const keep = scheduled && actual && canLinkRecurringOccurrence(scheduled, actual);
+      await tx.update(ledgerEntries).set({
+        recurringEntryId: keep ? replacement!.id : null,
+        recurringOccurrenceDate: keep ? date : null,
+        recurringDecision: keep ? link.recurringDecision : null,
+        updatedAt,
+      }).where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, link.id)));
+    }
+    return { id: entry.id, replacementId: replacement?.id ?? null };
+  });
+}
+
+export async function saveAvailableItem(userId: string, itemId: string | null, rawInput: z.infer<typeof availableItemSchema>) {
+  const input = availableItemSchema.parse(rawInput);
+  return getDb().transaction(async (tx) => {
+    await lockRecurringLinks(tx, userId);
+    await assertAvailableCreditCardAssignments(tx, userId, [input]);
+    const { id: suppliedId, ...values } = input;
+    const normalized = { ...values, ...(input.creditCardId ? { cardPaymentDay: null } : {}), updatedAt: new Date() };
+    if (itemId) {
+      const [existing] = await tx.select().from(availableItems).where(and(eq(availableItems.userId, userId), eq(availableItems.id, itemId))).for("update");
+      if (!existing) throw new PublicHttpError(404, "AVAILABLE_ITEM_NOT_FOUND", "예정 항목을 찾을 수 없습니다.");
+      if (existing.status !== "planned") throw new PublicHttpError(409, "AVAILABLE_ITEM_RESOLVED", "이미 처리한 예정 항목입니다. 새로고침 후 확인해주세요.");
+      const [saved] = await tx.update(availableItems).set(normalized).where(and(eq(availableItems.userId, userId), eq(availableItems.id, itemId))).returning();
+      return saved;
+    }
+    if (suppliedId) {
+      const [existing] = await tx.select({ id: availableItems.id }).from(availableItems).where(and(eq(availableItems.userId, userId), eq(availableItems.id, suppliedId))).limit(1);
+      if (existing) throw new PublicHttpError(409, "AVAILABLE_ITEM_EXISTS", "이미 저장한 예정 항목입니다. 새로고침 후 확인해주세요.");
+    }
+    const [last] = await tx.select({ position: availableItems.position }).from(availableItems).where(eq(availableItems.userId, userId)).orderBy(desc(availableItems.position)).limit(1);
+    const [saved] = await tx.insert(availableItems).values({ ...normalized, id: suppliedId ?? `available-${crypto.randomUUID()}`, userId, status: "planned", position: (last?.position ?? -1) + 1 }).returning();
+    return saved;
+  });
+}
+
+export async function resolveAvailableItem(userId: string, itemId: string, rawInput: z.infer<typeof availableItemResolutionSchema>) {
+  const input = availableItemResolutionSchema.parse(rawInput);
+  return getDb().transaction(async (tx) => {
+    await lockRecurringLinks(tx, userId);
+    const [item] = await tx.select().from(availableItems).where(and(eq(availableItems.userId, userId), eq(availableItems.id, itemId))).for("update");
+    if (!item) throw new PublicHttpError(404, "AVAILABLE_ITEM_NOT_FOUND", "예정 항목을 찾을 수 없습니다.");
+    if (item.status !== "planned") throw new PublicHttpError(409, "AVAILABLE_ITEM_RESOLVED", "이미 연결하거나 취소한 예정입니다. 새로고침 후 확인해주세요.");
+    let entry: LedgerEntry | undefined;
+    if (input.action === "link") {
+      const [row] = await tx.select().from(ledgerEntries).where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, input.entryId))).for("update");
+      if (!row) throw new PublicHttpError(404, "ENTRY_NOT_FOUND", "연결할 실제 거래를 찾을 수 없습니다.");
+      entry = toDomainEntry(row);
+      if (entry.repeat !== "none" || entry.loan || entry.kind !== item.kind || getEntryAggregationStatus(entry) !== "included" || !entry.settled) {
+        throw new PublicHttpError(400, "INVALID_AVAILABLE_LINK", "같은 수입·지출 구분의 정산 완료·집계 포함 거래를 연결해주세요.");
+      }
+      const [existing] = await tx.select({ id: availableItems.id }).from(availableItems).where(and(eq(availableItems.userId, userId), eq(availableItems.linkedEntryId, entry.id))).limit(1);
+      if (existing) throw new PublicHttpError(409, "AVAILABLE_LINK_EXISTS", "이 실제 거래에는 이미 연결된 예정이 있습니다.");
+    } else if (input.action === "convert") {
+      entry = {
+        id: `ledger-${crypto.randomUUID()}`, title: item.name, amount: input.amount,
+        kind: item.kind === "income" ? "income" : "expense", cadence: "variable",
+        category: input.category, date: input.date, repeat: "none", account: input.account,
+        memo: item.memo, settled: true, paymentMethod: normalizePaymentMethod(item.paymentMethod) ?? "cash",
+        cardPaymentDay: item.cardPaymentDay, creditCardId: item.creditCardId,
+        aggregationStatus: "included", source: "manual", classificationSource: "manual",
+      };
+      await assertCreditCardAssignment(tx, userId, entry.creditCardId, entry.paymentMethod);
+      const identity = buildLedgerIdentityFromEntry(entry);
+      entry = { ...entry, merchantKey: identity.merchantKey, canonicalMerchant: entry.title, duplicateKey: identity.duplicateKey };
+      await tx.insert(ledgerEntries).values(toInsertEntry(userId, entry));
+    }
+    const [saved] = await tx.update(availableItems).set({
+      status: input.action === "cancel" ? "cancelled" : "linked", linkedEntryId: entry?.id ?? null, updatedAt: new Date(),
+    }).where(and(eq(availableItems.userId, userId), eq(availableItems.id, itemId))).returning();
+    return { item: saved, entry };
+  });
+}
+
+export async function searchLedgerEntries(userId: string, rawInput: z.input<typeof ledgerSearchSchema>) {
+  const input = ledgerSearchSchema.parse(rawInput);
+  const escaped = input.query.replace(/[\\%_]/g, "\\$&");
+  const where = and(
+    eq(ledgerEntries.userId, userId),
+    input.query ? or(ilike(ledgerEntries.title, `%${escaped}%`), ilike(ledgerEntries.account, `%${escaped}%`), ilike(ledgerEntries.memo, `%${escaped}%`)) : undefined,
+    input.kind === "all" ? undefined : eq(ledgerEntries.kind, input.kind),
+    input.category === "all" ? undefined : eq(ledgerEntries.category, input.category),
+    input.aggregation === "all" ? undefined : sql`coalesce(${ledgerEntries.aggregationStatus}, 'included') = ${input.aggregation}`,
+  );
+  const db = getDb();
+  const pageSize = 100;
+  const [rows, [count]] = await Promise.all([
+    db.select().from(ledgerEntries).where(where).orderBy(desc(ledgerEntries.date), asc(ledgerEntries.id)).limit(pageSize).offset((input.page - 1) * pageSize),
+    db.select({ count: sql<number>`count(*)::int` }).from(ledgerEntries).where(where),
+  ]);
+  return { entries: rows.map(toDomainEntry), total: count.count, page: input.page, pageSize };
+}
+
+export async function deleteAvailableItem(userId: string, itemId: string) {
+  return getDb().transaction(async (tx) => {
+    await lockRecurringLinks(tx, userId);
+    const [deleted] = await tx.delete(availableItems).where(and(eq(availableItems.userId, userId), eq(availableItems.id, itemId))).returning({ id: availableItems.id });
+    if (!deleted) throw new PublicHttpError(404, "AVAILABLE_ITEM_NOT_FOUND", "예정 항목을 찾을 수 없습니다.");
+    return deleted;
+  });
 }

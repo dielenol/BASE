@@ -39,6 +39,7 @@ import {
   CATEGORIES,
   DEFAULT_CARD_PAYMENT_DAY,
   PAYMENT_METHOD_LABELS,
+  getRawOccurrences,
   getEntryAggregationStatus,
   getEntryCreditCard,
   getEntryPaymentMethod,
@@ -48,6 +49,7 @@ import {
 
 type LedgerEntryDialogProps = {
   entry?: LedgerEntry;
+  occurrenceDate?: string;
   trigger?: ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -59,6 +61,7 @@ type LedgerEntryDialogProps = {
 
 export function LedgerEntryDialog({
   entry,
+  occurrenceDate,
   trigger,
   open: controlledOpen,
   onOpenChange,
@@ -67,6 +70,10 @@ export function LedgerEntryDialog({
   fixedMode = false,
   creditCards = [],
 }: LedgerEntryDialogProps = {}) {
+  const isRecurringEdit = Boolean(entry && entry.repeat !== "none" && !entry.loan && !entry.installment);
+  const defaultOccurrence = occurrenceDate ?? (entry ? getRawOccurrences([entry], getToday(), `${Number(getToday().slice(0, 4)) + 1}-12-31`)[0]?.occurrenceDate ?? entry.date : getToday());
+  const [changeScope, setChangeScope] = useState<"once" | "future">(occurrenceDate ? "once" : "future");
+  const [changeDate, setChangeDate] = useState(defaultOccurrence);
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
   const [cadence, setCadence] = useState<LedgerEntry["cadence"]>(fixedMode ? "fixed" : entry?.cadence ?? defaultCadence);
@@ -89,6 +96,8 @@ export function LedgerEntryDialog({
   function handleOpenChange(nextOpen: boolean) {
     if (controlledOpen === undefined) setInternalOpen(nextOpen);
     if (nextOpen) {
+      setChangeScope(occurrenceDate ? "once" : "future");
+      setChangeDate(defaultOccurrence);
       setCadence(fixedMode ? "fixed" : entry?.cadence ?? defaultCadence);
       setRepeat(fixedMode ? entry?.repeat ?? "monthly" : entry?.repeat ?? defaultRepeat);
       setPaymentMethod(entry ? getEntryPaymentMethod(entry) : "credit-card");
@@ -143,10 +152,10 @@ export function LedgerEntryDialog({
     startTransition(async () => {
       const errorMessage = entry ? `${entityLabel}을 수정하지 못했습니다.` : `${entityLabel}을 추가하지 못했습니다.`;
       try {
-        await requestJson(entry ? `/api/v1/ledger/${entry.id}` : "/api/v1/ledger", {
+        await requestJson(isRecurringEdit ? "/api/v1/ledger/recurring" : entry ? `/api/v1/ledger/${entry.id}` : "/api/v1/ledger", {
           method: entry ? "PATCH" : "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(isRecurringEdit ? { entryId: entry!.id, occurrenceDate: changeDate, scope: changeScope, action: "update", patch: payload } : payload),
         }, errorMessage);
         toast.success(entry ? `${entityLabel}을 수정했습니다.` : `${entityLabel}을 추가했습니다.`);
         if (!entry) form.reset();
@@ -154,6 +163,23 @@ export function LedgerEntryDialog({
         router.refresh();
       } catch (error) {
         toast.error(getClientRequestMessage(error, errorMessage));
+      }
+    });
+  }
+
+  function skipOccurrence() {
+    if (!entry) return;
+    startTransition(async () => {
+      try {
+        await requestJson("/api/v1/ledger/recurring", {
+          method: "PATCH", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ entryId: entry.id, occurrenceDate: changeDate, scope: changeScope, action: "skip" }),
+        }, "반복 회차를 건너뛰지 못했습니다.");
+        toast.success(changeScope === "once" ? "이번 회차를 건너뛰었습니다." : "선택한 회차부터 예정을 종료했습니다.");
+        handleOpenChange(false);
+        router.refresh();
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, "반복 회차를 건너뛰지 못했습니다."));
       }
     });
   }
@@ -198,9 +224,14 @@ export function LedgerEntryDialog({
             </DialogDescription>
           </DialogHeader>
 
+          {isRecurringEdit && <section className="space-y-3 rounded-lg border bg-muted/30 p-3">
+            <div className="grid gap-3 sm:grid-cols-2"><Field label="변경할 회차" id="recurring-change-date"><DatePicker id="recurring-change-date" value={changeDate} onValueChange={setChangeDate} required /></Field><Field label="변경 범위" id="recurring-change-scope"><Select value={changeScope} onValueChange={(value) => setChangeScope(value as "once" | "future")}><SelectTrigger id="recurring-change-scope" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="once">이번 회차만</SelectItem><SelectItem value="future">이 회차 이후부터</SelectItem></SelectContent></Select></Field></div>
+            <p className="text-xs text-muted-foreground">실제 발생일을 선택하세요. 선택한 회차 이전의 금액과 일정은 그대로 보존됩니다.</p>
+            <Button type="button" variant="outline" disabled={pending} onClick={skipOccurrence}>{changeScope === "once" ? "이번 회차 건너뛰기" : "이후 회차 건너뛰기"}</Button>
+          </section>}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="구분" id="entry-kind">
-              <Select name="kind" defaultValue={entry?.kind ?? "expense"}>
+              <Select name="kind" disabled={isRecurringEdit} defaultValue={entry?.kind ?? "expense"}>
                 <SelectTrigger id="entry-kind" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="expense">지출</SelectItem><SelectItem value="income">수입</SelectItem></SelectContent>
               </Select>
@@ -208,6 +239,7 @@ export function LedgerEntryDialog({
             {!fixedMode && <Field label="고정/변동" id="entry-cadence">
               <Select
                 name="cadence"
+                disabled={isRecurringEdit}
                 value={cadence}
                 onValueChange={(value) => setCadence(value as LedgerEntry["cadence"])}
               >
@@ -221,7 +253,7 @@ export function LedgerEntryDialog({
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="금액" id="entry-amount"><Input id="entry-amount" name="amount" type="number" min="0" max="2147483647" step="1" required defaultValue={entry?.amount} /></Field>
-            <Field label="시작/거래일" id="entry-date"><DatePicker id="entry-date" name="date" defaultValue={entry?.date ?? getToday()} required /></Field>
+            <Field label="시작/거래일" id="entry-date"><DatePicker key={isRecurringEdit ? changeDate : "entry"} id="entry-date" name="date" defaultValue={isRecurringEdit ? changeDate : entry?.date ?? getToday()} required /></Field>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="분류" id="entry-category">
@@ -241,6 +273,7 @@ export function LedgerEntryDialog({
             <Field label="반복" id="entry-repeat">
               <Select
                 name="repeat"
+                disabled={isRecurringEdit}
                 value={repeat}
                 onValueChange={(value) => setRepeat(value as LedgerEntry["repeat"])}
               >

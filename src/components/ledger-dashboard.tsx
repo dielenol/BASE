@@ -13,7 +13,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { LedgerEntryDialog } from "@/components/ledger-entry-dialog";
@@ -32,6 +32,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { pageGuides } from "@/content/page-guides";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -86,17 +87,27 @@ export function LedgerDashboard({
   const [aggregation, setAggregation] = useState("all");
   const [cardFilter, setCardFilter] = useState("all");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [bulkCategory, setBulkCategory] = useState<Category>("기타");
-  const [bulkAggregation, setBulkAggregation] = useState<EntryAggregationStatus>("included");
+  const [bulkCategory, setBulkCategory] = useState<Category | "keep">("keep");
+  const [bulkAggregation, setBulkAggregation] = useState<EntryAggregationStatus | "keep">("keep");
   const [bulkPaymentMethod, setBulkPaymentMethod] = useState<EntryPaymentMethod | "keep">("keep");
+  const [bulkPreviewOpen, setBulkPreviewOpen] = useState(false);
+  const [listScope, setListScope] = useState<"month" | "period" | "all">("month");
+  const searchRequestRef = useRef(0);
+  const [allResults, setAllResults] = useState<{ entries: LedgerEntry[]; total: number; page: number; pageSize: number } | null>(null);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
-  const sourceEntries = new Map(state.entries.map((entry) => [entry.id, entry]));
+  const sourceEntries = new Map([...state.entries, ...(allResults?.entries ?? [])].map((entry) => [entry.id, entry]));
   const scheduledExpense = analytics.monthlyOccurrences
     .filter((entry) => entry.kind === "expense" && entry.repeat !== "none" && getEntryAggregationStatus(entry) === "included")
     .reduce((sum, entry) => sum + entry.amount, 0);
 
-  const filtered = analytics.monthlyOccurrences.filter((entry) => {
+  const listOccurrences = listScope === "all" ? (allResults?.entries ?? []).map((entry): LedgerOccurrence => ({ ...entry, sourceId: entry.id, occurrenceDate: entry.date, monthKey: entry.date.slice(0, 7) })) : listScope === "period" ? analytics.periodOccurrences : analytics.monthlyOccurrences;
+  const bulkPatch = {
+    ...(bulkCategory === "keep" ? {} : { category: bulkCategory }),
+    ...(bulkAggregation === "keep" ? {} : { aggregationStatus: bulkAggregation }),
+    ...(bulkPaymentMethod === "keep" ? {} : { paymentMethod: bulkPaymentMethod }),
+  };
+  const filtered = listScope === "all" ? listOccurrences : listOccurrences.filter((entry) => {
     const card = getEntryCreditCard(entry, state.creditCards);
     const normalizedQuery = query.trim().toLowerCase();
     const matchesQuery =
@@ -133,7 +144,7 @@ export function LedgerDashboard({
 
   function applyBulkUpdate() {
     const ids = [...new Set(selectedIds)];
-    if (ids.length === 0) return;
+    if (ids.length === 0 || Object.keys(bulkPatch).length === 0) return;
     startTransition(async () => {
       try {
         await requestJson("/api/v1/ledger/bulk", {
@@ -141,20 +152,45 @@ export function LedgerDashboard({
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             ids,
-            patch: {
-              category: bulkCategory,
-              aggregationStatus: bulkAggregation,
-              ...(bulkPaymentMethod === "keep" ? {} : { paymentMethod: bulkPaymentMethod }),
-            },
+            patch: bulkPatch,
           }),
         }, "원장 항목을 일괄 수정하지 못했습니다.");
         toast.success(`${ids.length}개 원장 항목을 정리했습니다.`);
         setSelectedIds([]);
+        setBulkPreviewOpen(false);
+        setBulkCategory("keep");
+        setBulkAggregation("keep");
+        setBulkPaymentMethod("keep");
+        if (listScope === "all") searchAllEntries(allResults?.page ?? 1);
         router.refresh();
       } catch (error) {
         toast.error(getClientRequestMessage(error, "원장 항목을 일괄 수정하지 못했습니다."));
       }
     });
+  }
+
+  function searchAllEntries(page = 1) {
+    const requestId = ++searchRequestRef.current;
+    startTransition(async () => {
+      try {
+        const params = new URLSearchParams({ query, kind, category, aggregation, page: String(page) });
+        const result = await requestJson<NonNullable<typeof allResults>>(`/api/v1/ledger/search?${params}`, {}, "전체 기간 원장을 검색하지 못했습니다.");
+        if (requestId !== searchRequestRef.current) return;
+        setAllResults(result);
+        setSelectedIds([]);
+      } catch (error) { if (requestId === searchRequestRef.current) toast.error(getClientRequestMessage(error, "전체 기간 원장을 검색하지 못했습니다.")); }
+    });
+  }
+
+  function openPeriod(nextKind: string) {
+    setListScope("period");
+    setKind(nextKind);
+    setCategory("all");
+    setAggregation("included");
+    setQuery("");
+    setCardFilter("all");
+    setSelectedIds([]);
+    document.getElementById("ledger-transactions")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   async function copyMonthlySummary() {
@@ -181,7 +217,7 @@ export function LedgerDashboard({
         title="가계"
         description="전월 14일~당월 13일 회계월 기준으로 거래를 검토하고 예산·현금흐름을 관리합니다."
         guide={pageGuides.ledger}
-        actions={<><LedgerImportDialog /><LedgerSettingsDialog state={state} /><LedgerEntryDialog creditCards={state.creditCards} /></>}
+        actions={<><LedgerImportDialog /><LedgerSettingsDialog state={state} selectedMonth={selectedMonth} /><LedgerEntryDialog creditCards={state.creditCards} /></>}
       />
       <div className="mb-4 flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-1">
@@ -211,36 +247,38 @@ export function LedgerDashboard({
         </Card>
         <Card>
           <CardHeader><CardTitle>선택 기간</CardTitle><CardDescription>{periodStart} ~ {periodEnd}</CardDescription></CardHeader>
-          <CardContent className="grid grid-cols-3 gap-2 text-center"><PeriodMetric label="수입" value={analytics.periodIncome} /><PeriodMetric label="지출" value={analytics.periodExpense} /><PeriodMetric label="흐름" value={analytics.periodCashFlow} /></CardContent>
+          <CardContent className="grid grid-cols-3 gap-2 text-center"><PeriodMetric label="수입" value={analytics.periodIncome} onClick={() => openPeriod("income")} /><PeriodMetric label="지출" value={analytics.periodExpense} onClick={() => openPeriod("expense")} /><PeriodMetric label="흐름" value={analytics.periodCashFlow} onClick={() => openPeriod("all")} /></CardContent>
         </Card>
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <Card>
           <CardHeader>
-            <CardTitle>원장</CardTitle>
+            <CardTitle id="ledger-transactions">{listScope === "all" ? "전체 기간 원본 검색" : listScope === "period" ? "선택 기간 원장" : "원장"}</CardTitle>
             <CardDescription>{filtered.length}개 발생 항목 · 검토 필요 {reviewEntries.length}개 · 실제 거래를 연결한 반복 항목은 실제 금액·날짜로 한 번만 반영합니다.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
+            <FilterSelect label="원장 조회 범위" value={listScope} onChange={(value) => { setListScope(value as "month" | "period" | "all"); setSelectedIds([]); if (value === "all") searchAllEntries(); }} options={{ month: `회계월 ${monthLabel(selectedMonth)}`, period: `선택 기간 ${periodStart} ~ ${periodEnd}`, all: "전체 기간 원본 검색" }} />
             <div className="grid gap-2 md:grid-cols-[minmax(180px,1fr)_130px_170px_130px]">
               <div className="relative"><Search className="pointer-events-none absolute left-2.5 top-2 size-4 text-muted-foreground" /><Input className="pl-8" placeholder="항목·계좌·메모 검색" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
               <FilterSelect value={kind} onChange={setKind} options={{ all: "전체 구분", expense: "지출", income: "수입" }} />
               <FilterSelect value={category} onChange={setCategory} options={{ all: "전체 카테고리", ...Object.fromEntries(CATEGORIES.map((item) => [item, item])) }} />
               <FilterSelect value={aggregation} onChange={setAggregation} options={{ all: "전체 집계", ...AGGREGATION_STATUS_LABELS }} />
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            {listScope === "all" && <div className="flex flex-wrap items-center gap-2"><Button variant="outline" disabled={pending} onClick={() => searchAllEntries()}>전체 기간 검색</Button><p className="text-xs text-muted-foreground">모든 기간의 원본 {allResults?.total ?? 0}개 · 필터 변경 후 검색을 누르세요. 반복은 원본 한 건으로 표시됩니다.</p></div>}
+            {listScope !== "all" && <div className="flex flex-wrap items-center gap-2">
               <div className="min-w-48 flex-1 sm:max-w-72">
                 <FilterSelect label="원장 카드 필터" value={cardFilter} onChange={(value) => { setCardFilter(value); setSelectedIds([]); }} options={{ all: "전체 카드·결제수단", unlinked: "신용카드 · 연결 필요", ...Object.fromEntries(state.creditCards.map((card) => [card.id, card.name])) }} />
               </div>
               <Button variant="outline" size="sm" asChild><IntentPrefetchLink href="/ledger/cards">카드별 월 지출·동기화 연결</IntentPrefetchLink></Button>
-            </div>
+            </div>}
             {selectedIds.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted p-2">
                 <Badge>{selectedIds.length}개 선택</Badge>
-                <FilterSelect value={bulkCategory} onChange={(value) => setBulkCategory(value as Category)} options={Object.fromEntries(CATEGORIES.map((item) => [item, item]))} />
-                <FilterSelect value={bulkAggregation} onChange={(value) => setBulkAggregation(value as EntryAggregationStatus)} options={AGGREGATION_STATUS_LABELS} />
-                <FilterSelect value={bulkPaymentMethod} onChange={(value) => setBulkPaymentMethod(value as EntryPaymentMethod | "keep")} options={{ keep: "결제수단 유지", ...PAYMENT_METHOD_LABELS }} />
-                <Button size="sm" onClick={applyBulkUpdate} disabled={pending}>{pending && <Loader2 className="animate-spin" />}일괄 적용</Button>
+                <FilterSelect label="일괄 카테고리" value={bulkCategory} onChange={(value) => setBulkCategory(value as Category | "keep")} options={{ keep: "카테고리 유지", ...Object.fromEntries(CATEGORIES.map((item) => [item, item])) }} />
+                <FilterSelect label="일괄 집계" value={bulkAggregation} onChange={(value) => setBulkAggregation(value as EntryAggregationStatus | "keep")} options={{ keep: "집계 상태 유지", ...AGGREGATION_STATUS_LABELS }} />
+                <FilterSelect label="일괄 결제수단" value={bulkPaymentMethod} onChange={(value) => setBulkPaymentMethod(value as EntryPaymentMethod | "keep")} options={{ keep: "결제수단 유지", ...PAYMENT_METHOD_LABELS }} />
+                <Button size="sm" onClick={() => setBulkPreviewOpen(true)} disabled={pending || Object.keys(bulkPatch).length === 0}>{pending && <Loader2 className="animate-spin" />}일괄 적용</Button>
                 <LedgerCardAssignButton entryIds={selectedIds} creditCards={state.creditCards} onSaved={() => setSelectedIds([])} />
                 <Button size="sm" variant="ghost" onClick={() => setSelectedIds([])}>선택 해제</Button>
               </div>
@@ -254,6 +292,7 @@ export function LedgerDashboard({
                 <LedgerRow key={`${entry.sourceId}-${entry.occurrenceDate}`} entry={entry} sourceEntry={sourceEntries.get(entry.sourceId)!} creditCards={state.creditCards} selected={selectedIds.includes(entry.sourceId)} onSelectedChange={(checked) => toggleSelected(entry.sourceId, checked)} />
               ))}
             </div>
+            {listScope === "all" && allResults && <nav className="flex flex-wrap items-center justify-between gap-2" aria-label="전체 원장 페이지"><Button variant="outline" size="sm" disabled={pending || allResults.page <= 1} onClick={() => searchAllEntries(allResults.page - 1)}>이전</Button><span className="text-xs">{allResults.page} / {Math.max(1, Math.ceil(allResults.total / allResults.pageSize))} · {allResults.total}개</span><Button variant="outline" size="sm" disabled={pending || allResults.page * allResults.pageSize >= allResults.total} onClick={() => searchAllEntries(allResults.page + 1)}>다음</Button></nav>}
           </CardContent>
         </Card>
 
@@ -270,6 +309,18 @@ export function LedgerDashboard({
           <LedgerImportReviewCard state={state} today={today} />
         </div>
       </div>
+      <Dialog open={bulkPreviewOpen} onOpenChange={setBulkPreviewOpen}>
+        <DialogContent preventOutsideDismiss>
+          <DialogHeader><DialogTitle>일괄 변경 확인</DialogTitle><DialogDescription>선택한 원본 {selectedIds.length}개에 적용합니다. 반복 원본은 모든 회차에 적용되며 유지로 표시한 값은 바꾸지 않습니다.</DialogDescription></DialogHeader>
+          <dl className="grid grid-cols-2 gap-2 text-sm"><dt>카테고리</dt><dd>{bulkCategory === "keep" ? "기존 값 유지" : bulkCategory}</dd><dt>집계 상태</dt><dd>{bulkAggregation === "keep" ? "기존 값 유지" : AGGREGATION_STATUS_LABELS[bulkAggregation]}</dd><dt>결제수단</dt><dd>{bulkPaymentMethod === "keep" ? "기존 값 유지" : PAYMENT_METHOD_LABELS[bulkPaymentMethod]}</dd></dl>
+          <ul className="max-h-60 space-y-2 overflow-y-auto rounded-lg border p-3 text-sm" aria-label="선택 항목 변경 내용">{selectedIds.map((id) => {
+            const entry = sourceEntries.get(id);
+            return <li key={id}><p className="font-medium">{entry?.title ?? "변경된 원장 항목"}</p>{entry && <p className="text-xs text-muted-foreground">{[bulkCategory === "keep" ? null : `카테고리: ${entry.category} → ${bulkCategory}`, bulkAggregation === "keep" ? null : `집계: ${AGGREGATION_STATUS_LABELS[getEntryAggregationStatus(entry)]} → ${AGGREGATION_STATUS_LABELS[bulkAggregation]}`, bulkPaymentMethod === "keep" ? null : `수단: ${PAYMENT_METHOD_LABELS[getEntryPaymentMethod(entry)]} → ${PAYMENT_METHOD_LABELS[bulkPaymentMethod]}`].filter(Boolean).join(" · ")}</p>}</li>;
+          })}</ul>
+          {bulkPaymentMethod !== "keep" && bulkPaymentMethod !== "credit-card" && <p className="text-sm text-muted-foreground">연결된 신용카드와 카드 결제일도 해제됩니다.</p>}
+          <DialogFooter><Button variant="outline" onClick={() => setBulkPreviewOpen(false)} disabled={pending}>취소</Button><Button onClick={applyBulkUpdate} disabled={pending}>{pending && <Loader2 className="animate-spin" />}{selectedIds.length}개 변경 확정</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -310,6 +361,7 @@ function LedgerRow({ entry, sourceEntry, creditCards, selected, onSelectedChange
       {editorOpen && (
         <LedgerEntryDialog
           entry={sourceEntry}
+          occurrenceDate={entry.occurrenceDate}
           creditCards={creditCards}
           trigger={null}
           open
@@ -324,8 +376,8 @@ function Metric({ icon: Icon, label, value, detail }: { icon: typeof TrendingUp;
   return <Card><CardContent className="flex items-start justify-between p-4"><div className="min-w-0"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 truncate text-lg font-semibold tracking-tight">{value}</p><p className="mt-1 text-[11px] text-muted-foreground">{detail}</p></div><div className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted"><Icon className="size-4" /></div></CardContent></Card>;
 }
 
-function PeriodMetric({ label, value }: { label: string; value: number }) {
-  return <div className="rounded-lg bg-muted p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 truncate text-sm font-semibold tabular-nums">{formatCurrency(value)}</p></div>;
+function PeriodMetric({ label, value, onClick }: { label: string; value: number; onClick: () => void }) {
+  return <Button variant="secondary" className="block h-auto min-w-0 p-3" onClick={onClick} aria-label={`선택 기간 ${label} 거래 보기`}><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 truncate text-sm font-semibold tabular-nums">{formatCurrency(value)}</p></Button>;
 }
 
 function TrendChart({ trend }: { trend: ReturnType<typeof buildLedgerAnalytics>["trend"] }) {

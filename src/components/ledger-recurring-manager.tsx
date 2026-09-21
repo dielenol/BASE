@@ -53,7 +53,7 @@ export function LedgerFixedManager({ state, today }: { state: LedgerState; today
   const recurring = state.entries.filter(
     (entry) => entry.cadence === "fixed" && entry.repeat !== "none" && !entry.loan,
   );
-  const activeRecurring = recurring.filter((entry) => !entry.endDate || entry.endDate >= today);
+  const activeRecurring = recurring.filter((entry) => entry.date <= today && (!entry.endDate || entry.endDate >= today));
   const recurringIncome = activeRecurring
     .filter((entry) => entry.kind === "income")
     .reduce((sum, entry) => sum + entry.amount, 0);
@@ -131,7 +131,7 @@ export function LedgerFixedManager({ state, today }: { state: LedgerState; today
                           <span className="min-w-0 flex-1">
                             <span className="flex items-center gap-2">
                               <span className="truncate font-medium">{entry.title}</span>
-                              <Badge variant={active ? "default" : "outline"}>{active ? "활성" : "종료"}</Badge>
+                              <Badge variant={active ? "default" : "outline"}>{active ? entry.date > today ? "시작 예정" : "활성" : "종료"}</Badge>
                             </span>
                             <span className="mt-1 block text-xs text-muted-foreground">
                               <span className={`font-medium ${isIncome ? "text-emerald-700 dark:text-emerald-300" : "text-orange-700 dark:text-orange-300"}`}>

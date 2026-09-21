@@ -1,10 +1,13 @@
 "use client";
 
 import { CalendarDays, CreditCard, Landmark, Loader2, Pencil, Plus, Trash2, TrendingUp, WalletCards } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useTransition, type MouseEventHandler, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { CreditCardSelect } from "@/components/credit-card-select";
+import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PageHeader } from "@/components/page-header";
 import {
   AlertDialog,
@@ -37,6 +40,11 @@ import {
   normalizeAvailableItems,
 } from "@/modules/ledger/cashflow";
 import {
+  CATEGORIES,
+  getAccountingMonthKey,
+  getEntryAggregationStatus,
+  type LedgerEntry,
+  type Category,
   DEFAULT_CARD_PAYMENT_DAY,
   formatCurrency,
   PAYMENT_METHOD_LABELS,
@@ -50,6 +58,9 @@ type LedgerCashflowPlannerProps = {
   defaultEndDate: string;
 };
 
+type AvailableResponse = { items: Parameters<typeof normalizeAvailableItems>[0]; entry?: LedgerEntry };
+type ResolutionInput = { action: "cancel" } | { action: "link"; entryId: string } | { action: "convert"; category: Category; account: string; date: string; amount: number };
+
 const CASHFLOW_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
 
 export function LedgerCashflowPlanner({
@@ -59,6 +70,11 @@ export function LedgerCashflowPlanner({
   defaultEndDate,
 }: LedgerCashflowPlannerProps) {
   const [items, setItems] = useState(initialItems);
+  const [createdEntries, setCreatedEntries] = useState<LedgerEntry[]>([]);
+  const [addingItem, setAddingItem] = useState(false);
+  const [resolutionTarget, setResolutionTarget] = useState<AvailableItem | null>(null);
+  const router = useRouter();
+  const currentState = useMemo(() => ({ ...state, entries: [...state.entries, ...createdEntries.filter((entry) => !state.entries.some((saved) => saved.id === entry.id))] }), [state, createdEntries]);
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState(defaultEndDate < today ? today : defaultEndDate);
   const [openingBalance, setOpeningBalance] = useState(state.cashReserve);
@@ -73,7 +89,7 @@ export function LedgerCashflowPlanner({
 
   const projection = useMemo(
     () => buildCashflowProjection({
-      state,
+      state: currentState,
       items,
       startDate,
       endDate,
@@ -81,7 +97,7 @@ export function LedgerCashflowPlanner({
       includeLedger,
       includeVariableEntries: includeVariable,
     }),
-    [endDate, includeLedger, includeVariable, items, openingBalance, startDate, state],
+    [endDate, includeLedger, includeVariable, items, openingBalance, startDate, currentState],
   );
   const {
     rows,
@@ -102,29 +118,20 @@ export function LedgerCashflowPlanner({
     [normalizedEnd, normalizedStart, openingBalance, openingCardOutstanding, rows, today],
   );
 
-  function persist(nextItems: AvailableItem[], successMessage: string, onSuccess?: () => void) {
+  function persist(url: string, method: string, body: unknown, successMessage: string, onSuccess?: () => void) {
     startTransition(async () => {
       try {
-        const payload = await requestJson<{ items?: Array<{
-          id: string;
-          date: string | null;
-          name: string;
-          amount: number;
-          kind: string | null;
-          paymentMethod: string | null;
-          cardPaymentDay: number | null;
-          creditCardId: string | null;
-          memo: string | null;
-        }> }>("/api/v1/ledger/available", {
-          method: "PUT",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(nextItems),
+        const payload = await requestJson<AvailableResponse>(url, {
+          method, headers: { "content-type": "application/json" }, body: JSON.stringify(body),
         }, "가용현금 항목을 저장하지 못했습니다.");
         if (!payload.items) throw new Error("Missing available cash items");
         setItems(normalizeAvailableItems(payload.items, today));
+        if (payload.entry) setCreatedEntries((current) => [...current.filter((entry) => entry.id !== payload.entry!.id), payload.entry!]);
         setEditingItem(null);
+        setAddingItem(false);
         onSuccess?.();
         toast.success(successMessage);
+        router.refresh();
       } catch (error) {
         toast.error(getClientRequestMessage(error, "가용현금 항목을 저장하지 못했습니다."));
       }
@@ -132,10 +139,12 @@ export function LedgerCashflowPlanner({
   }
 
   function saveItem(item: AvailableItem) {
-    const nextItems = items.some((current) => current.id === item.id)
-      ? items.map((current) => (current.id === item.id ? item : current))
-      : [...items, item];
-    persist(nextItems, editingItem ? "예정 항목을 수정했습니다." : "예정 항목을 추가했습니다.");
+    const exists = items.some((current) => current.id === item.id);
+    persist(exists ? `/api/v1/ledger/available/${encodeURIComponent(item.id)}` : "/api/v1/ledger/available", exists ? "PUT" : "POST", item, exists ? "예정 항목을 수정했습니다." : "예정 항목을 추가했습니다.");
+  }
+
+  function resolveItem(item: AvailableItem, input: ResolutionInput) {
+    persist(`/api/v1/ledger/available/${encodeURIComponent(item.id)}`, "PATCH", input, input.action === "cancel" ? "계획을 취소했습니다." : "실제 거래로 반영했습니다. 예정 금액은 중복 집계하지 않습니다.", () => { setResolutionTarget(null); setDeleteTarget(null); });
   }
 
   async function persistOpeningBalance() {
@@ -180,11 +189,7 @@ export function LedgerCashflowPlanner({
 
   function confirmRemoveItem() {
     if (!deleteTarget) return;
-    persist(
-      items.filter((item) => item.id !== deleteTarget.id),
-      "예정 항목을 삭제했습니다.",
-      () => setDeleteTarget(null),
-    );
+    resolveItem(deleteTarget, { action: "cancel" });
   }
 
   return (
@@ -194,7 +199,7 @@ export function LedgerCashflowPlanner({
         title="가용현금"
         description="현금성 항목은 발생일에, 카드 항목은 결제일에 반영해 날짜별 보유현금과 가용현금을 계산합니다."
         guide={pageGuides.ledgerCashflow}
-        actions={<AvailableItemDialog creditCards={state.creditCards} today={today} onSave={saveItem} pending={pending} />}
+        actions={<Button disabled={pending} onClick={() => setAddingItem(true)}><Plus />예정 항목</Button>}
       />
       <Card className="mb-4">
         <CardContent className="grid gap-3 pt-0 sm:grid-cols-2 lg:grid-cols-5">
@@ -276,19 +281,25 @@ export function LedgerCashflowPlanner({
           <CardContent>
             <Table>
               <TableHeader><TableRow><TableHead>반영일</TableHead><TableHead>항목</TableHead><TableHead>구분</TableHead><TableHead>수단</TableHead><TableHead className="text-right">금액</TableHead><TableHead className="text-right">보유현금</TableHead><TableHead className="text-right">가용현금</TableHead><TableHead /></TableRow></TableHeader>
-              <TableBody>{rows.length === 0 ? <TableRow><TableCell colSpan={8} className="h-32 text-center text-muted-foreground">계산할 예정 항목이 없습니다.</TableCell></TableRow> : rows.map((row) => <CashflowTableRow key={row.id} row={row} onEdit={() => { const item = items.find((candidate) => candidate.id === row.sourceId); if (item) setEditingItem(item); }} onDelete={(event) => removeItem(row.sourceId, event.currentTarget)} />)}</TableBody>
+              <TableBody>{rows.length === 0 ? <TableRow><TableCell colSpan={8} className="h-32 text-center text-muted-foreground">계산할 예정 항목이 없습니다.</TableCell></TableRow> : rows.map((row) => <CashflowTableRow key={row.id} row={row} pending={pending} onResolve={() => { const item = items.find((candidate) => candidate.id === row.sourceId); if (item) setResolutionTarget(item); }} onEdit={() => { const item = items.find((candidate) => candidate.id === row.sourceId); if (item) setEditingItem(item); }} onDelete={(event) => removeItem(row.sourceId, event.currentTarget)} />)}</TableBody>
             </Table>
           </CardContent>
         </Card>
       </div>
 
+      {items.some((item) => item.status === "linked" || item.status === "cancelled") && <Card className="mt-4"><CardHeader><CardTitle>예정 처리 이력</CardTitle><CardDescription>연결·전환·취소한 예정은 계산에서 제외됩니다. 연결한 실제 거래를 삭제하면 원래 예정으로 돌아갑니다.</CardDescription></CardHeader><CardContent className="divide-y">{items.filter((item) => item.status === "linked" || item.status === "cancelled").map((item) => {
+        const entry = currentState.entries.find((candidate) => candidate.id === item.linkedEntryId);
+        return <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div className="min-w-0"><p className="font-medium">{item.name}</p><p className="text-xs text-muted-foreground">{item.date} · 예정 {formatCurrency(item.amount)}</p></div>{entry ? <Button size="sm" variant="outline" className="h-auto max-w-full whitespace-normal text-left" asChild><IntentPrefetchLink href={`/ledger?month=${getAccountingMonthKey(entry.date)}`}>연결 거래 · {entry.title} · {formatCurrency(entry.amount)}</IntentPrefetchLink></Button> : <Badge variant="outline">{item.status === "cancelled" ? "계획 취소" : "거래 연결"}</Badge>}</div>;
+      })}</CardContent></Card>}
+      {addingItem && <AvailableItemDialog creditCards={state.creditCards} today={today} open onOpenChange={setAddingItem} onSave={saveItem} pending={pending} />}
+      {resolutionTarget && <AvailableResolutionDialog item={resolutionTarget} entries={currentState.entries} items={items} pending={pending} onOpenChange={(open) => !open && setResolutionTarget(null)} onResolve={(input) => resolveItem(resolutionTarget, input)} />}
       {editingItem && <AvailableItemDialog creditCards={state.creditCards} today={today} item={editingItem} open onOpenChange={(next) => !next && setEditingItem(null)} onSave={saveItem} onDelete={(event) => removeItem(editingItem.id, event.currentTarget)} pending={pending} />}
       <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(open) => { if (!open && !pending) closeDeleteConfirmation(); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{deleteTarget?.name} 예정 항목을 삭제할까요?</AlertDialogTitle>
+            <AlertDialogTitle>{deleteTarget?.name} 계획을 취소할까요?</AlertDialogTitle>
             <AlertDialogDescription>
-              가용현금 계산과 잔액 달력에서 제거됩니다. 원장의 실제 거래에는 영향을 주지 않습니다.
+              예정 처리 이력에 보관하고 가용현금 계산에서 제외합니다. 원장의 실제 거래에는 영향을 주지 않습니다.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -301,7 +312,7 @@ export function LedgerCashflowPlanner({
                 confirmRemoveItem();
               }}
             >
-              {pending ? <><Loader2 className="animate-spin" />삭제 중</> : "삭제"}
+              {pending ? <><Loader2 className="animate-spin" />처리 중</> : "계획 취소"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -427,7 +438,7 @@ function AvailableItemDialog({ creditCards, today, item, trigger, open, onOpenCh
             <Textarea id="available-memo" name="memo" maxLength={200} defaultValue={item?.memo} />
           </Field>
           <DialogFooter className="sm:justify-between">
-            {item && onDelete ? <Button type="button" variant="destructive" onClick={onDelete}><Trash2 />삭제</Button> : <span />}
+            {item && onDelete ? <Button type="button" variant="destructive" onClick={onDelete}><Trash2 />계획 취소</Button> : <span />}
             <Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : item ? <Pencil /> : <Plus />}{item ? "수정" : "추가"}</Button>
           </DialogFooter>
         </form>
@@ -436,13 +447,13 @@ function AvailableItemDialog({ creditCards, today, item, trigger, open, onOpenCh
   );
 }
 
-function CashflowTableRow({ row, onEdit, onDelete }: { row: PlannedCashflowRow; onEdit: () => void; onDelete: MouseEventHandler<HTMLButtonElement> }) {
+function CashflowTableRow({ row, onEdit, onDelete, onResolve, pending }: { row: PlannedCashflowRow; pending: boolean; onEdit: () => void; onDelete: MouseEventHandler<HTMLButtonElement>; onResolve: () => void }) {
   const cardSchedule = row.paymentMethod === "credit-card"
     ? row.creditCardName && row.cardStatementClosingDay
       ? `${row.creditCardName} · 마감 ${row.cardStatementClosingDay}일 · 결제 ${row.cardPaymentDay ?? DEFAULT_CARD_PAYMENT_DAY}일`
       : `직접 설정 · 결제 ${row.cardPaymentDay ?? DEFAULT_CARD_PAYMENT_DAY}일`
     : null;
-  return <TableRow><TableCell>{row.date}</TableCell><TableCell><p className="max-w-52 truncate font-medium">{row.name}</p><p className="max-w-52 truncate text-xs text-muted-foreground">{row.detail}</p></TableCell><TableCell><div className="flex flex-wrap gap-1"><Badge variant="outline">{row.sourceLabel}</Badge><Badge variant="secondary">{row.eventLabel}</Badge></div></TableCell><TableCell><p>{PAYMENT_METHOD_LABELS[row.paymentMethod]}</p>{cardSchedule ? <p className="mt-0.5 max-w-48 text-xs text-muted-foreground">{cardSchedule}</p> : null}</TableCell><TableCell className={`text-right tabular-nums ${row.displayImpact < 0 ? "text-destructive" : "text-emerald-600"}`}>{row.displayImpact > 0 ? "+" : ""}{formatCurrency(row.displayImpact)}</TableCell><TableCell className={`text-right font-medium tabular-nums ${row.runningCashBalance < 0 ? "text-destructive" : ""}`}>{formatCurrency(row.runningCashBalance)}</TableCell><TableCell className={`text-right font-medium tabular-nums ${row.runningAvailableBalance < 0 ? "text-destructive" : ""}`}>{formatCurrency(row.runningAvailableBalance)}</TableCell><TableCell>{row.source === "manual" && <div className="flex"><Button variant="ghost" size="icon-sm" aria-label={`${row.name} 수정`} onClick={onEdit}><Pencil /></Button><Button variant="ghost" size="icon-sm" aria-label={`${row.name} 삭제`} onClick={onDelete}><Trash2 /></Button></div>}</TableCell></TableRow>;
+  return <TableRow><TableCell>{row.date}</TableCell><TableCell><p className="max-w-52 truncate font-medium">{row.name}</p><p className="max-w-52 truncate text-xs text-muted-foreground">{row.detail}</p></TableCell><TableCell><div className="flex flex-wrap gap-1"><Badge variant="outline">{row.sourceLabel}</Badge><Badge variant="secondary">{row.eventLabel}</Badge></div></TableCell><TableCell><p>{PAYMENT_METHOD_LABELS[row.paymentMethod]}</p>{cardSchedule ? <p className="mt-0.5 max-w-48 text-xs text-muted-foreground">{cardSchedule}</p> : null}</TableCell><TableCell className={`text-right tabular-nums ${row.displayImpact < 0 ? "text-destructive" : "text-emerald-600"}`}>{row.displayImpact > 0 ? "+" : ""}{formatCurrency(row.displayImpact)}</TableCell><TableCell className={`text-right font-medium tabular-nums ${row.runningCashBalance < 0 ? "text-destructive" : ""}`}>{formatCurrency(row.runningCashBalance)}</TableCell><TableCell className={`text-right font-medium tabular-nums ${row.runningAvailableBalance < 0 ? "text-destructive" : ""}`}>{formatCurrency(row.runningAvailableBalance)}</TableCell><TableCell>{row.source === "manual" && <div className="flex items-center"><Button variant="outline" size="sm" disabled={pending} onClick={onResolve} aria-label={`${row.name} 실제 거래 처리`}>거래 처리</Button><Button variant="ghost" size="icon-sm" disabled={pending} aria-label={`${row.name} 수정`} onClick={onEdit}><Pencil /></Button><Button variant="ghost" size="icon-sm" disabled={pending} aria-label={`${row.name} 계획 취소`} onClick={onDelete}><Trash2 /></Button></div>}</TableCell></TableRow>;
 }
 
 function SummaryMetric({ icon: Icon, label, value, detail }: { icon: typeof CalendarDays; label: string; value: number; detail?: string }) {
@@ -451,4 +462,26 @@ function SummaryMetric({ icon: Icon, label, value, detail }: { icon: typeof Cale
 
 function Field({ label, id, children }: { label: string; id: string; children: ReactNode }) {
   return <div className="space-y-2"><Label htmlFor={id}>{label}</Label>{children}</div>;
+}
+
+function AvailableResolutionDialog({ item, entries, items, pending, onOpenChange, onResolve }: { item: AvailableItem; entries: LedgerEntry[]; items: AvailableItem[]; pending: boolean; onOpenChange: (open: boolean) => void; onResolve: (input: ResolutionInput) => void }) {
+  const [action, setAction] = useState<"link" | "convert">("link");
+  const [entryId, setEntryId] = useState("");
+  const linkedIds = new Set(items.filter((planned) => planned.status === "linked").map((planned) => planned.linkedEntryId));
+  const candidates = entries.filter((entry) => entry.repeat === "none" && !entry.loan && entry.settled && entry.kind === item.kind && getEntryAggregationStatus(entry) === "included" && !linkedIds.has(entry.id));
+  const actual = candidates.find((entry) => entry.id === entryId);
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    if (action === "link") {
+      if (actual) onResolve({ action, entryId: actual.id });
+    } else {
+      onResolve({ action, category: String(data.get("category")) as Category, account: String(data.get("account")), date: String(data.get("date")), amount: Number(data.get("amount")) });
+    }
+  }
+  return <Dialog open onOpenChange={onOpenChange}><DialogContent preventOutsideDismiss><form onSubmit={submit} className="space-y-4"><DialogHeader><DialogTitle>{item.name} 실제 거래 처리</DialogTitle><DialogDescription>예정 {formatCurrency(item.amount)}을 계산에서 빼고 실제 거래의 금액·날짜를 한 번 반영합니다.</DialogDescription></DialogHeader>
+    <Field label="처리 방식" id="available-resolution-action"><Select value={action} onValueChange={(value) => setAction(value as typeof action)}><SelectTrigger id="available-resolution-action" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="link">기존 실제 거래에 연결</SelectItem><SelectItem value="convert">새 실제 거래로 전환</SelectItem></SelectContent></Select></Field>
+    {action === "link" ? <><Field label="실제 거래" id="available-resolution-entry"><SearchableSelect id="available-resolution-entry" value={entryId} onValueChange={setEntryId} options={candidates.map((entry) => ({ value: entry.id, label: `${entry.date} · ${entry.title} · ${formatCurrency(entry.amount)}`, keywords: [entry.account, entry.memo ?? ""] }))} searchPlaceholder="항목·계좌·메모 검색" emptyMessage="연결할 정산 완료 거래가 없습니다." /></Field>{actual && <p className="text-sm text-muted-foreground">{actual.date} · 실제 {formatCurrency(actual.amount)} · 예정 대비 {formatCurrency(actual.amount - item.amount)}</p>}</> : <><div className="grid grid-cols-2 gap-3"><Field label="실제 거래일" id="available-convert-date"><DatePicker id="available-convert-date" name="date" defaultValue={item.date} required /></Field><Field label="실제 금액" id="available-convert-amount"><Input id="available-convert-amount" name="amount" type="number" min="0" max="2147483647" required defaultValue={item.amount} /></Field></div><Field label="거래 카테고리" id="available-convert-category"><Select name="category" defaultValue="기타"><SelectTrigger id="available-convert-category" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{CATEGORIES.map((category) => <SelectItem key={category} value={category}>{category}</SelectItem>)}</SelectContent></Select></Field><Field label="거래 계좌·수단" id="available-convert-account"><Input id="available-convert-account" name="account" required maxLength={200} defaultValue={PAYMENT_METHOD_LABELS[item.paymentMethod]} /></Field><p className="text-xs text-muted-foreground">실제 입출금이 확인된 거래로 원장에 저장합니다. 이미 가져온 거래가 있으면 연결을 선택하세요.</p></>}
+    <DialogFooter><Button type="submit" disabled={pending || (action === "link" && !actual)}>{pending && <Loader2 className="animate-spin" />}{action === "link" ? "거래 연결 확정" : "거래 전환 확정"}</Button></DialogFooter>
+  </form></DialogContent></Dialog>;
 }

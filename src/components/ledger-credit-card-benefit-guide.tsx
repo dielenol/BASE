@@ -23,8 +23,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { CREDIT_CARD_CATALOG, findRegisteredCatalogCard, type CreditCardCatalogId } from "@/modules/ledger/credit-card-catalog";
-import type { CreditCard } from "@/modules/ledger/domain";
+import { CREDIT_CARD_CATALOG, findRegisteredCatalogCard, summarizeRegisteredCards, type CreditCardCatalogId } from "@/modules/ledger/credit-card-catalog";
+import { formatCurrency, type CreditCard } from "@/modules/ledger/domain";
 
 type CardBenefit = {
   annualFee: string;
@@ -176,6 +176,7 @@ const priorities = [
 ];
 
 export function LedgerCreditCardBenefitGuide({ creditCards }: { creditCards: CreditCard[] }) {
+  const summary = summarizeRegisteredCards(creditCards);
   return (
     <section className="mt-6 space-y-4" aria-labelledby="credit-card-benefit-guide-title">
       <div className="space-y-1">
@@ -191,11 +192,12 @@ export function LedgerCreditCardBenefitGuide({ creditCards }: { creditCards: Cre
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3" role="group" aria-label="보유 카드 요약">
-        <SummaryMetric label="보유 카드" value="5장" />
-        <SummaryMetric label="본인 연회비 합계" value="연 6만원" />
-        <SummaryMetric label="세 카드 최소 인정 실적" value="월 110만원+" />
+        <SummaryMetric label="보유 카드" value={`${summary.count}장`} />
+        <SummaryMetric label="확인된 본인 연회비 합계" value={`연 ${formatCurrency(summary.annualFee)}`} />
+        <SummaryMetric label="등록 카드 최소 인정 실적" value={`월 ${formatCurrency(summary.minimumPerformance)}`} />
       </div>
 
+      <p className="text-xs text-muted-foreground">등록 카드 중 상품이 확인된 {summary.knownCount}장의 안내 기준 합계입니다.{summary.unknownCount > 0 ? ` 직접 등록한 ${summary.unknownCount}장의 연회비·실적은 확인되지 않아 합계에서 제외했습니다.` : ""} 실제 청구 연회비와 실적 인정 여부는 카드사에서 확인해주세요.</p>
       <Card>
         <CardHeader>
           <CardTitle role="heading" aria-level={3}>결제 우선순위</CardTitle>

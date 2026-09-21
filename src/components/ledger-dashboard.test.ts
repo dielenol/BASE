@@ -124,3 +124,37 @@ describe("LedgerDashboard row actions", () => {
     expect(within(dialog).getByLabelText("항목명")).toHaveValue(entry.title);
   }, 10_000);
 });
+
+
+describe("ledger bulk preservation and period navigation", () => {
+  it("previews only explicitly chosen fields and sends no defaults for kept values", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ updatedCount: 1 }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(LedgerDashboard, { state: { ...EMPTY_LEDGER_STATE, entries: [{ ...entry, aggregationStatus: "review" }] }, selectedMonth: "2026-08", periodStart: "2026-07-14", periodEnd: "2026-08-13", today: "2026-07-22" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: `${entry.title} 일괄 선택` }));
+    expect(screen.getByRole("button", { name: "일괄 적용" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "일괄 카테고리" })).toHaveTextContent("카테고리 유지");
+    expect(screen.getByRole("combobox", { name: "일괄 집계" })).toHaveTextContent("집계 상태 유지");
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "일괄 결제수단" }), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "현금" }));
+    fireEvent.click(screen.getByRole("button", { name: "일괄 적용" }));
+    const dialog = screen.getByRole("dialog", { name: "일괄 변경 확인" });
+    expect(within(dialog).getAllByText("기존 값 유지")).toHaveLength(2);
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "1개 변경 확정" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ ids: [entry.id], patch: { paymentMethod: "cash" } });
+  });
+
+  it("opens the exact selected-period expenses rather than the accounting month's records", () => {
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
+    const old = { ...entry, id: "older", title: "지난 기간 지출", date: "2026-03-20" };
+    render(createElement(LedgerDashboard, { state: { ...EMPTY_LEDGER_STATE, entries: [entry, old] }, selectedMonth: "2026-08", periodStart: "2026-03-01", periodEnd: "2026-03-31", today: "2026-07-22" }));
+    expect(screen.queryByRole("button", { name: "지난 기간 지출 수정 화면 열기" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "선택 기간 지출 거래 보기" }));
+    expect(screen.getByRole("button", { name: "지난 기간 지출 수정 화면 열기" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: `${entry.title} 수정 화면 열기` })).not.toBeInTheDocument();
+  });
+});

@@ -142,6 +142,7 @@ export type LedgerEntry = {
   recurringEntryId?: string | null;
   recurringOccurrenceDate?: string | null;
   recurringDecision?: "matched" | "separate" | null;
+  skippedOccurrenceDates?: string[];
 };
 
 export type CardSyncRecord = {
@@ -227,11 +228,17 @@ export type LedgerOccurrence = LedgerEntry & {
   recurringMatch?: "automatic" | "manual";
 };
 
+export type MonthlyLedgerBudget = {
+  budgets: Record<Category, number>;
+  excludedCategories: Category[];
+};
+
 export type LedgerState = {
   entries: LedgerEntry[];
   creditCards: CreditCard[];
   budgets: Record<Category, number>;
   budgetExcludedCategories: Category[];
+  monthlyBudgets?: Record<string, MonthlyLedgerBudget>;
   cashReserve: number;
   cardSyncs: CardSyncRecord[];
   classificationRules: ClassificationRule[];
@@ -442,7 +449,8 @@ export function getOccurrences(entries: LedgerEntry[], startDate: string, endDat
 export function getRawOccurrences(entries: LedgerEntry[], startDate: string, endDate: string, creditCards: readonly CreditCard[] = []) {
   return entries.flatMap((entry) => {
     const card = getEntryCreditCard(entry, creditCards);
-    return expandEntry(card ? { ...entry, creditCardId: card.id } : entry, startDate, endDate);
+    return expandEntry(card ? { ...entry, creditCardId: card.id } : entry, startDate, endDate)
+      .filter((occurrence) => !entry.skippedOccurrenceDates?.includes(occurrence.occurrenceDate));
   });
 }
 
@@ -668,12 +676,17 @@ export function buildLedgerSourceFreshness(
   });
 }
 
+export function getLedgerBudget(state: LedgerState, month: string): MonthlyLedgerBudget {
+  return state.monthlyBudgets?.[month] ?? { budgets: state.budgets, excludedCategories: state.budgetExcludedCategories };
+}
+
 export function buildLedgerAnalytics(
   state: LedgerState,
   selectedMonth: string,
   periodStart = getMonthStart(selectedMonth),
   periodEnd = getMonthEnd(selectedMonth),
 ): LedgerAnalytics {
+  const monthBudget = getLedgerBudget(state, selectedMonth);
   const monthlyStart = getMonthStart(selectedMonth);
   const monthlyEnd = getMonthEnd(selectedMonth);
   const normalizedPeriodStart = periodStart <= periodEnd ? periodStart : periodEnd;
@@ -723,13 +736,13 @@ export function buildLedgerAnalytics(
       sumByKind(periodOccurrences, "income") - sumByKind(periodOccurrences, "expense"),
     categoryMonthly: summarizeCategories(
       monthlyOccurrences,
-      state.budgets,
-      state.budgetExcludedCategories,
+      monthBudget.budgets,
+      monthBudget.excludedCategories,
     ),
     categoryPeriod: summarizeCategories(
       periodOccurrences,
-      state.budgets,
-      state.budgetExcludedCategories,
+      monthBudget.budgets,
+      monthBudget.excludedCategories,
     ),
     trend,
   };

@@ -20,6 +20,11 @@ import {
   CLASSIFICATION_RULE_KIND_LABELS,
   CLASSIFICATION_RULE_TARGET_LABELS,
   PAYMENT_METHOD_LABELS,
+  addMonths,
+  getAccountingMonthKey,
+  getLedgerBudget,
+  monthLabel,
+  formatCurrency,
   createClassificationRuleId,
   createMerchantAliasId,
   type Category,
@@ -65,12 +70,13 @@ const EMPTY_RULE: RuleForm = {
 
 const EMPTY_ALIAS: AliasForm = { alias: "", canonical: "", priority: 10 };
 
-export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
+export function LedgerSettingsDialog({ state, selectedMonth = getAccountingMonthKey() }: { state: LedgerState; selectedMonth?: string }) {
   const [open, setOpen] = useState(false);
   const [cashReserve, setCashReserve] = useState(state.cashReserve);
   const cashReserveDirtyRef = useRef(false);
-  const [budgets, setBudgets] = useState(state.budgets);
-  const [excluded, setExcluded] = useState<Category[]>(state.budgetExcludedCategories);
+  const [budgetMonth, setBudgetMonth] = useState(selectedMonth);
+  const [budgets, setBudgets] = useState(getLedgerBudget(state, selectedMonth).budgets);
+  const [excluded, setExcluded] = useState<Category[]>(getLedgerBudget(state, selectedMonth).excludedCategories);
   const [rules, setRules] = useState(state.classificationRules);
   const [aliases, setAliases] = useState(state.merchantAliases);
   const [ruleForm, setRuleForm] = useState<RuleForm>(EMPTY_RULE);
@@ -87,8 +93,7 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
     if (!nextOpen) return;
     setCashReserve(state.cashReserve);
     cashReserveDirtyRef.current = false;
-    setBudgets(state.budgets);
-    setExcluded(state.budgetExcludedCategories);
+    selectBudgetMonth(selectedMonth);
     setRules(state.classificationRules);
     setAliases(state.merchantAliases);
     setRuleForm({ ...EMPTY_RULE, priority: highestPriority(state.classificationRules) + 10 });
@@ -98,6 +103,22 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
     clearClassificationPreview();
   }
 
+  function selectBudgetMonth(month: string) {
+    setBudgetMonth(month);
+    const budget = getLedgerBudget(state, month);
+    setBudgets(budget.budgets);
+    setExcluded(budget.excludedCategories);
+  }
+
+  function copyPreviousBudget() {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(budgetMonth)) return;
+    const previous = addMonths(budgetMonth, -1);
+    const budget = getLedgerBudget(state, previous);
+    setBudgets({ ...budget.budgets });
+    setExcluded([...budget.excludedCategories]);
+    toast.success(`${monthLabel(previous)} 예산을 불러왔습니다. 설정 저장을 누르면 반영됩니다.`);
+  }
+
   function clearClassificationPreview() {
     setPreviewChanges([]);
     setPreviewToken(null);
@@ -105,6 +126,7 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
 
   function settingsPayload() {
     return {
+      budgetMonth,
       ...(cashReserveDirtyRef.current
         ? { cashReserve: Math.max(0, Math.round(cashReserve)) }
         : {}),
@@ -281,6 +303,13 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
         <Tabs defaultValue="budget">
           <TabsList><TabsTrigger value="budget">예산</TabsTrigger><TabsTrigger value="rules">자동분류</TabsTrigger><TabsTrigger value="aliases">가맹점 별칭</TabsTrigger></TabsList>
           <TabsContent value="budget" className="space-y-4 pt-2">
+            <div className="flex flex-wrap items-end gap-3" role="group" aria-label="예산 회계월">
+              <div className="min-w-28 flex-1 space-y-2"><Label htmlFor="budget-year">예산 연도</Label><Select value={budgetMonth.slice(0, 4)} onValueChange={(year) => selectBudgetMonth(`${year}-${budgetMonth.slice(5, 7)}`)}><SelectTrigger id="budget-year" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{Array.from(new Set([...Array.from({ length: 121 }, (_, index) => String(Number(selectedMonth.slice(0, 4)) - 100 + index)), ...Object.keys(state.monthlyBudgets ?? {}).map((month) => month.slice(0, 4))])).sort().map((year) => <SelectItem key={year} value={year}>{year}년</SelectItem>)}</SelectContent></Select></div>
+              <div className="min-w-24 flex-1 space-y-2"><Label htmlFor="budget-month">예산 월</Label><Select value={budgetMonth.slice(5, 7)} onValueChange={(month) => selectBudgetMonth(`${budgetMonth.slice(0, 4)}-${month}`)}><SelectTrigger id="budget-month" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0")).map((month) => <SelectItem key={month} value={month}>{Number(month)}월</SelectItem>)}</SelectContent></Select></div>
+              <Button type="button" variant="outline" onClick={copyPreviousBudget}>지난달 예산 복사</Button>
+            </div>
+            <p className="text-xs text-muted-foreground">선택한 회계월의 예산만 저장합니다. 저장 이력이 없는 달은 기본 예산을 사용합니다.</p>
+            {Object.keys(state.monthlyBudgets ?? {}).length > 0 && <section className="space-y-2" aria-label="월별 예산 이력"><p className="text-sm font-medium">예산 이력</p><div className="flex flex-wrap gap-2">{Object.entries(state.monthlyBudgets ?? {}).sort(([a], [b]) => b.localeCompare(a)).map(([month, budget]) => <Button type="button" key={month} variant={month === budgetMonth ? "secondary" : "outline"} size="sm" onClick={() => selectBudgetMonth(month)}>{monthLabel(month)} · {formatCurrency(CATEGORIES.filter((category) => !budget.excludedCategories.includes(category)).reduce((sum, category) => sum + budget.budgets[category], 0))}</Button>)}</div></section>}
             <div className="space-y-2"><Label htmlFor="cash-reserve">기초 현금</Label><Input id="cash-reserve" type="number" min="0" step="1" value={cashReserve} onChange={(event) => { setCashReserve(Number(event.target.value)); cashReserveDirtyRef.current = true; }} /></div>
             <div className="grid gap-2 sm:grid-cols-2">
               {CATEGORIES.map((category) => {
@@ -320,7 +349,7 @@ export function LedgerSettingsDialog({ state }: { state: LedgerState }) {
             <div className="space-y-2">{aliases.length === 0 ? <p className="rounded-lg bg-muted p-4 text-sm text-muted-foreground">등록된 가맹점 별칭이 없습니다.</p> : [...aliases].sort((left, right) => right.priority - left.priority).map((alias) => <div key={alias.id} className="flex items-center gap-2 rounded-lg border p-3"><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{alias.alias} → {alias.canonical}</p><p className="text-xs text-muted-foreground">우선순위 {alias.priority}</p></div><Button type="button" size="icon-sm" variant="ghost" aria-label={`${alias.alias} 별칭 삭제`} onClick={() => { setAliases((current) => current.filter((item) => item.id !== alias.id)); clearClassificationPreview(); }}><Trash2 /></Button></div>)}</div>
           </TabsContent>
         </Tabs>
-        <DialogFooter><Button onClick={save} disabled={pending}>{pending && <Loader2 className="animate-spin" />}설정 저장</Button></DialogFooter>
+        <DialogFooter><Button onClick={save} disabled={pending || !/^\d{4}-(0[1-9]|1[0-2])$/.test(budgetMonth)}>{pending && <Loader2 className="animate-spin" />}설정 저장</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

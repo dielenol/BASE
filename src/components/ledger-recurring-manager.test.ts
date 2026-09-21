@@ -295,3 +295,13 @@ describe("LedgerRecurringManager loans", () => {
     });
   });
 });
+
+
+it("does not double-count a future replacement series before it starts", () => {
+  render(createElement(LedgerFixedManager, { state: { ...EMPTY_LEDGER_STATE, entries: [
+    { ...recurringExpense, endDate: "2026-10-21" },
+    { ...recurringExpense, id: "future-series", title: "변경 예정 구독", amount: 20_000, date: "2026-10-22" },
+  ] }, today: "2026-09-22" }));
+  expect(screen.getByRole("group", { name: "고정 지출 합계" })).toHaveTextContent("₩14,900");
+  expect(screen.getByText("시작 예정")).toBeInTheDocument();
+});
