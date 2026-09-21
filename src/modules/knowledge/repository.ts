@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import { and, asc, desc, eq, exists, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { cache } from "react";
 
 import { getDb } from "@/db/client";
 import { blobAssets, collections, collectionRecords, documents, games } from "@/db/schema";
@@ -216,7 +217,9 @@ export async function getKnowledgeDocument(
   return { ...document, body: normalizeKnowledgeBody(document.body) };
 }
 
-export async function getDocumentWorkspace(userId: string, documentId: string) {
+// Metadata and the page share this read within one render request. React.cache
+// does not retain a user's workspace across requests or document mutations.
+export const getDocumentWorkspace = cache(async (userId: string, documentId: string) => {
   const document = await getKnowledgeDocument(userId, documentId);
   if (!document) return undefined;
   const [game, tree] = await Promise.all([
@@ -226,7 +229,7 @@ export async function getDocumentWorkspace(userId: string, documentId: string) {
   if (document.gameId && !game) return undefined;
   const breadcrumbs = buildBreadcrumbs(document, tree);
   return { document, game: game ?? null, tree, breadcrumbs };
-}
+});
 
 export function listDocumentTree(userId: string, gameId: string | null, includeDeleted = false) {
   return getDb()
