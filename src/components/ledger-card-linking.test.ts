@@ -36,7 +36,7 @@ describe("card linking UI", () => {
     fireEvent.click(screen.getByRole("option", { name: card.name }));
     fireEvent.click(save);
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(save).toBeEnabled();
+    await waitFor(() => expect(save).toBeEnabled());
     expect(screen.getByRole("combobox", { name: account })).toHaveTextContent(card.name);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ account, creditCardId: card.id });
     expect(refresh).not.toHaveBeenCalled();
