@@ -1,60 +1,20 @@
 "use client";
 
-import {
-  BookOpenText,
-  Briefcase,
-  ChevronDown,
-  ClipboardCheck,
-  Code2,
-  Cpu,
-  LayoutDashboard,
-  Map,
-  NotebookPen,
-  Rocket,
-  Settings,
-} from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useId, useState } from "react";
 
 import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { Button } from "@/components/ui/button";
+import { isNavigationDestinationActive, learningNavigation } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
-
-const learningNavigation = [
-  { href: "/learning", label: "학습 홈", icon: LayoutDashboard },
-  { href: "/learning/start", label: "시작 준비", icon: Rocket },
-  { href: "/learning/roadmap", label: "커리큘럼", icon: Map },
-  { href: "/learning/coding-tests", label: "코딩 테스트", icon: Code2 },
-  { href: "/learning/glossary", label: "용어 회상", icon: BookOpenText },
-  { href: "/learning/assignments", label: "과제", icon: ClipboardCheck },
-  { href: "/learning/career", label: "이직 준비", icon: Briefcase },
-  { href: "/learning/hardware", label: "컴퓨터 하드웨어", icon: Cpu },
-  { href: "/learning/review", label: "주간 회고", icon: NotebookPen },
-  { href: "/learning/settings", label: "학습 설정", icon: Settings },
-] as const;
-
-function currentSection(pathname: string) {
-  if (pathname === "/learning/diagnostic") return "/learning/start";
-  if (
-    pathname.startsWith("/learning/learn/") ||
-    pathname.startsWith("/learning/workshops/")
-  )
-    return "/learning/roadmap";
-  return (
-    learningNavigation.find(
-      ({ href }) =>
-        href !== "/learning" &&
-        (pathname === href || pathname.startsWith(href + "/")),
-    )?.href ?? "/learning"
-  );
-}
 
 export function LearningNavigation() {
   const pathname = usePathname();
   const [expanded, setExpanded] = useState(false);
   const menuId = useId();
-  const currentHref = currentSection(pathname);
+  const currentHref = learningNavigation.find((item) => isNavigationDestinationActive(pathname, item))?.href;
   const currentLabel = learningNavigation.find(
     ({ href }) => href === currentHref,
   )?.label;

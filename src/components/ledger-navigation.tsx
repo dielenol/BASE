@@ -1,26 +1,19 @@
 "use client";
 
-import { BarChart3, CalendarRange, CreditCard, Landmark, Repeat2 } from "lucide-react";
 import { usePathname } from "next/navigation";
 
 import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { PendingLinkIndicator } from "@/components/pending-link-indicator";
+import { isNavigationDestinationActive, ledgerNavigation } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
-
-const items = [
-  { href: "/ledger", label: "원장·분석", icon: BarChart3 },
-  { href: "/ledger/recurring", label: "고정 항목", icon: Repeat2 },
-  { href: "/ledger/loans", label: "대출", icon: Landmark },
-  { href: "/ledger/cards", label: "신용카드", icon: CreditCard },
-  { href: "/ledger/cashflow", label: "가용현금", icon: CalendarRange },
-] as const;
 
 export function LedgerNavigation() {
   const pathname = usePathname();
   return (
     <nav aria-label="가계부 메뉴" className="mb-6 flex flex-wrap gap-1 rounded-xl bg-muted p-1">
-      {items.map(({ href, label, icon: Icon }) => {
-        const active = pathname === href;
+      {ledgerNavigation.map((item) => {
+        const { href, label, icon: Icon } = item;
+        const active = isNavigationDestinationActive(pathname, item);
         return (
           <IntentPrefetchLink
             key={href}

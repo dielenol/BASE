@@ -1,0 +1,101 @@
+"use client";
+
+import { ChevronDown } from "lucide-react";
+import { useState } from "react";
+
+import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
+import { PendingLinkIndicator } from "@/components/pending-link-indicator";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { SheetClose } from "@/components/ui/sheet";
+import { isNavigationDestinationActive, type NavigationDestination, type NavigationItem } from "@/lib/navigation";
+import { cn } from "@/lib/utils";
+
+type NavigationBranchProps = {
+  item: NavigationItem;
+  pathname: string;
+  variant?: "sidebar" | "sheet";
+};
+
+// Callers key each branch by pathname so a new destination reveals its section.
+export function NavigationBranch({ item, pathname, variant = "sidebar" }: NavigationBranchProps) {
+  const active = isNavigationDestinationActive(pathname, item);
+  const [manualOpen, setManualOpen] = useState<boolean | null>(null);
+  const open = manualOpen ?? active;
+  const inSheet = variant === "sheet";
+
+  if (!item.children?.length) {
+    return <NavigationLink item={item} active={active} inSheet={inSheet} />;
+  }
+
+  return (
+    <Collapsible open={open} onOpenChange={setManualOpen} className={cn("min-w-0", inSheet && open && "col-span-2")}>
+      <div className={cn(
+        "flex min-w-0 items-center rounded-lg",
+        inSheet && "border bg-card",
+        active && (inSheet ? "border-violet-300 bg-violet-50 dark:bg-violet-950" : "bg-sidebar-accent/50"),
+      )}>
+        <NavigationLink item={item} active={active} current={active && !open} inSheet={inSheet} parent onSelect={() => setManualOpen(true)} />
+        <CollapsibleTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`${item.label} 하위 메뉴`}
+            className={cn("group rounded-lg text-muted-foreground", inSheet ? "size-11 sm:size-11" : "size-8 sm:size-8")}
+          >
+            <ChevronDown aria-hidden="true" className="size-4 transition-transform group-data-[state=closed]:-rotate-90 motion-reduce:transition-none" />
+          </Button>
+        </CollapsibleTrigger>
+      </div>
+      <CollapsibleContent>
+        <ul aria-label={`${item.label} 하위 페이지`} className={cn(
+          "ml-5 mt-1 border-l border-border pl-2",
+          inSheet ? "grid grid-cols-2 gap-1 py-1" : "space-y-0.5 pb-1",
+        )}>
+          {item.children.map((child) => (
+            <li key={child.href} className="min-w-0">
+              <NavigationLink item={child} active={isNavigationDestinationActive(pathname, child)} inSheet={inSheet} nested />
+            </li>
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function NavigationLink({ item, active, current = active, inSheet, parent, nested, onSelect }: {
+  item: NavigationDestination;
+  active: boolean;
+  current?: boolean;
+  inSheet: boolean;
+  parent?: boolean;
+  nested?: boolean;
+  onSelect?: () => void;
+}) {
+  const Icon = item.icon;
+  const link = (
+    <IntentPrefetchLink
+      href={item.href}
+      aria-current={current ? "page" : undefined}
+      onClick={onSelect}
+      className={cn(
+        "flex min-w-0 items-center rounded-lg text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        inSheet ? "min-h-11 gap-2 px-3 py-2" : "min-h-8 gap-3 px-3 py-1",
+        inSheet && !parent && !nested && "border bg-card",
+        parent && "flex-1",
+        nested && "gap-2 px-2 text-[13px]",
+        active
+          ? parent
+            ? "text-foreground"
+            : inSheet
+              ? "border-violet-300 bg-violet-50 text-violet-800 dark:bg-violet-950 dark:text-violet-200"
+              : "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
+          : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+      )}
+    >
+      <PendingLinkIndicator fallback={<Icon aria-hidden="true" className={cn("size-4", active && "stroke-[2.4]")} />} />
+      <span className="min-w-0 break-words">{item.label}</span>
+    </IntentPrefetchLink>
+  );
+  return inSheet ? <SheetClose asChild>{link}</SheetClose> : link;
+}

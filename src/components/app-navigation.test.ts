@@ -2,6 +2,7 @@
 
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -114,5 +115,76 @@ describe("AppNavigation", () => {
     render(createElement(AppNavigation), { container, hydrate: true });
     expect(screen.getByRole("button", { name: "지식과 성장" })).toHaveAttribute("aria-expanded", "false");
     expect(error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["/learning", "학습", "학습 홈", 10],
+    ["/learning/diagnostic", "학습", "시작 준비", 10],
+    ["/learning/learn/semantic-html", "학습", "커리큘럼", 10],
+    ["/learning/workshops/week-03", "학습", "커리큘럼", 10],
+    ["/learning/practice/week-1-semantics", "학습", "커리큘럼", 10],
+    ["/learning/coding-tests/arrays/two-sum", "학습", "코딩 테스트", 10],
+    ["/learning/assignments/assignment-1", "학습", "과제", 10],
+    ["/learning/hardware/glossary", "학습", "컴퓨터 하드웨어", 10],
+    ["/learning/career/unit-1", "학습", "이직 준비", 10],
+    ["/ledger", "가계", "원장·분석", 5],
+    ["/ledger/cards", "가계", "신용카드", 5],
+  ] as const)("reveals the section and a single current destination for %s", (pathname, section, current, count) => {
+    route.pathname = pathname;
+    localStorage.setItem(storageKey, JSON.stringify(["growth", "life"]));
+    render(createElement(AppNavigation));
+
+    expect(screen.getByRole("button", { name: `${section} 하위 메뉴` })).toHaveAttribute("aria-expanded", "true");
+    const children = within(screen.getByRole("list", { name: `${section} 하위 페이지` }));
+    expect(children.getAllByRole("link")).toHaveLength(count);
+    expect(screen.getAllByRole("link", { current: "page" })).toEqual([children.getByRole("link", { name: current })]);
+    expect(screen.getByRole("link", { name: section })).not.toHaveAttribute("aria-current");
+  });
+
+  it("previews subpages with the keyboard without navigating and reveals them again on route changes", async () => {
+    const user = userEvent.setup();
+    const view = render(createElement(AppNavigation));
+    const toggle = screen.getByRole("button", { name: "학습 하위 메뉴" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    toggle.focus();
+    await user.keyboard("{Enter}");
+    expect(toggle).toHaveFocus();
+    const children = screen.getByRole("list", { name: "학습 하위 페이지" });
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toContainElement(children);
+    expect(screen.getByRole("link", { name: "Today" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("list", { name: "가계 하위 페이지" })).toBeNull();
+    await user.keyboard(" ");
+    expect(screen.queryByRole("list", { name: "학습 하위 페이지" })).toBeNull();
+
+    route.pathname = "/learning/start";
+    view.rerender(createElement(AppNavigation));
+    expect(screen.getByRole("link", { name: "시작 준비" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(screen.getByRole("button", { name: "학습 하위 메뉴" }));
+    expect(screen.getByRole("link", { name: "학습" })).toHaveAttribute("aria-current", "page");
+
+    route.pathname = "/learning/roadmap";
+    view.rerender(createElement(AppNavigation));
+    expect(screen.getByRole("link", { name: "커리큘럼" })).toBeVisible();
+    route.pathname = "/ledger/cashflow";
+    view.rerender(createElement(AppNavigation));
+    expect(screen.queryByRole("list", { name: "학습 하위 페이지" })).toBeNull();
+    expect(screen.getByRole("link", { name: "가용현금" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("reopens a manually collapsed submenu when its parent link is selected", () => {
+    route.pathname = "/learning";
+    render(createElement(AppNavigation));
+    fireEvent.click(screen.getByRole("button", { name: "학습 하위 메뉴" }));
+    const parent = screen.getByRole("link", { name: "학습" });
+    parent.addEventListener("click", (event) => event.preventDefault());
+    fireEvent.click(parent);
+    expect(screen.getByRole("list", { name: "학습 하위 페이지" })).toBeVisible();
+  });
+
+  it("does not mistake a shared path prefix for a child destination", () => {
+    route.pathname = "/learning/career-other";
+    render(createElement(AppNavigation));
+    expect(screen.queryByRole("link", { current: "page" })).toBeNull();
+    expect(screen.getByRole("list", { name: "학습 하위 페이지" })).toBeVisible();
   });
 });

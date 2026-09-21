@@ -1,4 +1,7 @@
+import AxeBuilder from "@axe-core/playwright";
 import { devices, expect, test } from "@playwright/test";
+
+const learningLabels = ["학습 홈", "시작 준비", "커리큘럼", "코딩 테스트", "용어 회상", "과제", "이직 준비", "컴퓨터 하드웨어", "주간 회고", "학습 설정"];
 
 test("persists sidebar groups and reveals the current destination", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Desktop sidebar interaction");
@@ -42,6 +45,57 @@ test("persists sidebar groups and reveals the current destination", async ({ pag
   await page.locator("aside").screenshot({ path: testInfo.outputPath("sidebar-short-viewport.png") });
 });
 
+test("opens subpages in the sidebar and keeps deep destinations visible", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Desktop sidebar interaction");
+  test.setTimeout(90_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/today");
+  const navigation = page.getByRole("navigation", { name: "주 내비게이션", exact: true });
+  await navigation.getByRole("link", { name: "학습", exact: true }).click();
+  await expect(page).toHaveURL(/\/learning$/);
+  const learning = navigation.getByRole("list", { name: "학습 하위 페이지" });
+  await expect(learning.getByRole("link")).toHaveText(learningLabels);
+  await expect(navigation.locator('a[aria-current="page"]')).toHaveText("학습 홈");
+
+  await learning.getByRole("link", { name: "시작 준비", exact: true }).click();
+  await expect(page).toHaveURL(/\/learning\/start$/);
+  await expect(navigation.locator('a[aria-current="page"]')).toHaveText("시작 준비");
+  const toggle = navigation.getByRole("button", { name: "학습 하위 메뉴" });
+  await toggle.focus();
+  await toggle.press("Enter");
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(learning).toHaveCount(0);
+  await toggle.press("Space");
+  await expect(learning.getByRole("link")).toHaveCount(10);
+
+  await page.goto("/learning/learn/semantic-html");
+  await expect(navigation.locator('a[aria-current="page"]')).toHaveText("커리큘럼");
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto("/learning/settings");
+  await expect(learning.getByRole("link", { name: "학습 설정", exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(navigation.getByRole("link", { name: "설정", exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("aside").getByRole("button", { name: "로그아웃" })).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await page.locator("aside").screenshot({ path: testInfo.outputPath("sidebar-learning-short.png") });
+
+  await navigation.getByRole("link", { name: "가계", exact: true }).click();
+  const ledger = navigation.getByRole("list", { name: "가계 하위 페이지" });
+  await expect(learning).toHaveCount(0);
+  await expect(ledger.getByRole("link")).toHaveText(["원장·분석", "고정 항목", "대출", "신용카드", "가용현금"]);
+  await ledger.getByRole("link", { name: "신용카드", exact: true }).click();
+  await expect(page).toHaveURL(/\/ledger\/cards$/);
+  await expect(navigation.locator('a[aria-current="page"]')).toHaveText("신용카드");
+  await page.goBack();
+  await expect(navigation.locator('a[aria-current="page"]')).toHaveText("원장·분석");
+  await page.goBack();
+  await expect(learning.getByRole("link", { name: "학습 설정", exact: true })).toBeInViewport({ ratio: 1 });
+  const accessibility = await new AxeBuilder({ page }).include("aside").analyze();
+  expect(accessibility.violations).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("groups the more menu on Galaxy Fold cover and main screens", async ({ browser, page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Uses dedicated Fold device contexts");
   test.setTimeout(90_000);
@@ -72,10 +126,11 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
         await expect(region.getByRole("link")).toHaveText([...links]);
         const geometry = await region.evaluate((element) => {
           const heading = element.querySelector("h3")!.getBoundingClientRect();
-          const [first, second] = [...element.querySelectorAll("a")].map((link) => link.getBoundingClientRect());
+          const [first, second] = [...element.querySelector(".grid")!.children].map((tile) => tile.getBoundingClientRect());
+          const links = [...element.querySelectorAll("a")].map((link) => link.getBoundingClientRect());
           return {
             aligned: Math.abs(first.top - second.top) < 1 && Math.abs(heading.left - first.left) < 1,
-            touchHeight: Math.min(first.height, second.height),
+            touchHeight: Math.min(...links.map((link) => link.height)),
             separated: first.right <= second.left,
           };
         });
@@ -96,6 +151,30 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
       await expect(mobile.getByRole("button", { name: "더보기" })).toHaveAttribute("aria-current", "page");
       await mobile.getByRole("button", { name: "더보기" }).click();
       await expect(menu.getByRole("link", { name: "게임", exact: true })).toHaveAttribute("aria-current", "page");
+
+      const learningToggle = menu.getByRole("button", { name: "학습 하위 메뉴" });
+      await learningToggle.click();
+      await expect(learningToggle).toHaveAttribute("aria-expanded", "true");
+      await expect(devicePage).toHaveURL(/\/games$/);
+      const learning = menu.getByRole("list", { name: "학습 하위 페이지" });
+      await expect(learning.getByRole("link")).toHaveText(learningLabels);
+      await learning.getByRole("link", { name: "시작 준비", exact: true }).click();
+      await expect(menu).toHaveCount(0);
+      await expect(devicePage).toHaveURL(/\/learning\/start$/);
+      await mobile.getByRole("button", { name: "더보기" }).click();
+      await expect(learningToggle).toHaveAttribute("aria-expanded", "true");
+      await expect(learning.getByRole("link", { name: "시작 준비", exact: true })).toHaveAttribute("aria-current", "page");
+      const childGeometry = await learning.getByRole("link").evaluateAll((links) => links.map((link) => {
+        const bounds = link.getBoundingClientRect();
+        return { height: bounds.height, fits: link.scrollWidth <= link.clientWidth };
+      }));
+      expect(childGeometry.every(({ height, fits }) => height >= 44 && fits)).toBe(true);
+      await learning.getByRole("link", { name: "학습 설정", exact: true }).scrollIntoViewIfNeeded();
+      await expect(menu.getByRole("link", { name: "설정", exact: true })).toBeInViewport();
+      expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      await menu.screenshot({ path: testInfo.outputPath(`navigation-fold-${profile}-learning.png`) });
+      const accessibility = await new AxeBuilder({ page: devicePage }).include('[role="dialog"]').analyze();
+      expect(accessibility.violations).toEqual([]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

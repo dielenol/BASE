@@ -83,7 +83,7 @@ test("separates fixed items and loans into independent ledger routes", async ({ 
   await expect(page.getByRole("heading", { name: "고정 항목" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "고정 수입·지출" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "대출 현황" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "고정 항목" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("navigation", { name: "가계부 메뉴" }).getByRole("link", { name: "고정 항목" })).toHaveAttribute("aria-current", "page");
 
   await page.getByRole("navigation", { name: "가계부 메뉴" })
     .getByRole("link", { name: "대출", exact: true })

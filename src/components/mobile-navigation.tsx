@@ -4,12 +4,12 @@ import { Menu } from "lucide-react";
 import { usePathname } from "next/navigation";
 
 import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
+import { NavigationBranch } from "@/components/navigation-branch";
 import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { SignOutButton } from "@/components/sign-out-button";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
-  SheetClose,
   SheetContent,
   SheetDescription,
   SheetFooter,
@@ -69,14 +69,14 @@ export function MobileNavigation() {
               <section key={group.id} aria-label={group.label} className="space-y-2">
                 <h3 className="text-xs font-medium text-muted-foreground">{group.label}</h3>
                 <div className="grid grid-cols-2 gap-2">
-                  {group.items.map((item) => <MoreLink key={item.href} item={item} pathname={pathname} />)}
+                  {group.items.map((item) => <NavigationBranch key={`${item.href}:${pathname}`} item={item} pathname={pathname} variant="sheet" />)}
                 </div>
               </section>
             ))}
           </div>
           <SheetFooter className="shrink-0 border-t">
             <div role="group" aria-label="유틸리티" className="grid grid-cols-2 gap-2">
-              {navigationUtilities.map((item) => <MoreLink key={item.href} item={item} pathname={pathname} />)}
+              {navigationUtilities.map((item) => <NavigationBranch key={`${item.href}:${pathname}`} item={item} pathname={pathname} variant="sheet" />)}
             </div>
             <SignOutButton />
           </SheetFooter>
@@ -110,25 +110,5 @@ function MobileLink({
       />
       <span>{item.label}</span>
     </IntentPrefetchLink>
-  );
-}
-
-function MoreLink({ item, pathname }: { item: NavigationItem; pathname: string }) {
-  const active = isNavigationItemActive(pathname, item.href);
-  const Icon = item.icon;
-  return (
-    <SheetClose asChild>
-      <IntentPrefetchLink
-        href={item.href}
-        aria-current={active ? "page" : undefined}
-        className={cn(
-          "flex min-h-11 min-w-0 items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm font-medium outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-          active && "border-violet-300 bg-violet-50 text-violet-800 dark:bg-violet-950 dark:text-violet-200",
-        )}
-      >
-        <PendingLinkIndicator fallback={<Icon className="size-4" />} />
-        <span>{item.label}</span>
-      </IntentPrefetchLink>
-    </SheetClose>
   );
 }

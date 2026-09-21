@@ -3,14 +3,16 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createElement as h } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/review" }));
+const route = vi.hoisted(() => ({ pathname: "/review" }));
+vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));
 vi.mock("@/components/sign-out-button", () => ({ SignOutButton: () => h("button", null, "로그아웃") }));
 
 import { MobileNavigation } from "@/components/mobile-navigation";
 
 afterEach(cleanup);
+beforeEach(() => { route.pathname = "/review"; });
 
 describe("MobileNavigation", () => {
   it("keeps the four primary destinations and groups the remaining links without duplicates", () => {
@@ -36,6 +38,30 @@ describe("MobileNavigation", () => {
     expect(menu.getByRole("link", { name: "주간 리뷰" })).toHaveAttribute("aria-current", "page");
     expect(menu.getByRole("button", { name: "로그아웃" })).toBeVisible();
     fireEvent.click(menu.getByRole("link", { name: "주간 리뷰" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("reveals the current learning section and closes the sheet after choosing a child", () => {
+    route.pathname = "/learning/assignments/assignment-1";
+    render(h(MobileNavigation));
+    fireEvent.click(screen.getByRole("button", { name: "더보기" }));
+    const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));
+    expect(menu.getByRole("button", { name: "학습 하위 메뉴" })).toHaveAttribute("aria-expanded", "true");
+    const children = within(menu.getByRole("list", { name: "학습 하위 페이지" }));
+    expect(children.getAllByRole("link")).toHaveLength(10);
+    expect(menu.getAllByRole("link", { current: "page" })).toEqual([children.getByRole("link", { name: "과제" })]);
+    fireEvent.click(children.getByRole("link", { name: "학습 설정" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens an inactive section without dismissing the menu or selecting its home", () => {
+    render(h(MobileNavigation));
+    fireEvent.click(screen.getByRole("button", { name: "더보기" }));
+    const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));
+    fireEvent.click(menu.getByRole("button", { name: "가계 하위 메뉴" }));
+    expect(menu.getByRole("list", { name: "가계 하위 페이지" })).toBeVisible();
+    expect(menu.getByRole("link", { name: "주간 리뷰" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(menu.getByRole("link", { name: "신용카드" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
