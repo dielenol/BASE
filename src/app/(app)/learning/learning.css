@@ -1,3 +1,81 @@
+.learning-space {
+  --primary: #6d28d9;
+  --primary-foreground: #ffffff;
+  --ring: #7c3aed;
+  --accent: #ede9fe;
+  --accent-foreground: #5b21b6;
+  --learning-title: #5b21b6;
+  --learning-concept: #075985;
+  --learning-success: #047857;
+  --learning-warning: #92400e;
+  --learning-code-background: #eff6ff;
+  --learning-code-foreground: #1e3a8a;
+}
+
+.dark .learning-space {
+  --primary: #c4b5fd;
+  --primary-foreground: #1e1b4b;
+  --ring: #a78bfa;
+  --accent: #2e2447;
+  --accent-foreground: #ddd6fe;
+  --learning-title: #c4b5fd;
+  --learning-concept: #7dd3fc;
+  --learning-success: #6ee7b7;
+  --learning-warning: #fcd34d;
+  --learning-code-background: #101c2e;
+  --learning-code-foreground: #bae6fd;
+}
+
+.learning-space header:has(h1) {
+  border-inline-start: 3px solid var(--primary);
+  padding-inline-start: 1.1rem;
+}
+
+.learning-space header h1,
+.learning-space [data-slot="card-title"] {
+  color: var(--learning-title);
+}
+
+.learning-space nav[aria-label="학습 메뉴"] {
+  border-color: color-mix(in srgb, var(--primary) 25%, var(--border));
+  background: color-mix(in srgb, var(--primary) 5%, var(--card));
+}
+
+.learning-space nav[aria-label="학습 메뉴"] a[aria-current="page"] {
+  background: color-mix(in srgb, var(--primary) 13%, var(--card));
+  color: var(--learning-title);
+}
+
+/* A label and border accompany every semantic tone; color is never the only cue. */
+.learning-space .learning-callout {
+  --learning-tone: var(--primary);
+  border-color: color-mix(in srgb, var(--learning-tone) 25%, var(--border));
+  border-inline-start: 3px solid var(--learning-tone);
+  background: color-mix(in srgb, var(--learning-tone) 6%, var(--card));
+}
+
+.learning-space .learning-callout[data-learning-tone="concept"] {
+  --learning-tone: var(--learning-concept);
+}
+
+.learning-space .learning-callout[data-learning-tone="success"] {
+  --learning-tone: var(--learning-success);
+}
+
+.learning-space .learning-callout[data-learning-tone="warning"] {
+  --learning-tone: var(--learning-warning);
+}
+
+.learning-space .learning-callout .learning-callout-title {
+  color: var(--learning-tone);
+}
+
+.learning-space .learning-code {
+  border-color: color-mix(in srgb, var(--learning-concept) 30%, var(--border));
+  background: var(--learning-code-background);
+  color: var(--learning-code-foreground);
+}
+
 .learning-space .lesson-prose {
   color: var(--foreground);
   line-height: 1.8;
@@ -25,13 +103,27 @@
   letter-spacing: -0.015em;
 }
 
+.learning-space .lesson-prose h2:not(:where(.not-prose *)) {
+  border-block-end: 1px solid color-mix(in srgb, var(--primary) 25%, var(--border));
+  padding-block-end: 0.65rem;
+  color: var(--learning-title);
+}
+
+.learning-space .lesson-prose h3:not(:where(.not-prose *)) {
+  color: var(--learning-concept);
+}
+
 .learning-space .lesson-prose p,
 .learning-space .lesson-prose li {
   color: var(--muted-foreground);
 }
 
 .learning-space .lesson-prose strong {
-  color: var(--foreground);
+  color: var(--learning-title);
+}
+
+.learning-space .lesson-prose :is(ul, ol) > li::marker {
+  color: var(--primary);
 }
 
 .learning-space .lesson-prose ul,
@@ -78,8 +170,8 @@
 }
 
 .learning-space .lesson-prose th {
-  background: var(--muted);
-  color: var(--foreground);
+  background: color-mix(in srgb, var(--primary) 8%, var(--card));
+  color: var(--learning-title);
   font-weight: 600;
 }
 
@@ -89,19 +181,19 @@
 
 .learning-space .lesson-prose blockquote {
   margin-block: 1.5rem;
-  border-inline-start: 3px solid var(--primary);
+  border-inline-start: 3px solid var(--learning-concept);
   border-radius: 0 var(--radius) var(--radius) 0;
-  background: color-mix(in oklab, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--learning-concept) 6%, var(--card));
   padding: 1rem 1.15rem;
 }
 
 .learning-space .lesson-prose pre {
   margin-block: 1.5rem;
   overflow-x: auto;
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--learning-concept) 30%, var(--border));
   border-radius: var(--radius);
-  background: var(--muted);
-  color: var(--foreground);
+  background: var(--learning-code-background);
+  color: var(--learning-code-foreground);
   padding: 1.1rem;
 }
 
@@ -116,11 +208,11 @@
 }
 
 .learning-space .lesson-prose :not(pre) > code {
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--learning-concept) 20%, var(--border));
   border-radius: calc(var(--radius) * 0.6);
-  background: var(--muted);
+  background: color-mix(in srgb, var(--learning-concept) 6%, var(--card));
   padding: 0.15rem 0.35rem;
-  color: var(--foreground);
+  color: var(--learning-concept);
 }
 
 .learning-space .lesson-prose pre code {

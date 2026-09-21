@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, BookOpen, ChevronDown, ExternalLink } from "lucide-react";
+import { ArrowRight, BookOpen, ChevronDown, CircleCheck, ExternalLink, TriangleAlert } from "lucide-react";
 
 import { OnboardingChecklistForm } from "@learning/components/forms/onboarding-checklist-form";
 import { OnboardingCode } from "@learning/components/learning/onboarding-code";
@@ -23,7 +23,7 @@ export default async function StartPage() {
         description="터미널 준비부터 Git, 데이터베이스, 앱 검사, 작은 기능 계획까지. 각 단계에서 개념을 먼저 읽고, 실습한 결과를 예시와 비교하세요. 처음 보는 용어를 이미 안다고 가정하지 않습니다."
       />
 
-      <Card className="border-primary/20 bg-card/60">
+      <Card className="learning-callout border-primary/20 bg-card/60">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-lg">
             <BookOpen className="size-5 text-primary" aria-hidden /> 이 수업을
@@ -107,7 +107,7 @@ export default async function StartPage() {
                 {index + 1}
               </span>
               <div className="min-w-0 flex-1">
-                <h2 className="text-lg font-semibold">{lesson.title}</h2>
+                <h2 className="text-lg font-semibold text-primary">{lesson.title}</h2>
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
                   {lesson.duration} · 제목을 눌러 펼치거나 접을 수 있습니다
                 </p>
@@ -124,13 +124,14 @@ export default async function StartPage() {
               <p className="text-sm leading-7">{lesson.goal}</p>
               <section
                 aria-label={`${index + 1}단계 개념 설명`}
-                className="rounded-xl bg-background/55 p-4 sm:p-5"
+                data-learning-tone="concept"
+                className="learning-callout rounded-xl border p-4 sm:p-5"
               >
-                <h3 className="mb-4 font-semibold">먼저 이해할 말</h3>
+                <h3 className="learning-callout-title mb-4 font-semibold">먼저 이해할 말</h3>
                 <dl className="space-y-4 text-sm leading-7">
                   {lesson.concepts.map((concept) => (
                     <div key={concept.term}>
-                      <dt className="font-medium text-primary">
+                      <dt className="learning-callout-title font-medium">
                         {concept.term}
                       </dt>
                       <dd className="mt-1 text-muted-foreground">
@@ -150,10 +151,10 @@ export default async function StartPage() {
                     id={`week0-${lesson.id}-${step.id}`}
                     className="min-w-0 scroll-mt-24 md:scroll-mt-6 space-y-3 border-t border-border pt-6 first:border-t-0 first:pt-0"
                   >
-                    <h3 className="font-semibold">
+                    <h3 className="font-semibold text-primary">
                       {index + 1}-{stepIndex + 1}. {step.title}
                     </h3>
-                    <p className="text-xs leading-6 text-primary">
+                    <p className="text-xs leading-6 text-(--learning-concept)">
                       <strong>어디에서:</strong> {step.where}
                     </p>
                     <p className="text-sm leading-7 text-muted-foreground">
@@ -165,23 +166,25 @@ export default async function StartPage() {
                         label={`${index + 1}-${stepIndex + 1} ${step.language === "text" ? "작성 틀" : "명령"}`}
                       />
                     ) : null}
-                    <div className="space-y-3 rounded-lg border border-border p-4 text-sm leading-7">
-                      <p>
-                        <strong className="text-primary">예상 결과</strong>
-                        <br />
+                    <div className="space-y-3 text-sm leading-7">
+                      <p data-learning-tone="success" className="learning-callout rounded-lg border p-4">
+                        <strong className="learning-callout-title mb-1 flex items-center gap-2">
+                          <CircleCheck className="size-4 shrink-0" aria-hidden /> 예상 결과
+                        </strong>
                         {step.expected}
                       </p>
-                      <p className="text-muted-foreground">
-                        <strong className="text-foreground">막혔을 때</strong>
-                        <br />
+                      <p data-learning-tone="warning" className="learning-callout rounded-lg border p-4 text-muted-foreground">
+                        <strong className="learning-callout-title mb-1 flex items-center gap-2">
+                          <TriangleAlert className="size-4 shrink-0" aria-hidden /> 막혔을 때
+                        </strong>
                         {step.recovery}
                       </p>
                     </div>
                   </li>
                 ))}
               </ol>
-              <div className="rounded-lg border border-primary/20 bg-primary/5 p-4 text-sm leading-7">
-                <h3 className="font-semibold text-primary">
+              <div data-learning-tone="success" className="learning-callout rounded-lg border p-4 text-sm leading-7">
+                <h3 className="learning-callout-title font-semibold">
                   이 단계에서 남길 기록
                 </h3>
                 <p className="mt-2">{lesson.evidence}</p>
@@ -233,10 +236,11 @@ export default async function StartPage() {
 
       <Card
         id="week0-checklist"
-        className="scroll-mt-24 md:scroll-mt-6 border-primary/20 bg-card/60"
+        data-learning-tone="success"
+        className="learning-callout scroll-mt-24 md:scroll-mt-6 border-primary/20 bg-card/60"
       >
         <CardHeader>
-          <CardTitle className="text-lg">
+          <CardTitle className="learning-callout-title text-lg">
             실습 후 자가 확인 · 무엇을 했는지 기록하기
           </CardTitle>
         </CardHeader>

@@ -8,7 +8,6 @@ import {
 import type { ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
 
 type ActivityKind = "guided" | "diagnostic" | "independent";
 
@@ -18,27 +17,26 @@ const activityMeta: Record<
     label: string;
     action: string;
     icon: LucideIcon;
-    className: string;
+    tone: "concept" | "warning" | "success";
   }
 > = {
   guided: {
     label: "따라 하기",
     action: "지금 직접 실행",
     icon: Footprints,
-    className: "border-sky-500/25 bg-sky-500/6 text-sky-800 dark:text-sky-300",
+    tone: "concept",
   },
   diagnostic: {
     label: "진단 연습",
     action: "하나를 바꾸고 비교",
     icon: FlaskConical,
-    className:
-      "border-amber-500/25 bg-amber-500/6 text-amber-800 dark:text-amber-300",
+    tone: "warning",
   },
   independent: {
     label: "독립 실습",
     action: "내 증거로 완성",
     icon: ClipboardCheck,
-    className: "border-primary/25 bg-primary/6 text-primary dark:text-primary",
+    tone: "success",
   },
 };
 
@@ -48,24 +46,28 @@ const legendItems = [
     description: "읽은 뒤 자기 말로 원인과 경계를 설명합니다.",
     answer: "설명과 예시가 바로 보입니다.",
     icon: BookOpenText,
+    tone: "concept",
   },
   {
     label: "따라 하기",
     description: "적힌 절차를 그대로 실행해 도구와 증거에 익숙해집니다.",
     answer: "예상 결과를 보면서 진행합니다.",
     icon: Footprints,
+    tone: "concept",
   },
   {
     label: "진단 연습",
     description: "조건 하나만 일부러 바꾸고 전후 차이로 실패 경계를 찾습니다.",
     answer: "복구 방법까지 안내합니다.",
     icon: FlaskConical,
+    tone: "warning",
   },
   {
     label: "독립 실습",
     description: "대상을 직접 고르고 제출 가능한 관찰 기록을 만듭니다.",
     answer: "체크 후 비교 예시를 열어봅니다.",
     icon: ClipboardCheck,
+    tone: "success",
   },
 ] as const;
 
@@ -95,10 +97,11 @@ export function ActivityLegend() {
           return (
             <div
               key={item.label}
-              className="rounded-xl border border-border p-4"
+              data-learning-tone={item.tone}
+              className="learning-callout rounded-xl border p-4"
             >
-              <dt className="flex items-center gap-2 text-sm font-medium">
-                <Icon className="size-4 text-primary" aria-hidden />
+              <dt className="learning-callout-title flex items-center gap-2 text-sm font-medium">
+                <Icon className="size-4" aria-hidden />
                 {item.label}
               </dt>
               <dd className="mt-2 text-xs leading-5 text-muted-foreground">
@@ -135,13 +138,11 @@ export function ActivityIntro({
 
   return (
     <section
-      className={cn(
-        "not-prose my-6 rounded-2xl border p-5 text-foreground sm:p-6",
-        meta.className,
-      )}
+      data-learning-tone={meta.tone}
+      className="learning-callout not-prose my-6 rounded-2xl border p-5 text-foreground sm:p-6"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline" className="border-current/25 bg-background/60">
+      <div className="learning-callout-title flex flex-wrap items-center gap-2">
+        <Badge variant="outline" className="border-current/25 bg-background/60 text-inherit">
           <Icon className="size-3.5" aria-hidden />
           {meta.label}
         </Badge>
@@ -149,7 +150,7 @@ export function ActivityIntro({
           {meta.action}
         </span>
       </div>
-      <h3 className="!mt-4 !mb-0 !text-lg !font-semibold tracking-[-0.02em]">
+      <h3 className="learning-callout-title !mt-4 !mb-0 !text-lg !font-semibold tracking-[-0.02em]">
         {title}
       </h3>
       <p className="!mt-2 !text-sm !leading-6 !text-muted-foreground">

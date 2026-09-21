@@ -22,7 +22,7 @@ export function StatusBadge({ status }: { status: string }) {
       className={cn(
         "font-mono text-[10px] tracking-wide uppercase",
         status === "completed" || status === "verified" || status === "solved"
-          ? "border-primary/35 bg-primary/10 text-primary"
+          ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
           : status === "in_progress" ||
               status === "submitted" ||
               status === "attempted"

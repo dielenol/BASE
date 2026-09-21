@@ -25,7 +25,7 @@ export function OnboardingCode({
   }
 
   return (
-    <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-background">
+    <div className="learning-code min-w-0 overflow-hidden rounded-lg border border-border bg-background">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 text-xs">
         <span className="text-muted-foreground">{label}</span>
         <Button
