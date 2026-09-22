@@ -133,10 +133,14 @@ async function expectNoPageOverflow(page: Page) {
 async function expectTouchTarget(locator: Locator) {
   expect(await locator.count()).toBeGreaterThan(0);
   // Popovers scale in; measure their settled hit targets, not an animation frame.
-  await expect.poll(() => locator.evaluateAll((elements) => elements.every((element) => {
-    const box = element.getBoundingClientRect();
-    return box.width >= 44 && box.height >= 44;
-  }))).toBe(true);
+  await expect.poll(() => locator.evaluateAll((elements) => {
+    // Radix's 1/3px placement can measure a 44px box as 43.9999847px.
+    const geometryEpsilon = 0.001;
+    return elements.map((element) => {
+      const { width, height } = element.getBoundingClientRect();
+      return { label: element.getAttribute("aria-label") ?? element.textContent, width, height };
+    }).filter(({ width, height }) => width + geometryEpsilon < 44 || height + geometryEpsilon < 44);
+  })).toEqual([]);
 }
 
 async function expectCalendarDaysSeparated(days: Locator) {
