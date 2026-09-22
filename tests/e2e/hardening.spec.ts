@@ -656,45 +656,54 @@ test("keeps the cashflow opening balance after reloads and stale settings saves"
   }
 });
 
-test("retries the cashflow opening balance after a failed save", async ({ page }) => {
-  await page.goto("/ledger/cashflow");
-  const openingBalance = page.getByLabel("기초 현금");
-  const original = Number((await openingBalance.inputValue()).replaceAll(",", ""));
-  const next = original === 765_432 ? 654_321 : 765_432;
-  let failNextSave = true;
+test.describe("cashflow network recovery", () => {
+  // Keep request interception deterministic; the PWA tests exercise the worker separately.
+  test.use({ serviceWorkers: "block" });
 
-  await page.route("**/api/v1/ledger/settings", async (route) => {
-    if (route.request().method() === "PATCH" && failNextSave) {
-      failNextSave = false;
-      await route.abort("failed");
-      return;
-    }
-    await route.continue();
-  });
-
-  try {
-    await openingBalance.fill(String(next));
-    await openingBalance.blur();
-    await expect(page.getByText("네트워크 연결을 확인한 뒤 다시 시도해주세요.")).toBeVisible();
-    await expect(openingBalance).toBeEnabled();
-
-    const retryResponsePromise = page.waitForResponse(
-      (response) => response.url().endsWith("/api/v1/ledger/settings")
-        && response.request().method() === "PATCH",
-    );
-    await openingBalance.focus();
-    await openingBalance.blur();
-    const retryResponse = await retryResponsePromise;
-    expect(retryResponse.ok()).toBe(true);
-
-    await page.reload();
-    await expect(page.getByLabel("기초 현금")).toHaveValue(next.toLocaleString("en-US"));
-  } finally {
-    const restore = await page.request.patch("/api/v1/ledger/settings", {
-      data: { cashReserve: original },
+  test("retries the cashflow opening balance after a failed save", async ({ page }) => {
+    let failNextSave = true;
+    await page.route("**/api/v1/ledger/settings", async (route) => {
+      if (route.request().method() === "PATCH" && failNextSave) {
+        failNextSave = false;
+        await route.abort("failed");
+        return;
+      }
+      await route.continue();
     });
-    expect(restore.ok()).toBe(true);
-  }
+
+    await page.goto("/ledger/cashflow");
+    const openingBalance = page.getByLabel("기초 현금");
+    const original = Number((await openingBalance.inputValue()).replaceAll(",", ""));
+    const next = original === 765_432 ? 654_321 : 765_432;
+
+    try {
+      await openingBalance.fill(String(next));
+      const failedSave = page.waitForEvent("requestfailed", (request) =>
+        request.url().endsWith("/api/v1/ledger/settings") && request.method() === "PATCH",
+      );
+      await Promise.all([failedSave, openingBalance.blur()]);
+      expect(failNextSave).toBe(false);
+      await expect(page.getByText("네트워크 연결을 확인한 뒤 다시 시도해주세요.")).toBeVisible();
+      await expect(openingBalance).toBeEnabled();
+
+      const retryResponsePromise = page.waitForResponse(
+        (response) => response.url().endsWith("/api/v1/ledger/settings")
+          && response.request().method() === "PATCH",
+      );
+      await openingBalance.focus();
+      await openingBalance.blur();
+      const retryResponse = await retryResponsePromise;
+      expect(retryResponse.ok()).toBe(true);
+
+      await page.reload();
+      await expect(page.getByLabel("기초 현금")).toHaveValue(next.toLocaleString("en-US"));
+    } finally {
+      const restore = await page.request.patch("/api/v1/ledger/settings", {
+        data: { cashReserve: original },
+      });
+      expect(restore.ok()).toBe(true);
+    }
+  });
 });
 
 async function insertLifeOsCalendar(userId: string, stamp: string) {
