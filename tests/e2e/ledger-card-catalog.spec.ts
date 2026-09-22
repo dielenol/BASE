@@ -182,6 +182,8 @@ test("connects a benefit-guide card from an entry and reuses its saved identity 
 test("registers cards from the benefit guide and changes the same card through its edit action", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "The guide persistence flow only needs one browser project.");
   test.setTimeout(60_000);
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
 
   const initialCards = await readCards(page);
   const catalogName = chooseCatalogName(initialCards, testInfo);
@@ -263,6 +265,7 @@ test("registers cards from the benefit guide and changes the same card through i
         name: createdCardId ? editedAlias : savedCard.name,
         paymentDay: createdCardId ? 15 : savedCard.paymentDay,
       });
+    expect(pageErrors).toEqual([]);
   } finally {
     if (createdCardId) {
       expect((await page.request.delete(`/api/v1/ledger/credit-cards/${createdCardId}`)).status()).toBe(200);

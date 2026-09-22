@@ -21,6 +21,28 @@ import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import type { CreditCardCatalogId } from "@/modules/ledger/credit-card-catalog";
 import type { CreditCard } from "@/modules/ledger/domain";
 
+export function CatalogCreditCardDialog({
+  creditCard,
+  name,
+  catalogCardId,
+}: {
+  creditCard?: CreditCard;
+  name: string;
+  catalogCardId: CreditCardCatalogId;
+}) {
+  const label = creditCard ? "결제 정보 수정" : "결제수단으로 등록";
+
+  // Create the slotted trigger inside the client boundary, before RSC streaming can wrap it.
+  return (
+    <CreditCardDialog
+      creditCard={creditCard}
+      defaultName={name}
+      catalogCardId={catalogCardId}
+      trigger={<Button size="sm" aria-label={`${name} ${label}`}>{label}</Button>}
+    />
+  );
+}
+
 export function CreditCardDialog({
   creditCard,
   trigger,

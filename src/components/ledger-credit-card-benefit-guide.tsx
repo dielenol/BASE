@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 
-import { CreditCardDialog } from "@/components/ledger-credit-card-dialog";
+import { CatalogCreditCardDialog } from "@/components/ledger-credit-card-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -301,13 +301,10 @@ function BenefitCard({ card, catalogCardId, creditCard }: { card: CardBenefit; c
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <CreditCardDialog
+          <CatalogCreditCardDialog
             creditCard={creditCard}
-            defaultName={card.name}
+            name={card.name}
             catalogCardId={catalogCardId}
-            trigger={<Button size="sm" aria-label={`${card.name} ${creditCard ? "결제 정보 수정" : "결제수단으로 등록"}`}>
-              {creditCard ? "결제 정보 수정" : "결제수단으로 등록"}
-            </Button>}
           />
           {creditCard && <Badge variant="secondary">등록됨</Badge>}
           <Button variant="outline" size="sm" asChild>
