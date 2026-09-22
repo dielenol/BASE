@@ -10,6 +10,11 @@ import { Input } from "@/components/ui/input";
 afterEach(cleanup);
 
 describe("Input number formatting", () => {
+  it.each(["text", "number"])("keeps %s inputs touchable above the compact breakpoint", (type) => {
+    render(createElement(Input, { "aria-label": "입력", type }));
+    expect(screen.getByLabelText("입력")).toHaveClass("sm:h-8", "pointer-coarse:min-h-11");
+  });
+
   it("keeps native number behavior when a thousand value is not valid", () => {
     render(createElement(Input, {
       "aria-label": "반복 간격",

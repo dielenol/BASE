@@ -21,6 +21,8 @@ describe("MobileNavigation", () => {
     expect(within(navigation).getAllByRole("link").map((link) => link.textContent)).toEqual(["Today", "인박스", "할 일", "캘린더"]);
     const more = within(navigation).getByRole("button", { name: "더보기" });
     expect(more).toHaveAttribute("aria-current", "page");
+    expect(more).toHaveAttribute("data-size", "content");
+    expect(more).not.toHaveClass("sm:h-8");
     fireEvent.click(more);
 
     const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));

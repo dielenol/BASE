@@ -73,7 +73,7 @@ export function LedgerCardMonthlyOverview({ state, today }: {
                 {group.fixedEntries.length === 0 ? <p className="text-xs text-muted-foreground">이 달에 예정된 고정 지출이 없습니다.</p> : <ul className="space-y-2">
                   {group.fixedEntries.map((entry) => <li key={entry.id} className="flex min-w-0 items-center gap-2">
                     <Checkbox aria-label={`${entry.title} 카드 연결 선택`} checked={selectedIds.includes(entry.id)} onCheckedChange={(checked) => setSelectedIds((current) => checked === true ? [...new Set([...current, entry.id])] : current.filter((id) => id !== entry.id))} />
-                    <Button variant="ghost" className="h-auto min-w-0 flex-1 justify-between gap-2 px-1 py-1.5 text-left font-normal" onClick={() => setEditing(entry)} aria-label={`${entry.title} 카드 요약에서 수정`}>
+                    <Button variant="ghost" size="content" className="flex-1 justify-between gap-2 px-1 py-1.5 text-left font-normal" onClick={() => setEditing(entry)} aria-label={`${entry.title} 카드 요약에서 수정`}>
                       <span className="min-w-0 truncate text-xs">{entry.title}</span><span className="shrink-0 text-xs tabular-nums">{entry.repeat === "daily" ? "매일 " : "매월 "}{formatCurrency(entry.amount)}</span>
                     </Button>
                   </li>)}

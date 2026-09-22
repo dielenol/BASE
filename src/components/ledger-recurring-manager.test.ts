@@ -186,6 +186,8 @@ describe("LedgerRecurringManager recurring entries", () => {
       name: `${recurringIncome.title} 수정 화면 열기`,
     });
     expect(rowBody).toHaveClass("cursor-pointer");
+    expect(rowBody).toHaveAttribute("data-size", "content");
+    expect(rowBody).not.toHaveClass("sm:h-8");
 
     fireEvent.click(rowBody);
 
@@ -219,7 +221,10 @@ describe("LedgerRecurringManager loans", () => {
     expect(screen.getByText("7월 15일 출금 확인 필요"))
       .toHaveClass("text-amber-700");
 
-    fireEvent.click(screen.getByRole("button", { name: new RegExp(loan.title) }));
+    const loanDetails = screen.getByRole("button", { name: new RegExp(loan.title) });
+    expect(loanDetails).toHaveAttribute("data-size", "content");
+    expect(loanDetails).not.toHaveClass("sm:h-8");
+    fireEvent.click(loanDetails);
 
     expect(await screen.findByText("7월 납입 상세")).toBeInTheDocument();
     expect(screen.getByText("7월 15일 · 7회차")).toBeInTheDocument();

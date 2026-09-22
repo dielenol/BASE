@@ -650,8 +650,8 @@ function ExpandableTaskNote({ source, label }: { source: string; label: string }
         <Button
           type="button"
           variant="link"
-          size="xs"
-          className="h-auto px-0 py-0.5 text-[11px]"
+          size="content"
+          className="gap-1 px-0 py-0.5 text-[11px] [&_svg:not([class*='size-'])]:size-3"
           aria-label={`${label} ${expanded ? "접기" : "자세히 보기"}`}
           aria-expanded={expanded}
           onClick={(event) => {

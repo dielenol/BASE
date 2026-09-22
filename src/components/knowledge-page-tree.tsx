@@ -486,7 +486,7 @@ function SortablePage({
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        "group relative flex h-11 min-w-0 lg:h-8 items-center rounded-e-md border-s-2 border-transparent transition-colors",
+        "group relative flex h-11 min-w-0 lg:h-8 pointer-coarse:min-h-11 items-center rounded-e-md border-s-2 border-transparent transition-colors",
         active
           ? "border-primary/70 bg-muted/35 font-medium text-foreground"
           : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
@@ -506,7 +506,7 @@ function SortablePage({
         <TreeLinkPendingStatus />
       </IntentPrefetchLink>
       <span
-        className="relative z-10 grid size-10 shrink-0 place-items-center lg:size-5"
+        className="relative z-10 grid size-10 shrink-0 place-items-center lg:size-5 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
         style={{ marginLeft: `${document.depth * 12}px` }}
       >
         {hasChildren && (

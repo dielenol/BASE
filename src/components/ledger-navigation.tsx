@@ -20,7 +20,7 @@ export function LedgerNavigation() {
             href={href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors",
+              "flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8 pointer-coarse:min-h-11",
               active
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground",

@@ -94,11 +94,11 @@ test("keeps notebook tree controls aligned on Galaxy Fold cover and main screens
             centerDistance: Math.abs(control.y + control.height / 2 - label.y - label.height / 2),
           };
         }, await row.elementHandle());
-        // A translated 40px box can report 39.9999847px on the Fold profile.
+        // A translated 44px box can report slightly less on the Fold profile.
         // Allow only 0.001px numerical noise, not a smaller touch target.
         const geometryEpsilon = 0.001;
-        expect(bounds.width + geometryEpsilon).toBeGreaterThanOrEqual(40);
-        expect(bounds.height + geometryEpsilon).toBeGreaterThanOrEqual(40);
+        expect(bounds.width + geometryEpsilon).toBeGreaterThanOrEqual(44);
+        expect(bounds.height + geometryEpsilon).toBeGreaterThanOrEqual(44);
         expect(bounds.centerDistance).toBeLessThan(1);
         expect(await tree.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
         expect(await devicePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -109,7 +109,7 @@ test("keeps notebook tree controls aligned on Galaxy Fold cover and main screens
             const treeBounds = element.closest("nav")!.getBoundingClientRect();
             return { width: menuBounds.width, right: menuBounds.right, treeRight: treeBounds.right };
           });
-          expect(bounds.width + geometryEpsilon).toBeGreaterThanOrEqual(40);
+          expect(bounds.width + geometryEpsilon).toBeGreaterThanOrEqual(44);
           expect(bounds.right).toBeLessThanOrEqual(bounds.treeRight + geometryEpsilon);
         }
         await devicePage.screenshot({ path: testInfo.outputPath(`knowledge-tree-${profile}.png`) });

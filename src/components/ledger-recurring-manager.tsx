@@ -116,7 +116,8 @@ export function LedgerFixedManager({ state, today }: { state: LedgerState; today
                     <div key={entry.id} className="flex items-start gap-2 py-3 sm:items-center">
                       <Button variant="ghost"
                         type="button"
-                        className="h-auto sm:h-auto min-w-0 flex-1 items-start gap-3 whitespace-normal p-1 text-left font-normal sm:items-center"
+                        size="content"
+                        className="flex-1 items-start gap-3 p-1 text-left font-normal sm:items-center"
                         aria-label={`${entry.title} 수정 화면 열기`}
                         title="고정 항목 수정"
                         onClick={() => setEditingEntryId(entry.id)}
@@ -298,7 +299,8 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                       <CardHeader>
                         <Button variant="ghost"
                           type="button"
-                          className="h-auto sm:h-auto w-full items-start justify-between gap-3 whitespace-normal p-0 text-left font-normal"
+                          size="content"
+                          className="w-full items-start justify-between gap-3 p-0 text-left font-normal"
                           aria-expanded={expanded}
                           aria-controls={detailId}
                           onClick={() => setExpandedLoanId(expanded ? null : entry.id)}

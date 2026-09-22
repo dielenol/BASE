@@ -45,9 +45,10 @@ export function MobileNavigation({ games = [] }: { games?: readonly NavigationGa
           <Button
             type="button"
             variant="ghost"
+            size="content"
             aria-current={moreActive ? "page" : undefined}
             className={cn(
-              "h-auto min-h-14 flex-col gap-1 rounded-none text-[10px] font-medium",
+              "min-h-14 flex-col gap-1 rounded-none px-1 py-0 text-[10px] font-medium pointer-coarse:min-h-14",
               moreActive ? "text-violet-700 dark:text-violet-300" : "text-muted-foreground",
             )}
           >

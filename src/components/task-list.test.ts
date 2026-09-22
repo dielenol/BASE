@@ -190,6 +190,8 @@ describe("TaskList row actions", () => {
 
     const detailRenderCount = taskDetailSheet.mock.calls.length;
     const expandButton = screen.getByRole("button", { name: `${task.title} 메모 자세히 보기` });
+    expect(expandButton).toHaveAttribute("data-size", "content");
+    expect(expandButton).not.toHaveClass("sm:h-6");
     expect(note).toHaveClass("max-h-[3.75rem]");
     fireEvent.click(expandButton);
 

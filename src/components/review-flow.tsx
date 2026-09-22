@@ -680,12 +680,13 @@ function ReviewStepButtons({
       key={step.title}
       type="button"
       variant="ghost"
+      size="content"
       onClick={() => onSelect(index)}
       disabled={disabled}
       data-review-step-button={index + 1}
       aria-current={index === stepIndex ? "step" : undefined}
       className={cn(
-        "h-auto w-full justify-start gap-3 whitespace-normal border p-3 text-left",
+        "w-full justify-start gap-3 border p-3 text-left",
         index === stepIndex ? "border-primary bg-primary/5" : "hover:bg-muted",
       )}
     >

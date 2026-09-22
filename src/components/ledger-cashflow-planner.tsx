@@ -289,7 +289,7 @@ export function LedgerCashflowPlanner({
 
       {items.some((item) => item.status === "linked" || item.status === "cancelled") && <Card className="mt-4"><CardHeader><CardTitle>예정 처리 이력</CardTitle><CardDescription>연결·전환·취소한 예정은 계산에서 제외됩니다. 연결한 실제 거래를 삭제하면 원래 예정으로 돌아갑니다.</CardDescription></CardHeader><CardContent className="divide-y">{items.filter((item) => item.status === "linked" || item.status === "cancelled").map((item) => {
         const entry = currentState.entries.find((candidate) => candidate.id === item.linkedEntryId);
-        return <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div className="min-w-0"><p className="font-medium">{item.name}</p><p className="text-xs text-muted-foreground">{item.date} · 예정 {formatCurrency(item.amount)}</p></div>{entry ? <Button size="sm" variant="outline" className="h-auto max-w-full whitespace-normal text-left" asChild><IntentPrefetchLink href={`/ledger?month=${getAccountingMonthKey(entry.date)}`}>연결 거래 · {entry.title} · {formatCurrency(entry.amount)}</IntentPrefetchLink></Button> : <Badge variant="outline">{item.status === "cancelled" ? "계획 취소" : "거래 연결"}</Badge>}</div>;
+        return <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div className="min-w-0"><p className="font-medium">{item.name}</p><p className="text-xs text-muted-foreground">{item.date} · 예정 {formatCurrency(item.amount)}</p></div>{entry ? <Button size="content" variant="outline" className="max-w-full text-left text-[0.8rem]" asChild><IntentPrefetchLink href={`/ledger?month=${getAccountingMonthKey(entry.date)}`}>연결 거래 · {entry.title} · {formatCurrency(entry.amount)}</IntentPrefetchLink></Button> : <Badge variant="outline">{item.status === "cancelled" ? "계획 취소" : "거래 연결"}</Badge>}</div>;
       })}</CardContent></Card>}
       {addingItem && <AvailableItemDialog creditCards={state.creditCards} today={today} open onOpenChange={setAddingItem} onSave={saveItem} pending={pending} />}
       {resolutionTarget && <AvailableResolutionDialog item={resolutionTarget} entries={currentState.entries} items={items} pending={pending} onOpenChange={(open) => !open && setResolutionTarget(null)} onResolve={(input) => resolveItem(resolutionTarget, input)} />}
@@ -457,7 +457,7 @@ function CashflowTableRow({ row, onEdit, onDelete, onResolve, pending }: { row: 
 }
 
 function SummaryMetric({ icon: Icon, label, value, detail }: { icon: typeof CalendarDays; label: string; value: number; detail?: string }) {
-  return <Card data-summary-metric={label}><CardContent className="flex items-center justify-between p-4"><div><p className="text-xs text-muted-foreground">{label}</p><p className={`mt-1 text-lg font-semibold tabular-nums ${value < 0 ? "text-destructive" : ""}`}>{formatCurrency(value)}</p>{detail ? <p className="mt-1 text-[11px] text-muted-foreground">{detail}</p> : null}</div><Icon className="size-5 text-muted-foreground" /></CardContent></Card>;
+  return <Card data-summary-metric={label}><CardContent className="flex items-center justify-between gap-3"><div className="min-w-0"><p className="text-xs text-muted-foreground">{label}</p><p className={`mt-1 break-words text-lg font-semibold tabular-nums ${value < 0 ? "text-destructive" : ""}`}>{formatCurrency(value)}</p>{detail ? <p className="mt-1 text-[11px] text-muted-foreground">{detail}</p> : null}</div><Icon className="size-5 shrink-0 text-muted-foreground" /></CardContent></Card>;
 }
 
 function Field({ label, id, children }: { label: string; id: string; children: ReactNode }) {

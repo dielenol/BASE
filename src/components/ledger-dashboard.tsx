@@ -13,7 +13,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useId, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { LedgerEntryDialog } from "@/components/ledger-entry-dialog";
@@ -219,25 +219,25 @@ export function LedgerDashboard({
         guide={pageGuides.ledger}
         actions={<><LedgerImportDialog /><LedgerSettingsDialog state={state} selectedMonth={selectedMonth} /><LedgerEntryDialog creditCards={state.creditCards} /></>}
       />
-      <div className="mb-4 flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-1">
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-4 rounded-xl border p-4">
+        <div className="flex min-h-11 w-full items-center justify-between gap-2 sm:w-auto">
           <Button variant="outline" size="icon-sm" asChild><IntentPrefetchLink href={monthHref(addMonths(selectedMonth, -1), periodStart, periodEnd)} aria-label="이전 회계월"><PendingLinkIndicator fallback={<ChevronLeft />} /></IntentPrefetchLink></Button>
           <div className="min-w-40 text-center"><p className="text-sm font-semibold">{monthLabel(selectedMonth)}</p><p className="text-[11px] text-muted-foreground">{monthPeriodLabel(selectedMonth)}</p></div>
           <Button variant="outline" size="icon-sm" asChild><IntentPrefetchLink href={monthHref(addMonths(selectedMonth, 1), periodStart, periodEnd)} aria-label="다음 회계월"><PendingLinkIndicator fallback={<ChevronRight />} /></IntentPrefetchLink></Button>
         </div>
-        <form className="flex flex-wrap items-end gap-2" method="get">
+        <form aria-label="가계 분석 기간" className="grid w-full min-w-0 grid-cols-2 items-end gap-2 sm:w-auto sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" method="get">
           <input type="hidden" name="month" value={selectedMonth} />
           <DateField label="기간 시작" name="periodStart" value={periodStart} />
           <DateField label="기간 끝" name="periodEnd" value={periodEnd} />
-          <Button type="submit" variant="outline"><CalendarDays />기간 분석</Button>
+          <Button type="submit" variant="outline" className="col-span-2 sm:col-span-1"><CalendarDays />기간 분석</Button>
         </form>
       </div>
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Metric icon={TrendingUp} label="수입" value={formatCurrency(analytics.monthlyIncome)} detail={`고정 ${formatCurrency(analytics.fixedIncome)}`} />
         <Metric icon={ReceiptText} label="지출 · 반복 예정 포함" value={formatCurrency(analytics.monthlyExpense)} detail={`거래 ${formatCurrency(analytics.monthlyExpense - scheduledExpense)} · 미연결 예정 ${formatCurrency(scheduledExpense)}`} />
-        <Metric icon={CircleDollarSign} label="현금흐름" value={formatCurrency(analytics.monthlyCashFlow)} detail={`저축률 ${(analytics.savingsRate * 100).toFixed(1)}%`} />
-        <Metric icon={Landmark} label="예상 보유액" value={formatCurrency(analytics.projectedReserve)} detail={analytics.runwayDays === null ? "runway 계산 불가" : `약 ${Math.floor(analytics.runwayDays)}일`} />
+        <Metric icon={CircleDollarSign} label="현금흐름" value={formatCurrency(analytics.monthlyCashFlow)} detail={`저축률 ${(analytics.savingsRate * 100).toFixed(1)}%`} negative={analytics.monthlyCashFlow < 0} />
+        <Metric icon={Landmark} label="예상 보유액" value={formatCurrency(analytics.projectedReserve)} detail={analytics.runwayDays === null ? "보유액 유지 기간 계산 불가" : `약 ${Math.floor(analytics.runwayDays)}일`} />
       </div>
 
       <div className="mb-4 grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(320px,0.7fr)]">
@@ -246,30 +246,28 @@ export function LedgerDashboard({
           <CardContent><TrendChart trend={analytics.trend} /></CardContent>
         </Card>
         <Card>
-          <CardHeader><CardTitle>선택 기간</CardTitle><CardDescription>{periodStart} ~ {periodEnd}</CardDescription></CardHeader>
-          <CardContent className="grid grid-cols-3 gap-2 text-center"><PeriodMetric label="수입" value={analytics.periodIncome} onClick={() => openPeriod("income")} /><PeriodMetric label="지출" value={analytics.periodExpense} onClick={() => openPeriod("expense")} /><PeriodMetric label="흐름" value={analytics.periodCashFlow} onClick={() => openPeriod("all")} /></CardContent>
+          <CardHeader><CardTitle>선택 기간</CardTitle><CardDescription>{periodStart} ~ {periodEnd}<span className="mt-1 block text-xs">금액을 누르면 해당 거래를 볼 수 있습니다.</span></CardDescription></CardHeader>
+          <CardContent className="grid gap-2 min-[480px]:grid-cols-3 xl:grid-cols-1"><PeriodMetric label="수입" value={analytics.periodIncome} onClick={() => openPeriod("income")} /><PeriodMetric label="지출" value={analytics.periodExpense} onClick={() => openPeriod("expense")} /><PeriodMetric label="흐름" value={analytics.periodCashFlow} onClick={() => openPeriod("all")} /></CardContent>
         </Card>
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <Card>
           <CardHeader>
-            <CardTitle id="ledger-transactions">{listScope === "all" ? "전체 기간 원본 검색" : listScope === "period" ? "선택 기간 원장" : "원장"}</CardTitle>
+            <CardTitle id="ledger-transactions" className="scroll-mt-6">{listScope === "all" ? "전체 기간 원본 검색" : listScope === "period" ? "선택 기간 원장" : "원장"}</CardTitle>
             <CardDescription>{filtered.length}개 발생 항목 · 검토 필요 {reviewEntries.length}개 · 실제 거래를 연결한 반복 항목은 실제 금액·날짜로 한 번만 반영합니다.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <FilterSelect label="원장 조회 범위" value={listScope} onChange={(value) => { setListScope(value as "month" | "period" | "all"); setSelectedIds([]); if (value === "all") searchAllEntries(); }} options={{ month: `회계월 ${monthLabel(selectedMonth)}`, period: `선택 기간 ${periodStart} ~ ${periodEnd}`, all: "전체 기간 원본 검색" }} />
-            <div className="grid gap-2 md:grid-cols-[minmax(180px,1fr)_130px_170px_130px]">
-              <div className="relative"><Search className="pointer-events-none absolute left-2.5 top-2 size-4 text-muted-foreground" /><Input className="pl-8" placeholder="항목·계좌·메모 검색" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
-              <FilterSelect value={kind} onChange={setKind} options={{ all: "전체 구분", expense: "지출", income: "수입" }} />
-              <FilterSelect value={category} onChange={setCategory} options={{ all: "전체 카테고리", ...Object.fromEntries(CATEGORIES.map((item) => [item, item])) }} />
-              <FilterSelect value={aggregation} onChange={setAggregation} options={{ all: "전체 집계", ...AGGREGATION_STATUS_LABELS }} />
+            <FilterSelect label="원장 조회 범위" caption="조회 범위" value={listScope} onChange={(value) => { setListScope(value as "month" | "period" | "all"); setSelectedIds([]); if (value === "all") searchAllEntries(); }} options={{ month: `회계월 ${monthLabel(selectedMonth)}`, period: `선택 기간 ${periodStart} ~ ${periodEnd}`, all: "전체 기간 원본 검색" }} />
+            <div className="grid grid-cols-2 items-end gap-3">
+              <div className="col-span-2 min-w-0 space-y-1.5"><Label htmlFor="ledger-search" className="text-xs">검색</Label><div className="relative"><Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input id="ledger-search" className="pl-8" placeholder="항목·계좌·메모 검색" value={query} onChange={(event) => setQuery(event.target.value)} /></div></div>
+              <FilterSelect label="원장 구분" caption="구분" value={kind} onChange={setKind} options={{ all: "전체 구분", expense: "지출", income: "수입" }} />
+              <FilterSelect label="원장 카테고리" caption="카테고리" value={category} onChange={setCategory} options={{ all: "전체 카테고리", ...Object.fromEntries(CATEGORIES.map((item) => [item, item])) }} />
+              <FilterSelect label="원장 집계 상태" caption="집계 상태" value={aggregation} onChange={setAggregation} options={{ all: "전체 집계", ...AGGREGATION_STATUS_LABELS }} />
+              {listScope !== "all" && <FilterSelect label="원장 카드 필터" caption="카드·결제수단" value={cardFilter} onChange={(value) => { setCardFilter(value); setSelectedIds([]); }} options={{ all: "전체 카드·결제수단", unlinked: "신용카드 · 연결 필요", ...Object.fromEntries(state.creditCards.map((card) => [card.id, card.name])) }} />}
             </div>
             {listScope === "all" && <div className="flex flex-wrap items-center gap-2"><Button variant="outline" disabled={pending} onClick={() => searchAllEntries()}>전체 기간 검색</Button><p className="text-xs text-muted-foreground">모든 기간의 원본 {allResults?.total ?? 0}개 · 필터 변경 후 검색을 누르세요. 반복은 원본 한 건으로 표시됩니다.</p></div>}
-            {listScope !== "all" && <div className="flex flex-wrap items-center gap-2">
-              <div className="min-w-48 flex-1 sm:max-w-72">
-                <FilterSelect label="원장 카드 필터" value={cardFilter} onChange={(value) => { setCardFilter(value); setSelectedIds([]); }} options={{ all: "전체 카드·결제수단", unlinked: "신용카드 · 연결 필요", ...Object.fromEntries(state.creditCards.map((card) => [card.id, card.name])) }} />
-              </div>
+            {listScope !== "all" && <div>
               <Button variant="outline" size="sm" asChild><IntentPrefetchLink href="/ledger/cards">카드별 월 지출·동기화 연결</IntentPrefetchLink></Button>
             </div>}
             {selectedIds.length > 0 && (
@@ -330,28 +328,29 @@ function LedgerRow({ entry, sourceEntry, creditCards, selected, onSelectedChange
   const card = getEntryCreditCard(entry, creditCards);
   const [editorOpen, setEditorOpen] = useState(false);
   return (
-    <div className="flex items-center gap-3 py-3">
+    <div data-ledger-row className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-3 sm:flex sm:gap-3">
       <Checkbox
         checked={selected}
         aria-label={`${entry.title} 일괄 선택`}
-        className="cursor-pointer"
+        className="row-span-2 cursor-pointer"
         onCheckedChange={(value) => onSelectedChange(value === true)}
       />
-      <div className={`grid size-8 shrink-0 place-items-center rounded-lg text-xs font-semibold ${entry.kind === "income" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300"}`}>{entry.kind === "income" ? "+" : "−"}</div>
-      <Button variant="ghost"
+      <div aria-hidden className={`hidden size-8 shrink-0 place-items-center rounded-lg text-xs font-semibold sm:grid ${entry.kind === "income" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300"}`}>{entry.kind === "income" ? "+" : "−"}</div>
+      <Button variant="ghost" size="content"
         type="button"
-        className="block h-auto sm:h-auto min-w-0 flex-1 px-1 py-0.5 text-left font-normal"
+        className="block flex-1 px-1 py-0.5 text-left font-normal"
         aria-label={`${entry.title} 수정 화면 열기`}
         title="원장 항목 수정"
         onClick={() => setEditorOpen(true)}
       >
-        <p className="truncate text-sm font-medium">{entry.title}</p>
-        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{entry.occurrenceDate} · {entry.category} · {card?.name ?? entry.account}{card && card.name !== entry.account ? ` · ${entry.account}` : ""}</p>
+        <span className="line-clamp-2 break-words text-sm font-medium sm:block sm:truncate">{entry.title}</span>
+        <span className="mt-0.5 block truncate text-xs text-muted-foreground">{entry.occurrenceDate} · {entry.category} · {card?.name ?? entry.account}{card && card.name !== entry.account ? ` · ${entry.account}` : ""}</span>
       </Button>
-      <div className="shrink-0 text-right"><p className="text-sm font-semibold tabular-nums">{formatCurrency(entry.amount)}</p>{entry.recurringMatch ? <Badge variant="outline" className="mt-1">반복 연결</Badge> : entry.repeat !== "none" ? <Badge variant="outline" className="mt-1">미연결 예정</Badge> : null}{status !== "included" && <Badge variant={status === "review" ? "destructive" : "outline"} className="mt-1">{AGGREGATION_STATUS_LABELS[status]}</Badge>}</div>
+      <div className="col-start-2 row-start-2 min-w-0 shrink-0 pl-1 text-left sm:pl-0 sm:text-right"><p className="break-words text-sm font-semibold tabular-nums"><span className="sr-only">{entry.kind === "income" ? "수입 " : "지출 "}</span>{formatCurrency(entry.amount)}</p>{entry.recurringMatch ? <Badge variant="outline" className="mt-1">반복 연결</Badge> : entry.repeat !== "none" ? <Badge variant="outline" className="mt-1">미연결 예정</Badge> : null}{status !== "included" && <Badge variant={status === "review" ? "destructive" : "outline"} className="mt-1">{AGGREGATION_STATUS_LABELS[status]}</Badge>}</div>
       <Button
         variant="ghost"
         size="icon-sm"
+        className="col-start-3 row-span-2 row-start-1"
         aria-label={`${entry.title} 수정`}
         title="원장 항목 수정"
         onClick={() => setEditorOpen(true)}
@@ -372,25 +371,62 @@ function LedgerRow({ entry, sourceEntry, creditCards, selected, onSelectedChange
   );
 }
 
-function Metric({ icon: Icon, label, value, detail }: { icon: typeof TrendingUp; label: string; value: string; detail: string }) {
-  return <Card><CardContent className="flex items-start justify-between p-4"><div className="min-w-0"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 truncate text-lg font-semibold tracking-tight">{value}</p><p className="mt-1 text-[11px] text-muted-foreground">{detail}</p></div><div className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted"><Icon className="size-4" /></div></CardContent></Card>;
+function Metric({ icon: Icon, label, value, detail, negative }: { icon: typeof TrendingUp; label: string; value: string; detail: string; negative?: boolean }) {
+  return (
+    <Card className="min-w-0 py-0" data-ledger-metric={label}>
+      <CardContent className="flex items-start justify-between gap-3 p-4">
+        <div className="min-w-0">
+          <p className="text-xs text-muted-foreground">{label}</p>
+          <p className={`mt-1 break-words text-lg font-semibold tracking-tight tabular-nums sm:text-xl ${negative ? "text-destructive" : ""}`}>{value}</p>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">{detail}</p>
+        </div>
+        <div className="hidden size-8 shrink-0 place-items-center rounded-lg bg-muted sm:grid"><Icon className="size-4" /></div>
+      </CardContent>
+    </Card>
+  );
 }
 
 function PeriodMetric({ label, value, onClick }: { label: string; value: number; onClick: () => void }) {
-  return <Button variant="secondary" className="block h-auto min-w-0 p-3" onClick={onClick} aria-label={`선택 기간 ${label} 거래 보기`}><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 truncate text-sm font-semibold tabular-nums">{formatCurrency(value)}</p></Button>;
+  return (
+    <Button variant="secondary" size="content" className="justify-between gap-2 p-3 min-[480px]:flex-col xl:flex-row" onClick={onClick} aria-label={`선택 기간 ${label} 거래 보기`}>
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="min-w-0 break-words text-sm font-semibold tabular-nums">{formatCurrency(value)}</span>
+      <ChevronRight className="size-3.5 shrink-0 text-muted-foreground min-[480px]:hidden xl:block" aria-hidden />
+    </Button>
+  );
 }
 
 function TrendChart({ trend }: { trend: ReturnType<typeof buildLedgerAnalytics>["trend"] }) {
   const maximum = Math.max(1, ...trend.flatMap((item) => [item.income, item.expense]));
-  return <div className="grid grid-cols-6 gap-2" aria-label="최근 6개 회계월 수입 지출 차트">{trend.map((item) => <div key={item.monthKey} className="grid gap-2 text-center"><div className="flex h-36 items-end justify-center gap-1 rounded-lg bg-muted/50 px-1"><div className="w-3 rounded-t bg-emerald-500" style={{ height: `${Math.max(2, (item.income / maximum) * 100)}%` }} title={`수입 ${formatCurrency(item.income)}`} /><div className="w-3 rounded-t bg-orange-500" style={{ height: `${Math.max(2, (item.expense / maximum) * 100)}%` }} title={`지출 ${formatCurrency(item.expense)}`} /></div><p className="text-[10px] text-muted-foreground">{monthLabel(item.monthKey).slice(5)}</p></div>)}</div>;
+  return (
+    <figure aria-label="최근 6개 회계월 수입 지출 차트" className="space-y-3">
+      <figcaption className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1.5"><span className="size-2 rounded-sm bg-emerald-500" aria-hidden />수입</span>
+        <span className="flex items-center gap-1.5"><span className="size-2 rounded-sm bg-orange-500" aria-hidden />지출</span>
+        {trend.every((item) => item.income === 0 && item.expense === 0) && <span>아직 집계할 거래가 없습니다.</span>}
+      </figcaption>
+      <div className="grid grid-cols-6 gap-2">
+        {trend.map((item) => (
+          <div key={item.monthKey} className="min-w-0 space-y-2 text-center">
+            <div role="img" aria-label={`${monthLabel(item.monthKey)} 수입 ${formatCurrency(item.income)}, 지출 ${formatCurrency(item.expense)}`} className="flex h-32 items-end justify-center gap-1 border-b bg-muted/20 px-1">
+              <div className="w-3 rounded-t bg-emerald-500" style={{ height: `${(item.income / maximum) * 100}%` }} title={`수입 ${formatCurrency(item.income)}`} />
+              <div className="w-3 rounded-t bg-orange-500" style={{ height: `${(item.expense / maximum) * 100}%` }} title={`지출 ${formatCurrency(item.expense)}`} />
+            </div>
+            <p className="text-xs text-muted-foreground">{monthLabel(item.monthKey).slice(5)}월</p>
+          </div>
+        ))}
+      </div>
+    </figure>
+  );
 }
 
 function DateField({ label, name, value }: { label: string; name: string; value: string }) {
-  return <div><Label htmlFor={name} className="text-[11px]">{label}</Label><DatePicker id={name} name={name} defaultValue={value} className="mt-1 w-36" required /></div>;
+  return <div className="min-w-0"><Label htmlFor={name} className="text-xs">{label}</Label><DatePicker id={name} name={name} defaultValue={value} className="mt-1.5 w-full sm:w-36" required /></div>;
 }
 
-function FilterSelect({ value, onChange, options, label }: { value: string; onChange: (value: string) => void; options: Record<string, string>; label?: string }) {
-  return <Select value={value} onValueChange={onChange}><SelectTrigger aria-label={label} className="w-full"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(options).map(([option, label]) => <SelectItem key={option} value={option}>{label}</SelectItem>)}</SelectContent></Select>;
+function FilterSelect({ value, onChange, options, label, caption }: { value: string; onChange: (value: string) => void; options: Record<string, string>; label: string; caption?: string }) {
+  const id = useId();
+  return <div className="min-w-0 space-y-1.5">{caption && <Label htmlFor={id} className="text-xs">{caption}</Label>}<Select value={value} onValueChange={onChange}><SelectTrigger id={id} aria-label={label} className="w-full"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(options).map(([option, label]) => <SelectItem key={option} value={option}>{label}</SelectItem>)}</SelectContent></Select></div>;
 }
 
 function monthHref(month: string, periodStart: string, periodEnd: string) {

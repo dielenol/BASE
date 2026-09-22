@@ -192,7 +192,7 @@ export function DatePicker({
         align="start"
         aria-label="날짜 선택 달력"
         data-date-picker-calendar
-        className="z-[70] w-[min(20rem,calc(100vw-2rem))] gap-3 rounded-2xl bg-popover p-3 shadow-2xl ring-border/70"
+        className="z-[70] w-[min(20rem,calc(100vw-2rem))] gap-3 rounded-2xl bg-popover p-3 shadow-2xl ring-border/70 pointer-coarse:w-[min(22rem,100vw)] pointer-coarse:px-1 pointer-coarse:py-2"
       >
         <div className="flex items-center justify-between">
           <Button type="button" variant="ghost" size="icon-sm" onClick={() => changeMonth(-1)} aria-label="이전 달">

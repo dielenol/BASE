@@ -422,7 +422,7 @@ function TodayStatsSkeleton() {
       className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
     >
       {Array.from({ length: 4 }, (_, index) => (
-        <Card key={index}>
+        <Card key={index} className="py-0">
           <CardContent className="space-y-2 p-4">
             <Skeleton className="h-3 w-20" />
             <Skeleton className="h-7 w-28" />
@@ -473,10 +473,10 @@ function StatCard({
   note: string;
 }) {
   return (
-    <Card>
-      <CardContent className="flex items-start justify-between p-4">
-        <div><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold tracking-tight">{value}</p><p className="mt-1 text-[11px] text-muted-foreground">{note}</p></div>
-        <div className="grid size-8 place-items-center rounded-lg bg-muted"><Icon className="size-4" /></div>
+    <Card className="py-0">
+      <CardContent className="flex items-start justify-between gap-3 p-4">
+        <div className="min-w-0"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 break-words text-xl font-semibold tracking-tight tabular-nums">{value}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{note}</p></div>
+        <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted"><Icon className="size-4" /></div>
       </CardContent>
     </Card>
   );
