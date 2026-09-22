@@ -8,21 +8,22 @@ import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { SheetClose } from "@/components/ui/sheet";
-import { isNavigationDestinationActive, type NavigationDestination, type NavigationItem } from "@/lib/navigation";
+import { getCurrentNavigationDestination, isNavigationDestinationActive, resolveNavigationHref, type NavigationDestination, type NavigationItem } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 type NavigationBranchProps = {
   item: NavigationItem;
-  pathname: string;
+  location: string;
   variant?: "sidebar" | "sheet";
 };
 
-// Callers key each branch by pathname so a new destination reveals its section.
-export function NavigationBranch({ item, pathname, variant = "sidebar" }: NavigationBranchProps) {
-  const active = isNavigationDestinationActive(pathname, item);
+// Callers key each branch by location so a new destination reveals its section.
+export function NavigationBranch({ item, location, variant = "sidebar" }: NavigationBranchProps) {
+  const active = isNavigationDestinationActive(location, item);
   const [manualOpen, setManualOpen] = useState<boolean | null>(null);
   const open = manualOpen ?? active;
   const inSheet = variant === "sheet";
+  const currentChild = item.children && getCurrentNavigationDestination(location, item.children);
 
   if (!item.children?.length) {
     return <NavigationLink item={item} active={active} inSheet={inSheet} />;
@@ -54,7 +55,7 @@ export function NavigationBranch({ item, pathname, variant = "sidebar" }: Naviga
         )}>
           {item.children.map((child) => (
             <li key={child.href} className="min-w-0">
-              <NavigationLink item={child} active={isNavigationDestinationActive(pathname, child)} inSheet={inSheet} nested />
+              <NavigationLink item={child} href={resolveNavigationHref(location, child.href)} active={currentChild === child} inSheet={inSheet} nested />
             </li>
           ))}
         </ul>
@@ -63,8 +64,9 @@ export function NavigationBranch({ item, pathname, variant = "sidebar" }: Naviga
   );
 }
 
-function NavigationLink({ item, active, current = active, inSheet, parent, nested, onSelect }: {
+function NavigationLink({ item, href = item.href, active, current = active, inSheet, parent, nested, onSelect }: {
   item: NavigationDestination;
+  href?: string;
   active: boolean;
   current?: boolean;
   inSheet: boolean;
@@ -75,7 +77,7 @@ function NavigationLink({ item, active, current = active, inSheet, parent, neste
   const Icon = item.icon;
   const link = (
     <IntentPrefetchLink
-      href={item.href}
+      href={href}
       aria-current={current ? "page" : undefined}
       onClick={onSelect}
       className={cn(

@@ -7,8 +7,9 @@ import { QuickAdd } from "@/components/quick-add";
 import { SignOutButton } from "@/components/sign-out-button";
 import { TaskHierarchyActionProvider } from "@/components/task-hierarchy-action-provider";
 import type { User } from "@/db/schema";
+import type { NavigationGame } from "@/lib/navigation";
 
-export function AppShell({ children, user }: { children: React.ReactNode; user: User }) {
+export function AppShell({ children, user, games }: { children: React.ReactNode; user: User; games: NavigationGame[] }) {
   return (
     <TaskHierarchyActionProvider>
       <InboxSyncProvider>
@@ -21,7 +22,7 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
                 <div className="text-[11px] text-muted-foreground">나만의 운영체제</div>
               </div>
             </div>
-            <AppNavigation />
+            <AppNavigation games={games} />
             <div className="shrink-0 border-t p-3">
               <div className="mb-2 min-w-0 px-2">
                 <div className="truncate text-xs font-medium">{user.displayName || "Life OS Owner"}</div>
@@ -39,7 +40,7 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
           </div>
 
           <div className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 backdrop-blur lg:hidden">
-            <MobileNavigation />
+            <MobileNavigation games={games} />
           </div>
           <QuickAdd />
         </div>

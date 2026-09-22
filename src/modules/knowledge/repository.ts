@@ -119,6 +119,14 @@ export async function listKnowledge(
   };
 }
 
+export function listNavigationGames(userId: string) {
+  return getDb()
+    .select({ id: games.id, name: games.name })
+    .from(games)
+    .where(and(eq(games.userId, userId), isNull(games.archivedAt)))
+    .orderBy(asc(games.name));
+}
+
 export async function listGamesWithStats(userId: string) {
   const [gameRows, documentRows] = await Promise.all([
     getDb()

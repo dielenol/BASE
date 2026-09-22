@@ -47,6 +47,7 @@ export default async function KnowledgePage({ searchParams }: PageProps<"/knowle
         guide={pageGuides.knowledge}
       />
       <KnowledgeHubToolbar
+        key={JSON.stringify([query, gameId, scope, trash])}
         games={knowledge.games}
         initialQuery={query}
         initialGameId={gameId}

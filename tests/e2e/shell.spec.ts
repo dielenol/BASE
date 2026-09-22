@@ -511,14 +511,14 @@ interceptedNavigationTest("shows route loading feedback for main and tab navigat
 
   await verifyDelayedNavigation(
     page,
-    page.getByRole("link", { name: "오늘", exact: true }),
+    page.locator("main").getByRole("link", { name: "오늘", exact: true }),
     "/tasks?view=all",
     "/tasks?view=today",
   );
 
   await verifyDelayedNavigation(
     page,
-    page.getByRole("link", { name: "월", exact: true }),
+    page.locator("main").getByRole("link", { name: "월", exact: true }),
     "/calendar?view=week",
     "/calendar?view=month",
   );
@@ -680,7 +680,7 @@ test("rolls a nested daily routine one occurrence at a time", async ({ page }, t
     await expect(page.locator(`[data-task-depth="1"]`).filter({ hasText: childTitle })).toHaveCount(1);
     await expect(page.locator(`[data-task-depth="2"]`).filter({ hasText: grandchildTitle })).toHaveCount(1);
 
-    const todayTab = page.getByRole("link", { name: "오늘" });
+    const todayTab = page.locator("main").getByRole("link", { name: "오늘" });
     await todayTab.hover();
     await expect(todayTab).toHaveAttribute("data-prefetch-mode", "full");
 

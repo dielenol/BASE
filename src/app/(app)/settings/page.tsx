@@ -95,7 +95,7 @@ export default async function SettingsPage() {
             note={latestBackup ? `${formatDate(latestBackup.createdAt, user.timeZone)} · ${formatBytes(latestBackup.byteLength)}` : "수동 백업을 실행해 첫 복구 지점을 만드세요."}
           />
         </div>
-        <SettingsCard icon={CalendarDays} title="Google Calendar" description="표시할 캘린더와 연결 상태를 관리합니다. 동기화와 변경 감지는 자동으로 유지됩니다.">
+        <SettingsCard id="settings-calendar" icon={CalendarDays} title="Google Calendar" description="표시할 캘린더와 연결 상태를 관리합니다. 동기화와 변경 감지는 자동으로 유지됩니다.">
           <CalendarSettings
             calendars={calendars.map((calendar) => ({
               id: calendar.id,
@@ -117,13 +117,13 @@ export default async function SettingsPage() {
           />
         </SettingsCard>
         <div className="grid gap-4 lg:grid-cols-2">
-          <SettingsCard icon={Clock3} title="활동 시간" description="Today에서 계획할 수 있는 하루의 시작과 끝을 정합니다."><DayWindowSettings start={user.dayStartTime} end={user.dayEndTime} /></SettingsCard>
-          <SettingsCard icon={Bell} title="알림" description="Today 요약과 시간 블록 리마인더를 Life OS Web Push로 보냅니다."><NotificationSettings timeZone={user.timeZone} /></SettingsCard>
-          <SettingsCard icon={Clock3} title="시간대" description="Calendar·Today·날짜 계산의 표시 기준입니다."><TimeZoneSettings currentTimeZone={user.timeZone} /></SettingsCard>
-          <SettingsCard icon={Palette} title="화면" description="PWA와 웹에서 같은 테마를 사용합니다."><ThemeSettings /></SettingsCard>
-          <SettingsCard icon={SmilePlus} title="커스텀 이모지" description="지식과 게임 문서의 : 이모지 메뉴에 내 이미지를 추가합니다."><CustomEmojiSettings initialEmojis={customEmojis} /></SettingsCard>
-          <SettingsCard icon={DatabaseBackup} title="백업" description="AES-256-GCM 백업 이력, 수동 실행과 preview 기반 복원을 관리합니다."><BackupSettings backups={backups} timeZone={user.timeZone} /></SettingsCard>
-          <SettingsCard icon={ShieldCheck} title="보안" description="운영 로그에는 제목, 설명, 금액이나 메모를 기록하지 않습니다."><p className="text-xs leading-5 text-muted-foreground">OAuth 토큰은 서버에서 암호화해 저장하고, API마다 사용자 소유권을 다시 확인합니다. 다른 Google 계정은 allowlist에서 거부됩니다.</p></SettingsCard>
+          <SettingsCard id="settings-day-window" icon={Clock3} title="활동 시간" description="Today에서 계획할 수 있는 하루의 시작과 끝을 정합니다."><DayWindowSettings start={user.dayStartTime} end={user.dayEndTime} /></SettingsCard>
+          <SettingsCard id="settings-notifications" icon={Bell} title="알림" description="Today 요약과 시간 블록 리마인더를 Life OS Web Push로 보냅니다."><NotificationSettings timeZone={user.timeZone} /></SettingsCard>
+          <SettingsCard id="settings-time-zone-section" icon={Clock3} title="시간대" description="Calendar·Today·날짜 계산의 표시 기준입니다."><TimeZoneSettings currentTimeZone={user.timeZone} /></SettingsCard>
+          <SettingsCard id="settings-appearance" icon={Palette} title="화면" description="PWA와 웹에서 같은 테마를 사용합니다."><ThemeSettings /></SettingsCard>
+          <SettingsCard id="settings-emoji" icon={SmilePlus} title="커스텀 이모지" description="지식과 게임 문서의 : 이모지 메뉴에 내 이미지를 추가합니다."><CustomEmojiSettings initialEmojis={customEmojis} /></SettingsCard>
+          <SettingsCard id="settings-backup" icon={DatabaseBackup} title="백업" description="AES-256-GCM 백업 이력, 수동 실행과 preview 기반 복원을 관리합니다."><BackupSettings backups={backups} timeZone={user.timeZone} /></SettingsCard>
+          <SettingsCard id="settings-security" icon={ShieldCheck} title="보안" description="운영 로그에는 제목, 설명, 금액이나 메모를 기록하지 않습니다."><p className="text-xs leading-5 text-muted-foreground">OAuth 토큰은 서버에서 암호화해 저장하고, API마다 사용자 소유권을 다시 확인합니다. 다른 Google 계정은 allowlist에서 거부됩니다.</p></SettingsCard>
         </div>
       </div>
     </>
@@ -149,8 +149,8 @@ function StatusCard({ title, status, healthy, note }: { title: string; status: s
   return <Card><CardContent className="p-4"><div className="flex items-center justify-between"><p className="text-sm font-medium">{title}</p><Badge variant={healthy ? "secondary" : "outline"}>{status}</Badge></div><p className="mt-2 text-xs leading-5 text-muted-foreground">{note}</p></CardContent></Card>;
 }
 
-function SettingsCard({ icon: Icon, title, description, children }: { icon: typeof CalendarDays; title: string; description: string; children: React.ReactNode }) {
-  return <Card><CardHeader><div className="flex items-start gap-3"><div className="grid size-9 place-items-center rounded-xl bg-muted"><Icon className="size-4" /></div><div><CardTitle>{title}</CardTitle><CardDescription className="mt-1">{description}</CardDescription></div></div></CardHeader><CardContent>{children}</CardContent></Card>;
+function SettingsCard({ id, icon: Icon, title, description, children }: { id: string; icon: typeof CalendarDays; title: string; description: string; children: React.ReactNode }) {
+  return <Card id={id} className="scroll-mt-6"><CardHeader><div className="flex items-start gap-3"><div className="grid size-9 place-items-center rounded-xl bg-muted"><Icon className="size-4" /></div><div><CardTitle>{title}</CardTitle><CardDescription className="mt-1">{description}</CardDescription></div></div></CardHeader><CardContent>{children}</CardContent></Card>;
 }
 
 function formatDate(value: Date, timeZone: string) {

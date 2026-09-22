@@ -56,27 +56,29 @@ export default async function ReviewPage({ searchParams }: PageProps<"/review">)
       </div>
       {reviewState.previousReview && <Card className="mb-5"><CardHeader><CardTitle>지난 집중 과제 확인</CardTitle><CardDescription>{reviewState.previousReview.weekStart} 주의 약속과 현재 달성 상태</CardDescription></CardHeader><CardContent><WeeklyReviewFocusStatus review={reviewState.previousReview} /></CardContent></Card>}
       <Pagination page={reviewState.page} pageCount={reviewState.pageCount} total={reviewState.total} label="리뷰" hrefForPage={(page) => `/review?page=${page}`} />
-      <ReviewFlow
-        key={`${reviewState.page}:${reviewState.activeReview?.id ?? "none"}:${reviewState.activeReview?.updatedAt ?? "none"}`}
-        steps={steps}
-        projects={reviewProjects}
-        initialReview={reviewState.activeReview}
-        initialHistory={reviewState.history}
-        currentWeekStart={currentWeekStart}
-        timeZone={user.timeZone}
-        focusTaskOptions={focusTasks}
-        completedCurrentWeek={currentWeekCompleted}
-        insights={reviewState.activeReview || !currentWeekCompleted ? (
-          <Suspense fallback={<WeeklyReviewInsightsSkeleton />}>
-            <WeeklyReviewInsights
-              userId={user.id}
-              timeZone={user.timeZone}
-              weekStart={previewWeekStart}
-              now={now}
-            />
-          </Suspense>
-        ) : null}
-      />
+      <div id="review-current" className="scroll-mt-6">
+        <ReviewFlow
+          key={`${reviewState.page}:${reviewState.activeReview?.id ?? "none"}:${reviewState.activeReview?.updatedAt ?? "none"}`}
+          steps={steps}
+          projects={reviewProjects}
+          initialReview={reviewState.activeReview}
+          initialHistory={reviewState.history}
+          currentWeekStart={currentWeekStart}
+          timeZone={user.timeZone}
+          focusTaskOptions={focusTasks}
+          completedCurrentWeek={currentWeekCompleted}
+          insights={reviewState.activeReview || !currentWeekCompleted ? (
+            <Suspense fallback={<WeeklyReviewInsightsSkeleton />}>
+              <WeeklyReviewInsights
+                userId={user.id}
+                timeZone={user.timeZone}
+                weekStart={previewWeekStart}
+                now={now}
+              />
+            </Suspense>
+          ) : null}
+        />
+      </div>
     </>
   );
 }

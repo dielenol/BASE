@@ -21,8 +21,12 @@ export default async function ToolsPage() {
     <>
       <PageHeader eyebrow="Local companion" title="도구" description="로컬 도구와 사이드 프로젝트를 한곳에서 엽니다." guide={pageGuides.tools} />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <ToolboxImageTool toolboxUrl={toolboxUrl} />
-        <ToolCatalog projects={catalogProjects.map((project) => ({ id: project.id, name: project.name, url: project.url, kind: project.kind, isLocalOnly: project.isLocalOnly, updatedAt: project.updatedAt.toISOString() }))} />
+        <div id="tools-image" className="grid min-w-0 scroll-mt-6">
+          <ToolboxImageTool toolboxUrl={toolboxUrl} />
+        </div>
+        <div id="tools-projects" className="grid min-w-0 scroll-mt-6">
+          <ToolCatalog projects={catalogProjects.map((project) => ({ id: project.id, name: project.name, url: project.url, kind: project.kind, isLocalOnly: project.isLocalOnly, updatedAt: project.updatedAt.toISOString() }))} />
+        </div>
       </div>
     </>
   );

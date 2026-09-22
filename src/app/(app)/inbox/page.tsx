@@ -28,8 +28,10 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
       <form className="mb-3 flex flex-wrap items-end gap-2"><div className="min-w-40 space-y-2"><Label htmlFor="inbox-task-sort">인박스 정렬</Label><SearchableSelect id="inbox-task-sort" name="sort" defaultValue={sort} options={[{ value: "priority", label: "우선순위" }, { value: "created", label: "등록순" }, { value: "title", label: "제목" }, { value: "due", label: "마감일" }, { value: "planned", label: "계획일" }]} /></div><Button type="submit" variant="outline">적용</Button></form>
       <TaskPagination {...taskPage} pathname="/inbox" params={params} />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
-        <InboxTaskPanel tasks={taskPage.tasks} reconciliationTaskIds={taskPage.allTaskIds} hierarchyContext={taskPage.hierarchyContext} projects={projectRows} timeZone={user.timeZone} />
-        <Card className="h-fit"><CardHeader><CardTitle className="text-sm">정리 질문</CardTitle><CardDescription>각 항목을 한 번만 판단합니다.</CardDescription></CardHeader><CardContent><ol className="space-y-3 text-xs leading-5 text-muted-foreground"><li><b className="text-foreground">1.</b> 행동이 필요한가?</li><li><b className="text-foreground">2.</b> 2분 안에 끝나는가?</li><li><b className="text-foreground">3.</b> 다음 행동과 완료 기준은?</li><li><b className="text-foreground">4.</b> 내가 할 일인가, 기다릴 일인가?</li></ol></CardContent></Card>
+        <div id="inbox-capture" className="grid min-w-0 scroll-mt-6">
+          <InboxTaskPanel tasks={taskPage.tasks} reconciliationTaskIds={taskPage.allTaskIds} hierarchyContext={taskPage.hierarchyContext} projects={projectRows} timeZone={user.timeZone} />
+        </div>
+        <Card id="inbox-guide" className="h-fit scroll-mt-6"><CardHeader><CardTitle className="text-sm">정리 질문</CardTitle><CardDescription>각 항목을 한 번만 판단합니다.</CardDescription></CardHeader><CardContent><ol className="space-y-3 text-xs leading-5 text-muted-foreground"><li><b className="text-foreground">1.</b> 행동이 필요한가?</li><li><b className="text-foreground">2.</b> 2분 안에 끝나는가?</li><li><b className="text-foreground">3.</b> 다음 행동과 완료 기준은?</li><li><b className="text-foreground">4.</b> 내가 할 일인가, 기다릴 일인가?</li></ol></CardContent></Card>
       </div>
     </>
   );

@@ -325,7 +325,7 @@ export function TodayPlanner({
 
   return (
     <div className="grid gap-4">
-      <Card data-today-capacity className="order-2 xl:order-1">
+      <Card id="today-capacity" data-today-capacity className="order-2 scroll-mt-6 xl:order-1">
         <CardHeader className="flex-row items-start justify-between space-y-0"><div><CardTitle>오늘의 용량</CardTitle><CardDescription>{calendarAvailable ? `${workHoursLabel} 중 현재 시각 이후 일정과 예상 작업 시간을 합산합니다.` : "Calendar 연결을 확인한 뒤 정확한 남은 시간을 계산합니다."}</CardDescription></div><Badge variant={calendarAvailable && remainingMinutes < 0 ? "destructive" : "outline"}>{calendarAvailable ? remainingMinutes < 0 ? `${Math.abs(remainingMinutes)}분 과부하` : `${remainingMinutes}분 여유` : "계산 보류"}</Badge></CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-3 gap-2 text-center"><CapacityMetric label="일정" value={calendarAvailable ? busyMinutes : null} /><CapacityMetric label="작업" value={plannedMinutes} /><CapacityMetric label="미산정" value={unestimated} suffix="개" /></div>
@@ -333,7 +333,7 @@ export function TodayPlanner({
           {calendarAvailable && <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">{freeSlots.slice(0, 4).map((slot) => <Badge key={slot.startsAt} variant="outline">{formatTime(slot.startsAt, timeZone)}–{formatTime(slot.endsAt, timeZone)} · {slot.durationMinutes}분</Badge>)}{freeSlots.length === 0 && <span>추천할 빈 시간이 없습니다.</span>}</div>}
         </CardContent>
       </Card>
-      <Card data-today-actions className="order-1 xl:order-2">
+      <Card id="today-actions" data-today-actions className="order-1 scroll-mt-6 xl:order-2">
         <CardHeader className="flex-row items-start justify-between space-y-0">
           <div><CardTitle>오늘의 다음 행동</CardTitle><CardDescription>순서를 정하고 빈 시간에 배치한 뒤 하루를 마감합니다.</CardDescription></div>
           <div className="flex flex-wrap justify-end gap-2">

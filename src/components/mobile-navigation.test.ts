@@ -6,7 +6,7 @@ import { createElement as h } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const route = vi.hoisted(() => ({ pathname: "/review" }));
-vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));
+vi.mock("next/navigation", () => ({ usePathname: () => route.pathname, useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/components/sign-out-button", () => ({ SignOutButton: () => h("button", null, "로그아웃") }));
 
 import { MobileNavigation } from "@/components/mobile-navigation";
@@ -25,17 +25,18 @@ describe("MobileNavigation", () => {
 
     const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));
     for (const [label, links] of [
-      ["일과 일정", ["프로젝트", "주간 리뷰"]],
+      ["바로가기", ["Today", "인박스"]],
+      ["일과 일정", ["할 일", "프로젝트", "캘린더", "주간 리뷰"]],
       ["지식과 성장", ["지식", "학습"]],
       ["생활과 취미", ["가계", "게임"]],
     ] as const) {
       const section = within(menu.getByRole("region", { name: label }));
       expect(section.getByRole("heading", { name: label })).toBeVisible();
-      expect(section.getAllByRole("link").map((link) => link.textContent)).toEqual(links);
+      expect(section.getAllByRole("link").filter((link) => !link.closest("li")).map((link) => link.textContent)).toEqual(links);
     }
     expect(within(menu.getByRole("group", { name: "유틸리티" })).getAllByRole("link").map((link) => link.textContent)).toEqual(["도구", "설정"]);
-    expect(menu.getAllByRole("link")).toHaveLength(8);
-    expect(menu.getByRole("link", { name: "주간 리뷰" })).toHaveAttribute("aria-current", "page");
+    expect(menu.getAllByRole("link").filter((link) => !link.closest("li"))).toHaveLength(12);
+    expect(menu.getByRole("link", { name: "이번 주 리뷰" })).toHaveAttribute("aria-current", "page");
     expect(menu.getByRole("button", { name: "로그아웃" })).toBeVisible();
     fireEvent.click(menu.getByRole("link", { name: "주간 리뷰" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -50,8 +51,19 @@ describe("MobileNavigation", () => {
     const children = within(menu.getByRole("list", { name: "학습 하위 페이지" }));
     expect(children.getAllByRole("link")).toHaveLength(10);
     expect(menu.getAllByRole("link", { current: "page" })).toEqual([children.getByRole("link", { name: "과제" })]);
+    expect(children.getByRole("link", { name: "과제" })).toHaveFocus();
     fireEvent.click(children.getByRole("link", { name: "학습 설정" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("offers task and calendar subpages from the more menu too", () => {
+    render(h(MobileNavigation));
+    fireEvent.click(screen.getByRole("button", { name: "더보기" }));
+    const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));
+    fireEvent.click(menu.getByRole("button", { name: "할 일 하위 메뉴" }));
+    expect(menu.getByRole("link", { name: "루틴" })).toHaveAttribute("href", "/tasks?view=routines");
+    fireEvent.click(menu.getByRole("button", { name: "캘린더 하위 메뉴" }));
+    expect(menu.getByRole("link", { name: "월" })).toHaveAttribute("href", "/calendar?view=month");
   });
 
   it("opens an inactive section without dismissing the menu or selecting its home", () => {
@@ -60,7 +72,7 @@ describe("MobileNavigation", () => {
     const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));
     fireEvent.click(menu.getByRole("button", { name: "가계 하위 메뉴" }));
     expect(menu.getByRole("list", { name: "가계 하위 페이지" })).toBeVisible();
-    expect(menu.getByRole("link", { name: "주간 리뷰" })).toHaveAttribute("aria-current", "page");
+    expect(menu.getByRole("link", { name: "이번 주 리뷰" })).toHaveAttribute("aria-current", "page");
     fireEvent.click(menu.getByRole("link", { name: "신용카드" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

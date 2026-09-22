@@ -5,10 +5,12 @@ import { requirePageUser } from "@/modules/auth/page";
 import { processCalendarMutationQueue } from "@/modules/calendar/mutations";
 import { reconcileStaleCalendars } from "@/modules/calendar/sync";
 import { scheduleWorkerWake } from "@/modules/notifications/wake";
+import { listNavigationGames } from "@/modules/knowledge/repository";
 
 export default async function ProtectedLayout({ children }: { children: React.ReactNode }) {
   await connection();
   const user = await requirePageUser();
+  const navigationGames = await listNavigationGames(user.id);
 
   after(async () => {
     try {
@@ -22,5 +24,5 @@ export default async function ProtectedLayout({ children }: { children: React.Re
     }
   });
 
-  return <AppShell user={user}>{children}</AppShell>;
+  return <AppShell user={user} games={navigationGames}>{children}</AppShell>;
 }

@@ -137,15 +137,21 @@ export default async function TodayPage({ searchParams }: PageProps<"/today">) {
           <Suspense fallback={null}>
             <TodayInbox tasksPromise={tasksPromise} />
           </Suspense>
-          <Suspense fallback={<TodaySideCardSkeleton rows={2} />}>
-            <LearningOverviewCard userId={user.id} timeZone={user.timeZone} />
-          </Suspense>
-          <Suspense fallback={<TodaySideCardSkeleton rows={3} />}>
-            <TodayEvents calendarPromise={calendarPromise} timeZone={user.timeZone} />
-          </Suspense>
-          <Suspense fallback={<TodaySideCardSkeleton rows={2} />}>
-            <TodayLedger ledgerPromise={ledgerPromise} today={todayKey} />
-          </Suspense>
+          <div id="today-learning" className="grid scroll-mt-6">
+            <Suspense fallback={<TodaySideCardSkeleton rows={2} />}>
+              <LearningOverviewCard userId={user.id} timeZone={user.timeZone} />
+            </Suspense>
+          </div>
+          <div id="today-calendar" className="grid scroll-mt-6">
+            <Suspense fallback={<TodaySideCardSkeleton rows={3} />}>
+              <TodayEvents calendarPromise={calendarPromise} timeZone={user.timeZone} />
+            </Suspense>
+          </div>
+          <div id="today-ledger" className="grid scroll-mt-6">
+            <Suspense fallback={<TodaySideCardSkeleton rows={2} />}>
+              <TodayLedger ledgerPromise={ledgerPromise} today={todayKey} />
+            </Suspense>
+          </div>
         </div>
       </div>
     </>

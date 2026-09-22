@@ -31,6 +31,7 @@ import {
   listDocumentTree,
   listGamesWithStats,
   listKnowledge,
+  listNavigationGames,
   reorderDocument,
   restoreGame,
   restoreDocument,
@@ -59,6 +60,19 @@ afterAll(async () => {
 });
 
 describe("knowledge notebook persistence", () => {
+  it("lists only the owner's active notebooks for shared navigation", async () => {
+    const active = await createGame(ownerId, { name: `Navigation ${randomUUID()}` });
+    const archived = await createGame(ownerId, { name: `Archived navigation ${randomUUID()}` });
+    const stranger = await createGame(strangerId, { name: `Private navigation ${randomUUID()}` });
+    await archiveGame(ownerId, archived.id);
+
+    const navigation = await listNavigationGames(ownerId);
+    expect(navigation).toContainEqual({ id: active.id, name: active.name });
+    expect(navigation.map((game) => game.id)).not.toContain(archived.id);
+    expect(navigation.map((game) => game.id)).not.toContain(stranger.id);
+    expect(await listNavigationGames(strangerId)).toEqual([{ id: stranger.id, name: stranger.name }]);
+  });
+
   it("creates a game and its home page atomically and searches server-derived text", async () => {
     const game = await createGame(ownerId, {
       name: `PALWORLD ${randomUUID()}`,

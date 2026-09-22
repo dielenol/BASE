@@ -116,7 +116,7 @@ export default async function ProjectsPage({ searchParams }: PageProps<"/project
   return (
     <>
       <PageHeader eyebrow="Outcomes" title="프로젝트" description="완료 가능한 결과물과 다음 행동을 영역별로 관리합니다." guide={pageGuides.projects} actions={<><AreaManagerDialog areas={areaRows} /><CreateProjectDialog areas={areaRows} /></>} />
-      <form className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <form key={JSON.stringify([query, areaId, attention])} className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="space-y-2"><Label htmlFor="project-search">프로젝트 검색</Label><Input id="project-search" name="q" defaultValue={query} placeholder="이름과 완료 기준 검색" /></div>
         <div className="space-y-2"><Label htmlFor="project-area-filter">영역</Label><SearchableSelect id="project-area-filter" name="areaId" defaultValue={areaId} options={[{ value: "", label: "전체 영역" }, { value: "none", label: "영역 없음" }, ...areaRows.map((area) => ({ value: area.id, label: area.name }))]} /></div>
         <div className="space-y-2"><Label htmlFor="project-attention-filter">점검 대상</Label><SearchableSelect id="project-attention-filter" name="attention" defaultValue={attention} options={[{ value: "", label: "전체" }, { value: "review", label: "검토 필요" }, { value: "no-next-action", label: "다음 행동 없음" }]} /></div>

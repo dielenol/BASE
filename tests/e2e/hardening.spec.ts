@@ -99,6 +99,8 @@ test("renders every top-level route without browser errors or horizontal overflo
     currentRoute = route;
     const response = await page.goto(route);
     expect(response?.status(), `${route} response status`).toBeLessThan(400);
+    // Streamed redirects can finish after the original document's load event.
+    await page.waitForURL(route === "/" ? "/today" : route === "/upcoming" ? "/tasks?view=upcoming" : route);
     await expect(page.locator("main")).toBeVisible();
     await expect(page.getByRole("heading").first()).toBeVisible();
     await expect.poll(

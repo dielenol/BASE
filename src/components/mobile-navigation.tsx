@@ -1,7 +1,7 @@
 "use client";
 
 import { Menu } from "lucide-react";
-import { usePathname } from "next/navigation";
+import { useRef } from "react";
 
 import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { NavigationBranch } from "@/components/navigation-branch";
@@ -19,30 +19,26 @@ import {
 } from "@/components/ui/sheet";
 import {
   isNavigationItemActive,
+  getNavigationGroups,
   mobilePrimaryItems,
-  navigationGroups,
+  navigationShortcuts,
   navigationUtilities,
+  type NavigationGame,
   type NavigationItem,
 } from "@/lib/navigation";
+import { useNavigationLocation } from "@/lib/use-navigation-location";
 import { cn } from "@/lib/utils";
 
-const primaryHrefs = new Set<string>(mobilePrimaryItems.map((item) => item.href));
-const moreGroups = navigationGroups.map((group) => ({
-  ...group,
-  items: group.items.filter((item) => !primaryHrefs.has(item.href)),
-}));
-const moreItems = [...moreGroups.flatMap((group) => group.items), ...navigationUtilities];
-
-export function MobileNavigation() {
-  const pathname = usePathname();
-  const moreActive = moreItems.some(
-    (item) => isNavigationItemActive(pathname, item.href),
-  );
+export function MobileNavigation({ games = [] }: { games?: readonly NavigationGame[] }) {
+  const location = useNavigationLocation();
+  const menu = useRef<HTMLDivElement>(null);
+  const moreGroups = [{ id: "shortcuts", label: "바로가기", items: navigationShortcuts }, ...getNavigationGroups(games)];
+  const moreActive = !mobilePrimaryItems.some((item) => isNavigationItemActive(location, item.href));
 
   return (
     <nav aria-label="모바일 주 내비게이션" className="grid grid-cols-5">
       {mobilePrimaryItems.map((item) => (
-        <MobileLink key={item.href} item={item} pathname={pathname} />
+        <MobileLink key={item.href} item={item} location={location} />
       ))}
       <Sheet>
         <SheetTrigger asChild>
@@ -59,7 +55,17 @@ export function MobileNavigation() {
             <span>더보기</span>
           </Button>
         </SheetTrigger>
-        <SheetContent side="bottom" className="max-h-[85dvh] gap-0 rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <SheetContent
+          ref={menu}
+          side="bottom"
+          className="max-h-[85dvh] gap-0 rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
+          onOpenAutoFocus={(event) => {
+            const current = menu.current?.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
+            if (!current) return;
+            event.preventDefault();
+            current.focus();
+          }}
+        >
           <SheetHeader className="shrink-0">
             <SheetTitle>Life OS 메뉴</SheetTitle>
             <SheetDescription>일과 일정, 지식과 성장, 생활과 취미를 한곳에서.</SheetDescription>
@@ -69,14 +75,14 @@ export function MobileNavigation() {
               <section key={group.id} aria-label={group.label} className="space-y-2">
                 <h3 className="text-xs font-medium text-muted-foreground">{group.label}</h3>
                 <div className="grid grid-cols-2 gap-2">
-                  {group.items.map((item) => <NavigationBranch key={`${item.href}:${pathname}`} item={item} pathname={pathname} variant="sheet" />)}
+                  {group.items.map((item) => <NavigationBranch key={`${item.href}:${location}`} item={item} location={location} variant="sheet" />)}
                 </div>
               </section>
             ))}
           </div>
           <SheetFooter className="shrink-0 border-t">
-            <div role="group" aria-label="유틸리티" className="grid grid-cols-2 gap-2">
-              {navigationUtilities.map((item) => <NavigationBranch key={`${item.href}:${pathname}`} item={item} pathname={pathname} variant="sheet" />)}
+            <div role="group" aria-label="유틸리티" className="grid max-h-[35dvh] grid-cols-2 gap-2 overflow-y-auto overscroll-contain p-1">
+              {navigationUtilities.map((item) => <NavigationBranch key={`${item.href}:${location}`} item={item} location={location} variant="sheet" />)}
             </div>
             <SignOutButton />
           </SheetFooter>
@@ -88,12 +94,12 @@ export function MobileNavigation() {
 
 function MobileLink({
   item,
-  pathname,
+  location,
 }: {
   item: NavigationItem;
-  pathname: string;
+  location: string;
 }) {
-  const active = isNavigationItemActive(pathname, item.href);
+  const active = isNavigationItemActive(location, item.href);
   const Icon = item.icon;
   return (
     <IntentPrefetchLink

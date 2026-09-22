@@ -11,7 +11,7 @@ test("removes deleted documents and restores them across cached hub visits", asy
   try {
     await page.goto("/knowledge");
     await page.evaluate(() => Reflect.set(window, "knowledgeRefreshMarker", true));
-    await page.getByRole("link", { name: "휴지통", exact: true }).click();
+    await page.locator("main").getByRole("link", { name: "휴지통", exact: true }).click();
     await page.getByRole("link", { name: "문서로 돌아가기" }).click();
     await page.locator(`[data-slot="card"] a[href="${href}"]`).click();
     await expect(page.getByLabel("문서 제목")).toHaveValue(document.title);
@@ -34,7 +34,7 @@ test("removes deleted documents and restores them across cached hub visits", asy
     await expect(page.locator(`[data-slot="card"] a[href="${href}"]`)).toHaveCount(0);
     await page.goForward();
 
-    await page.getByRole("link", { name: "휴지통", exact: true }).click();
+    await page.locator("main").getByRole("link", { name: "휴지통", exact: true }).click();
     const trashCard = page.locator('[data-slot="card"]').filter({ hasText: document.title });
     await expect(trashCard).toBeVisible();
     await trashCard.getByRole("button", { name: "복원", exact: true }).click();

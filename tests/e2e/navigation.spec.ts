@@ -3,14 +3,93 @@ import { devices, expect, test } from "@playwright/test";
 
 const learningLabels = ["학습 홈", "시작 준비", "커리큘럼", "코딩 테스트", "용어 회상", "과제", "이직 준비", "컴퓨터 하드웨어", "주간 회고", "학습 설정"];
 
+test("navigates query-based subpages and restores their selection with browser history", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Desktop sidebar interaction");
+  test.setTimeout(90_000);
+  const navigation = page.getByRole("navigation", { name: "주 내비게이션", exact: true });
+  for (const [parent, labels, urls] of [
+    ["/tasks", ["루틴", "완료"], ["/tasks?view=routines", "/tasks?view=completed"]],
+    ["/calendar", ["월", "일"], ["/calendar?view=month", "/calendar?view=day"]],
+    ["/projects", ["검토 필요", "다음 행동 없음"], ["/projects?attention=review", "/projects?attention=no-next-action"]],
+    ["/knowledge", ["일반 문서", "게임 문서"], ["/knowledge?scope=general", "/knowledge?scope=games"]],
+  ] as const) {
+    await page.goto(parent);
+    for (const [index, label] of labels.entries()) {
+      await navigation.getByRole("link", { name: label, exact: true }).click();
+      await expect(page).toHaveURL(urls[index]);
+      await expect(navigation.locator('a[aria-current="page"]')).toHaveText(label);
+      if (parent === "/knowledge") await expect(page.getByRole("combobox", { name: "문서 범위" })).toHaveText(label);
+      if (parent === "/projects") await expect(page.getByRole("combobox", { name: "점검 대상" })).toHaveText(label);
+    }
+    await page.goBack();
+    await expect(navigation.locator('a[aria-current="page"]')).toHaveText(labels[0]);
+    await page.reload();
+    await expect(navigation.locator('a[aria-current="page"]')).toHaveText(labels[0]);
+  }
+  await navigation.getByRole("list", { name: "지식 하위 페이지" }).getByRole("link", { name: "휴지통", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "지식 휴지통" })).toBeVisible();
+  await expect(navigation.locator('a[aria-current="page"]')).toHaveText("휴지통");
+});
+
+test("connects every section shortcut to real content and tracks hash navigation", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Desktop sidebar interaction");
+  test.setTimeout(120_000);
+  const navigation = page.getByRole("navigation", { name: "주 내비게이션", exact: true });
+  for (const [parent, section] of [
+    ["/today", "Today"], ["/inbox", "인박스"], ["/review", "주간 리뷰"], ["/tools", "도구"], ["/settings", "설정"],
+  ] as const) {
+    await page.goto(parent);
+    const children = navigation.getByRole("list", { name: `${section} 하위 페이지` });
+    const targets = await children.getByRole("link").evaluateAll((links) => links.map((link) => ({
+      href: link.getAttribute("href")!, label: link.textContent!,
+    })));
+    for (const target of targets) {
+      const link = children.getByRole("link", { name: target.label, exact: true });
+      await link.click();
+      await expect(page).toHaveURL(target.href);
+      await expect(navigation.locator('a[aria-current="page"]')).toHaveText(target.label);
+      await expect(page.locator(target.href.slice(target.href.indexOf("#")))).toBeInViewport();
+    }
+    await page.goBack();
+    await expect(navigation.locator('a[aria-current="page"]')).toHaveText(targets.at(-2)!.label);
+    await page.reload();
+    await expect(navigation.locator('a[aria-current="page"]')).toHaveText(targets.at(-2)!.label);
+  }
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto("/settings#settings-security");
+  await expect(navigation.getByRole("link", { name: "보안", exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("aside").getByRole("button", { name: "로그아웃" })).toBeInViewport({ ratio: 1 });
+  await page.locator("aside").screenshot({ path: testInfo.outputPath("sidebar-settings-short.png") });
+  expect((await new AxeBuilder({ page }).include("aside").analyze()).violations).toEqual([]);
+  await page.goto("/inbox?sort=title");
+  await navigation.getByRole("link", { name: "정리 질문", exact: true }).click();
+  await expect(page).toHaveURL("/inbox?sort=title#inbox-guide");
+  await expect(navigation.locator('a[aria-current="page"]')).toHaveText("정리 질문");
+});
+
+test("shows registered game notebooks in the second depth", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Desktop sidebar interaction");
+  await page.goto("/games");
+  const notebook = page.locator("main").getByRole("link").filter({ has: page.locator('[data-slot="card-title"]') }).first();
+  const name = await notebook.locator('[data-slot="card-title"]').innerText();
+  const href = await notebook.getAttribute("href");
+  const navigation = page.getByRole("navigation", { name: "주 내비게이션", exact: true });
+  const link = navigation.getByRole("list", { name: "게임 하위 페이지" }).getByRole("link", { name, exact: true });
+  await expect(link).toHaveAttribute("href", href!);
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`${href}/pages/`));
+  await expect(navigation.locator('a[aria-current="page"]')).toHaveText(name);
+});
+
 test("persists sidebar groups and reveals the current destination", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Desktop sidebar interaction");
   await page.addInitScript(() => localStorage.setItem("theme", "dark"));
   await page.goto("/today");
   const navigation = page.getByRole("navigation", { name: "주 내비게이션", exact: true });
-  await expect(navigation.getByRole("group", { name: "바로가기" }).getByRole("link")).toHaveCount(2);
-  await expect(navigation.getByRole("button", { expanded: true })).toHaveCount(3);
+  await expect(navigation.getByRole("group", { name: "바로가기" }).locator("a:not(li a)")).toHaveCount(2);
+  await expect(navigation.getByRole("button", { expanded: true })).toHaveCount(4);
   await expect(navigation.getByRole("group", { name: "일과 일정" }).getByRole("link")).toHaveText(["할 일", "프로젝트", "캘린더", "주간 리뷰"]);
+  await navigation.getByRole("link", { name: "게임", exact: true }).scrollIntoViewIfNeeded();
   await expect(navigation.getByRole("link", { name: "게임", exact: true })).toBeInViewport({ ratio: 1 });
   await page.locator("aside").screenshot({ path: testInfo.outputPath("sidebar-expanded.png") });
 
@@ -27,7 +106,7 @@ test("persists sidebar groups and reveals the current destination", async ({ pag
 
   await page.goto("/games");
   await expect(navigation.getByRole("button", { name: "생활과 취미" })).toHaveAttribute("aria-expanded", "true");
-  await expect(navigation.getByRole("link", { name: "게임", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(navigation.getByRole("link", { name: "게임 노트북", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(growth).toHaveAttribute("aria-expanded", "false");
   await navigation.getByRole("link", { name: "Today", exact: true }).click();
   await expect(page).toHaveURL(/\/today$/);
@@ -117,13 +196,13 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
       const menu = devicePage.getByRole("dialog", { name: "Life OS 메뉴" });
 
       for (const [label, links] of [
-        ["일과 일정", ["프로젝트", "주간 리뷰"]],
+        ["일과 일정", ["할 일", "프로젝트", "캘린더", "주간 리뷰"]],
         ["지식과 성장", ["지식", "학습"]],
         ["생활과 취미", ["가계", "게임"]],
       ] as const) {
         const region = menu.getByRole("region", { name: label });
         await expect(region.getByRole("heading", { name: label })).toBeVisible();
-        await expect(region.getByRole("link")).toHaveText([...links]);
+        await expect(region.locator("a:not(li a)")).toHaveText([...links]);
         const geometry = await region.evaluate((element) => {
           const heading = element.querySelector("h3")!.getBoundingClientRect();
           const [first, second] = [...element.querySelector(".grid")!.children].map((tile) => tile.getBoundingClientRect());
@@ -138,7 +217,7 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
         expect(geometry.touchHeight).toBeGreaterThanOrEqual(44);
         expect(geometry.separated).toBe(true);
       }
-      await expect(menu.getByRole("link")).toHaveCount(8);
+      await expect(menu.locator("a:not(li a)")).toHaveCount(12);
       await expect(menu.getByRole("link", { name: "설정", exact: true })).toBeInViewport();
       await expect(menu.getByRole("button", { name: "로그아웃" })).toBeInViewport();
       expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
@@ -150,7 +229,7 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
       await expect(menu).toHaveCount(0);
       await expect(mobile.getByRole("button", { name: "더보기" })).toHaveAttribute("aria-current", "page");
       await mobile.getByRole("button", { name: "더보기" }).click();
-      await expect(menu.getByRole("link", { name: "게임", exact: true })).toHaveAttribute("aria-current", "page");
+      await expect(menu.getByRole("link", { name: "게임 노트북", exact: true })).toHaveAttribute("aria-current", "page");
 
       const learningToggle = menu.getByRole("button", { name: "학습 하위 메뉴" });
       await learningToggle.click();
@@ -173,6 +252,38 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
       await expect(menu.getByRole("link", { name: "설정", exact: true })).toBeInViewport();
       expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
       await menu.screenshot({ path: testInfo.outputPath(`navigation-fold-${profile}-learning.png`) });
+      await learningToggle.click();
+      const taskToggle = menu.getByRole("button", { name: "할 일 하위 메뉴" });
+      await taskToggle.click();
+      await menu.getByRole("list", { name: "할 일 하위 페이지" }).getByRole("link", { name: "루틴", exact: true }).click();
+      await expect(devicePage).toHaveURL(/\/tasks\?view=routines$/);
+      await expect(menu).toHaveCount(0);
+      await mobile.getByRole("button", { name: "더보기" }).click();
+      await expect(menu.locator('a[aria-current="page"]')).toHaveText("루틴");
+      await menu.getByRole("button", { name: "설정 하위 메뉴" }).click();
+      await menu.getByRole("list", { name: "설정 하위 페이지" }).getByRole("link", { name: "보안", exact: true }).click();
+      await expect(devicePage).toHaveURL(/\/settings#settings-security$/);
+      await expect(menu).toHaveCount(0);
+      await expect(devicePage.locator("#settings-security")).toBeInViewport();
+      await mobile.getByRole("button", { name: "더보기" }).click();
+      const settings = menu.getByRole("list", { name: "설정 하위 페이지" });
+      await expect(settings.getByRole("link", { name: "보안", exact: true })).toHaveAttribute("aria-current", "page");
+      await settings.getByRole("link", { name: "백업", exact: true }).click();
+      await expect(devicePage).toHaveURL(/\/settings#settings-backup$/);
+      await expect(menu).toHaveCount(0);
+      await expect(devicePage.locator("#settings-backup")).toBeInViewport();
+      await mobile.getByRole("button", { name: "더보기" }).click();
+      await expect(settings.getByRole("link", { name: "백업", exact: true })).toHaveAttribute("aria-current", "page");
+      await expect(settings.getByRole("link", { name: "백업", exact: true })).toBeFocused();
+      await expect(settings.getByRole("link", { name: "백업", exact: true })).toBeInViewport({ ratio: 1 });
+      const settingsGeometry = await settings.getByRole("link").evaluateAll((links) => links.map((link) => ({
+        height: link.getBoundingClientRect().height,
+        fits: link.scrollWidth <= link.clientWidth,
+      })));
+      expect(settingsGeometry.every(({ height, fits }) => height >= 44 && fits)).toBe(true);
+      await expect(menu.getByRole("button", { name: "로그아웃" })).toBeInViewport();
+      expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      await menu.screenshot({ path: testInfo.outputPath(`navigation-fold-${profile}-settings.png`) });
       const accessibility = await new AxeBuilder({ page: devicePage }).include('[role="dialog"]').analyze();
       expect(accessibility.violations).toEqual([]);
       expect(errors).toEqual([]);
