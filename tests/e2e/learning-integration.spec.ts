@@ -74,15 +74,27 @@ test("records a past study date and corrects or removes it through the history l
 });
 
 test("opens, saves, and reloads a selected past learning review", async ({ page }) => {
+  const wins = "지난 학습 주의 기록과 테스트 결과를 읽고 누락된 증거를 다시 보완했습니다.";
   await page.goto("/learning/review?week=2025-01-08");
   await expect(page.getByText("2025-01-06 ~ 2025-01-12", { exact: false })).toBeVisible();
-  await page.getByLabel("선택한 주에 남긴 증거").fill("지난 학습 주의 기록과 테스트 결과를 읽고 누락된 증거를 다시 보완했습니다.");
+  // Confirm a client state change before replacing a server-rendered, nonempty
+  // textarea: hydration can otherwise reset fill()'s selection before insertion.
+  const energyGroup = page.getByRole("radiogroup", { name: "선택한 주 에너지", exact: true });
+  const fourthEnergy = energyGroup.getByRole("radio", { name: /^4\s*점$/ });
+  const energy = await fourthEnergy.isChecked()
+    ? energyGroup.getByRole("radio", { name: /^5\s*점$/ })
+    : fourthEnergy;
+  await energy.click();
+  await expect(energy).toBeChecked();
+  await page.getByLabel("선택한 주에 남긴 증거").fill(wins);
   await page.getByLabel("막힌 점과 원인").fill("기록한 날짜와 실제 활동 날짜를 다시 맞춰 확인했습니다.");
   await page.getByLabel("다음 주의 가장 작은 계획").fill("다음 주에는 학습 기록의 정정과 주간 합계 반영을 실제 화면에서 검증합니다.");
+  await expect(page.getByLabel("선택한 주에 남긴 증거")).toHaveValue(wins);
   await page.getByRole("button", { name: "선택한 주 회고 저장", exact: true }).click();
   await expect(page.getByText("선택한 주의 회고를 저장했습니다.")).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel("선택한 주에 남긴 증거")).toHaveValue("지난 학습 주의 기록과 테스트 결과를 읽고 누락된 증거를 다시 보완했습니다.");
+  await expect(page.getByLabel("선택한 주에 남긴 증거")).toHaveValue(wins);
+  await expect(energy).toBeChecked();
   await page.getByRole("link", { name: "이전 주", exact: true }).click();
   await expect(page).toHaveURL(/week=2024-12-30/);
   await expect(page.getByLabel("선택한 주에 남긴 증거")).toHaveValue("");
