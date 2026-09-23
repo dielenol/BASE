@@ -21,6 +21,7 @@ import {
 import { buildLedgerImportIdentity } from "@/modules/ledger/import-identity";
 import type { LedgerImportBatch } from "@/modules/ledger/imports";
 import { saveRecurringLink } from "@/modules/ledger/recurring-links";
+import { ledgerEntryPatchSchema } from "@/modules/ledger/schemas";
 import {
   commitLedgerImport,
   createLedgerEntry,
@@ -438,6 +439,19 @@ describe("recurring links across imports and backups", () => {
 });
 
 describe("persisted loan amount and schedule consistency", () => {
+  it("edits legacy loans outside the automatic calculation bounds without changing their amounts", async () => {
+    const input = loanInput();
+    const created = await createLedgerEntry(ownerId, { ...input, loan: {
+      ...input.loan!, annualInterestRate: 101, totalPaymentMonths: 1_201,
+    } });
+    await updateLedgerEntry(ownerId, created.id, ledgerEntryPatchSchema.parse({ title: "수정한 기존 대출", loan: created.loan }));
+    const saved = (await readState()).entries.find((row) => row.id === created.id)!;
+    expect(saved).toMatchObject({ title: "수정한 기존 대출", amount: input.amount, loan: {
+      annualInterestRate: 101, totalPaymentMonths: 1_201, monthlyPaymentAmount: input.amount,
+    } });
+    expect(saved.loan?.repaymentMethod).toBeUndefined();
+  });
+
   it("persists the repayment method and recomputes automatic installments after term edits", async () => {
     const input = loanInput();
     const created = await createLedgerEntry(ownerId, { ...input, amount: 1, loan: {

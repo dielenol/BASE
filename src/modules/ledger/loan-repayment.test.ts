@@ -123,4 +123,13 @@ describe("loan repayment methods", () => {
         .toEqual([112_000, 112_000, 112_000]);
     }
   });
+
+  it.each([{ annualInterestRate: 101 }, { totalPaymentMonths: 1_201 }])("only bounds calculated schedules, preserving legacy terms: %j", (terms) => {
+    const legacy = { ...loan, ...terms, repaymentMethod: undefined };
+    expect(ledgerEntryPatchSchema.parse({ loan: legacy }).loan).toEqual(legacy);
+    expect(ledgerEntrySchema.parse({ ...entry, loan: legacy }).loan).toEqual(legacy);
+    for (const repaymentMethod of ["equal-principal", "equal-payment"] as const) {
+      expect(ledgerEntryPatchSchema.safeParse({ loan: { ...legacy, repaymentMethod } }).success).toBe(false);
+    }
+  });
 });

@@ -198,6 +198,18 @@ describe("LedgerRecurringManager recurring entries", () => {
 });
 
 describe("LedgerRecurringManager loans", () => {
+  it("keeps legacy terms editable beyond the automatic calculation limits", async () => {
+    const saved = { ...loan, loan: { ...loan.loan!, annualInterestRate: 101, totalPaymentMonths: 1_201 } };
+    render(createElement(LedgerLoanManager, { state: { ...EMPTY_LEDGER_STATE, entries: [saved] }, today: "2026-07-24" }));
+    fireEvent.click(screen.getByRole("button", { name: "수정" }));
+    const editor = await screen.findByRole("dialog", { name: "대출 수정" });
+    const form = within(editor).getByRole("button", { name: "수정" }).closest("form")!;
+    expect(form.checkValidity()).toBe(true);
+    fireEvent.keyDown(within(editor).getByRole("combobox", { name: "상환 방식" }), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "원리금균등상환" }));
+    expect(form.checkValidity()).toBe(false);
+  });
+
   it("keeps legacy amounts until a method is selected and calculates decreasing principal payments", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);

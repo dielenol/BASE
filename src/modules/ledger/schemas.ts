@@ -78,12 +78,18 @@ export const ledgerEntrySchema = z.object({
       loanKind: z.enum(["amortized", "credit-line"]).optional(),
       repaymentMethod: z.enum(["equal-payment", "equal-principal"]).optional(),
       principalAmount: z.number().int().nonnegative(),
-      annualInterestRate: z.number().nonnegative().max(100),
-      totalPaymentMonths: z.number().int().positive().max(MAX_LOAN_PAYMENT_MONTHS).optional(),
+      annualInterestRate: z.number().nonnegative(),
+      totalPaymentMonths: z.number().int().positive().optional(),
       monthlyPaymentAmount: z.number().int().nonnegative(),
       paymentDay: z.number().int().min(1).max(31).optional(),
       paidPaymentCount: z.number().int().nonnegative().optional(),
       paidPrincipalAmount: z.number().int().nonnegative().optional(),
+    })
+    .refine((loan) => !loan.repaymentMethod || loan.annualInterestRate <= 100, {
+      path: ["annualInterestRate"], message: "자동 계산 금리는 연 100% 이하여야 합니다.",
+    })
+    .refine((loan) => !loan.repaymentMethod || (loan.totalPaymentMonths ?? 0) <= MAX_LOAN_PAYMENT_MONTHS, {
+      path: ["totalPaymentMonths"], message: `자동 계산 기간은 ${MAX_LOAN_PAYMENT_MONTHS}개월 이하여야 합니다.`,
     })
     .optional()
     .nullable(),

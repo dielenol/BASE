@@ -2,6 +2,42 @@ import { expect, test } from "@playwright/test";
 
 import { addMonths, getAccountingMonthKey, type LedgerEntry, type LedgerOccurrence } from "../../src/modules/ledger/domain";
 
+test("edits legacy terms beyond the calculation limits while rejecting automatic conversion", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium");
+  const title = `E2E_LEGACY_LOAN_${Date.now()}`;
+  const created = await page.request.post("/api/v1/ledger", { data: {
+    title, amount: 100_000, kind: "expense", cadence: "fixed", category: "대출",
+    date: "2026-01-15", repeat: "monthly", occurrenceDay: 15, account: "E2E 대출 계좌",
+    loan: { principalAmount: 1_200_000, annualInterestRate: 101, totalPaymentMonths: 1_201, monthlyPaymentAmount: 100_000 },
+  } });
+  expect(created.status()).toBe(201);
+  const entry = (await created.json()).entry as LedgerEntry;
+  try {
+    const rejected = await page.request.patch(`/api/v1/ledger/${entry.id}`, {
+      data: { loan: { ...entry.loan, repaymentMethod: "equal-payment" } },
+    });
+    expect(rejected.status()).toBe(400);
+    await page.goto("/ledger/loans");
+    const card = page.locator('[data-slot="card"]').filter({ has: page.getByText(title, { exact: true }) });
+    await card.getByRole("button", { name: "수정", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "대출 수정" });
+    await expect(dialog.getByRole("combobox", { name: "상환 방식", exact: true })).toContainText("직접 입력");
+    await dialog.getByLabel("대출명", { exact: true }).fill(`${title}_edited`);
+    const updated = page.waitForResponse((response) => response.url().endsWith(`/api/v1/ledger/${entry.id}`) && response.request().method() === "PATCH");
+    await dialog.getByRole("button", { name: "수정", exact: true }).click();
+    const response = await updated;
+    expect(response.status()).toBe(200);
+    expect((await response.json()).entry).toMatchObject({ amount: 100_000, loan: {
+      annualInterestRate: 101, totalPaymentMonths: 1_201, monthlyPaymentAmount: 100_000,
+    } });
+    await expect(dialog).toBeHidden();
+    await page.reload();
+    await expect(page.getByText(`${title}_edited`, { exact: true })).toBeVisible();
+  } finally {
+    expect((await page.request.delete(`/api/v1/ledger/${entry.id}`)).status()).toBe(200);
+  }
+});
+
 test("registers automatic principal payments across the ledger and edits to a manual equal payment", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium");
   test.setTimeout(90_000);

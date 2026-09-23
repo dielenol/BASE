@@ -418,6 +418,7 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
     repaymentMethod: repaymentMethod === "manual" ? undefined : repaymentMethod,
   };
   const calculatedAmount = calculateLoanMonthlyAmount(terms);
+  const usesCalculatedSchedule = loanKind === "amortized" && repaymentMethod !== "manual";
   const automaticPrincipal = loanKind === "amortized" && repaymentMethod === "equal-principal";
   const monthlyValue = automaticPrincipal ? calculatedAmount ?? ""
     : monthlyPayment ?? (loanKind === "amortized" && repaymentMethod === "equal-payment" ? calculatedAmount ?? "" : "");
@@ -580,12 +581,12 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
                 <Input id="loan-principal" name="principalAmount" type="number" min="1" required value={principal} onChange={(event) => setPrincipal(event.target.value)} />
               </Field>
               <Field label="연 이율(%)" id="loan-rate">
-                <Input id="loan-rate" name="annualInterestRate" type="number" min="0" max="100" step="0.001" required value={annualRate} onChange={(event) => setAnnualRate(event.target.value)} />
+                <Input id="loan-rate" name="annualInterestRate" type="number" min="0" max={usesCalculatedSchedule ? 100 : undefined} step="0.001" required value={annualRate} onChange={(event) => setAnnualRate(event.target.value)} />
               </Field>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="총 상환개월" id="loan-months">
-                <Input id="loan-months" name="totalPaymentMonths" type="number" min="1" max={MAX_LOAN_PAYMENT_MONTHS} required={loanKind === "amortized"} disabled={loanKind === "credit-line"} value={months} onChange={(event) => setMonths(event.target.value)} />
+                <Input id="loan-months" name="totalPaymentMonths" type="number" min="1" max={usesCalculatedSchedule ? MAX_LOAN_PAYMENT_MONTHS : undefined} required={loanKind === "amortized"} disabled={loanKind === "credit-line"} value={months} onChange={(event) => setMonths(event.target.value)} />
               </Field>
               <Field label={automaticPrincipal ? "첫 회차 납입액 (자동)" : "월 납입/이자"} id="loan-monthly">
                 <Input id="loan-monthly" name="monthlyPaymentAmount" type="number" min={loanKind === "amortized" && !automaticPrincipal ? 1 : 0} max="2147483647" required readOnly={automaticPrincipal} value={monthlyValue} onChange={(event) => setMonthlyPayment(event.target.value)} aria-describedby={automaticPrincipal && preview ? "loan-payment-estimate" : undefined} />
