@@ -1,5 +1,5 @@
 import { RECURRING_MATCH_WINDOW_DAYS, reconcileRecurringOccurrences } from "@/modules/ledger/recurring-reconciliation";
-import { getLoanPaymentDay, getLoanScheduleEndDate } from "@/modules/ledger/loan-calculations";
+import { buildLoanRepaymentSchedule, getLoanPaymentDay, getLoanScheduleEndDate, getLoanScheduleStartDate } from "@/modules/ledger/loan-calculations";
 export { buildLoanSummary, getLoanMonthlyPayment } from "@/modules/ledger/loan-calculations";
 
 export const CATEGORIES = [
@@ -34,6 +34,12 @@ export type ImportTombstoneReason = "deleted" | "ignored" | "cancelled" | "refun
 export type DuplicateCandidateStatus = "pending" | "kept" | "ignored" | "stale";
 export type ReconciliationStatus = "matched" | "pending";
 export type LoanKind = "amortized" | "credit-line";
+export type LoanRepaymentMethod = "equal-payment" | "equal-principal";
+
+export const LOAN_REPAYMENT_METHOD_LABELS: Record<LoanRepaymentMethod, string> = {
+  "equal-payment": "원리금균등상환",
+  "equal-principal": "원금균등상환",
+};
 
 export type CreditCard = {
   id: string;
@@ -79,6 +85,8 @@ export type CardInstallment = {
 
 export type LoanDetails = {
   loanKind?: LoanKind;
+  /** Missing on legacy loans, whose manually entered payments remain unchanged. */
+  repaymentMethod?: LoanRepaymentMethod;
   principalAmount: number;
   annualInterestRate: number;
   totalPaymentMonths?: number;
@@ -839,13 +847,16 @@ function expandEntry(entry: LedgerEntry, startDate: string, endDate: string): Le
   const firstMonth = max(entry.date.slice(0, 7), startDate.slice(0, 7));
   const lastMonth = min((entryEndDate ?? endDate).slice(0, 7), endDate.slice(0, 7));
   const occurrences: LedgerOccurrence[] = [];
+  const loanSchedule = entry.loan ? buildLoanRepaymentSchedule(entry.loan, entry.amount) : null;
+  const loanStartMonth = loanSchedule ? getLoanScheduleStartDate(entry).slice(0, 7) : firstMonth;
   for (let month = firstMonth; month <= lastMonth; month = addMonths(month, 1)) {
     const day = entry.loan ? getLoanPaymentDay(entry) : entry.occurrenceDay ?? Number(entry.date.slice(8, 10));
     const [year, monthNumber] = parseMonthKey(month);
     const adjusted = Math.max(1, Math.min(day, new Date(year, monthNumber, 0).getDate()));
     const date = `${month}-${String(adjusted).padStart(2, "0")}`;
     if (date >= entry.date && date <= (entryEndDate ?? endDate) && between(date, startDate, endDate)) {
-      occurrences.push(toOccurrence(entry, date));
+      const payment = loanSchedule?.[getMonthDistance(loanStartMonth, month)];
+      occurrences.push({ ...toOccurrence(entry, date), ...(payment ? { amount: payment.totalAmount } : {}) });
     }
   }
   return occurrences;

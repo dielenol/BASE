@@ -59,6 +59,19 @@ afterEach(() => {
 });
 
 describe("LedgerEntryDialog fixed entries", () => {
+  it("keeps calculated principal payments read-only in the general ledger editor", () => {
+    render(createElement(ControlledLedgerEntryDialog, {
+      entry: { ...fixedEntry, installment: null, amount: 112_000, repeat: "monthly", loan: {
+        repaymentMethod: "equal-principal", principalAmount: 1_200_000, annualInterestRate: 12,
+        totalPaymentMonths: 12, monthlyPaymentAmount: 112_000,
+      } },
+      trigger: null, open: true,
+    }));
+    expect(screen.getByLabelText("금액")).toHaveAttribute("readonly");
+    expect(screen.getByLabelText("금액")).toHaveValue("112,000");
+    expect(screen.getByText(/대출 화면에서 원금·금리·기간을 수정/)).toBeInTheDocument();
+  });
+
   it("disables fields that do not apply and explains settlement", () => {
     render(createElement(ControlledLedgerEntryDialog, {
       entry: fixedEntry,

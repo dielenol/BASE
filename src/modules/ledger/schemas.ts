@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { dateKeySchema } from "@/lib/validation";
 import { CREDIT_CARD_CATALOG } from "@/modules/ledger/credit-card-catalog";
+import { MAX_LOAN_PAYMENT_MONTHS } from "@/modules/ledger/loan-calculations";
 import {
   CATEGORIES,
   CLASSIFICATION_RULE_KINDS,
@@ -75,9 +76,10 @@ export const ledgerEntrySchema = z.object({
   loan: z
     .object({
       loanKind: z.enum(["amortized", "credit-line"]).optional(),
+      repaymentMethod: z.enum(["equal-payment", "equal-principal"]).optional(),
       principalAmount: z.number().int().nonnegative(),
-      annualInterestRate: z.number().nonnegative(),
-      totalPaymentMonths: z.number().int().positive().optional(),
+      annualInterestRate: z.number().nonnegative().max(100),
+      totalPaymentMonths: z.number().int().positive().max(MAX_LOAN_PAYMENT_MONTHS).optional(),
       monthlyPaymentAmount: z.number().int().nonnegative(),
       paymentDay: z.number().int().min(1).max(31).optional(),
       paidPaymentCount: z.number().int().nonnegative().optional(),

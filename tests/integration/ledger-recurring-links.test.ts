@@ -438,6 +438,48 @@ describe("recurring links across imports and backups", () => {
 });
 
 describe("persisted loan amount and schedule consistency", () => {
+  it("persists the repayment method and recomputes automatic installments after term edits", async () => {
+    const input = loanInput();
+    const created = await createLedgerEntry(ownerId, { ...input, amount: 1, loan: {
+      ...input.loan!, repaymentMethod: "equal-principal", annualInterestRate: 12, monthlyPaymentAmount: 1,
+    } });
+    let saved = (await readState()).entries.find((row) => row.id === created.id)!;
+    expect(saved).toMatchObject({ amount: 112_000, loan: { repaymentMethod: "equal-principal", monthlyPaymentAmount: 112_000 } });
+    expect(getOccurrences([saved], "2026-01-01", "2026-03-31").map((row) => row.amount)).toEqual([110_000, 111_000, 112_000]);
+
+    await updateLedgerEntry(ownerId, saved.id, { loan: { ...saved.loan!, principalAmount: 2_400_000, totalPaymentMonths: 24 } });
+    saved = (await readState()).entries.find((row) => row.id === created.id)!;
+    expect(saved).toMatchObject({ amount: 124_000, loan: { monthlyPaymentAmount: 124_000 } });
+    expect(getLoanMonthlyPayment(saved, "2026-02", "2026-02-01")).toMatchObject({ totalAmount: 123_000, principalAmount: 100_000, interestAmount: 23_000 });
+    await expect(updateLedgerEntry(ownerId, saved.id, { amount: 120_000 })).rejects.toMatchObject({ code: "AUTOMATIC_LOAN_PAYMENT" });
+    expect((await readState()).entries.find((row) => row.id === created.id)?.amount).toBe(124_000);
+  });
+
+  it("retains manually entered equal payments through ordinary edits and fresh reads", async () => {
+    const input = loanInput();
+    const created = await createLedgerEntry(ownerId, { ...input, amount: 106_619, loan: {
+      ...input.loan!, repaymentMethod: "equal-payment", annualInterestRate: 12, monthlyPaymentAmount: 106_619,
+    } });
+    await updateLedgerEntry(ownerId, created.id, { amount: 107_000 });
+    const saved = (await readState()).entries.find((row) => row.id === created.id)!;
+    expect(saved).toMatchObject({ amount: 107_000, loan: { repaymentMethod: "equal-payment", monthlyPaymentAmount: 107_000 } });
+    expect(getLoanMonthlyPayment(saved, "2026-01", "2026-01-01")).toMatchObject({ totalAmount: 107_000, principalAmount: 95_000, interestAmount: 12_000 });
+  });
+
+  it("restores the repayment method and monthly schedule from a backup", async () => {
+    vi.stubEnv("BACKUP_ENCRYPTION_KEY", Buffer.alloc(32, 9).toString("base64"));
+    const input = loanInput();
+    const created = await createLedgerEntry(ownerId, { ...input, loan: { ...input.loan!, repaymentMethod: "equal-principal", annualInterestRate: 12 } });
+    const envelope = await buildBackupEnvelope(ownerId);
+    const ciphertext = encryptSecret(JSON.stringify(envelope), "BACKUP_ENCRYPTION_KEY");
+    await updateLedgerEntry(ownerId, created.id, { loan: { ...created.loan!, repaymentMethod: "equal-payment" } });
+    const preview = await previewBackupRestore(ownerId, ciphertext);
+    await restoreEncryptedBackup(ownerId, ciphertext, preview.sha256);
+    const saved = (await readState()).entries.find((row) => row.id === created.id)!;
+    expect(saved.loan?.repaymentMethod).toBe("equal-principal");
+    expect(getOccurrences([saved], "2026-01-01", "2026-03-31").map((row) => row.amount)).toEqual([110_000, 111_000, 112_000]);
+  });
+
   it("synchronizes ordinary ledger edits into loan metadata and the resulting occurrences", async () => {
     const loan = await createLedgerEntry(ownerId, loanInput());
 

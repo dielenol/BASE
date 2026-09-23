@@ -83,6 +83,7 @@ const recurringExpense: LedgerEntry = {
 };
 
 beforeEach(() => {
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
   vi.stubGlobal("ResizeObserver", class ResizeObserver {
     observe() {}
     unobserve() {}
@@ -197,6 +198,50 @@ describe("LedgerRecurringManager recurring entries", () => {
 });
 
 describe("LedgerRecurringManager loans", () => {
+  it("keeps legacy amounts until a method is selected and calculates decreasing principal payments", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(LedgerLoanManager, { state: { ...EMPTY_LEDGER_STATE, entries: [loan] }, today: "2026-07-24" }));
+    fireEvent.click(screen.getByRole("button", { name: "수정" }));
+    const editor = await screen.findByRole("dialog", { name: "대출 수정" });
+    expect(within(editor).getByLabelText("월 납입/이자")).toHaveValue("900,000");
+    expect(within(editor).getByRole("combobox", { name: "상환 방식" })).toHaveTextContent("직접 입력");
+    fireEvent.keyDown(within(editor).getByRole("combobox", { name: "상환 방식" }), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "원금균등상환" }));
+    fireEvent.change(within(editor).getByLabelText("원금/사용액"), { target: { value: "1200000" } });
+    fireEvent.change(within(editor).getByLabelText("연 이율(%)"), { target: { value: "12" } });
+    fireEvent.change(within(editor).getByLabelText("총 상환개월"), { target: { value: "12" } });
+    expect(within(editor).getByLabelText("첫 회차 납입액 (자동)")).toHaveValue("112,000");
+    expect(within(editor).getByLabelText("첫 회차 납입액 (자동)")).toHaveAttribute("readonly");
+    expect(within(editor).getByText("₩101,000")).toBeInTheDocument();
+    fireEvent.click(within(editor).getByRole("button", { name: "수정" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ amount: 112_000, loan: { repaymentMethod: "equal-principal", monthlyPaymentAmount: 112_000 } });
+  });
+
+  it("calculates equal payments on demand, allows a bank amount, and restores the saved amount on reopen", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const saved = { ...loan, amount: 107_000, loan: { ...loan.loan!, repaymentMethod: "equal-payment" as const, principalAmount: 1_200_000, annualInterestRate: 12, totalPaymentMonths: 12, monthlyPaymentAmount: 107_000 } };
+    render(createElement(LedgerLoanManager, { state: { ...EMPTY_LEDGER_STATE, entries: [saved] }, today: "2026-07-24" }));
+    fireEvent.click(screen.getByRole("button", { name: "수정" }));
+    let editor = await screen.findByRole("dialog", { name: "대출 수정" });
+    const amount = within(editor).getByLabelText("월 납입/이자");
+    expect(amount).toHaveValue("107,000");
+    fireEvent.click(within(editor).getByRole("button", { name: "월 납입액 계산" }));
+    expect(amount).toHaveValue("106,619");
+    fireEvent.change(amount, { target: { value: "12000" } });
+    expect(within(editor).getByRole("button", { name: "수정" })).toBeDisabled();
+    fireEvent.change(amount, { target: { value: "107001" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "수정" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ amount: 107_001, loan: { repaymentMethod: "equal-payment", monthlyPaymentAmount: 107_001 } });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "수정" }));
+    editor = await screen.findByRole("dialog", { name: "대출 수정" });
+    expect(within(editor).getByLabelText("월 납입/이자")).toHaveValue("107,000");
+  });
+
   it("shows the monthly totals, repayment rates, interest rate, and expandable payment detail", async () => {
     render(createElement(LedgerLoanManager, {
       state: { ...EMPTY_LEDGER_STATE, entries: [loan] },

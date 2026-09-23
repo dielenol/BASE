@@ -252,7 +252,10 @@ export function LedgerEntryDialog({
             <Input id="entry-title" name="title" required maxLength={200} autoFocus defaultValue={entry?.title} />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="금액" id="entry-amount"><Input id="entry-amount" name="amount" type="number" min="0" max="2147483647" step="1" required defaultValue={entry?.amount} /></Field>
+            <Field label="금액" id="entry-amount">
+              <Input id="entry-amount" name="amount" type="number" min="0" max="2147483647" step="1" required readOnly={entry?.loan?.repaymentMethod === "equal-principal"} defaultValue={entry?.amount} />
+              {entry?.loan?.repaymentMethod === "equal-principal" && <p className="text-xs text-muted-foreground">원금균등상환은 회차별 자동 계산입니다. 대출 화면에서 원금·금리·기간을 수정해주세요.</p>}
+            </Field>
             <Field label="시작/거래일" id="entry-date"><DatePicker key={isRecurringEdit ? changeDate : "entry"} id="entry-date" name="date" defaultValue={isRecurringEdit ? changeDate : entry?.date ?? getToday()} required /></Field>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">

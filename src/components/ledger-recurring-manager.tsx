@@ -35,6 +35,7 @@ import { pageGuides } from "@/content/page-guides";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import {
   DEFAULT_CARD_PAYMENT_DAY,
+  LOAN_REPAYMENT_METHOD_LABELS,
   PAYMENT_METHOD_LABELS,
   buildLoanSummary,
   formatCurrency,
@@ -47,7 +48,9 @@ import {
   type LedgerState,
   type LoanKind,
   type LoanMonthlyPayment,
+  type LoanRepaymentMethod,
 } from "@/modules/ledger/domain";
+import { buildLoanRepaymentSchedule, calculateLoanMonthlyAmount, MAX_LOAN_PAYMENT_MONTHS } from "@/modules/ledger/loan-calculations";
 
 export function LedgerFixedManager({ state, today }: { state: LedgerState; today: string }) {
   const recurring = state.entries.filter(
@@ -314,7 +317,7 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                                 {entry.title}
                               </span>
                               <span className="mt-1 block text-sm text-muted-foreground">
-                                {entry.loan?.loanKind === "credit-line" ? "한도대출" : "분할상환"} · {PAYMENT_METHOD_LABELS[getEntryPaymentMethod(entry)]} · {entry.account} · 연 {formatRate(entry.loan?.annualInterestRate ?? 0)}
+                                {entry.loan?.loanKind === "credit-line" ? "한도대출" : entry.loan?.repaymentMethod ? LOAN_REPAYMENT_METHOD_LABELS[entry.loan.repaymentMethod] : "분할상환 · 직접 입력"} · {PAYMENT_METHOD_LABELS[getEntryPaymentMethod(entry)]} · {entry.account} · 연 {formatRate(entry.loan?.annualInterestRate ?? 0)}
                               </span>
                             </span>
                           </span>
@@ -404,6 +407,24 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
   const [open, setOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [loanKind, setLoanKind] = useState<LoanKind>(entry?.loan?.loanKind ?? "amortized");
+  const [repaymentMethod, setRepaymentMethod] = useState<LoanRepaymentMethod | "manual">(entry ? entry.loan?.repaymentMethod ?? "manual" : "equal-payment");
+  const [principal, setPrincipal] = useState(String(entry?.loan?.principalAmount ?? ""));
+  const [annualRate, setAnnualRate] = useState(String(entry?.loan?.annualInterestRate ?? ""));
+  const [months, setMonths] = useState(String(entry?.loan?.totalPaymentMonths ?? ""));
+  const [monthlyPayment, setMonthlyPayment] = useState<string | null>(entry ? String(entry.amount) : null);
+  const terms = {
+    principalAmount: Number(principal), annualInterestRate: Number(annualRate),
+    totalPaymentMonths: Number(months),
+    repaymentMethod: repaymentMethod === "manual" ? undefined : repaymentMethod,
+  };
+  const calculatedAmount = calculateLoanMonthlyAmount(terms);
+  const automaticPrincipal = loanKind === "amortized" && repaymentMethod === "equal-principal";
+  const monthlyValue = automaticPrincipal ? calculatedAmount ?? ""
+    : monthlyPayment ?? (loanKind === "amortized" && repaymentMethod === "equal-payment" ? calculatedAmount ?? "" : "");
+  const preview = loanKind === "amortized" && terms.repaymentMethod && principal && annualRate && months && monthlyValue !== ""
+    ? buildLoanRepaymentSchedule({ ...terms, monthlyPaymentAmount: Number(monthlyValue) }) : null;
+  const paymentTooSmall = loanKind === "amortized" && repaymentMethod === "equal-payment" && Number(principal) > 0 && Number(months) > 1 &&
+    Number(monthlyValue) <= Math.round(Number(principal) * Number(annualRate) / 100 / 12);
   const [paymentMethod, setPaymentMethod] = useState(
     entry ? getEntryPaymentMethod(entry) : "bank-account",
   );
@@ -453,6 +474,7 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
         annualInterestRate: Number(data.get("annualInterestRate")),
         ...(loanKind === "amortized" ? {
           totalPaymentMonths,
+          ...(repaymentMethod === "manual" ? {} : { repaymentMethod }),
           ...(paidPaymentCount !== null && paidPaymentCount !== "" ? { paidPaymentCount: Number(paidPaymentCount) } : {}),
         } : {}),
         monthlyPaymentAmount,
@@ -503,6 +525,11 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
           setOpen(next);
           if (next) {
             setLoanKind(entry?.loan?.loanKind ?? "amortized");
+            setRepaymentMethod(entry ? entry.loan?.repaymentMethod ?? "manual" : "equal-payment");
+            setPrincipal(String(entry?.loan?.principalAmount ?? ""));
+            setAnnualRate(String(entry?.loan?.annualInterestRate ?? ""));
+            setMonths(String(entry?.loan?.totalPaymentMonths ?? ""));
+            setMonthlyPayment(entry ? String(entry.amount) : null);
             setPaymentMethod(entry ? getEntryPaymentMethod(entry) : "bank-account");
             setCreditCard(entry ? getEntryCreditCard(entry, creditCards) ?? null : creditCards[0] ?? null);
           }
@@ -516,11 +543,11 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
           <form onSubmit={submit} className="space-y-4">
             <DialogHeader>
               <DialogTitle>{entry ? "대출 수정" : "대출 등록"}</DialogTitle>
-              <DialogDescription>분할상환은 회차 기준, 한도대출은 직접 입력한 상환 원금 기준으로 진행률을 계산합니다.</DialogDescription>
+              <DialogDescription>상환 방식에 따라 매월 납입액과 남은 원금을 계산합니다.</DialogDescription>
             </DialogHeader>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="대출 종류" id="loan-kind">
-                <Select value={loanKind} onValueChange={(value) => setLoanKind(value as LoanKind)}>
+                <Select value={loanKind} onValueChange={(value) => { setLoanKind(value as LoanKind); setMonthlyPayment(null); }}>
                   <SelectTrigger id="loan-kind" className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="amortized">분할상환</SelectItem>
@@ -532,25 +559,47 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
                 <Input id="loan-title" name="title" required defaultValue={entry?.title} />
               </Field>
             </div>
+            {loanKind === "amortized" && (
+              <Field label="상환 방식" id="loan-repayment-method">
+                <Select value={repaymentMethod} onValueChange={(value) => { setRepaymentMethod(value as typeof repaymentMethod); setMonthlyPayment(null); }}>
+                  <SelectTrigger id="loan-repayment-method" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(LOAN_REPAYMENT_METHOD_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                    <SelectItem value="manual">직접 입력 (상환 방식 미지정)</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {repaymentMethod === "equal-principal" ? "매월 같은 원금과 잔액에 대한 이자를 더해 납입액이 점차 줄어듭니다."
+                    : repaymentMethod === "equal-payment" ? "원금·금리·기간으로 월 납입액을 계산합니다. 금융기관의 금액을 직접 입력할 수도 있습니다."
+                      : "입력한 월 납입액을 유지합니다. 상환 방식을 선택하면 원금·이자 배분도 계산합니다."}
+                </p>
+              </Field>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="원금/사용액" id="loan-principal">
-                <Input id="loan-principal" name="principalAmount" type="number" min="1" required defaultValue={entry?.loan?.principalAmount} />
+                <Input id="loan-principal" name="principalAmount" type="number" min="1" required value={principal} onChange={(event) => setPrincipal(event.target.value)} />
               </Field>
               <Field label="연 이율(%)" id="loan-rate">
-                <Input id="loan-rate" name="annualInterestRate" type="number" min="0" step="0.001" required defaultValue={entry?.loan?.annualInterestRate} />
+                <Input id="loan-rate" name="annualInterestRate" type="number" min="0" max="100" step="0.001" required value={annualRate} onChange={(event) => setAnnualRate(event.target.value)} />
               </Field>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
-              <Field label="월 납입/이자" id="loan-monthly">
-                <Input id="loan-monthly" name="monthlyPaymentAmount" type="number" min={loanKind === "amortized" ? 1 : 0} required defaultValue={entry?.amount} />
-              </Field>
               <Field label="총 상환개월" id="loan-months">
-                <Input id="loan-months" name="totalPaymentMonths" type="number" min="1" required={loanKind === "amortized"} disabled={loanKind === "credit-line"} defaultValue={entry?.loan?.totalPaymentMonths} />
+                <Input id="loan-months" name="totalPaymentMonths" type="number" min="1" max={MAX_LOAN_PAYMENT_MONTHS} required={loanKind === "amortized"} disabled={loanKind === "credit-line"} value={months} onChange={(event) => setMonths(event.target.value)} />
+              </Field>
+              <Field label={automaticPrincipal ? "첫 회차 납입액 (자동)" : "월 납입/이자"} id="loan-monthly">
+                <Input id="loan-monthly" name="monthlyPaymentAmount" type="number" min={loanKind === "amortized" && !automaticPrincipal ? 1 : 0} max="2147483647" required readOnly={automaticPrincipal} value={monthlyValue} onChange={(event) => setMonthlyPayment(event.target.value)} aria-describedby={automaticPrincipal && preview ? "loan-payment-estimate" : undefined} />
+                {loanKind === "amortized" && repaymentMethod === "equal-payment" && <Button className="mt-2 w-full" variant="outline" size="sm" type="button" disabled={calculatedAmount === null || !principal || !annualRate || !months} onClick={() => setMonthlyPayment(null)}>월 납입액 계산</Button>}
               </Field>
               <Field label="매월 납입일" id="loan-day">
                 <Input id="loan-day" name="paymentDay" type="number" min="1" max="31" required defaultValue={entry?.occurrenceDay ?? entry?.loan?.paymentDay ?? 15} />
               </Field>
             </div>
+            {preview && <div className="space-y-2 rounded-lg border p-3" aria-live="polite">
+              <div className="grid grid-cols-2 gap-2"><LoanMetric label="첫 납입 예상" value={preview[0].totalAmount} /><LoanMetric label="마지막 납입 예상" value={preview.at(-1)!.totalAmount} /></div>
+              <p id="loan-payment-estimate" className="text-xs text-muted-foreground">연 이율 ÷ 12 기준 예상액이며 마지막 회차에서 남은 원금을 정산합니다. 실제 출금액은 연결한 거래를 따릅니다.</p>
+            </div>}
+            {paymentTooSmall && <p role="alert" className="text-sm text-destructive">월 납입액은 첫 회차 이자보다 커야 합니다.</p>}
             {loanKind === "credit-line" && (
               <Field label="상환한 원금" id="loan-paid">
                 <Input id="loan-paid" name="paidPrincipalAmount" type="number" min="0" defaultValue={entry?.loan?.paidPrincipalAmount ?? 0} />
@@ -664,7 +713,7 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
                   </AlertDialogContent>
                 </AlertDialog>
               ) : <span />}
-              <Button type="submit" disabled={pending}>
+              <Button type="submit" disabled={pending || paymentTooSmall}>
                 {pending ? <Loader2 className="animate-spin" /> : entry ? <Pencil /> : <Plus />}
                 {entry ? "수정" : "등록"}
               </Button>
@@ -687,20 +736,21 @@ function LoanCalculator() {
 
 function calculateLoan(principal: number, annualRate: number, months: number, method: "equal-payment" | "equal-principal" | "maturity") {
   const normalizedPrincipal = Math.max(0, principal || 0);
-  const normalizedMonths = Math.max(1, Math.round(months || 1));
-  const rate = Math.max(0, annualRate || 0) / 100 / 12;
+  const normalizedMonths = Math.min(MAX_LOAN_PAYMENT_MONTHS, Math.max(1, Math.round(months || 1)));
+  const normalizedRate = Math.min(100, Math.max(0, annualRate || 0));
+  const rate = normalizedRate / 100 / 12;
   if (method === "maturity") {
     const interest = normalizedPrincipal * rate;
     return { firstPayment: interest, lastPayment: normalizedPrincipal + interest, totalInterest: interest * normalizedMonths, totalPayment: normalizedPrincipal + interest * normalizedMonths };
   }
-  if (method === "equal-principal") {
-    const monthlyPrincipal = normalizedPrincipal / normalizedMonths;
-    const totalInterest = rate * normalizedPrincipal * (normalizedMonths + 1) / 2;
-    return { firstPayment: monthlyPrincipal + normalizedPrincipal * rate, lastPayment: monthlyPrincipal + monthlyPrincipal * rate, totalInterest, totalPayment: normalizedPrincipal + totalInterest };
-  }
-  const payment = rate === 0 ? normalizedPrincipal / normalizedMonths : normalizedPrincipal * rate * (1 + rate) ** normalizedMonths / ((1 + rate) ** normalizedMonths - 1);
-  const totalPayment = payment * normalizedMonths;
-  return { firstPayment: payment, lastPayment: payment, totalInterest: totalPayment - normalizedPrincipal, totalPayment };
+  const terms = { principalAmount: normalizedPrincipal, annualInterestRate: normalizedRate, totalPaymentMonths: normalizedMonths, repaymentMethod: method };
+  const schedule = buildLoanRepaymentSchedule({ ...terms, monthlyPaymentAmount: calculateLoanMonthlyAmount(terms) ?? 0 });
+  return {
+    firstPayment: schedule?.[0].totalAmount ?? 0,
+    lastPayment: schedule?.at(-1)?.totalAmount ?? 0,
+    totalInterest: schedule?.reduce((sum, payment) => sum + payment.interestAmount, 0) ?? 0,
+    totalPayment: schedule?.reduce((sum, payment) => sum + payment.totalAmount, 0) ?? 0,
+  };
 }
 
 function LoanMonthlyPaymentDetail({
