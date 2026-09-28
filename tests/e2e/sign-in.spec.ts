@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 test.skip(({ isMobile }) => Boolean(isMobile), "Dedicated Fold contexts cover mobile viewports");
 
@@ -57,31 +57,102 @@ test("renders the landing page and keeps the sign-in control keyboard accessible
   await testInfo.attach("sign-in-desktop", { path: screenshotPath, contentType: "image/png" });
 });
 
-test("surfaces authentication errors and allows motion to pause and resume", async ({ page }) => {
+async function canvasChecksum(page: Page) {
+  return page.locator("canvas[data-flow-state]").evaluate((canvas: HTMLCanvasElement) => {
+    const pixels = canvas.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height).data ?? [];
+    let checksum = 0;
+    for (let index = 0; index < pixels.length; index += 97) checksum = (checksum * 31 + pixels[index]) >>> 0;
+    return checksum;
+  });
+}
+
+async function orbitNodePositions(page: Page) {
+  return page.getByTestId("orbit-stage").evaluate((stage) =>
+    [...stage.querySelectorAll<HTMLElement>("[style*='--ox']")].map((node) => node.style.getPropertyValue("--ox")),
+  );
+}
+
+/** "settled" once the element and every ancestor are fully opaque and unblurred. */
+async function settledState(target: Locator) {
+  return target.evaluate((element) => {
+    for (let node: Element | null = element; node && node !== document.body; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      // Filter interpolation ends on blur(0px), which renders exactly like none.
+      const blurred = style.filter !== "none" && style.filter !== "blur(0px)";
+      if (style.opacity !== "1" || blurred) return `${node.tagName.toLowerCase()} opacity ${style.opacity} filter ${style.filter}`;
+    }
+    return "settled";
+  });
+}
+
+test("surfaces authentication errors and pauses every moving layer together", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/sign-in?error=Configuration");
 
   await expect(page.locator("main").getByRole("alert")).toContainText("Google 로그인을 완료하지 못했습니다.");
-  const orbit = page.getByTestId("life-orbit");
-  const pause = page.getByRole("button", { name: "모션 일시정지" });
-  await expect(orbit).toHaveAttribute("data-motion-paused", "false");
-  await expect(pause).toHaveAttribute("aria-pressed", "false");
+  const landing = page.locator("[data-motion-paused]");
+  const flow = page.locator("canvas[data-flow-state]");
   const stage = page.getByTestId("orbit-stage");
+  await expect(landing).toHaveAttribute("data-motion-paused", "false");
+  await expect(flow).toHaveAttribute("data-flow-state", "running");
   await expect.poll(() => stage.evaluate((element) =>
     element.getAnimations({ subtree: true }).filter((animation) => animation.playState === "running").length,
   )).toBeGreaterThan(0);
+  const movingNodes = await orbitNodePositions(page);
+  await expect.poll(() => orbitNodePositions(page)).not.toEqual(movingNodes);
+
+  const pause = page.getByRole("button", { name: "모션 일시정지" });
+  await expect(pause).not.toHaveAttribute("aria-pressed");
   await pause.click();
-  await expect(orbit).toHaveAttribute("data-motion-paused", "true");
-  await expect.poll(() => stage.evaluate((element) =>
-    element.getAnimations({ subtree: true }).every((animation) => animation.playState === "paused"),
-  )).toBe(true);
-  const play = page.getByRole("button", { name: "모션 재생" });
-  await expect(play).toHaveAttribute("aria-pressed", "true");
-  await play.click();
-  await expect(orbit).toHaveAttribute("data-motion-paused", "false");
+  await expect(landing).toHaveAttribute("data-motion-paused", "true");
+  await expect(flow).toHaveAttribute("data-flow-state", "paused");
+  await expect.poll(() => landing.evaluate((element) =>
+    element.getAnimations({ subtree: true }).filter((animation) => animation.playState === "running").length,
+  )).toBe(0);
+  const frozenNodes = await orbitNodePositions(page);
+  const frozenFlow = await canvasChecksum(page);
+  await page.waitForTimeout(400);
+  expect(await orbitNodePositions(page)).toEqual(frozenNodes);
+  expect(await canvasChecksum(page)).toBe(frozenFlow);
+
+  await page.getByRole("button", { name: "모션 재생" }).click();
+  await expect(landing).toHaveAttribute("data-motion-paused", "false");
+  await expect(flow).toHaveAttribute("data-flow-state", "running");
+  await expect.poll(() => canvasChecksum(page)).not.toBe(frozenFlow);
   await expect.poll(() => stage.evaluate((element) =>
     element.getAnimations({ subtree: true }).filter((animation) => animation.playState === "running").length,
   )).toBeGreaterThan(0);
+});
+
+test("settles the opening sequence instead of freezing it when paused mid-intro", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  // Stretch CSS animations 50x so the pause lands while every entrance is still in flight.
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Animation.enable");
+  await devtools.send("Animation.setPlaybackRate", { playbackRate: 0.02 });
+  await page.goto("/sign-in");
+  // The local clock renders a <time> only after hydration, when the toggle can respond.
+  await expect(page.locator("time")).toBeAttached();
+  const heading = page.getByRole("heading", { level: 2, name: "내 Life OS 열기" });
+  const action = page.getByRole("link", { name: "개발 모드로 들어가기" })
+    .or(page.getByRole("button", { name: "Google로 계속" }));
+  expect(await settledState(heading)).not.toBe("settled");
+
+  // The header is still gliding in at this speed, so skip the stable-element wait.
+  await page.getByRole("button", { name: "모션 일시정지" }).click({ force: true });
+  await expect(page.locator("[data-motion-paused]")).toHaveAttribute("data-motion-paused", "true");
+  await expect.poll(() => settledState(heading)).toBe("settled");
+  await expect.poll(() => settledState(action)).toBe("settled");
+  expect(await page.locator("h1 [style*='--i']").evaluateAll((glyphs) => glyphs.every((glyph) => {
+    const style = getComputedStyle(glyph);
+    return style.opacity === "1" && new DOMMatrixReadOnly(style.transform === "none" ? undefined : style.transform).isIdentity;
+  }))).toBe(true);
+
+  // Resuming only restarts the loops; the settled opening must not replay or fade back out.
+  await page.getByRole("button", { name: "모션 재생" }).click({ force: true });
+  await expect(page.locator("[data-motion-paused]")).toHaveAttribute("data-motion-paused", "false");
+  expect(await settledState(heading)).toBe("settled");
+  expect(await settledState(action)).toBe("settled");
 });
 
 test("respects reduced motion at desktop size", async ({ page }) => {
@@ -90,8 +161,12 @@ test("respects reduced motion at desktop size", async ({ page }) => {
   await page.goto("/sign-in");
 
   await expect(page.getByRole("button", { name: "모션 일시정지" })).toBeHidden();
+  await expect(page.locator("canvas[data-flow-state]")).toHaveAttribute("data-flow-state", "still");
   const animations = await page.locator("body").evaluate((element) => element.getAnimations({ subtree: true }).length);
   expect(animations).toBe(0);
+  const settledNodes = await orbitNodePositions(page);
+  await page.waitForTimeout(300);
+  expect(await orbitNodePositions(page)).toEqual(settledNodes);
 });
 
 test("fits Galaxy Z Fold cover and main screens", async ({ browser, page }, testInfo) => {
