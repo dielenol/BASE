@@ -19,12 +19,19 @@ Server Component는 서버에서 두 자료를 읽습니다. `Promise.all`은 �
 
 학습 패키지 루트(`life-os/learning`) 터미널에서 Docker의 postgres가 healthy인지 확인하고 **서비스 DB와 이름이 다른** 연습 DB를 만듭니다.
 
+편집기에서 `life-os` 폴더를 열고 **새 터미널**을 시작합니다. `pwd`의 끝이 `life-os`인지 확인하세요. 이전 실습의 임시 폴더나 다른 lab에 있다면 그 터미널을 재사용하지 말고 새 터미널을 엽니다. 아래 `cd learning` 뒤의 실행 위치는 **학습 패키지 루트**(`life-os/learning`)입니다.
+
 ```bash
+cd learning
+docker compose up -d --wait --wait-timeout 120 postgres
 docker compose ps postgres
+docker compose exec -T postgres pg_isready -U ax_owner -d ax_learning_os
 docker compose exec -T postgres createdb -U ax_owner ax_learning_workshop
 pnpm exec tsx learning-labs/week-07/init-db.ts
 pnpm exec tsx learning-labs/week-07/setup.ts 07
 ```
+
+`docker compose`는 지금 위치의 `learning/docker-compose.yml`을 읽습니다. 정상은 postgres의 `healthy`와 `ax_learning_os`의 `accepting connections`이며, 호스트 포트는 `54329`, 사용자 이름은 `ax_owner`입니다. Week 0의 Life OS DB(`55432` / `life_os`)와 별개입니다. Docker 연결 오류면 Docker Desktop을 켜고 같은 시작 명령을 다시 실행합니다. 포트 충돌이면 해당 프로세스의 소유를 확인하고 진행합니다. 다른 DB나 volume을 삭제하지 않습니다.
 
 `database already exists`이면 앞서 만든 연습 DB를 그대로 사용하고 init-db 단계로 갑니다. 나머지 오류는 무시하지 않습니다. `init-db.ts`는 `init.sql`의 `workshop_progress` 한 표를 준비합니다. `user_id`와 `lesson_id`의 조합은 기본키라서 사용자 한 명의 레슨 진도는 한 행만 있습니다. `status`는 started/completed만 허용합니다. DB URL 검사기가 localhost의 `ax_learning_workshop` 계열 외 대상은 거부합니다.
 

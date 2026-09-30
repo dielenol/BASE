@@ -36,7 +36,10 @@ LLM은 문맥을 토큰이라는 조각으로 읽고 다음 토큰의 확률을 
 
 ## 3. 실제 SDK 호출·실패·복구를 실행하기
 
+편집기에서 `life-os` 폴더를 열고 **새 터미널**을 시작합니다. `pwd`의 끝이 `life-os`인지 확인하세요. 이전 실습의 임시 폴더나 다른 lab에 있다면 그 터미널을 재사용하지 말고 새 터미널을 엽니다. 아래 `cd learning` 뒤의 실행 위치는 **학습 패키지 루트**(`life-os/learning`)입니다.
+
 ```bash
+cd learning
 pnpm exec tsx --test learning-labs/week-13/checks.mjs
 pnpm exec tsx learning-labs/week-13/demo.mjs
 ```
@@ -95,7 +98,7 @@ await fetch("/api/learning/ai/assignments", {
 
 ## 6. 실제 모델 연결과 반복 평가
 
-실제 모델을 평가할 때만 Vercel AI Gateway에서 키와 현재 사용 가능한 model ID를 발급·선택합니다. `.env.local`에 AI_MODEL과 AI_GATEWAY_API_KEY를 저장하고 로컬 개인 파일이 Git에 포함되지 않는지 확인합니다. 과금·요청 한도를 정한 후 아래 **명시적 live 명령**을 실행합니다. 기본 demo는 외부 호출하지 않습니다.
+실제 모델을 평가할 때만 Vercel AI Gateway에서 키와 현재 사용 가능한 model ID를 발급·선택합니다. 이 명령의 시작 위치인 `life-os/learning`의 개인 파일 `learning/.env.local`(Life OS 루트 기준)에 AI_MODEL과 AI_GATEWAY_API_KEY를 저장하고 로컬 개인 파일이 Git에 포함되지 않는지 확인합니다. 과금·요청 한도를 정한 후 아래 **명시적 live 명령**을 실행합니다. 기본 demo는 외부 호출하지 않습니다.
 
 ```bash
 pnpm exec tsx --env-file=.env.local learning-labs/week-13/demo.mjs --live

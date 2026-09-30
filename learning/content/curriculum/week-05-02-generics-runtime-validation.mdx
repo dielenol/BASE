@@ -142,15 +142,15 @@ title이 빈 문자열인 네 번째 입력을 직접 추가하고 title 오류�
 
 ## 기본 과제로 가는 세 도메인 schema workshop
 
-기본 과제에서 만드는 대상은 이름만 다른 같은 `title/url` 객체가 아닙니다. 아래 표는 이번 축소 실습의 필수 필드와 경계입니다.
+기본 과제에서 만드는 대상은 이름만 다른 같은 `title/url` 객체가 아닙니다. 아래 표는 검사할 핵심 필드 일부와 경계입니다. 전체 필수 필드는 `domain-schemas.ts`, 실행할 완성 입력은 `domain-schemas.test.ts`의 fixture를 사용합니다. 표의 필드만 넣으면 나머지 필수 필드가 빠져 실패합니다.
 
-| schema          | 최소 필드                                                             | 거부할 입력                            |
+| schema          | 핵심 필드 일부                                                        | 거부할 입력                            |
 | --------------- | --------------------------------------------------------------------- | -------------------------------------- |
 | LessonMeta      | `id`, `title`, `outcomes`                                             | lesson 접두사가 없는 id, outcomes 하나 |
 | AssignmentSpec  | `title`, `objectives`, `estimatedMinutes`                             | 목표 하나, 15분 미만                   |
 | SubmissionInput | `assignmentId`, GitHub repository/commit URL, `implementationSummary` | 비 GitHub URL, commit path 누락        |
 
-`strict()`는 표에 없는 key를 거부하는 명시적 정책입니다. `z.infer<typeof schema>`는 schema에서 TypeScript type을 만들므로 type을 별도로 복사하지 않습니다.
+`strict()`는 각 schema에 정의하지 않은 key를 거부하는 명시적 정책입니다. `z.infer<typeof schema>`는 schema에서 TypeScript type을 만들므로 type을 별도로 복사하지 않습니다.
 
 학습 패키지 루트(`life-os/learning`)에서 `learning-labs/week-05/domain-schemas.ts`와 `domain-schemas.test.ts`를 열고 실행합니다.
 
@@ -158,7 +158,7 @@ title이 빈 문자열인 네 번째 입력을 직접 추가하고 title 오류�
 pnpm exec vitest run learning-labs/week-05/domain-schemas.test.ts
 ```
 
-정상 fixture 세 개가 통과하고, 누락 outcomes·`https://example.com/repo`·`hidden: true`는 각각 거부되어야 합니다. `repositoryUrl`의 `startsWith("https://github.com/")`를 일반 `z.url()`로 바꾸면 비 GitHub URL이 통과합니다. 원래 규칙으로 복구해 다시 통과를 확인합니다. 전체 코드와 오류별 의미는 [Week 5 작업장](/learning/workshops/week-05)에 있습니다.
+정상 fixture 세 개가 통과하고, 누락 outcomes·`https://example.com/repo`·`hidden: true`는 각각 거부되어야 합니다. `repositoryUrl`의 `z.union` 안에서 `z.url().startsWith("https://github.com/")`만 `z.url()`로 바꾸면 비 GitHub URL이 통과합니다. 빈 문자열을 허용하는 `z.literal("")`와 다른 필드는 그대로 둡니다. 원래 규칙으로 복구해 다시 통과를 확인합니다. 전체 코드와 오류별 의미는 [Week 5 작업장](/learning/workshops/week-05)에 있습니다.
 
 ## 실습 전 경계표
 

@@ -14,7 +14,7 @@ REST는 작업을 `/tasks/task-1` 같은 리소스 주소와 GET/POST 같은 동
 
 ## 준비와 시작 위치
 
-저장소 루트에서 `node --version`을 실행해 Node 24 계열을 확인합니다. 별도 계정·DB·유료 서비스는 필요 없습니다. 다음 파일은 모두 제공되므로 파일 이름을 추측해 만들 필요가 없습니다.
+Life OS 루트(`life-os`)에서 `node --version`을 실행해 Node 24 계열을 확인합니다. 별도 계정·DB·유료 서비스는 필요 없습니다. 다음 파일은 모두 제공되므로 파일 이름을 추측해 만들 필요가 없습니다.
 
 | 파일                                                    | 읽을 위치와 역할                                              |
 | ------------------------------------------------------- | ------------------------------------------------------------- |
@@ -22,7 +22,10 @@ REST는 작업을 `/tasks/task-1` 같은 리소스 주소와 GET/POST 같은 동
 | `learning-labs/guided/backend-api/server.mjs`           | `createServer`, 토큰·소유자 검사, 본문 검사, `idle` 작업 처리 |
 | `learning-labs/guided/backend-api/integration.test.mjs` | 실제 HTTP 요청과 DB 대신 사용하는 메모리 상태 비교            |
 
+편집기에서 `life-os` 폴더를 열고 **새 터미널**을 시작합니다. `pwd`의 끝이 `life-os`인지 확인하세요. 이전 실습의 임시 폴더나 다른 lab에 있다면 그 터미널을 재사용하지 말고 새 터미널을 엽니다. 아래 `cd learning` 뒤의 실행 위치는 **학습 패키지 루트**(`life-os/learning`)입니다.
+
 ```sh
+cd learning
 cd learning-labs/guided/backend-api
 node --test integration.test.mjs
 node server.mjs

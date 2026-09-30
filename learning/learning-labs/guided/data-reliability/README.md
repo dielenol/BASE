@@ -12,9 +12,12 @@
 
 ## 준비와 시작 위치
 
-저장소 루트에서 `pnpm install`을 마쳤고 Docker Desktop이 실행 중이어야 합니다. `docker info`가 Server 정보를 보여 주는지 확인합니다. 아래 lab은 프로젝트 서비스 DB와 다른 **localhost55441 / reliability_lab / guided-data-reliability**만 사용합니다. `lab/lab`은 이 로컬 실습 전용 계정입니다.
+Life OS 루트(`life-os`)에서 `pnpm install`을 마쳤고 Docker Desktop이 실행 중이어야 합니다. `docker info`가 Server 정보를 보여 주는지 확인합니다. 아래 lab은 프로젝트 서비스 DB와 다른 **localhost55441 / reliability_lab / guided-data-reliability**만 사용합니다. `lab/lab`은 이 로컬 실습 전용 계정입니다.
+
+편집기에서 `life-os` 폴더를 열고 **새 터미널**을 시작합니다. `pwd`의 끝이 `life-os`인지 확인하세요. 이전 실습의 임시 폴더나 다른 lab에 있다면 그 터미널을 재사용하지 말고 새 터미널을 엽니다. 아래 `cd learning` 뒤의 실행 위치는 **학습 패키지 루트**(`life-os/learning`)입니다.
 
 ```sh
+cd learning
 cd learning-labs/guided/data-reliability
 docker compose -p guided-data-reliability up -d --wait --wait-timeout 120
 ```

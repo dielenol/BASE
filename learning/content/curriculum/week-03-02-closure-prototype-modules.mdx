@@ -136,7 +136,14 @@ console.log(Object.hasOwn(a, "toString"), typeof a.toString);
 
 ### 혼자 해 볼 범위와 완료 기준
 
-독립 실습은 학습 패키지 루트(`life-os/learning`)의 `learning-labs/week-03/transition.mjs`에 있는 `transition(status)`를 사용합니다. `node --test learning-labs/week-03/transition.test.mjs`를 실행하면 `assigned → in_progress` 성공과 `verified → 금지된 전이` 오류, 두 테스트가 통과합니다. 조건을 잠시 `status !== "verified"`로 바꿔 실패를 본 뒤 원래 assigned 조건으로 복구하고 다시 실행합니다. 순수 함수란 입력을 바꾸지 않고 같은 입력에 같은 결과를 주는 함수입니다.
+독립 실습은 학습 패키지 루트(`life-os/learning`)의 `learning-labs/week-03/transition.mjs`에 있는 `transition(progress, event)`를 사용합니다. Life OS 루트에 있다면 `cd learning`으로 이동합니다. `progress`는 `{ id: "a", status: "assigned" }` 같은 상태 객체, `event`는 `"start"` 같은 행동 이름입니다. 파일 위쪽의 `rules`는 상태별로 허용할 행동과 다음 상태를 담은 표입니다.
+
+1. `node --test learning-labs/week-03/transition.test.mjs`를 실행합니다. 다섯 허용 전이, 잘못된 전이 거부·입력 보존, 공개 함수 이름을 확인하는 **7개 테스트**가 통과해야 합니다.
+2. `transition.mjs`의 `assigned: { start: "in_progress" }` 한 줄만 잠시 `assigned: { start: "in_progress", verify: "verified" }`로 바꿉니다. 아직 제출하지 않았는데 검증 완료로 건너뛰는 결함입니다.
+3. 같은 테스트를 실행합니다. `skip, reverse, unknown state are rejected and input stays unchanged` 검사가 `Missing expected exception`으로 실패해야 합니다.
+4. 추가한 `verify: "verified"`를 제거하고 다시 실행해 7개 통과로 복구합니다. 다른 파일이나 테스트의 기대값은 바꾸지 않습니다.
+
+순수 함수란 입력을 바꾸지 않고 같은 입력에 같은 결과를 주는 함수입니다. 테스트의 `input stays unchanged` 부분에서 원래 객체가 그대로인지, 같은 호출의 결과가 같은지 비교하는 줄을 찾아 기록합니다.
 
 ## 실습 전 설계 메모
 
@@ -198,13 +205,15 @@ console.log(Object.hasOwn(a, "toString"), typeof a.toString);
   independent={{
     title: "설명한 범위에서 입력을 바꾸고 결과 기록하기",
     description:
-      '독립 실습은 export function transition(status) { if (status !== "assigned") throw new Error("금지된 전이"); return "in_progress"; }를 새 모듈에 작성해 assigned 성공과 verified 오류를 각각 실행하는 범위입니다. 순수 함수란 입력을 바꾸지 않고 같은 입력에 같은 결과를 주는 함수입니다. 완성 후 연습 파일은 보관하거나 직접 삭제할 수 있습니다.',
+      "제공된 transition(progress, event)의 상태표를 읽고, 금지된 건너뛰기를 하나 허용했다가 테스트로 발견하고 복구합니다.",
     preparation:
-      "위 예제와 정상·진단·복구 기록. 추가 대상이 필요한 경우 이 설명에 적힌 파일과 입력을 사용합니다.",
+      "학습 패키지 루트(life-os/learning)의 learning-labs/week-03/transition.mjs와 transition.test.mjs. 위 ‘혼자 해 볼 범위와 완료 기준’의 네 단계를 사용합니다.",
     deliverable: "아래 여섯 자가 점검에 대응하는 실행·관찰 기록",
     goal: "assigned 전이 성공과 verified 전이 거부를 실행했다.",
     steps: [
-      '독립 실습은 export function transition(status) { if (status !== "assigned") throw new Error("금지된 전이"); return "in_progress"; }를 새 모듈에 작성해 assigned 성공과 verified 오류를 각각 실행하는 범위입니다. 순수 함수란 입력을 바꾸지 않고 같은 입력에 같은 결과를 주는 함수입니다. 완성 후 연습 파일은 보관하거나 직접 삭제할 수 있습니다.',
+      "node --test learning-labs/week-03/transition.test.mjs로 7개 테스트가 통과하는지 확인합니다. 각 입력의 status와 event, 반환한 다음 status를 상태표와 비교합니다.",
+      'transition.mjs의 assigned 상태에 verify: "verified"만 추가합니다. 같은 명령에서 건너뛰기 거부 테스트가 실패하는지 확인하고 이 항목을 제거해 7개 통과로 복구합니다.',
+      "원래 입력 객체가 바뀌지 않는지와 같은 입력의 결과가 같은지 검사하는 두 assertion을 찾아 순수 함수의 뜻과 연결합니다.",
       "기준에 적힌 입력·실행 위치·실제 결과를 함께 남깁니다. 수행하지 못한 부분에는 원인을 적고 체크를 비워 둡니다.",
     ],
     submission: [

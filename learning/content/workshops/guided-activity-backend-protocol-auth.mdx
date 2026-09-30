@@ -22,9 +22,12 @@ export const metadata = {
 
 ## 준비와 시작 위치
 
+편집기에서 `life-os` 폴더를 열고 **새 터미널**을 시작합니다. `pwd`의 끝이 `life-os`인지 확인하세요. 이전 실습의 임시 폴더나 다른 lab에 있다면 그 터미널을 재사용하지 말고 새 터미널을 엽니다. 아래 `cd learning` 뒤의 실행 위치는 **학습 패키지 루트**(`life-os/learning`)입니다.
+
 선수 지식은 HTTP 상태 코드와 JavaScript Map/조건문입니다. `learning-labs/guided/backend-protocol-auth/`의 `auth-server.mjs`, `auth.test.mjs`, `openapi.yaml`이 전체 starter입니다. 사용자 DB나 OAuth 계정 없이 실행됩니다. 서버 시작 때 공개 실습 비밀번호를 난수 salt와 scrypt로 해시해 저장합니다. 실제 로그인 요청의 scrypt는 비동기로 계산합니다.
 
 ```sh
+cd learning
 cd learning-labs/guided/backend-protocol-auth
 node --test auth.test.mjs
 node auth-server.mjs

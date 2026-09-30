@@ -26,11 +26,18 @@ Week 7의 진도 한 표에서 사용자·레슨·학습 시간·과제·제출�
 
 학습 패키지 루트(`life-os/learning`)에서 실행합니다.
 
+편집기에서 `life-os` 폴더를 열고 **새 터미널**을 시작합니다. `pwd`의 끝이 `life-os`인지 확인하세요. 이전 실습의 임시 폴더나 다른 lab에 있다면 그 터미널을 재사용하지 말고 새 터미널을 엽니다. 아래 `cd learning` 뒤의 실행 위치는 **학습 패키지 루트**(`life-os/learning`)입니다.
+
 ```bash
+cd learning
+docker compose up -d --wait --wait-timeout 120 postgres
 docker compose ps postgres
+docker compose exec -T postgres pg_isready -U ax_owner -d ax_learning_os
 docker compose exec -T postgres createdb -U ax_owner ax_learning_workshop_migrations
 pnpm exec tsx learning-labs/week-09/prepare.ts
 ```
+
+`docker compose`는 지금 위치의 `learning/docker-compose.yml`을 읽습니다. 정상은 postgres의 `healthy`와 `ax_learning_os`의 `accepting connections`이며, 호스트 포트는 `54329`, 사용자 이름은 `ax_owner`입니다. Week 0의 Life OS DB(`55432` / `life_os`)와 별개입니다. Docker 연결 오류면 Docker Desktop을 켜고 같은 시작 명령을 다시 실행합니다. 포트 충돌이면 해당 프로세스의 소유를 확인하고 진행합니다. 다른 DB나 volume을 삭제하지 않습니다.
 
 이미 존재하는 DB라는 오류만 나오면 기존 연습 DB를 재사용할 수 있습니다. 최초 migration을 빈 DB에 적용한 증거가 필요하면 기존 DB를 지우지 말고 별도 빈 연습 DB를 만든 뒤 WORKSHOP_DATABASE_URL로 명시합니다. URL 검사기는 localhost의 `ax_learning_workshop` 계열만 허용합니다.
 

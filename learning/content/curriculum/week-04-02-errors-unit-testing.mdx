@@ -137,7 +137,7 @@ test("상한 초과 거부", () => assert.throws(() => parseMinutes("601"), /1~6
 pnpm exec vitest run learning-labs/week-04/retry.test.ts
 ```
 
-정상 결과는 네 테스트 통과입니다: 첫 성공은 task 1회·대기 0회, 재시도 가능한 두 실패 뒤 성공은 task 3회·sleep 2회, 일반 Error는 task 1회로 즉시 전달, 재시도 가능한 오류는 attempts 상한 뒤 마지막 오류를 전달합니다. `error instanceof RetryableError`를 잠시 `true`로 바꾸면 일반 Error 테스트가 실패합니다. 원래 조건으로 복구해 네 테스트 통과를 확인합니다. 이 축소 구현과 호출 수 표를 [Week 4 작업장](/learning/workshops/week-04)에서 다시 확인할 수 있습니다.
+정상 결과는 다섯 테스트 통과입니다: 첫 성공은 task 1회·대기 0회, 재시도 가능한 두 실패 뒤 성공은 task 3회·sleep 2회, 일반 Error는 task 1회로 즉시 전달, 재시도 가능한 오류는 attempts 상한 뒤 마지막 오류를 전달합니다. 마지막 검사는 attempts가 0이면 task를 호출하지 않고 잘못된 정책을 거부하는지 확인합니다. `error instanceof RetryableError`를 잠시 `true`로 바꾸면 일반 Error 테스트가 실패합니다. 원래 조건으로 복구해 다섯 테스트 통과를 확인합니다. 이 축소 구현과 호출 수 표를 [Week 4 작업장](/learning/workshops/week-04)에서 다시 확인할 수 있습니다.
 
 ## 실습 전 분류표
 
@@ -214,7 +214,7 @@ pnpm exec vitest run learning-labs/week-04/retry.test.ts
       "throw와 기대값을 복구해 통과를 확인했다.",
       "1·600·1.5 입력의 테스트를 추가했다.",
       "최종 6개 테스트와 확인하지 않은 입력 범위를 기록했다.",
-      "retry.test.ts의 네 계약과 task·sleep 호출 수를 기록했다.",
+      "retry.test.ts의 다섯 계약과 task·sleep 호출 수를 기록했다.",
     ],
     checklist: [
       "제공된 세 테스트의 실제 통과 수를 확인했다.",
@@ -223,7 +223,7 @@ pnpm exec vitest run learning-labs/week-04/retry.test.ts
       "throw와 기대값을 복구해 통과를 확인했다.",
       "1·600·1.5 입력의 테스트를 추가했다.",
       "최종 6개 테스트와 확인하지 않은 입력 범위를 기록했다.",
-      "retry.test.ts의 네 계약과 task·sleep 호출 수를 기록했다.",
+      "retry.test.ts의 다섯 계약과 task·sleep 호출 수를 기록했다.",
     ],
     example: {
       claim:

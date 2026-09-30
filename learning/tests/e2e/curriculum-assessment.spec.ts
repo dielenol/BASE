@@ -51,7 +51,7 @@ for (const profile of ["Galaxy Z Fold 7 Cover", "Galaxy Z Fold 7"] as const) {
     try {
       await resetLearningTestProfile();
       await openRoadmapRequirement(page, "frontend-career", "requirement-fe-mock-interview");
-      const requirement = page.locator("#requirement-fe-mock-interview");
+      const requirement = page.locator("#app-main").locator("#requirement-fe-mock-interview");
       await requirement.locator("summary").click();
       await requirement.getByLabel("비식별 증거 요약").fill("Fold 화면 검사를 위한 가상 초안입니다. 실제 면접·채용 성과가 아니며 평가 입력과 기존 증거 삭제 버튼의 가독성을 확인합니다.");
       await requirement.getByRole("button", { name: "증거 시도 저장" }).click();
@@ -71,8 +71,7 @@ for (const profile of ["Galaxy Z Fold 7 Cover", "Galaxy Z Fold 7"] as const) {
       await page.evaluate(() => localStorage.setItem("theme", "dark"));
       await page.reload();
       await expect(page.locator("html")).toHaveClass(/dark/);
-      // A streamed replacement can briefly contain the same card twice before
-      // React swaps the completed boundary into the document.
+      // Wait for the app card, excluding hidden streaming placeholders outside main.
       await expect(requirement).toHaveCount(1);
       await requirement.locator("summary").click();
       await expect(requirement.getByRole("button", { name: "이 증거 삭제 (복구할 수 없음)" })).toBeVisible();

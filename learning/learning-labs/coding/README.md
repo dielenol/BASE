@@ -2,7 +2,7 @@
 
 각 단원 폴더에는 `reference.ts`(읽고 비교할 검증 완료 풀이), `reference.test.ts`(먼저 통과를 확인할 테스트), `solution.ts`(직접 채울 빈 풀이), `solution.practice.ts`(내 풀이 검증)가 있습니다.
 
-프로젝트 최상위에서 다음을 실행합니다.
+**학습 패키지 루트**(`life-os/learning`)에서 다음을 실행합니다. Life OS 루트(`life-os`)에 있다면 먼저 `cd learning`으로 이동하세요. `pwd`의 마지막 폴더가 `learning`이고 `ls package.json vitest.practice.config.ts learning-labs/coding`에 파일들이 표시되어야 합니다. Git 연습용 임시 폴더에 있다면 편집기에서 Life OS 폴더의 새 터미널을 연 뒤 이동합니다.
 
 ```bash
 pnpm exec vitest run learning-labs/coding/01-complexity/reference.test.ts

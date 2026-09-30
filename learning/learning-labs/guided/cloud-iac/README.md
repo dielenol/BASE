@@ -16,7 +16,10 @@ IaC(Infrastructure as Code)는 cloud 자원의 원하는 상태를 코드로 적
 2. 로컬 파일은 `learning-labs/guided/cloud-iac/`에 모두 있습니다. `main.tf`는 network/IAM/secret metadata/EC2, `variables.tf`는 입력 계약, 두 `*-user-data.sh.tftpl`은 EC2 첫 부팅 프로그램, `scripts/secret-file.py`는 터미널 echo 없이 값을 받아 권한600 파일에 저장합니다.
 3. 실제 단계에는 운영과 분리된 AWS sandbox 계정, AWS CLIv2, 단기 SSO profile, 해당 계정의 실습 허가·예산이 필요합니다. 비용 항목은 EC2두 대/EBS두 개/interface endpoint세 개/public IPv4/Secrets Manager입니다. 무료라고 가정하지 말고 해당 region의 현재 비용을 계정 담당자와 확인합니다. 이 문서 수정 검증에서는 AWS 자원을 생성하지 않았습니다.
 
+편집기에서 `life-os` 폴더를 열고 **새 터미널**을 시작합니다. `pwd`의 끝이 `life-os`인지 확인하세요. 이전 실습의 임시 폴더나 다른 lab에 있다면 그 터미널을 재사용하지 말고 새 터미널을 엽니다. 아래 `cd learning` 뒤의 실행 위치는 **학습 패키지 루트**(`life-os/learning`)입니다.
+
 ```sh
+cd learning
 cd learning-labs/guided/cloud-iac
 tofu version
 tofu init -backend=false

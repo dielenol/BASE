@@ -13,9 +13,12 @@ DNS는 hostname을 IP로 찾는 단계, TCP connect는 socket 연결, TLS는 암
 
 ## 준비·파일·완성 예 실행
 
+편집기에서 `life-os` 폴더를 열고 **새 터미널**을 시작합니다. `pwd`의 끝이 `life-os`인지 확인하세요. 이전 실습의 임시 폴더나 다른 lab에 있다면 그 터미널을 재사용하지 말고 새 터미널을 엽니다. 아래 `cd learning` 뒤의 실행 위치는 **학습 패키지 루트**(`life-os/learning`)입니다.
+
 `runtime-observer.mjs`는 4031 loopback server, `workload.mjs`는 60,000,000회 동일 계산, `cpu-worker.mjs`는 worker path, `compare.mjs`는 **다른 process client**로 health 지연을 재는 실험입니다. `network-timing.mjs`는 고정 public `https://example.com/`의 DNS/TCP/TLS/header/body 누적 시간을 출력합니다.
 
 ```sh
+cd learning
 node --test learning-labs/guided/os-runtime-network/runtime.test.mjs
 node learning-labs/guided/os-runtime-network/compare.mjs
 node learning-labs/guided/os-runtime-network/network-timing.mjs

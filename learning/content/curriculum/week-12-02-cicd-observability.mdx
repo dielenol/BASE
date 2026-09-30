@@ -194,7 +194,7 @@ pnpm check
       "같은 검사를 다시 실행하고 기대와 실제의 차이를 읽습니다.",
     ],
     expectedDifference: [
-      "GitHub CI의 pnpm test step이 실패하고 뒤 build/E2E step은 skipped입니다.",
+      "GitHub CI의 Run shared quality gate(pnpm check) step이 실패합니다. 이 명령 안에서 실패 뒤의 빌드는 실행되지 않고, 뒤에 있는 브라우저 검사 step은 skipped입니다. quality 로그에서 실패한 테스트 이름과 Expected/Received를 확인합니다.",
     ],
     recovery:
       "같은 기대값을 원래 계약으로 복구한 commit을 push하고 새 CI 실행이 녹색인지 확인합니다.",

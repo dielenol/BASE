@@ -3,6 +3,6 @@ export function closestTemperature(_values: number[]): number | null {
 }
 export function countPairsAtMost(_values: number[], _limit: number): number {
   throw new Error(
-    "TODO: 이 문제는 Unit 5 정렬, Unit 6 two pointers 뒤에 풉니다.",
+    "TODO: Unit 1의 정렬·두 포인터 미리보기를 따라 읽고 쌍의 수를 구하세요.",
   );
 }
