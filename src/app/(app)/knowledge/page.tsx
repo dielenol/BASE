@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { EmptyState } from "@/components/empty-state";
-import { KnowledgeHubToolbar } from "@/components/knowledge-hub-toolbar";
+import { KnowledgeHubActions, KnowledgeHubToolbar } from "@/components/knowledge-hub-toolbar";
 import { KnowledgeIcon } from "@/components/knowledge-icon";
 import { KnowledgeRestoreButton } from "@/components/knowledge-restore-button";
 import { PageHeader } from "@/components/page-header";
@@ -45,6 +45,7 @@ export default async function KnowledgePage({ searchParams }: PageProps<"/knowle
           ? "삭제한 일반 메모와 게임 문서를 다시 복원할 수 있습니다."
           : "일반 메모와 모든 게임 페이지를 한 번에 만들고 검색하는 문서 허브입니다."}
         guide={pageGuides.knowledge}
+        actions={<KnowledgeHubActions trash={trash} />}
       />
       <KnowledgeHubToolbar
         key={JSON.stringify([query, gameId, scope, trash])}

@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 
-import { KnowledgeHubToolbar } from "@/components/knowledge-hub-toolbar";
+import { KnowledgeHubActions, KnowledgeHubToolbar } from "@/components/knowledge-hub-toolbar";
 
 const { push, refresh, toastError } = vi.hoisted(() => ({
   push: vi.fn(),
@@ -60,10 +60,20 @@ describe("KnowledgeHubToolbar game filter", () => {
   });
 });
 
-describe("KnowledgeHubToolbar creation", () => {
+describe("KnowledgeHubActions creation", () => {
+  it("offers the trash beside creation and returns from the trash without creating", () => {
+    const { rerender } = render(createElement(KnowledgeHubActions, { trash: false }));
+    expect(screen.getByRole("link", { name: "휴지통" })).toHaveAttribute("href", "/knowledge?trash=1");
+    expect(screen.getByRole("button", { name: "새 페이지" })).toBeEnabled();
+
+    rerender(createElement(KnowledgeHubActions, { trash: true }));
+    expect(screen.getByRole("link", { name: "문서로 돌아가기" })).toHaveAttribute("href", "/knowledge");
+    expect(screen.queryByRole("button", { name: "새 페이지" })).not.toBeInTheDocument();
+  });
+
   it("refreshes after navigating to a successfully created document", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ document: { id: "new-page" } })));
-    render(createElement(KnowledgeHubToolbar, { games: [], initialScope: "all", trash: false }));
+    render(createElement(KnowledgeHubActions, { trash: false }));
 
     fireEvent.click(screen.getByRole("button", { name: "새 페이지" }));
 
@@ -74,7 +84,7 @@ describe("KnowledgeHubToolbar creation", () => {
 
   it("keeps the current page and cache when creation fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error: "FAILED" }, { status: 503 })));
-    render(createElement(KnowledgeHubToolbar, { games: [], initialScope: "all", trash: false }));
+    render(createElement(KnowledgeHubActions, { trash: false }));
 
     fireEvent.click(screen.getByRole("button", { name: "새 페이지" }));
 

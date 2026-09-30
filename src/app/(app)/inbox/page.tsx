@@ -5,7 +5,7 @@ import { InboxCountBadge } from "@/components/inbox-count-badge";
 import { InboxTaskPanel } from "@/components/inbox-task-panel";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import { FilterActions, FilterField, FilterPanel } from "@/components/ui/filter-panel";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { pageGuides } from "@/content/page-guides";
@@ -25,7 +25,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   return (
     <>
       <PageHeader eyebrow="Capture" title="인박스" description="떠오른 것을 판단 없이 모은 뒤, 프로젝트·다음 행동·대기·언젠가로 정리합니다." guide={pageGuides.inbox} actions={<InboxCountBadge serverTaskIds={taskPage.allTaskIds ?? []} />} />
-      <form className="mb-3 flex flex-wrap items-end gap-2"><div className="min-w-40 space-y-2"><Label htmlFor="inbox-task-sort">인박스 정렬</Label><SearchableSelect id="inbox-task-sort" name="sort" defaultValue={sort} options={[{ value: "priority", label: "우선순위" }, { value: "created", label: "등록순" }, { value: "title", label: "제목" }, { value: "due", label: "마감일" }, { value: "planned", label: "계획일" }]} /></div><Button type="submit" variant="outline">적용</Button></form>
+      <FilterPanel className="mb-3"><FilterField label="인박스 정렬" htmlFor="inbox-task-sort" className="min-w-44 flex-none"><SearchableSelect id="inbox-task-sort" name="sort" defaultValue={sort} options={[{ value: "priority", label: "우선순위" }, { value: "created", label: "등록순" }, { value: "title", label: "제목" }, { value: "due", label: "마감일" }, { value: "planned", label: "계획일" }]} /></FilterField><FilterActions><Button type="submit" variant="outline">적용</Button></FilterActions></FilterPanel>
       <TaskPagination {...taskPage} pathname="/inbox" params={params} />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div id="inbox-capture" className="grid min-w-0 scroll-mt-6">

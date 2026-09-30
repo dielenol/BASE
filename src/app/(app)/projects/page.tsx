@@ -19,7 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { FilterActions, FilterField, FilterPanel } from "@/components/ui/filter-panel";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { filterProjects } from "@/modules/tasks/project-filters";
 import { Progress } from "@/components/ui/progress";
@@ -116,12 +116,12 @@ export default async function ProjectsPage({ searchParams }: PageProps<"/project
   return (
     <>
       <PageHeader eyebrow="Outcomes" title="프로젝트" description="완료 가능한 결과물과 다음 행동을 영역별로 관리합니다." guide={pageGuides.projects} actions={<><AreaManagerDialog areas={areaRows} /><CreateProjectDialog areas={areaRows} /></>} />
-      <form key={JSON.stringify([query, areaId, attention])} className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="space-y-2"><Label htmlFor="project-search">프로젝트 검색</Label><Input id="project-search" name="q" defaultValue={query} placeholder="이름과 완료 기준 검색" /></div>
-        <div className="space-y-2"><Label htmlFor="project-area-filter">영역</Label><SearchableSelect id="project-area-filter" name="areaId" defaultValue={areaId} options={[{ value: "", label: "전체 영역" }, { value: "none", label: "영역 없음" }, ...areaRows.map((area) => ({ value: area.id, label: area.name }))]} /></div>
-        <div className="space-y-2"><Label htmlFor="project-attention-filter">점검 대상</Label><SearchableSelect id="project-attention-filter" name="attention" defaultValue={attention} options={[{ value: "", label: "전체" }, { value: "review", label: "검토 필요" }, { value: "no-next-action", label: "다음 행동 없음" }]} /></div>
-        <div className="flex items-end gap-2"><Button type="submit" variant="outline">필터 적용</Button><Button variant="ghost" asChild><Link href="/projects">초기화</Link></Button></div>
-      </form>
+      <FilterPanel key={JSON.stringify([query, areaId, attention])} className="mb-5">
+        <FilterField label="프로젝트 검색" htmlFor="project-search" className="min-w-56 flex-[2]"><Input id="project-search" name="q" defaultValue={query} placeholder="이름과 완료 기준 검색" /></FilterField>
+        <FilterField label="영역" htmlFor="project-area-filter"><SearchableSelect id="project-area-filter" name="areaId" defaultValue={areaId} options={[{ value: "", label: "전체 영역" }, { value: "none", label: "영역 없음" }, ...areaRows.map((area) => ({ value: area.id, label: area.name }))]} /></FilterField>
+        <FilterField label="점검 대상" htmlFor="project-attention-filter"><SearchableSelect id="project-attention-filter" name="attention" defaultValue={attention} options={[{ value: "", label: "전체" }, { value: "review", label: "검토 필요" }, { value: "no-next-action", label: "다음 행동 없음" }]} /></FilterField>
+        <FilterActions><Button type="submit" variant="outline">필터 적용</Button><Button variant="ghost" asChild><Link href="/projects">초기화</Link></Button></FilterActions>
+      </FilterPanel>
       <p className="mb-4 text-sm text-muted-foreground">전체 {projectRows.length}개 중 {visibleProjects.length}개</p>
       {projectRows.length > 0 && visibleProjects.length === 0 && <EmptyState icon={FolderKanban} title="조건에 맞는 프로젝트가 없습니다" description="검색어나 영역, 점검 대상 조건을 바꿔 보세요." />}
       {projectRows.length === 0 ? <EmptyState icon={FolderKanban} title="프로젝트가 없습니다" description="완료 기준이 있는 결과물을 하나 만들어 보세요." /> : (

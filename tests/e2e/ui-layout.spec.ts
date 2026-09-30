@@ -98,6 +98,15 @@ test("keeps shared controls usable on Galaxy Fold cover and main displays", asyn
       await expectNoPageOverflow(devicePage);
       await expectTouchTarget(devicePage.getByRole("link", { name: "Life OS 홈" }));
       await expectTouchTarget(devicePage.getByRole("button", { name: "전체 검색", exact: true }));
+
+      await devicePage.goto("/projects");
+      await expectHeaderToFit(devicePage);
+      const projectFilters = devicePage.locator("[data-slot=filter-panel]");
+      await expect(projectFilters).toBeVisible();
+      await expectContentToFit(projectFilters);
+      await expectTouchTarget(projectFilters.getByRole("textbox", { name: "프로젝트 검색" }));
+      await expectTouchTarget(projectFilters.getByRole("combobox"));
+      await expectNoPageOverflow(devicePage);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

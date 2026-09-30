@@ -24,6 +24,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { FilterActions, FilterField, FilterPanel } from "@/components/ui/filter-panel";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
@@ -163,7 +164,7 @@ export function ProjectDetail({ project, areas, timeZone, sort = "priority" }: {
           <CardHeader><CardTitle>프로젝트 작업</CardTitle><CardDescription>{taskPresentation.completionInherited ? "프로젝트가 완료된 동안 모든 작업을 완료로 표시합니다. 실제 작업 상태는 그대로 보존됩니다." : "실제 완료 작업 수로 진행률을 계산합니다."}</CardDescription></CardHeader>
           <CardContent className="px-5">
             <form aria-label="프로젝트 작업 추가" onSubmit={createTask} className="mb-3 flex gap-2"><Input aria-label="프로젝트 작업 제목" value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="다음 행동 추가" maxLength={240} /><Button type="submit" disabled={pending || !taskTitle.trim()}><Plus />추가</Button></form>
-            <form className="mb-3 flex flex-wrap items-end gap-2"><div className="min-w-40 space-y-2"><Label htmlFor="project-task-sort">작업 정렬</Label><SearchableSelect id="project-task-sort" name="sort" defaultValue={sort} options={[{value: "priority", label: "우선순위"}, {value: "planned", label: "계획일"}, {value: "due", label: "마감일"}, {value: "created", label: "등록순"}, {value: "title", label: "제목"}]} /></div><Button type="submit" variant="outline">적용</Button></form>
+            <FilterPanel className="mb-3"><FilterField label="작업 정렬" htmlFor="project-task-sort" className="min-w-44 flex-none"><SearchableSelect id="project-task-sort" name="sort" defaultValue={sort} options={[{value: "priority", label: "우선순위"}, {value: "planned", label: "계획일"}, {value: "due", label: "마감일"}, {value: "created", label: "등록순"}, {value: "title", label: "제목"}]} /></FilterField><FilterActions><Button type="submit" variant="outline">적용</Button></FilterActions></FilterPanel>
             {project.taskPage && <TaskPagination {...project.taskPage} pathname={`/projects/${project.id}`} params={{ sort }} />}
             <Progress value={taskPresentation.progress * 100} className="mb-3" />
             {project.tasks.length > 0 ? (

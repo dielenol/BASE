@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { FilterActions, FilterField, FilterPanel } from "@/components/ui/filter-panel";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
@@ -42,12 +42,12 @@ export function TaskFilterBar(props: TaskFilterBarProps) {
         </SheetContent>
       </Sheet>
     </div>
-    <form className="hidden gap-3 md:grid md:grid-cols-3 xl:grid-cols-4">
+    <FilterPanel className="hidden md:flex">
       <input type="hidden" name="view" value={props.view} />
-      <div className="space-y-2"><Label htmlFor="desktop-task-query">검색</Label><Input id="desktop-task-query" name="q" defaultValue={props.query} placeholder="제목과 메모 검색" aria-label="작업 검색" /></div>
+      <FilterField label="검색" htmlFor="desktop-task-query" className="min-w-56 flex-[2]"><Input id="desktop-task-query" name="q" defaultValue={props.query} placeholder="제목과 메모 검색" aria-label="작업 검색" /></FilterField>
       <FilterControls {...props} prefix="desktop" />
-      <div className="flex items-end gap-2"><Button type="submit" variant="outline"><Search />적용</Button><Button variant="ghost" asChild><Link href={`/tasks?view=${props.view}`}>초기화<X /></Link></Button></div>
-    </form>
+      <FilterActions><Button type="submit" variant="outline"><Search />적용</Button><Button variant="ghost" asChild><Link href={`/tasks?view=${props.view}`}>초기화<X /></Link></Button></FilterActions>
+    </FilterPanel>
   </div>;
 }
 
@@ -56,7 +56,7 @@ function PreservedFilters(props: TaskFilterBarProps) {
 }
 
 function FilterControls(props: TaskFilterBarProps & { prefix: string }) {
-  const field = (name: string, label: string, value: string, options: Array<{ value: string; label: string }>) => <div className="space-y-2"><Label htmlFor={`${props.prefix}-task-${name}`}>{label}</Label><SearchableSelect id={`${props.prefix}-task-${name}`} name={name} defaultValue={value} ariaLabel={`${label} 필터`} searchPlaceholder={`${label} 검색`} options={options} /></div>;
+  const field = (name: string, label: string, value: string, options: Array<{ value: string; label: string }>) => <FilterField label={label} htmlFor={`${props.prefix}-task-${name}`}><SearchableSelect id={`${props.prefix}-task-${name}`} name={name} defaultValue={value} ariaLabel={`${label} 필터`} searchPlaceholder={`${label} 검색`} options={options} /></FilterField>;
   return <>
     {field("projectId", "프로젝트", props.projectId ?? "", [{ value: "", label: "전체 프로젝트" }, ...props.projects.map((p) => ({ value: p.id, label: p.name }))])}
     {field("tagId", "태그", props.tagId ?? "", [{ value: "", label: "전체 태그" }, ...(props.tags ?? []).map((tag) => ({ value: tag.id, label: tag.name }))])}
