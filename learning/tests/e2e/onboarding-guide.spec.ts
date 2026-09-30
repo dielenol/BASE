@@ -115,3 +115,33 @@ test("Week 0 command examples fit a narrow screen and remain keyboard reachable"
   expect(width.page).toBeLessThanOrEqual(width.viewport);
   expect(errors).toEqual([]);
 });
+
+for (const bookmark of [
+  { hash: "#week0-database", heading: "먼저 이해할 말" },
+  { hash: "#week0-git-return-project", heading: "2-6. 프로젝트 폴더로 돌아가기" },
+]) {
+  test(`Week 0 bookmark ${bookmark.hash} opens its lesson and restores its position`, async ({ page }) => {
+    await page.goto(`/learning/start${bookmark.hash}`);
+    const target = page.locator("#app-main").locator(bookmark.hash);
+    const heading = target.getByRole("heading", { name: bookmark.heading, exact: true });
+    const lesson = target.locator("xpath=ancestor::details[1]");
+    await expect(lesson).toHaveJSProperty("open", true);
+    await expect(heading).toBeInViewport({ ratio: 1 });
+
+    await page.reload();
+    await expect(lesson).toHaveJSProperty("open", true);
+    await expect(heading).toBeInViewport({ ratio: 1 });
+
+    await page.getByRole("navigation", { name: "Week 0 수업 목차" })
+      .getByRole("link", { name: /4\.앱/ }).click();
+    await expect(page).toHaveURL(/#week0-quality$/);
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`${bookmark.hash}$`));
+    await expect(heading).toBeInViewport({ ratio: 1 });
+
+    await lesson.locator("summary").click();
+    await expect(lesson).toHaveJSProperty("open", false);
+    await lesson.locator("summary").click();
+    await expect(lesson).toHaveJSProperty("open", true);
+  });
+}

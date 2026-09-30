@@ -3,6 +3,7 @@ import { ArrowRight, BookOpen, ChevronDown, CircleCheck, ExternalLink, TriangleA
 
 import { OnboardingChecklistForm } from "@learning/components/forms/onboarding-checklist-form";
 import { OnboardingCode } from "@learning/components/learning/onboarding-code";
+import { OnboardingLessonSections } from "@learning/components/learning/onboarding-lesson-sections";
 import { PageHeading } from "@learning/components/shared/page-heading";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireOwnerPage } from "@learning/lib/auth/owner";
@@ -93,7 +94,7 @@ export default async function StartPage() {
         </CardContent>
       </Card>
 
-      <div className="space-y-5">
+      <OnboardingLessonSections>
         {onboardingLessons.map((lesson, index) => (
           <details
             key={lesson.id}
@@ -232,7 +233,7 @@ export default async function StartPage() {
             </div>
           </details>
         ))}
-      </div>
+      </OnboardingLessonSections>
 
       <Card
         id="week0-checklist"
