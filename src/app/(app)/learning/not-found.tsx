@@ -5,7 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 
 export default function LearningNotFound() {
   return (
-    <Card className="mx-auto max-w-xl">
+    <Card className="mx-auto max-w-xl py-0">
       <CardContent className="space-y-4 p-6">
         <p className="text-sm text-muted-foreground">404</p>
         <h1 className="text-xl font-semibold">학습 페이지를 찾을 수 없습니다</h1>

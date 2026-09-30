@@ -210,7 +210,7 @@ export function ProjectDetail({ project, areas, timeZone, sort = "priority" }: {
 }
 
 function Metric({ label, value, note }: { label: string; value: string; note: string }) {
-  return <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold">{value}</p><p className="mt-1 text-[11px] text-muted-foreground">{note}</p></CardContent></Card>;
+  return <Card className="py-0"><CardContent className="p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold">{value}</p><p className="mt-1 text-[11px] text-muted-foreground">{note}</p></CardContent></Card>;
 }
 
 function Field({ label, id, children }: { label: string; id: string; children: React.ReactNode }) {

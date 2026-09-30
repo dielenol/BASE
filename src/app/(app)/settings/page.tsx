@@ -187,7 +187,7 @@ function GoogleCalendarConnectionAction({ connected }: { connected: boolean }) {
 }
 
 function StatusCard({ title, status, healthy, note }: { title: string; status: string; healthy: boolean; note: string }) {
-  return <Card><CardContent className="p-4"><div className="flex items-center justify-between"><p className="text-sm font-medium">{title}</p><Badge variant={healthy ? "secondary" : "outline"}>{status}</Badge></div><p className="mt-2 text-xs leading-5 text-muted-foreground">{note}</p></CardContent></Card>;
+  return <Card className="py-0"><CardContent className="p-4"><div className="flex items-center justify-between"><p className="text-sm font-medium">{title}</p><Badge variant={healthy ? "secondary" : "outline"}>{status}</Badge></div><p className="mt-2 text-xs leading-5 text-muted-foreground">{note}</p></CardContent></Card>;
 }
 
 function SettingsCard({ id, icon: Icon, title, description, children }: { id: string; icon: typeof CalendarDays; title: string; description: string; children: React.ReactNode }) {

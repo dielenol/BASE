@@ -7,7 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 export default function NotFound() {
   return (
     <main className="grid min-h-dvh place-items-center p-4">
-      <Card className="w-full max-w-lg">
+      <Card className="w-full max-w-lg py-0">
         <CardContent className="grid justify-items-center gap-4 p-8 text-center">
           <div className="grid size-12 place-items-center rounded-2xl bg-muted">
             <SearchX className="size-5 text-muted-foreground" />

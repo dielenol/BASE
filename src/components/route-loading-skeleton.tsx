@@ -25,7 +25,7 @@ export function RouteLoadingSkeleton({ className }: { className?: string }) {
 
       <div className="grid gap-4 lg:grid-cols-3">
         {Array.from({ length: 3 }, (_, index) => (
-          <Card key={index} className={index === 0 ? "lg:col-span-2" : undefined}>
+          <Card key={index} className={index === 0 ? "py-0 lg:col-span-2" : "py-0"}>
             <CardContent className="space-y-4 p-5">
               <Skeleton className="h-5 w-32" />
               <Skeleton className="h-4 w-full" />

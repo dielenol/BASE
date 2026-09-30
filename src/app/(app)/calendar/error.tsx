@@ -19,7 +19,7 @@ export default function CalendarError({
   }, [error]);
 
   return (
-    <Card className="mx-auto max-w-xl">
+    <Card className="mx-auto max-w-xl py-0">
       <CardContent className="grid justify-items-center gap-4 p-8 text-center">
         <div className="grid size-12 place-items-center rounded-2xl bg-muted">
           <CalendarX2 className="size-5 text-muted-foreground" />

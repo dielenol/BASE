@@ -13,7 +13,7 @@ export default function AppError({
   retry: () => void;
 }) {
   return (
-    <Card className="mx-auto max-w-xl">
+    <Card className="mx-auto max-w-xl py-0">
       <CardContent className="grid justify-items-center gap-4 p-8 text-center">
         <div className="grid size-12 place-items-center rounded-2xl bg-destructive/10">
           <TriangleAlert className="size-5 text-destructive" />
