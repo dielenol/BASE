@@ -499,37 +499,40 @@ test("flushes one queued inbox task after reconnecting", async ({ page }, testIn
   await cleanupTasksByTitle(title);
 });
 
-interceptedNavigationTest("shows route loading feedback for main and tab navigation", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-chromium", "Desktop navigation owns the representative link checks");
-
-  await verifyDelayedNavigation(
-    page,
-    page.getByRole("navigation", { name: "주 내비게이션" }).getByRole("link", { name: "인박스" }),
-    "/today",
-    "/inbox",
-  );
-
-  await verifyDelayedNavigation(
-    page,
-    page.locator("main").getByRole("link", { name: "오늘", exact: true }),
-    "/tasks?view=all",
-    "/tasks?view=today",
-  );
-
-  await verifyDelayedNavigation(
-    page,
-    page.locator("main").getByRole("link", { name: "월", exact: true }),
-    "/calendar?view=week",
-    "/calendar?view=month",
-  );
-
-  await verifyDelayedNavigation(
-    page,
-    page.getByRole("navigation", { name: "가계부 메뉴" }).getByRole("link", { name: "가용현금" }),
-    "/ledger",
-    "/ledger/cashflow",
-  );
-});
+// Each case owns a fresh page and one interception lifecycle. Repeatedly
+// disabling/re-enabling interception on the same page can let RSC requests
+// bypass the next delay gate, even after page.route has resolved.
+for (const navigation of [
+  {
+    name: "inbox",
+    startingPath: "/today",
+    expectedPath: "/inbox",
+    link: (page: Page) => page.getByRole("navigation", { name: "주 내비게이션" }).getByRole("link", { name: "인박스" }),
+  },
+  {
+    name: "tasks today tab",
+    startingPath: "/tasks?view=all",
+    expectedPath: "/tasks?view=today",
+    link: (page: Page) => page.locator("main").getByRole("link", { name: "오늘", exact: true }),
+  },
+  {
+    name: "calendar month tab",
+    startingPath: "/calendar?view=week",
+    expectedPath: "/calendar?view=month",
+    link: (page: Page) => page.locator("main").getByRole("link", { name: "월", exact: true }),
+  },
+  {
+    name: "ledger cashflow tab",
+    startingPath: "/ledger",
+    expectedPath: "/ledger/cashflow",
+    link: (page: Page) => page.getByRole("navigation", { name: "가계부 메뉴" }).getByRole("link", { name: "가용현금" }),
+  },
+]) {
+  interceptedNavigationTest(`shows route loading feedback for main and tab navigation: ${navigation.name}`, async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop-chromium", "Desktop navigation owns the representative link checks");
+    await verifyDelayedNavigation(page, navigation.link(page), navigation.startingPath, navigation.expectedPath);
+  });
+}
 
 test("renders calendar views and mobile navigation", async ({ page }, testInfo) => {
   const hydrationErrors: string[] = [];
