@@ -19,6 +19,8 @@ const eslintConfig = defineConfig([
     "learning/**/dist/**",
     "learning/**/.terraform/**",
     "learning/**/artifacts/**",
+    // A learner's Week 1 practice copy is theirs to edit freely.
+    "learning/learning-labs/week-01-practice.*/**",
     "out/**",
     "build/**",
     "data/**",

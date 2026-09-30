@@ -63,3 +63,5 @@ next-env.d.ts
 /learning/**/.terraform/
 /learning/**/node_modules/
 /learning/**/artifacts/
+# Personal Week 1 practice copies kept next to the lab as submission evidence
+/learning/learning-labs/week-01-practice.*/
