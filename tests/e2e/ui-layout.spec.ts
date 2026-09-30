@@ -140,14 +140,22 @@ test("keeps review step descriptions and page actions readable across the worksp
 test("draws one frame per level instead of boxes inside cards", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Frame nesting does not depend on the viewport");
   test.setTimeout(90_000);
+  // Include the connection warning even when the developer's Toolbox is running.
+  await page.route("http://127.0.0.1:8000/api/health", (route) => route.abort("connectionfailed"));
   for (const route of ["/today", "/inbox", "/tasks?view=all", "/projects", "/calendar?view=month", "/ledger", "/ledger/cards", "/ledger/cashflow", "/review", "/settings", "/tools"]) {
     await page.goto(route);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    if (route === "/tools") {
+      await expect(page.locator("#app-main").getByRole("alert")).toContainText("로컬 Toolbox에 연결하지 못했습니다");
+    }
     // Client-loaded sections (the notification settings, streamed Today cards) must be on screen before the scan.
     await expect(page.locator("main .animate-spin, main [data-slot=skeleton]")).toHaveCount(0);
     const { frames, nested } = await findNestedFrames(page);
     expect(frames, `${route} should still show its page-level cards`).toBeGreaterThan(0);
     expect(nested, route).toEqual([]);
+    if (route === "/tools") {
+      await page.screenshot({ path: testInfo.outputPath("toolbox-offline.png"), fullPage: true });
+    }
   }
 });
 

@@ -46,6 +46,7 @@ test("connects to loopback and renders the cutout QA workflow", async ({ page },
 
   await expect(page.getByText("구조 검사 통과")).toBeVisible();
   await expect(page.getByText(/Lucida · 1.2초/)).toBeVisible();
+  await expect(page.locator("#app-main").getByRole("alert")).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
   await expect(page.getByRole("button", { name: "선택 결과 PNG 저장" })).toBeEnabled();
   await expect(page.getByRole("figure")).toHaveCount(4);
   await expect.poll(() => page.getByRole("figure").locator("img").evaluateAll((images) =>

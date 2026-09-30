@@ -280,7 +280,7 @@ export function ToolboxImageTool({ toolboxUrl }: { toolboxUrl: string }) {
         )}
 
         {processError && (
-          <Alert variant="destructive">
+          <Alert variant="destructive" className="border-transparent bg-muted/50">
             <AlertTriangle />
             <AlertTitle>이미지를 처리하지 못했습니다</AlertTitle>
             <AlertDescription>{processError}</AlertDescription>
@@ -335,7 +335,7 @@ function ConnectionAlert({
         : "로컬 Toolbox에 연결하지 못했습니다";
 
   return (
-    <Alert variant={status === "checking" ? "default" : "destructive"}>
+    <Alert variant={status === "checking" ? "default" : "destructive"} className="border-transparent bg-muted/50">
       {status === "checking" ? <Loader2 className="animate-spin" /> : <WifiOff />}
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription className="space-y-3">
@@ -424,7 +424,7 @@ function CutoutReview({
         <QaPanel label="검정 배경" src={resultUrl} background="black" />
       </div>
 
-      <Alert variant={quality.structurally_valid ? "default" : "destructive"}>
+      <Alert variant={quality.structurally_valid ? "default" : "destructive"} className="border-transparent bg-muted/50">
         {quality.structurally_valid ? <CheckCircle2 /> : <AlertTriangle />}
         <AlertTitle>{manifest.model_label} · {(manifest.process_time_ms / 1000).toFixed(1)}초</AlertTitle>
         <AlertDescription>
