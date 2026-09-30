@@ -26,8 +26,9 @@ node learning-labs/guided/system-design-failure-test/capacity.mjs
 
 ```sh
 node learning-labs/guided/system-design-failure-test/server.mjs
-# 예: {"TARGET":"http://127.0.0.1:49152/catalog","resilient":true}
 ```
+
+출력 예: `{"TARGET":"http://127.0.0.1:49152/catalog","resilient":true}`
 
 ```sh
 TARGET="<TARGET>" REQUESTS=40 CONCURRENCY=8 node learning-labs/guided/system-design-failure-test/load-test.mjs

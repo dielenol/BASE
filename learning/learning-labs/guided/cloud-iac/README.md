@@ -116,7 +116,11 @@ tofu plan -detailed-exitcode
 ```sh
 tofu plan -out=repair.tfplan
 tofu show repair.tfplan
-# 사람이 tag 복구만인지 확인한 뒤:
+```
+
+출력이 tag 복구만인지 사람이 확인한 뒤 적용합니다.
+
+```sh
 tofu apply repair.tfplan
 tofu plan -detailed-exitcode
 ```
@@ -128,7 +132,11 @@ tofu plan -detailed-exitcode
 ```sh
 tofu plan -destroy -out=destroy.tfplan
 tofu show destroy.tfplan
-# 이 실습 자원만인지 사람이 확인한 뒤:
+```
+
+삭제 대상이 이 실습 자원만인지 사람이 확인한 뒤 적용합니다.
+
+```sh
 tofu apply destroy.tfplan
 tofu state list
 ```

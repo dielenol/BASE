@@ -451,8 +451,10 @@ macOS는 기본 도구로 요약을 보여 주고, 세부 항목은 별도 도�
 ```bash
 diskutil info disk0 | grep -i -E "SMART|Solid State|Device / Media Name"
 system_profiler SPNVMeDataType | grep -i -E "Model|Capacity|Revision|S.M.A.R.T"
-sudo smartctl -a /dev/disk0     # smartmontools 설치 시. 읽기 전용 조회입니다
+sudo smartctl -a /dev/disk0
 ```
+
+마지막 `smartctl`은 smartmontools를 설치한 경우에만 실행되며, 디스크를 바꾸지 않는 읽기 전용 조회입니다.
 
 ```powershell
 Get-PhysicalDisk | Select-Object FriendlyName,MediaType,HealthStatus,OperationalStatus
@@ -480,12 +482,14 @@ sudo nvme smart-log /dev/nvme0
 
 이제 512MiB 파일을 만들고 해시 계산을 반복해 CPU 부하를 겁니다. 한 번의 시간은 기계마다 다르므로 먼저 재고, 앞에서 정한 5분 기준은 같은 해시를 5분 동안 반복해 관찰합니다. macOS·Linux는 `openssl`을 사용합니다. `bs=1048576`은 두 운영체제에서 같은 1MiB 크기입니다. 중단하려면 실행한 창에서 Ctrl+C를 누릅니다.
 
+명령은 `&&`로 이어져 있어 해시 계산이 1회 성공한 뒤에만 5분(300초) 지속 부하로 넘어갑니다.
+
 ```bash
 cd ~/hw-lab14 &&
 dd if=/dev/urandom of=payload.bin bs=1048576 count=512 &&
-time openssl dgst -sha256 payload.bin &&       # 1회 성공한 뒤에만 계속
-end=$(( $(date +%s) + 300 )) &&                # 5분 지속 부하
-while [ $(date +%s) -lt $end ]; do openssl dgst -sha256 payload.bin > /dev/null || break; done
+time openssl dgst -sha256 payload.bin &&
+end=$(( $(date +%s) + 300 )) &&
+while [ "$(date +%s)" -lt "$end" ]; do openssl dgst -sha256 payload.bin > /dev/null || break; done
 ```
 
 Windows PowerShell은 같은 크기의 0으로 채운 연습 파일을 만들고 `certutil`로 해시를 계산합니다. 파일 내용은 macOS·Linux 예제와 다르므로 운영체제 사이의 속도 비교에는 사용하지 않고, 아래 단일·병렬 비교에서 이 파일을 그대로 사용합니다.
@@ -514,8 +518,10 @@ try {
 부하 중에는 다른 창에서 상태를 관찰합니다.
 
 ```bash
-top -l 0 -s 2 -n 6 -o cpu -stats pid,command,cpu   # Linux에서는 htop, 온도는 sensors
+top -l 0 -s 2 -n 6 -o cpu -stats pid,command,cpu
 ```
+
+Linux에서는 `htop`으로 같은 목록을, `sensors`로 온도를 봅니다.
 
 ```powershell
 Get-Counter '\Processor(_Total)\% Processor Time','\Memory\Available MBytes' -SampleInterval 2 -MaxSamples 10
@@ -556,11 +562,11 @@ Get-Counter '\Processor(_Total)\% Processor Time','\Memory\Available MBytes' -Sa
 
 ### 진단 1. 기준선: 한 번에 하나만 실행
 
-먼저 코어 수를 확인하고, 단일 작업의 시간을 3회 측정합니다.
+먼저 코어 수를 확인하고, 단일 작업의 시간을 3회 측정합니다. Linux에서는 `sysctl -n hw.ncpu` 대신 `nproc`으로 코어 수를 봅니다.
 
 ```bash
 cd ~/hw-lab14
-sysctl -n hw.ncpu          # Linux에서는 nproc
+sysctl -n hw.ncpu
 for i in 1 2 3; do time openssl dgst -sha256 payload.bin > /dev/null; done
 ```
 

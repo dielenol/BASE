@@ -30,8 +30,9 @@ node learning-labs/guided/os-runtime-network/network-timing.mjs
 
 ```sh
 PORT=4031 node learning-labs/guided/os-runtime-network/runtime-observer.mjs
-# 출력 JSON의 pid를 <PID>로 바꾼다.
 ```
+
+출력 JSON의 `pid` 값으로 아래 명령의 `<PID>`를 바꿉니다.
 
 ```sh
 ps -o pid,ppid,%cpu,rss,etime,command -p "<PID>"
