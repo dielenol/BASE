@@ -12,3 +12,9 @@ it("처리량 경계", () => {
   expect(minimumCapacity([7, 2, 5, 10, 8], 2)).toBe(18);
   expect(minimumCapacity([5, 5], 2)).toBe(5);
 });
+it("최대 20만 개 작업을 인자 개수 제한 없이 나눈다", () => {
+  const jobs = Array<number>(200_000).fill(1);
+  expect(minimumCapacity(jobs, 1)).toBe(200_000);
+  expect(minimumCapacity(jobs, 3)).toBe(66_667);
+  expect(minimumCapacity(jobs, jobs.length)).toBe(1);
+});

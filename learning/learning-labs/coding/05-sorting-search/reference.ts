@@ -5,8 +5,12 @@ export function rankCandidates(items: Candidate[]) {
     .map(({ name }) => name);
 }
 export function minimumCapacity(jobs: number[], servers: number) {
-  let left = Math.max(...jobs),
-    right = jobs.reduce((sum, value) => sum + value, 0);
+  let left = 0,
+    right = 0;
+  for (const job of jobs) {
+    left = Math.max(left, job);
+    right += job;
+  }
   while (left < right) {
     const mid = left + Math.floor((right - left) / 2);
     let used = 1,
