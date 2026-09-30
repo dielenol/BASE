@@ -128,11 +128,12 @@ const items = {
   learning: { href: "/learning", label: "학습", icon: GraduationCap, children: learningNavigation },
   settings: { href: "/settings", label: "설정", icon: Settings, children: [
     { href: "/settings#settings-calendar", label: "Google Calendar", icon: CalendarDays, default: true },
+    // Same order as the page, which lays its cards out as a left then a right column.
     { href: "/settings#settings-day-window", label: "활동 시간", icon: Clock3 },
-    { href: "/settings#settings-notifications", label: "알림", icon: Bell },
     { href: "/settings#settings-time-zone-section", label: "시간대", icon: CalendarRange },
     { href: "/settings#settings-appearance", label: "화면", icon: Palette },
     { href: "/settings#settings-emoji", label: "커스텀 이모지", icon: Smile },
+    { href: "/settings#settings-notifications", label: "알림", icon: Bell },
     { href: "/settings#settings-backup", label: "백업", icon: History },
     { href: "/settings#settings-security", label: "보안", icon: Shield },
   ] },

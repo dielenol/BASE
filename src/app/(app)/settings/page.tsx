@@ -116,14 +116,19 @@ export default async function SettingsPage() {
             )}
           />
         </SettingsCard>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <SettingsCard id="settings-day-window" icon={Clock3} title="활동 시간" description="Today에서 계획할 수 있는 하루의 시작과 끝을 정합니다."><DayWindowSettings start={user.dayStartTime} end={user.dayEndTime} /></SettingsCard>
-          <SettingsCard id="settings-notifications" icon={Bell} title="알림" description="Today 요약과 시간 블록 리마인더를 Life OS Web Push로 보냅니다."><NotificationSettings timeZone={user.timeZone} /></SettingsCard>
-          <SettingsCard id="settings-time-zone-section" icon={Clock3} title="시간대" description="Calendar·Today·날짜 계산의 표시 기준입니다."><TimeZoneSettings currentTimeZone={user.timeZone} /></SettingsCard>
-          <SettingsCard id="settings-appearance" icon={Palette} title="화면" description="PWA와 웹에서 같은 테마를 사용합니다."><ThemeSettings /></SettingsCard>
-          <SettingsCard id="settings-emoji" icon={SmilePlus} title="커스텀 이모지" description="지식과 게임 문서의 : 이모지 메뉴에 내 이미지를 추가합니다."><CustomEmojiSettings initialEmojis={customEmojis} /></SettingsCard>
-          <SettingsCard id="settings-backup" icon={DatabaseBackup} title="백업" description="AES-256-GCM 백업 이력, 수동 실행과 preview 기반 복원을 관리합니다."><BackupSettings backups={backups} timeZone={user.timeZone} /></SettingsCard>
-          <SettingsCard id="settings-security" icon={ShieldCheck} title="보안" description="운영 로그에는 제목, 설명, 금액이나 메모를 기록하지 않습니다."><p className="text-xs leading-5 text-muted-foreground">OAuth 토큰은 서버에서 암호화해 저장하고, API마다 사용자 소유권을 다시 확인합니다. 다른 Google 계정은 allowlist에서 거부됩니다.</p></SettingsCard>
+        {/* Independent columns: a shared grid row would stretch every short card to the notification card's height. */}
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          <div className="grid gap-4">
+            <SettingsCard id="settings-day-window" icon={Clock3} title="활동 시간" description="Today에서 계획할 수 있는 하루의 시작과 끝을 정합니다."><DayWindowSettings start={user.dayStartTime} end={user.dayEndTime} /></SettingsCard>
+            <SettingsCard id="settings-time-zone-section" icon={Clock3} title="시간대" description="Calendar·Today·날짜 계산의 표시 기준입니다."><TimeZoneSettings currentTimeZone={user.timeZone} /></SettingsCard>
+            <SettingsCard id="settings-appearance" icon={Palette} title="화면" description="PWA와 웹에서 같은 테마를 사용합니다."><ThemeSettings /></SettingsCard>
+            <SettingsCard id="settings-emoji" icon={SmilePlus} title="커스텀 이모지" description="지식과 게임 문서의 : 이모지 메뉴에 내 이미지를 추가합니다."><CustomEmojiSettings initialEmojis={customEmojis} /></SettingsCard>
+          </div>
+          <div className="grid gap-4">
+            <SettingsCard id="settings-notifications" icon={Bell} title="알림" description="Today 요약과 시간 블록 리마인더를 Life OS Web Push로 보냅니다."><NotificationSettings timeZone={user.timeZone} /></SettingsCard>
+            <SettingsCard id="settings-backup" icon={DatabaseBackup} title="백업" description="AES-256-GCM 백업 이력, 수동 실행과 preview 기반 복원을 관리합니다."><BackupSettings backups={backups} timeZone={user.timeZone} /></SettingsCard>
+            <SettingsCard id="settings-security" icon={ShieldCheck} title="보안" description="운영 로그에는 제목, 설명, 금액이나 메모를 기록하지 않습니다."><p className="text-xs leading-5 text-muted-foreground">OAuth 토큰은 서버에서 암호화해 저장하고, API마다 사용자 소유권을 다시 확인합니다. 다른 Google 계정은 allowlist에서 거부됩니다.</p></SettingsCard>
+          </div>
         </div>
       </div>
     </>
