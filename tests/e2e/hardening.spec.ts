@@ -518,7 +518,7 @@ test("asks for duration after dropping an unestimated task", async ({ page }, te
     await page.mouse.down();
     await page.mouse.move(sourceBox!.x + sourceBox!.width / 2 + 10, sourceBox!.y + sourceBox!.height / 2, { steps: 3 });
     await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height / 2, { steps: 15 });
-    await expect(dropSlot).toHaveClass(/bg-violet-100/);
+    await expect(dropSlot).toHaveClass(/bg-foreground\/10/);
     await page.mouse.up();
 
     const durationDialog = page.getByRole("dialog", { name: "소요 시간을 선택" });

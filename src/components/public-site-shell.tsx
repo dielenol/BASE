@@ -62,14 +62,14 @@ export function PublicDocument({
     <PublicSiteShell>
       <article className="mx-auto max-w-3xl px-5 py-12 sm:px-8 sm:py-16">
         <header className="border-b pb-8">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-violet-600 dark:text-violet-300">
+          <p className="font-mono text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
             {eyebrow}
           </p>
           <h1 className="mt-3 text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">{title}</h1>
           <p className="mt-4 max-w-2xl text-sm leading-7 text-muted-foreground">{summary}</p>
           <p className="mt-4 text-xs text-muted-foreground">시행일: {effectiveDate}</p>
         </header>
-        <div className="space-y-10 py-10 text-sm leading-7 [&_a]:font-medium [&_a]:text-violet-700 [&_a]:underline [&_a]:underline-offset-4 dark:[&_a]:text-violet-300 [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:tracking-[-0.025em] [&_li]:pl-1 [&_p]:text-muted-foreground [&_ul]:ml-5 [&_ul]:list-disc [&_ul]:space-y-2">
+        <div className="space-y-10 py-10 text-sm leading-7 [&_a]:font-medium [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-4 [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:tracking-[-0.025em] [&_li]:pl-1 [&_p]:text-muted-foreground [&_ul]:ml-5 [&_ul]:list-disc [&_ul]:space-y-2">
           {children}
         </div>
       </article>

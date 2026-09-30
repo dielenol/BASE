@@ -246,7 +246,7 @@ export function LedgerCashflowPlanner({
                     <div
                       key={day.key}
                       data-cashflow-calendar-cell
-                      className={`min-h-20 rounded-lg border p-2.5 ${day.isToday ? "border-violet-500 bg-violet-50 dark:bg-violet-950/30" : ""}`}
+                      className={`min-h-20 rounded-lg border p-2.5 ${day.isToday ? "border-foreground bg-foreground/3 dark:bg-foreground/6" : ""}`}
                     >
                       <div className="flex justify-between text-xs">
                         <span className="font-medium">{day.day}</span>

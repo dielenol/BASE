@@ -63,7 +63,7 @@ export function LedgerCreditCardManager({
                 const usageCount = usageCounts[card.id] ?? 0;
                 return (
                   <div key={card.id} className="flex items-center gap-3 py-4">
-                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-foreground">
                       <CreditCardIcon className="size-5" />
                     </span>
                     <div className="min-w-0 flex-1">

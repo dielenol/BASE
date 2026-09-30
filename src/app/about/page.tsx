@@ -34,7 +34,7 @@ export default function AboutPage() {
     <PublicSiteShell>
       <section className="mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:px-8 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:py-28">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-violet-600 dark:text-violet-300">
+          <p className="font-mono text-xs font-medium uppercase tracking-[0.2em] text-muted-foreground">
             Personal productivity system
           </p>
           <h1 className="mt-4 max-w-3xl text-4xl font-semibold leading-[1.08] tracking-[-0.055em] sm:text-6xl">
@@ -67,13 +67,13 @@ export default function AboutPage() {
       <section className="border-t bg-muted/35">
         <div className="mx-auto max-w-6xl px-5 py-14 sm:px-8 sm:py-20">
           <div className="max-w-2xl">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-violet-600 dark:text-violet-300">Core workflow</p>
+            <p className="font-mono text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">Core workflow</p>
             <h2 className="mt-3 text-3xl font-semibold tracking-[-0.04em]">계획부터 실행까지 같은 맥락으로</h2>
           </div>
           <div className="mt-8 grid gap-4 md:grid-cols-3">
             {features.map(({ icon: Icon, title, description }) => (
               <section key={title} className="rounded-2xl border bg-card p-6">
-                <Icon className="size-5 text-violet-600 dark:text-violet-300" aria-hidden="true" />
+                <Icon className="size-5 text-foreground" aria-hidden="true" />
                 <h3 className="mt-5 font-semibold">{title}</h3>
                 <p className="mt-2 text-sm leading-6 text-muted-foreground">{description}</p>
               </section>

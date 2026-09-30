@@ -1,29 +1,30 @@
+/* Learning follows the monochrome brand; hue stays only on the concept, success and warning tones. */
 .learning-space {
-  --primary: #6d28d9;
+  --primary: #1c1b19;
   --primary-foreground: #ffffff;
-  --ring: #7c3aed;
-  --accent: #ede9fe;
-  --accent-foreground: #5b21b6;
-  --learning-title: #5b21b6;
+  --ring: #3a3936;
+  --accent: #efeee9;
+  --accent-foreground: #1c1b19;
+  --learning-title: #141311;
   --learning-concept: #075985;
   --learning-success: #047857;
   --learning-warning: #92400e;
-  --learning-code-background: #eff6ff;
-  --learning-code-foreground: #1e3a8a;
+  --learning-code-background: #f3f2ee;
+  --learning-code-foreground: #1c1b19;
 }
 
 .dark .learning-space {
-  --primary: #c4b5fd;
-  --primary-foreground: #1e1b4b;
-  --ring: #a78bfa;
-  --accent: #2e2447;
-  --accent-foreground: #ddd6fe;
-  --learning-title: #c4b5fd;
+  --primary: #f2f1ec;
+  --primary-foreground: #171613;
+  --ring: #d4d3ce;
+  --accent: #2a2926;
+  --accent-foreground: #f2f1ec;
+  --learning-title: #f7f6f2;
   --learning-concept: #7dd3fc;
   --learning-success: #6ee7b7;
   --learning-warning: #fcd34d;
-  --learning-code-background: #101c2e;
-  --learning-code-foreground: #bae6fd;
+  --learning-code-background: #1b1a18;
+  --learning-code-foreground: #e8e6df;
 }
 
 .learning-space header:has(h1) {

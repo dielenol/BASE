@@ -309,7 +309,7 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                           onClick={() => setExpandedLoanId(expanded ? null : entry.id)}
                         >
                           <span className="flex min-w-0 items-start gap-3">
-                            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-foreground">
                               <Landmark aria-hidden="true" className="size-4" />
                             </span>
                             <span className="min-w-0">
@@ -324,7 +324,7 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                           <span className="flex shrink-0 items-center gap-2">
                             <Badge
                               variant="outline"
-                              className={active ? "border-violet-200 bg-violet-100 text-violet-700 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-300" : undefined}
+                              className={active ? "border-foreground/15 bg-foreground/6 text-foreground" : undefined}
                             >
                               {active ? "상환 중" : "종료"}
                             </Badge>

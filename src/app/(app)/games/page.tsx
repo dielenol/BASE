@@ -45,7 +45,7 @@ export default async function GamesPage() {
           {games.map((game) => (
             <Card key={game.id} className="group overflow-hidden p-0 transition-transform hover:-translate-y-0.5">
               <Link href={`/games/${game.id}`} className="flex h-full flex-col">
-                <div className="relative aspect-[16/7] overflow-hidden bg-gradient-to-br from-violet-100 via-amber-50 to-emerald-100 dark:from-violet-950 dark:via-zinc-900 dark:to-emerald-950">
+                <div className="relative aspect-[16/7] overflow-hidden bg-gradient-to-br from-secondary via-muted to-card">
                   {game.coverAssetId ? (
                     // eslint-disable-next-line @next/next/no-img-element -- private authenticated asset route
                     <img

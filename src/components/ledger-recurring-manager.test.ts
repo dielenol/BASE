@@ -274,7 +274,7 @@ describe("LedgerRecurringManager loans", () => {
     expect(screen.getByText("1.9%")).toBeInTheDocument();
     expect(screen.getByText("상환율 1.9%")).toBeInTheDocument();
     expect(screen.getByText(/연 4.5%/)).toBeInTheDocument();
-    expect(screen.getByText("상환 중")).toHaveClass("bg-violet-100", "text-violet-700");
+    expect(screen.getByText("상환 중")).toHaveClass("bg-foreground/6", "text-foreground");
     expect(screen.getByText("7월 15일 출금 확인 필요"))
       .toHaveClass("text-amber-700");
 

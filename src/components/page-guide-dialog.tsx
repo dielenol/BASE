@@ -181,7 +181,7 @@ function TaskSystemGuide({ flow }: { flow: PageGuideFlow }) {
       </section>
 
       <aside data-page-guide-example className="mt-4 flex gap-3 rounded-xl border border-dashed bg-card p-3.5" aria-label={flow.example.title}>
-        <Lightbulb className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" />
+        <Lightbulb className="mt-0.5 size-4 shrink-0 text-foreground" />
         <div>
           <h3 className="text-sm font-medium">{flow.example.title}</h3>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">{flow.example.description}</p>
@@ -189,7 +189,7 @@ function TaskSystemGuide({ flow }: { flow: PageGuideFlow }) {
       </aside>
 
       <aside className="mt-3 flex gap-3 rounded-xl bg-muted/70 p-3.5" aria-label="핵심 규칙">
-        <Info className="mt-0.5 size-4 shrink-0 text-violet-600 dark:text-violet-300" />
+        <Info className="mt-0.5 size-4 shrink-0 text-foreground" />
         <div>
           <h3 className="text-sm font-medium">핵심 규칙</h3>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">{flow.note}</p>
@@ -236,7 +236,7 @@ function TaskSystemPrinciples({ flow }: { flow: PageGuideFlow }) {
       </section>
 
       <aside data-page-guide-principles-example className="mt-4 flex gap-3 rounded-xl border border-dashed bg-card p-3.5" aria-label={flow.usage.example.title}>
-        <Lightbulb className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" />
+        <Lightbulb className="mt-0.5 size-4 shrink-0 text-foreground" />
         <div>
           <h3 className="text-sm font-medium">{flow.usage.example.title}</h3>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">{flow.usage.example.description}</p>
@@ -265,7 +265,7 @@ function PageGuideSteps({ guide }: { guide: PageGuideConfig }) {
 
       {guide.note && (
         <aside className="mt-4 flex gap-3 rounded-xl bg-muted/70 p-3.5" aria-label="알아두기">
-          <Info className="mt-0.5 size-4 shrink-0 text-violet-600 dark:text-violet-300" />
+          <Info className="mt-0.5 size-4 shrink-0 text-foreground" />
           <div>
             <h3 className="text-sm font-medium">알아두기</h3>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">{guide.note}</p>

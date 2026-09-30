@@ -468,9 +468,9 @@ function TimeGrid({
       <div className="min-w-[760px]">
         <div style={{ display: "grid", gridTemplateColumns: `52px repeat(${days.length}, minmax(100px, 1fr))` }}>
           <div className="sticky left-0 z-20 border-b bg-card" />
-          {days.map((day) => <div key={day} data-calendar-day={day} className={cn("border-b border-l p-3 text-center", day === today && "bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-200")}><p className="text-xs font-semibold">{format(new Date(`${day}T12:00:00`), "E", { locale: ko })}</p><time dateTime={day} aria-current={day === today ? "date" : undefined} className="mt-1 block text-lg font-semibold">{Number(day.slice(8))}</time></div>)}
+          {days.map((day) => <div key={day} data-calendar-day={day} className={cn("border-b border-l p-3 text-center", day === today && "bg-foreground/5 dark:bg-foreground/8")}><p className="text-xs font-semibold">{format(new Date(`${day}T12:00:00`), "E", { locale: ko })}</p><time dateTime={day} aria-current={day === today ? "date" : undefined} className={cn("mx-auto mt-1 block w-fit min-w-8 rounded-full px-2 text-lg font-semibold", day === today && "bg-primary text-primary-foreground")}>{Number(day.slice(8))}</time></div>)}
           <div className="sticky left-0 z-20 border-b bg-card px-2 py-2 text-[10px] text-muted-foreground">종일</div>
-          {days.map((day) => <div key={`all-${day}`} className={cn("min-h-12 space-y-1 border-b border-l p-1", day === today && "bg-violet-50/40 dark:bg-violet-950/20")}>{(eventsByDay.get(day) ?? []).filter((event) => event.allDay).map((event) => <EventChip key={event.id} event={event} timeZone={timeZone} />)}</div>)}
+          {days.map((day) => <div key={`all-${day}`} className={cn("min-h-12 space-y-1 border-b border-l p-1", day === today && "bg-foreground/3 dark:bg-foreground/5")}>{(eventsByDay.get(day) ?? []).filter((event) => event.allDay).map((event) => <EventChip key={event.id} event={event} timeZone={timeZone} />)}</div>)}
         </div>
         <div style={{ display: "grid", gridTemplateColumns: `52px repeat(${days.length}, minmax(100px, 1fr))` }}>
           <TimeLabels />
@@ -502,7 +502,7 @@ function DayColumn({
   const positions = layoutDayEvents(dayEvents, day, timeZone, GRID_START_MINUTE, GRID_END_MINUTE);
   const eventById = new Map(dayEvents.map((event) => [event.id, event]));
   return (
-    <div className={cn("relative border-l", day === today && "bg-violet-50/30 dark:bg-violet-950/10")} style={{ height: GRID_HEIGHT }}>
+    <div className={cn("relative border-l", day === today && "bg-foreground/2 dark:bg-foreground/4")} style={{ height: GRID_HEIGHT }}>
       {Array.from({ length: (GRID_END_MINUTE - GRID_START_MINUTE) / 30 }, (_, index) => <DropSlot key={index} day={day} minute={GRID_START_MINUTE + index * 30} />)}
       {Array.from({ length: 19 }, (_, index) => <div key={index} className="pointer-events-none absolute w-full border-t" style={{ top: index * 60 }} />)}
       {positions.map((position) => {
@@ -516,7 +516,7 @@ function DayColumn({
 
 function DropSlot({ day, minute }: { day: string; minute: number }) {
   const { setNodeRef, isOver } = useDroppable({ id: `slot-${day}-${minute}`, data: { day, minute } });
-  return <div ref={setNodeRef} data-calendar-drop-slot data-calendar-day={day} data-calendar-minute={minute} className={cn("absolute z-0 w-full transition-colors", isOver && "bg-violet-100 dark:bg-violet-950")} style={{ top: minute - GRID_START_MINUTE, height: 30 }} />;
+  return <div ref={setNodeRef} data-calendar-drop-slot data-calendar-day={day} data-calendar-minute={minute} className={cn("absolute z-0 w-full transition-colors", isOver && "bg-foreground/10 dark:bg-foreground/15")} style={{ top: minute - GRID_START_MINUTE, height: 30 }} />;
 }
 
 function PositionedEvent({ event, position, timeZone }: { event: CalendarDisplayEvent; position: ReturnType<typeof layoutDayEvents>[number]; timeZone: string }) {
@@ -544,7 +544,7 @@ function MonthGrid({ days, eventsByDay, pending, timeZone, today }: { days: stri
 
 function MonthDay({ day, events, timeZone, today }: { day: string; events: CalendarDisplayEvent[]; timeZone: string; today: string }) {
   const { setNodeRef, isOver } = useDroppable({ id: `day-${day}`, data: { day, minute: 9 * 60 } });
-  return <div ref={setNodeRef} className={cn("min-h-28 border-b border-r p-1.5 transition-colors", day === today && "bg-violet-50 dark:bg-violet-950/30", isOver && "bg-violet-100 dark:bg-violet-950")}><time dateTime={day} aria-current={day === today ? "date" : undefined} className={cn("mb-1 block w-fit rounded-full px-1.5 py-0.5 text-xs font-medium", day === today && "bg-violet-600 text-white")}>{Number(day.slice(8))}</time><div className="space-y-1">{events.slice(0, 3).map((event) => <EventChip key={event.id} event={event} timeZone={timeZone} />)}{events.length > 3 && <MonthOverflowDialog day={day} events={events} timeZone={timeZone} />}</div></div>;
+  return <div ref={setNodeRef} className={cn("min-h-28 border-b border-r p-1.5 transition-colors", day === today && "bg-foreground/3 dark:bg-foreground/5", isOver && "bg-foreground/10 dark:bg-foreground/15")}><time dateTime={day} aria-current={day === today ? "date" : undefined} className={cn("mb-1 block w-fit rounded-full px-1.5 py-0.5 text-xs font-medium", day === today && "bg-primary text-primary-foreground")}>{Number(day.slice(8))}</time><div className="space-y-1">{events.slice(0, 3).map((event) => <EventChip key={event.id} event={event} timeZone={timeZone} />)}{events.length > 3 && <MonthOverflowDialog day={day} events={events} timeZone={timeZone} />}</div></div>;
 }
 
 function MonthOverflowDialog({ day, events, timeZone }: { day: string; events: CalendarDisplayEvent[]; timeZone: string }) {

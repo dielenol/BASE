@@ -51,9 +51,9 @@ const PROJECT_STATUS_GROUPS = [
     badgeLabel: "진행",
     description: "지금 실행 중인 프로젝트",
     icon: CirclePlay,
-    accentClassName: "border-l-blue-500",
-    iconClassName: "bg-blue-500/10 text-blue-700 dark:text-blue-300",
-    badgeClassName: "border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300",
+    accentClassName: "border-l-foreground",
+    iconClassName: "bg-foreground/6 text-foreground",
+    badgeClassName: "border-foreground/20 bg-foreground/6 text-foreground",
     cardClassName: "bg-card",
   },
   {
