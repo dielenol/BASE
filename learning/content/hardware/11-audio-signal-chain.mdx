@@ -456,19 +456,61 @@ ls -l pcm16-44k.wav aac-96k.m4a aac-256k.m4a
 for f in pcm16-44k.wav aac-96k.m4a aac-256k.m4a; do afinfo "$f" | head -n 6; done
 ```
 
-Windows에서는 음성 합성으로 원본을 만들고, 변환은 ffmpeg이 있으면 사용하고 없으면 이미 가지고 있는 음악 파일의 속성을 확인하는 것으로 대체합니다.
+Windows/Linux에서는 **FFmpeg**의 `ffmpeg`(변환)와 `ffprobe`(파일 정보 확인)가 필요합니다. Windows는 Windows PowerShell 5.1의 음성 합성 기능, Linux는 `espeak-ng`(텍스트를 음성 파일로 만드는 도구)도 필요합니다. 아래 확인 명령에서 필요한 도구가 모두 보이는지 먼저 확인합니다. 도구가 없으면 이 단계는 “변환 미실행: 누락 도구 이름”으로 기록하고 준비 후 돌아옵니다. 기존 음악 파일 한 개의 속성 확인만으로 세 포맷 비교를 완료했다고 기록하지 않습니다.
+
+Windows PowerShell 5.1에서 원본을 만듭니다.
 
 ```powershell
+Get-Command ffmpeg, ffprobe
 Add-Type -AssemblyName System.Speech
-$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
 New-Item -ItemType Directory -Force -Path "$HOME\audio-lab" | Out-Null
-$s.SetOutputToWaveFile("$HOME\audio-lab\source.wav"); $s.Speak("testing one two three"); $s.Dispose()
-ffprobe -hide_banner -show_entries stream=codec_name,sample_rate,channels,bit_rate -select_streams a:0 "$HOME\audio-lab\source.wav"
+Set-Location "$HOME\audio-lab"
+$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+try {
+  $s.SetOutputToWaveFile("$HOME\audio-lab\source.wav")
+  $s.Speak("one two three four five, testing the audio signal chain")
+} finally {
+  $s.Dispose()
+}
 ```
 
-Linux에서는 `espeak-ng -w source.wav "..."`로 원본을 만들고 `ffprobe` 또는 `soxi`로 확인합니다.
+Linux 터미널에서는 세 도구의 경로가 모두 출력되는지 확인한 뒤 원본을 만듭니다.
 
-**성공하면 보이는 것:** `afinfo` 출력에 채널 수, 샘플레이트, 데이터 포맷, 길이가 나옵니다. `ls -l`의 파일 크기는 PCM이 가장 크고 AAC 96kbps가 가장 작습니다.
+```bash
+command -v espeak-ng ffmpeg ffprobe
+mkdir -p ~/audio-lab && cd ~/audio-lab
+espeak-ng -w source.wav "one two three four five, testing the audio signal chain"
+```
+
+Windows/Linux 모두 방금 이동한 `audio-lab` 폴더에서 다음 세 명령을 실행합니다. 이 명령들은 두 터미널에서 같습니다. 같은 원본을 44.1kHz·2채널로 맞춰 비교하고, `-n`은 같은 이름의 기존 파일을 덮어쓰지 않게 합니다.
+
+```text
+ffmpeg -n -i source.wav -ar 44100 -ac 2 -c:a pcm_s16le pcm16-44k.wav
+ffmpeg -n -i source.wav -ar 44100 -ac 2 -c:a aac -b:a 96k aac-96k.m4a
+ffmpeg -n -i source.wav -ar 44100 -ac 2 -c:a aac -b:a 256k aac-256k.m4a
+```
+
+Windows에서는 파일 크기와 포맷을 다음으로 확인합니다.
+
+```powershell
+Get-Item pcm16-44k.wav, aac-96k.m4a, aac-256k.m4a | Select-Object Name, Length
+@("pcm16-44k.wav", "aac-96k.m4a", "aac-256k.m4a") | ForEach-Object {
+  ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels,bits_per_sample,bit_rate:format=filename,duration,size,bit_rate -of default=noprint_wrappers=1 $_
+}
+```
+
+Linux에서는 같은 정보를 다음으로 확인합니다.
+
+```bash
+ls -l pcm16-44k.wav aac-96k.m4a aac-256k.m4a
+for f in pcm16-44k.wav aac-96k.m4a aac-256k.m4a; do
+  ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels,bits_per_sample,bit_rate:format=filename,duration,size,bit_rate -of default=noprint_wrappers=1 "$f"
+done
+```
+
+`No such file`이면 현재 폴더와 `source.wav` 생성 여부를 확인합니다. `Unknown encoder`이면 설치된 FFmpeg가 AAC 인코더를 제공하는지 확인하고 변환 미실행 이유를 기록합니다. 명령의 의미는 [FFmpeg 공식 문서의 Audio Options](https://ffmpeg.org/ffmpeg.html#Audio-Options)에서 `-ar`, `-ac`, `-c:a`, `-b:a`를 읽고, “샘플레이트·채널 수·코덱·목표 비트레이트 중 어느 값을 바꾸는가”를 확인합니다.
+
+**성공하면 보이는 것:** 세 비교 파일이 생성되고, `afinfo` 또는 `ffprobe` 출력에 채널 수, 샘플레이트, 데이터 포맷, 길이가 나옵니다. PCM은 대체로 가장 크며, 짧은 음성의 AAC 실제 평균 비트레이트는 인코더 특성에 따라 목표값과 다를 수 있습니다.
 
 **내가 기록할 것:** 세 파일의 크기와 길이를 적고, 아래 식으로 각각의 비트레이트를 계산해 표기값과 비교합니다.
 
@@ -477,7 +519,7 @@ Linux에서는 `espeak-ng -w source.wav "..."`로 원본을 만들고 `ffprobe` 
 PCM 예상값        = 샘플레이트 × 비트 심도 × 채널 수 ÷ 1000
 ```
 
-계산값이 PCM에서는 예상과 거의 일치하고 AAC에서는 컨테이너 오버헤드 때문에 표기값보다 조금 크게 나오는 것이 정상입니다.
+계산값은 PCM에서 예상과 거의 일치합니다. AAC는 목표 비트레이트와 실제 평균이 다를 수 있고 파일 크기에 컨테이너 정보도 포함되므로, 목표값과 측정값을 따로 적습니다. 세 파일의 포맷·길이·크기 기록이 모두 있어야 이 비교를 완료한 것입니다.
 
 ### 따라 하기 3. 내 헤드폰의 규격으로 필요한 전압 계산하기
 
@@ -549,7 +591,7 @@ PCM 예상값        = 샘플레이트 × 비트 심도 × 채널 수 ÷ 1000
 afplay ~/audio-lab/pcm16-44k.wav
 ```
 
-재생 중 CPU 쪽 흔적도 함께 봅니다.
+Windows는 `Start-Process "$HOME\audio-lab\pcm16-44k.wav"`, Linux는 `xdg-open ~/audio-lab/pcm16-44k.wav`로 같은 파일을 기본 오디오 앱에서 엽니다. 재생 중 CPU 쪽 흔적도 함께 봅니다. macOS에서는 다음을 사용하고, Windows 작업 관리자 또는 Linux 시스템 모니터에서는 재생 앱의 CPU 사용률을 기록합니다.
 
 ```bash
 top -l 3 -stats pid,command,cpu | grep -i -E "coreaudio|afplay"
@@ -561,7 +603,7 @@ top -l 3 -stats pid,command,cpu | grep -i -E "coreaudio|afplay"
 
 **원상 복구:** 형식을 따라 하기 1에서 적어 둔 원래 값으로 되돌립니다.
 
-**복구 확인:** `system_profiler SPAudioDataType`의 현재 샘플레이트가 원래 값과 같고, 다른 앱의 소리가 정상적으로 나오면 복구된 것입니다.
+**복구 확인:** macOS는 `system_profiler SPAudioDataType`, Windows는 장치 속성의 고급 탭, Linux는 따라 하기 1의 출력 장치 확인 방법으로 현재 샘플레이트가 원래 값과 같은지 확인합니다. 다른 앱의 소리도 정상적으로 나오면 복구된 것입니다.
 
 ### 진단 2. 게인 배분만 바꿔 노이즈 플로어 확인하기
 
@@ -600,13 +642,21 @@ bluetoothctl info ; pactl list sinks | grep -i -E "codec|Latency"
 
 **직접 기록:** 유선과 무선 각각에서 어긋남을 느꼈는지, 어떤 앱에서 느꼈는지, 활성 코덱과 마이크 사용 여부. 그리고 지연이 문제라면 코덱을 바꿔서 해결될 문제인지 아닌지에 대한 판정 한 문장.
 
-**원상 복구와 정리:** 출력 장치를 원래 쓰던 것으로 되돌리고, 실습에서 만든 파일을 모두 지웁니다. 경로를 눈으로 확인한 뒤 실행하세요.
+**원상 복구와 정리:** 출력 장치를 원래 쓰던 것으로 되돌리고 재생 앱을 닫습니다. 파일 비교 기록을 남긴 뒤 실습에서 만든 파일을 지웁니다. 경로를 눈으로 확인한 뒤 내 OS의 블록을 실행하세요.
 
 ```bash
 cd ~/audio-lab && rm -f source.aiff source.wav pcm16-44k.wav aac-96k.m4a aac-256k.m4a && cd .. && rmdir audio-lab
 ```
 
-**복구 확인:** `ls ~ | grep audio-lab`이 아무것도 출력하지 않고, 출력 장치와 샘플레이트와 볼륨이 모두 실습 전 값으로 돌아와 있으면 이 진단이 끝납니다.
+```powershell
+Set-Location "$HOME\audio-lab"
+Remove-Item -LiteralPath source.wav, pcm16-44k.wav, aac-96k.m4a, aac-256k.m4a
+Set-Location $HOME
+[System.IO.Directory]::Delete((Join-Path $HOME 'audio-lab'), $false)
+Test-Path "$HOME\audio-lab"
+```
+
+**복구 확인:** macOS/Linux에서 `test ! -d ~/audio-lab && echo "실습 폴더 삭제 완료"`가 삭제 완료를 출력하고 Windows의 `Test-Path`가 False여야 합니다. 다른 파일이 있어 폴더가 남으면 목록을 확인하고 실습에서 만든 파일만 정리합니다. 출력 장치와 샘플레이트와 볼륨도 모두 실습 전 값으로 돌아와 있어야 이 진단이 끝납니다.
 
 ## 흔한 오해
 

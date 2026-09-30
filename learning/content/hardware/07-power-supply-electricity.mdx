@@ -471,22 +471,69 @@ mkdir -p ~/psu-lab && cd ~/psu-lab
 for i in 1 2 3 4 5 6; do cat /sys/class/power_supply/BAT0/power_now; sleep 1; done | tee idle.txt
 ```
 
+위 세 블록 중 내 OS에 해당하는 하나만 실행합니다. Linux에서 `BAT0/power_now`가 없으면 앞의 `uevent` 출력으로 실제 배터리 이름을 확인하고, 유휴·부하 블록의 경로를 모두 같은 파일로 바꿉니다. 배터리에서 `power_now`를 제공하지 않거나 Windows 방전율 값이 비어 있거나 0이면 측정 불가 이유를 기록하고 부하 생성은 건너뜁니다.
+
 **예상 결과:** 값이 비교적 좁은 범위에서 오르내립니다.
 
 **직접 기록:** 여섯 값을 W로 환산해 평균과 최대치를 적습니다.
 
 ### 진단 2. 조건 하나만 바꾸기
 
-이번에는 CPU에 지속 부하를 겁니다. 논리 코어 수만큼 띄우지 말고 4개만 띄워 조건을 고정합니다.
+이번에는 CPU에 지속 부하를 겁니다. 논리 코어 수만큼 띄우지 말고 4개만 띄워 조건을 고정합니다. 앞에서 만든 `~/psu-lab`에 있는 같은 터미널에서 실행합니다. macOS/Linux는 다음 블록 전체를 복사합니다. `bash` 안에서 이 실습이 띄운 프로세스 번호만 저장하며, 여섯 번 측정한 뒤 또는 Ctrl+C로 중단하면 그 프로세스만 정리합니다.
 
 ```bash
-for i in 1 2 3 4; do yes > /dev/null & done
-sudo powermetrics --samplers cpu_power -n 6 -i 1000 | grep -i "Combined Power" | tee load.txt
+bash <<'BASH'
+set -e
+set -o pipefail
+os=$(uname -s)
+if [ "$os" = Darwin ]; then
+  sudo -v
+elif [ "$os" = Linux ]; then
+  power_file=/sys/class/power_supply/BAT0/power_now
+  if [ ! -r "$power_file" ]; then
+    printf '유휴 측정과 같은 power_now 경로를 확인하세요.\n' >&2
+    exit 1
+  fi
+else
+  printf '이 블록은 macOS/Linux용입니다.\n' >&2
+  exit 1
+fi
+pids=()
+cleanup() {
+  for pid in "${pids[@]}"; do
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
+  printf '이 실습의 부하 프로세스 정리 완료\n'
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+for i in 1 2 3 4; do
+  yes > /dev/null &
+  pids+=("$!")
+done
+if [ "$os" = Darwin ]; then
+  sudo powermetrics --samplers cpu_power -n 6 -i 1000 | grep -i "Combined Power" | tee load.txt
+else
+  for i in 1 2 3 4 5 6; do cat "$power_file"; sleep 1; done | tee load.txt
+fi
+BASH
 ```
 
+Windows PowerShell에서는 다음을 실행합니다. 생성한 작업만 `$loadJobs`에 저장하고 측정 종료나 중단 때 `finally`에서 정리합니다.
+
 ```powershell
-1..4 | ForEach-Object { Start-Job -ScriptBlock { while ($true) { } } } | Out-Null
-1..6 | ForEach-Object { (Get-CimInstance -Namespace root\WMI -ClassName BatteryStatus).DischargeRate; Start-Sleep -Seconds 1 } | Tee-Object -FilePath load.txt
+$loadJobs = @()
+try {
+  1..4 | ForEach-Object { $loadJobs += Start-Job -ScriptBlock { while ($true) { } } }
+  1..6 | ForEach-Object { (Get-CimInstance -Namespace root\WMI -ClassName BatteryStatus).DischargeRate; Start-Sleep -Seconds 1 } | Tee-Object -FilePath load.txt
+} finally {
+  if ($loadJobs.Count -gt 0) {
+    $loadJobs | Stop-Job
+    $loadJobs | Remove-Job
+  }
+}
 ```
 
 추가 조건이 하나 더 필요하면, 노트북에서 전원 어댑터를 뽑아 배터리 구동으로 같은 측정을 반복해 보세요. 많은 시스템이 전원 소스에 따라 허용 전력 상한을 다르게 잡습니다. 이 조건은 어댑터를 다시 연결하면 원상 복구됩니다.
@@ -504,19 +551,28 @@ sudo powermetrics --samplers cpu_power -n 6 -i 1000 | grep -i "Combined Power" |
 3. 이 결과로 말할 수 있는 것과 말할 수 없는 것 (평균과 피크의 구분)
 4. 이 시스템에서 전원 여유가 부족하다면 먼저 확인할 항목 하나
 
-이제 띄운 프로세스를 정리하고 파일을 지웁니다. 경로를 눈으로 확인한 뒤 실행하세요.
+부하 프로세스는 진단 2의 블록에서 이미 정리했습니다. 두 파일의 값을 판정 기록에 옮긴 뒤 파일을 지웁니다. 경로를 눈으로 확인한 뒤 실행하세요.
 
 ```bash
-pkill -x yes
 cd ~/psu-lab && rm -f idle.txt load.txt && cd .. && rmdir psu-lab
 ```
 
 ```powershell
-Get-Job | Stop-Job; Get-Job | Remove-Job
-cd "$HOME\psu-lab"; Remove-Item idle.txt, load.txt; cd "$HOME"; Remove-Item "$HOME\psu-lab"
+Set-Location "$HOME\psu-lab"
+Remove-Item -LiteralPath idle.txt, load.txt
+Set-Location $HOME
+[System.IO.Directory]::Delete((Join-Path $HOME 'psu-lab'), $false)
+Test-Path "$HOME\psu-lab"
 ```
 
-**복구 확인:** `pgrep -x yes`가 아무것도 출력하지 않고, `ls ~ | grep psu-lab`도 아무것도 출력하지 않아야 합니다. Windows에서는 `Get-Job`이 비어 있고 `Test-Path "$HOME\psu-lab"`이 False여야 합니다. 어댑터를 뽑아 실험했다면 다시 연결하고, 전력 값이 유휴 기준선 수준으로 돌아왔는지 한 번 더 확인합니다.
+**복구 확인:** macOS/Linux에서는 진단 2 마지막에 `이 실습의 부하 프로세스 정리 완료`가 출력되고 `test ! -d ~/psu-lab && echo "실습 폴더 삭제 완료"`가 삭제 완료를 출력해야 합니다. Windows에서는 같은 PowerShell에서 아래 첫 명령이 아무것도 출력하지 않고, 두 번째 명령이 False를 출력해야 합니다.
+
+```powershell
+$loadJobs | ForEach-Object { Get-Job -Id $_.Id -ErrorAction SilentlyContinue }
+Test-Path "$HOME\psu-lab"
+```
+
+어댑터를 뽑아 실험했다면 다시 연결하고, 앞의 측정 명령으로 전력 값이 유휴 기준선 수준으로 돌아왔는지 한 번 더 확인합니다.
 
 ## 흔한 오해
 

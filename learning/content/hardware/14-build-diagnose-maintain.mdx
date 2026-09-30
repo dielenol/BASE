@@ -424,15 +424,20 @@ system_profiler SPHardwareDataType SPMemoryDataType SPNVMeDataType SPDisplaysDat
 head -40 inventory.txt
 ```
 
-Windows PowerShell과 Linux의 대응은 다음과 같습니다.
+Windows PowerShell과 Linux에서는 각각 아래 블록을 사용합니다. 세 운영체제 모두 홈 폴더의 `hw-lab14`에 `inventory.txt`를 만듭니다. 이후 명령도 같은 폴더에서 이어갑니다.
 
 ```powershell
-Get-ComputerInfo -Property CsName,CsProcessors,CsTotalPhysicalMemory,BiosManufacturer,BiosVersion,BiosReleaseDate | Format-List
-Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceClass -in 'DISPLAY','SCSIADAPTER' } | Select-Object DeviceName,DriverVersion
+New-Item -ItemType Directory -Force -Path "$HOME\hw-lab14" | Out-Null
+Set-Location "$HOME\hw-lab14"
+Get-ComputerInfo -Property CsName,CsProcessors,CsTotalPhysicalMemory,BiosManufacturer,BiosVersion,BiosReleaseDate | Format-List | Out-File inventory.txt
+Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceClass -in 'DISPLAY','SCSIADAPTER' } | Select-Object DeviceName,DriverVersion | Out-File -Append inventory.txt
+Get-Content inventory.txt -TotalCount 40
 ```
 
 ```bash
-sudo dmidecode -t bios -t memory | head -60 && lspci -nnk | head -40
+mkdir -p ~/hw-lab14 && cd ~/hw-lab14 &&
+{ sudo dmidecode -t bios -t memory; lspci -nnk; } > inventory.txt
+head -40 inventory.txt
 ```
 
 **성공하면 보이는 것:** 모델명, 프로세서, 메모리 용량과 구성, 저장장치 모델과 펌웨어 버전, 디스플레이 연결 정보가 한 파일에 모입니다.
@@ -473,15 +478,38 @@ sudo nvme smart-log /dev/nvme0
 기준 3. 최고 온도를 기록하고, 팬 회전수가 상한에 붙는 시점을 적는다
 ```
 
-이제 512MB 파일을 만들고 해시 계산을 반복해 CPU 부하를 겁니다. SHA-256 한 번은 1~3초면 끝나므로, 앞에서 정한 5분 기준을 측정하려면 같은 해시를 5분 동안 반복해야 합니다.
+이제 512MiB 파일을 만들고 해시 계산을 반복해 CPU 부하를 겁니다. 한 번의 시간은 기계마다 다르므로 먼저 재고, 앞에서 정한 5분 기준은 같은 해시를 5분 동안 반복해 관찰합니다. macOS·Linux는 `openssl`을 사용합니다. `bs=1048576`은 두 운영체제에서 같은 1MiB 크기입니다. 중단하려면 실행한 창에서 Ctrl+C를 누릅니다.
 
 ```bash
-cd ~/hw-lab14
-dd if=/dev/urandom of=payload.bin bs=1m count=512
-time openssl dgst -sha256 payload.bin          # 1회 소요 시간 확인
-end=$(( $(date +%s) + 300 ))                   # 5분 지속 부하
-while [ $(date +%s) -lt $end ]; do openssl dgst -sha256 payload.bin > /dev/null; done
+cd ~/hw-lab14 &&
+dd if=/dev/urandom of=payload.bin bs=1048576 count=512 &&
+time openssl dgst -sha256 payload.bin &&       # 1회 성공한 뒤에만 계속
+end=$(( $(date +%s) + 300 )) &&                # 5분 지속 부하
+while [ $(date +%s) -lt $end ]; do openssl dgst -sha256 payload.bin > /dev/null || break; done
 ```
+
+Windows PowerShell은 같은 크기의 0으로 채운 연습 파일을 만들고 `certutil`로 해시를 계산합니다. 파일 내용은 macOS·Linux 예제와 다르므로 운영체제 사이의 속도 비교에는 사용하지 않고, 아래 단일·병렬 비교에서 이 파일을 그대로 사용합니다.
+
+```powershell
+try {
+  Set-Location "$HOME\hw-lab14" -ErrorAction Stop
+  $payload = [System.IO.File]::Open((Join-Path (Get-Location) 'payload.bin'), [System.IO.FileMode]::CreateNew)
+  try { $payload.SetLength(536870912) } finally { $payload.Dispose() }
+  Measure-Command {
+    certutil -hashfile payload.bin SHA256 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw '첫 해시 계산 실패: 부하를 시작하지 않습니다.' }
+  }
+  $deadline = (Get-Date).AddMinutes(5)
+  while ((Get-Date) -lt $deadline) {
+    certutil -hashfile payload.bin SHA256 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw '해시 계산 실패: 반복을 중단합니다.' }
+  }
+} catch {
+  Write-Error "실습 중단: $_"
+}
+```
+
+`No such file`이면 인벤토리 단계의 폴더 생성을 먼저 확인합니다. 파일 생성이나 해시 명령이 실패하면 반복 실행으로 넘어가지 않습니다. Windows의 `CreateNew`는 같은 이름의 파일이 있으면 보존하고 중단합니다. 앞서 이 실습에서 만든 512MiB 파일이라면 생성·5분 부하를 반복할 필요 없이 아래 단일·병렬 진단에서 재사용합니다. 다른 파일이면 이름을 바꿔 보관한 뒤 다시 시작합니다. `command not found`이면 해당 운영체제용 도구 설치가 필요하므로 아직 부하 측정을 완료한 것이 아닙니다.
 
 부하 중에는 다른 창에서 상태를 관찰합니다.
 
@@ -493,7 +521,7 @@ top -l 0 -s 2 -n 6 -o cpu -stats pid,command,cpu   # Linux에서는 htop, 온도
 Get-Counter '\Processor(_Total)\% Processor Time','\Memory\Available MBytes' -SampleInterval 2 -MaxSamples 10
 ```
 
-**성공하면 보이는 것:** 해시 계산 프로세스가 상위에 올라오고, 코어 사용률이 올라갑니다. `time`이 `real` 시간을 출력합니다.
+**성공하면 보이는 것:** 해시 계산 프로세스가 상위에 올라오고, 코어 사용률이 올라갑니다. macOS·Linux는 `time`의 경과 시간, PowerShell은 `Measure-Command`의 `TotalSeconds`를 읽습니다.
 
 **내가 기록할 것:** `real` 시간, 부하 중 최고 온도(측정 가능한 도구가 있을 때), 코어별 사용률의 분포, 그리고 위에서 정한 기준 3개의 통과 여부. 온도 측정 도구가 없다면 “측정 불가”라고 적고 대신 팬 소음 변화 시점을 적습니다. **없는 값을 추정해서 적지 않습니다.**
 
@@ -537,6 +565,7 @@ for i in 1 2 3; do time openssl dgst -sha256 payload.bin > /dev/null; done
 ```
 
 ```powershell
+Set-Location "$HOME\hw-lab14"
 $env:NUMBER_OF_PROCESSORS
 1..3 | ForEach-Object { Measure-Command { certutil -hashfile payload.bin SHA256 | Out-Null } }
 ```
@@ -551,8 +580,37 @@ $env:NUMBER_OF_PROCESSORS
 
 ```bash
 cd ~/hw-lab14
-N=$(sysctl -n hw.ncpu)     # Linux에서는 N=$(nproc)
+N=$(sysctl -n hw.ncpu 2>/dev/null || nproc)
 time sh -c 'for i in $(seq 1 '"$N"'); do openssl dgst -sha256 payload.bin > /dev/null & done; wait'
+```
+
+Windows PowerShell에서는 다음을 사용합니다. `Start-Job`은 계산을 별도 작업에서 실행하고 `Stopwatch`는 전체 경과 시간을 잽니다. 이번에 만든 작업만 배열에 기록해 성공·실패·Ctrl+C 뒤 정리합니다. 작업을 시작하는 시간도 포함되므로, 단일 계산이 짧으면 그 준비 비용이 확장 배수를 낮출 수 있다는 한계를 함께 적습니다.
+
+```powershell
+$parallelJobs = @()
+$parallelClock = $null
+try {
+  Set-Location "$HOME\hw-lab14" -ErrorAction Stop
+  $payloadPath = (Resolve-Path -LiteralPath payload.bin -ErrorAction Stop).Path
+  $parallelClock = [System.Diagnostics.Stopwatch]::StartNew()
+  1..$env:NUMBER_OF_PROCESSORS | ForEach-Object {
+    $parallelJobs += Start-Job -ArgumentList $payloadPath -ScriptBlock {
+      param($file)
+      certutil -hashfile $file SHA256 | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw '병렬 해시 계산 실패' }
+    }
+  }
+  $parallelJobs | Wait-Job | Out-Null
+  $parallelClock.Stop()
+  $parallelJobs | Receive-Job -ErrorAction Stop
+  "병렬 경과 시간(초): $($parallelClock.Elapsed.TotalSeconds)"
+} finally {
+  if ($null -ne $parallelClock) { $parallelClock.Stop() }
+  if ($parallelJobs.Count -gt 0) {
+    $parallelJobs | Stop-Job
+    $parallelJobs | Remove-Job
+  }
+}
 ```
 
 실행 중 다른 창에서 코어별 사용률·온도·클럭을 관찰합니다.
@@ -588,9 +646,12 @@ rm -f payload.bin inventory.txt && cd ~ && rmdir hw-lab14
 ```
 
 ```powershell
+Set-Location $HOME
 Remove-Item "$HOME\hw-lab14\payload.bin","$HOME\hw-lab14\inventory.txt"
-Remove-Item "$HOME\hw-lab14"
+[System.IO.Directory]::Delete((Join-Path $HOME 'hw-lab14'), $false)
 ```
+
+Windows의 `Directory.Delete(..., $false)`와 macOS·Linux의 `rmdir`는 비어 있는 폴더만 제거합니다. 다른 파일이 남으면 실패하고 보존하므로, 목록에서 이 실습이 만든 파일만 확인합니다. 하위 폴더까지 지우는 옵션을 붙이지 않습니다.
 
 **복구 확인:** 아래 명령이 아무것도 출력하지 않아야 이 진단이 끝납니다. 백그라운드로 띄운 부하 프로세스가 남아 있지 않은지도 함께 확인합니다.
 

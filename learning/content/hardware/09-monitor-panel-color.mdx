@@ -449,7 +449,7 @@ colormgr get-devices 2>/dev/null | grep -E "Model|Profile" || echo "colord 미�
 
 ### 따라 하기 3. 테스트 패턴을 만들어 직접 관찰하기
 
-작업용 디렉터리를 만들고 로컬 테스트 페이지를 하나 만듭니다. 인터넷 연결이 필요 없고, 마지막에 삭제합니다.
+작업용 디렉터리를 만들고 로컬 테스트 페이지를 하나 만듭니다. 인터넷 연결이 필요 없고, 마지막에 삭제합니다. macOS/Linux 터미널에서는 아래 블록 전체를 실행합니다.
 
 ```bash
 mkdir -p ~/display-lab && cd ~/display-lab
@@ -490,10 +490,35 @@ cat > patterns.html <<'EOF'
   <div class="gray"></div>
 </section>
 EOF
+```
+
+Windows PowerShell에서는 먼저 다음을 실행합니다.
+
+```powershell
+New-Item -ItemType Directory -Force -Path "$HOME\display-lab" | Out-Null
+Set-Location "$HOME\display-lab"
+notepad .\patterns.html
+```
+
+새 파일을 만들지 묻는다면 확인합니다. 메모장에 위 블록의 `<!doctype html>`부터 마지막 `</section>`까지 HTML만 복사합니다. `cat` 명령과 `EOF` 줄은 복사하지 않습니다. 다른 이름으로 저장에서 폴더를 `$HOME`에 해당하는 사용자 폴더 안의 `display-lab`, 파일 이름을 `patterns.html`, 파일 형식을 **모든 파일**, 인코딩을 **UTF-8**로 선택합니다. 저장 후 메모장을 닫고 같은 PowerShell에서 `Get-Item .\patterns.html`로 실제 파일 이름을 확인합니다. `patterns.html.txt`라면 이름을 `patterns.html`로 고친 뒤 진행합니다.
+
+각 OS에서 `display-lab` 폴더에 있는 터미널로 돌아와 페이지를 엽니다.
+
+```bash
+# macOS
 open patterns.html
 ```
 
-Windows에서는 `start patterns.html`, Linux에서는 `xdg-open patterns.html`로 엽니다. 브라우저를 전체 화면으로 만든 뒤 다음 표를 채웁니다.
+```bash
+# Linux
+xdg-open patterns.html
+```
+
+```powershell
+Start-Process .\patterns.html
+```
+
+브라우저를 전체 화면으로 만든 뒤 다음 표를 채웁니다.
 
 | 관찰 항목              | 내가 본 것 | 어떤 조건에서 봤는가 | 원인 가설 |
 | ---------------------- | ---------- | -------------------- | --------- |
@@ -587,13 +612,21 @@ Windows에서는 `start patterns.html`, Linux에서는 `xdg-open patterns.html`�
 3. 내 화면의 어두운 화면 문제가 코팅·조명 쪽인지 패널 쪽인지의 판정과 근거
 4. 이 판정이 맞다면 어떤 대응이 효과가 없을지
 
-**원상 복구:** 조명을 원래대로 켜고, 만든 파일을 지웁니다. 경로를 눈으로 확인한 뒤 실행하세요.
+**원상 복구:** 조명을 원래대로 켜고, 테스트 페이지 탭을 닫은 뒤 만든 파일을 지웁니다. 경로를 눈으로 확인한 뒤 내 OS의 블록을 실행하세요.
 
 ```bash
 cd ~/display-lab && rm -f patterns.html && cd ~ && rmdir display-lab
 ```
 
-**복구 확인:** `ls ~ | grep display-lab`이 아무것도 출력하지 않고, 조명과 화면 설정이 모두 처음 상태여야 이 진단이 끝납니다.
+```powershell
+Set-Location "$HOME\display-lab"
+Remove-Item -LiteralPath .\patterns.html
+Set-Location $HOME
+[System.IO.Directory]::Delete((Join-Path $HOME 'display-lab'), $false)
+Test-Path "$HOME\display-lab"
+```
+
+**복구 확인:** macOS/Linux에서는 `test ! -d ~/display-lab && echo "실습 폴더 삭제 완료"`가 삭제 완료를 출력하고 Windows에서는 `Test-Path`가 False여야 합니다. 폴더에 다른 파일이 있어 삭제되지 않으면 목록을 확인하고 내 실습 파일만 정리합니다. 조명과 화면 설정도 모두 처음 상태여야 이 진단이 끝납니다.
 
 ## 흔한 오해
 
