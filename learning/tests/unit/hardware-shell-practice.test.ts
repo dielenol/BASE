@@ -28,26 +28,31 @@ describe.each([
       const log = path.join(directory, "children.log");
       mkdirSync(bin);
       writeFileSync(log, "");
+      // Signal only after every child has recorded its PID; a fixed delay loses that race on a busy machine.
+      const childrenReady = `until [ "$(wc -l < "$HARDWARE_CHILD_LOG")" -ge ${children} ]; do /bin/sleep 0.01; done`;
       const stubs: Record<string, string> = {
         sysctl: "printf '2\\n'",
         nproc: "printf '2\\n'",
         uname: "printf 'Darwin\\n'",
         sudo: "if [ \"$1\" = -v ]; then exit 0; fi\nexec \"$@\"",
-        powermetrics: "/bin/sleep 0.2\ncase \"$HARDWARE_MODE\" in SIGINT) kill -INT \"$PPID\" ;; SIGTERM) kill -TERM \"$PPID\" ;; esac\nprintf 'Combined Power: 1000 mW\\n'",
+        powermetrics: `${childrenReady}\ncase "$HARDWARE_MODE" in SIGINT) kill -INT "$PPID" ;; SIGTERM) kill -TERM "$PPID" ;; esac\nprintf 'Combined Power: 1000 mW\\n'`,
         // The real yes workload is replaced by an idle, directly owned child.
         yes: "printf '%s\\n' \"$$\" >> \"$HARDWARE_CHILD_LOG\"\nexec /bin/sleep 30",
-        sleep: "/bin/sleep 0.2\ncase \"$HARDWARE_MODE\" in SIGINT) kill -INT \"$PPID\" ;; SIGTERM) kill -TERM \"$PPID\" ;; esac",
+        sleep: `${childrenReady}\ncase "$HARDWARE_MODE" in SIGINT) kill -INT "$PPID" ;; SIGTERM) kill -TERM "$PPID" ;; esac`,
       };
       for (const [name, body] of Object.entries(stubs)) {
         writeFileSync(path.join(bin, name), "#!/bin/sh\n" + body + "\n", { mode: 0o755 });
       }
       try {
-        const result = spawnSync(shell, ["-c", loadExercise(filename)], {
+        const environment = { ...process.env };
+        // Startup files could put the real yes/sudo/powermetrics ahead of the stubs.
+        for (const name of ["BASH_ENV", "ENV"]) delete environment[name];
+        const result = spawnSync(shell, shell === "zsh" ? ["-f", "-c", loadExercise(filename)] : ["-c", loadExercise(filename)], {
           cwd: directory,
           encoding: "utf8",
           timeout: 5_000,
           env: {
-            ...process.env,
+            ...environment,
             PATH: bin + path.delimiter + process.env.PATH,
             HARDWARE_CHILD_LOG: log,
             HARDWARE_MODE: mode,

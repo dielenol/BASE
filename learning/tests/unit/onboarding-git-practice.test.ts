@@ -48,13 +48,23 @@ exec /usr/bin/mktemp -d "$WEEK0_TEMP_DIR/practice.XXXXXX"
 
 type Fixture = ReturnType<typeof fixture>;
 
+/**
+ * Startup files and inherited git variables could reroute the stubbed tools or the practice repository,
+ * and git localizes its output (Korean on a Korean macOS) while the assertions read the C-locale wording.
+ */
+function isolatedEnvironment() {
+  const environment = { ...process.env };
+  for (const name of ["BASH_ENV", "ENV", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "LC_ALL", "LANGUAGE"]) delete environment[name];
+  return { ...environment, LC_MESSAGES: "C" };
+}
+
 function run(shell: string, command: string, input: Fixture, cwd = input.project, fail = "") {
-  return spawnSync(shell, ["-c", command], {
+  return spawnSync(shell, shell === "zsh" ? ["-f", "-c", command] : ["-c", command], {
     cwd,
     encoding: "utf8",
     timeout: 15_000,
     env: {
-      ...process.env,
+      ...isolatedEnvironment(),
       PATH: `${input.bin}${path.delimiter}${process.env.PATH}`,
       TMPDIR: input.directory,
       WEEK0_TEMP_DIR: input.directory,
