@@ -28,7 +28,7 @@ import { useTaskHierarchyAction } from "@/components/task-hierarchy-action-provi
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -45,6 +45,9 @@ import {
 } from "@/modules/tasks/hierarchy";
 import type { TaskDetailChild, TaskSummary, TodayTaskSummary } from "@/modules/tasks/types";
 import { summarizeTodayCapacity } from "@/modules/tasks/today";
+
+/** Matches the row strip's `mask-image` stop: the right 18% of the phone strip is faded. */
+const STRIP_FADE_START = 0.82;
 
 export function TodayPlanner({
   tasks: initialTasks,
@@ -326,17 +329,24 @@ export function TodayPlanner({
   return (
     <div className="grid gap-4">
       <Card id="today-capacity" data-today-capacity className="order-2 scroll-mt-6 xl:order-1">
-        <CardHeader className="flex-row items-start justify-between space-y-0"><div><CardTitle>오늘의 용량</CardTitle><CardDescription>{calendarAvailable ? `${workHoursLabel} 중 현재 시각 이후 일정과 예상 작업 시간을 합산합니다.` : "Calendar 연결을 확인한 뒤 정확한 남은 시간을 계산합니다."}</CardDescription></div><Badge variant={calendarAvailable && remainingMinutes < 0 ? "destructive" : "outline"}>{calendarAvailable ? remainingMinutes < 0 ? `${Math.abs(remainingMinutes)}분 과부하` : `${remainingMinutes}분 여유` : "계산 보류"}</Badge></CardHeader>
+        <CardHeader>
+          <CardTitle>오늘의 용량</CardTitle>
+          <CardDescription>{calendarAvailable ? `${workHoursLabel} 중 현재 시각 이후 일정과 예상 작업 시간을 합산합니다.` : "Calendar 연결을 확인한 뒤 정확한 남은 시간을 계산합니다."}</CardDescription>
+          <CardAction><Badge variant={calendarAvailable && remainingMinutes < 0 ? "destructive" : "outline"}>{calendarAvailable ? remainingMinutes < 0 ? `${Math.abs(remainingMinutes)}분 과부하` : `${remainingMinutes}분 여유` : "계산 보류"}</Badge></CardAction>
+        </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-3 gap-2 text-center"><CapacityMetric label="일정" value={calendarAvailable ? busyMinutes : null} /><CapacityMetric label="작업" value={plannedMinutes} /><CapacityMetric label="미산정" value={unestimated} suffix="개" /></div>
-          {calendarAvailable ? <Progress value={Math.min(100, workMinutes > 0 ? ((busyMinutes + plannedMinutes) / workMinutes) * 100 : 100)} /> : <p role="status" className="rounded-lg bg-muted p-3 text-xs leading-5 text-muted-foreground">일정이 확인되지 않아 여유 시간과 추천 빈 시간을 표시하지 않습니다.</p>}
+          {/* Hairline dividers instead of filled boxes keep the three numbers light. */}
+          <div className="grid grid-cols-3 gap-px overflow-hidden rounded-xl border bg-border text-center"><CapacityMetric label="일정" value={calendarAvailable ? busyMinutes : null} /><CapacityMetric label="작업" value={plannedMinutes} /><CapacityMetric label="미산정" value={unestimated} suffix="개" /></div>
+          {calendarAvailable ? <Progress value={Math.min(100, workMinutes > 0 ? ((busyMinutes + plannedMinutes) / workMinutes) * 100 : 100)} /> : <p role="status" className="rounded-lg border border-dashed p-3 text-xs leading-5 text-muted-foreground">일정이 확인되지 않아 여유 시간과 추천 빈 시간을 표시하지 않습니다.</p>}
           {calendarAvailable && <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">{freeSlots.slice(0, 4).map((slot) => <Badge key={slot.startsAt} variant="outline">{formatTime(slot.startsAt, timeZone)}–{formatTime(slot.endsAt, timeZone)} · {slot.durationMinutes}분</Badge>)}{freeSlots.length === 0 && <span>추천할 빈 시간이 없습니다.</span>}</div>}
         </CardContent>
       </Card>
       <Card id="today-actions" data-today-actions className="order-1 scroll-mt-6 xl:order-2">
-        <CardHeader className="flex-row items-start justify-between space-y-0">
-          <div><CardTitle>오늘의 다음 행동</CardTitle><CardDescription>순서를 정하고 빈 시간에 배치한 뒤 하루를 마감합니다.</CardDescription></div>
-          <div className="flex flex-wrap justify-end gap-2">
+        <CardHeader>
+          <CardTitle>오늘의 다음 행동</CardTitle>
+          <CardDescription className="col-start-1">순서를 정하고 빈 시간에 배치한 뒤 하루를 마감합니다.</CardDescription>
+          {/* Phones stack the day actions under the description instead of squeezing the title. */}
+          <CardAction className="flex flex-wrap justify-end gap-2 max-sm:col-span-2 max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-3 max-sm:justify-start max-sm:justify-self-stretch max-sm:pt-2">
             <CarryoverCleanupButton
               count={carryoverTasks.length}
               pending={pending}
@@ -351,7 +361,7 @@ export function TodayPlanner({
               onPatch={patchTask}
               pending={pending}
             />
-          </div>
+          </CardAction>
         </CardHeader>
         <CardContent className="px-5">
           {tasks.length === 0 ? (
@@ -568,21 +578,23 @@ function SortableTodayTask({
             <RoutineChecklist items={task.children} pending={pending} onToggle={(child, checked) => onRoutineToggle(task, child, checked)} />
           </div>
         )}
-        <div className="pointer-events-auto mt-2 flex flex-wrap gap-1">
+        {/* Phones keep the row's secondary actions on one scrollable strip instead of three wrapped lines. */}
+        {/* The trailing spacer lets the last control scroll clear of the fade instead of resting in it. */}
+        <div onFocus={(event) => revealFocusedStripControl(event.currentTarget, event.target)} className="pointer-events-auto -mx-1 mt-1.5 flex items-center gap-1 overflow-x-auto px-1 py-1 [scrollbar-width:none] max-sm:[mask-image:linear-gradient(90deg,#000_82%,transparent)] max-sm:after:block max-sm:after:w-10 max-sm:after:shrink-0 max-sm:after:content-[''] sm:flex-wrap sm:overflow-visible [&::-webkit-scrollbar]:hidden">
           {scheduledBlock ? (
             <Badge variant="secondary" className="gap-1"><CalendarClock />일정 배치됨</Badge>
           ) : canScheduleTasks ? (
-            <Button size="xs" variant="outline" onClick={() => onSchedule(task)} disabled={pending || task.status === "done"}><CalendarClock />{task.durationMinutes ? "빈 시간 배치" : "시간 선택 후 배치"}</Button>
+            <Button size="xs" variant="outline" className="shrink-0" onClick={() => onSchedule(task)} disabled={pending || task.status === "done"}><CalendarClock />{task.durationMinutes ? "빈 시간 배치" : "시간 선택 후 배치"}</Button>
           ) : (
-            <Button size="xs" variant="outline" asChild><Link href="/settings"><CalendarClock />Calendar 설정</Link></Button>
+            <Button size="xs" variant="ghost" className="shrink-0 text-muted-foreground" asChild><Link href="/settings"><CalendarClock />Calendar 설정</Link></Button>
           )}
           {task.seriesId ? (
-            <span className="pointer-events-none inline-flex items-center px-2 text-[11px] text-muted-foreground">미완료 시 다음 날 자동 이월</span>
+            <span className="pointer-events-none inline-flex shrink-0 items-center px-2 text-[11px] text-muted-foreground">미완료 시 다음 날 자동 이월</span>
           ) : (
             <>
-              <Button size="xs" variant="ghost" onClick={() => onPatch(task, { plannedOn: tomorrow, status: "active" }, "내일로 연기했습니다.")} disabled={pending}><RotateCcw />내일</Button>
-              <DatePicker ariaLabel={`${task.title} 특정일로 연기`} className="h-10 w-32 text-xs sm:h-7" minValue={today} todayValue={today} onValueChange={(date) => date && onPatch(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} />
-              <Button size="xs" variant="ghost" onClick={() => onPatch(task, { plannedOn: null, status: "inbox" }, "인박스로 이동했습니다.")} disabled={pending}><Inbox />Inbox</Button>
+              <Button size="xs" variant="ghost" className="shrink-0 text-muted-foreground" onClick={() => onPatch(task, { plannedOn: tomorrow, status: "active" }, "내일로 연기했습니다.")} disabled={pending}><RotateCcw />내일</Button>
+              <DatePicker ariaLabel={`${task.title} 특정일로 연기`} className="h-10 w-32 shrink-0 text-xs sm:h-7" minValue={today} todayValue={today} onValueChange={(date) => date && onPatch(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} />
+              <Button size="xs" variant="ghost" className="shrink-0 text-muted-foreground" onClick={() => onPatch(task, { plannedOn: null, status: "inbox" }, "인박스로 이동했습니다.")} disabled={pending}><Inbox />Inbox</Button>
             </>
           )}
         </div>
@@ -858,7 +870,17 @@ function setTreeStatus(items: TaskDetailChild[], status: "active" | "done"): Tas
 }
 
 function CapacityMetric({ label, value, suffix = "분" }: { label: string; value: number | null; suffix?: string }) {
-  return <div className="rounded-lg bg-muted p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-semibold">{value === null ? "—" : value.toLocaleString()}{value !== null && <span className="ml-0.5 text-xs font-normal text-muted-foreground">{suffix}</span>}</p></div>;
+  return <div className="bg-card px-3 py-3"><p className="font-mono text-[11px] text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold tabular-nums tracking-tight">{value === null ? "—" : value.toLocaleString()}{value !== null && <span className="ml-0.5 text-xs font-normal text-muted-foreground">{suffix}</span>}</p></div>;
+}
+
+/** Browsers skip scrolling for partly visible targets, so keyboard focus could stop inside the fade. */
+function revealFocusedStripControl(strip: HTMLElement, target: EventTarget) {
+  if (!(target instanceof HTMLElement) || strip.scrollWidth <= strip.clientWidth) return;
+  const stripLeft = strip.getBoundingClientRect().left;
+  const { left, right } = target.getBoundingClientRect();
+  const fadeStart = stripLeft + strip.clientWidth * STRIP_FADE_START;
+  if (right > fadeStart) strip.scrollLeft += right - fadeStart;
+  else if (left < stripLeft + 4) strip.scrollLeft -= stripLeft + 4 - left;
 }
 
 function formatTime(value: string, timeZone: string) {

@@ -22,7 +22,7 @@ import { TodayCheckIn } from "@/components/today-check-in";
 import { TodayPlanner } from "@/components/today-planner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { pageGuides } from "@/content/page-guides";
@@ -216,7 +216,8 @@ async function TodayStats({
   ]);
 
   return (
-    <div data-today-stats className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    // One strip split by hairlines (the 1px gaps show the border color) reads calmer than four boxes.
+    <div data-today-stats className="grid grid-cols-1 gap-px overflow-hidden rounded-xl bg-border ring-1 ring-foreground/10 min-[380px]:grid-cols-2 xl:grid-cols-4">
       <StatCard
         icon={CheckCircle2}
         label="오늘 할 일"
@@ -313,9 +314,10 @@ async function TodayEvents({
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between space-y-0">
-        <div><CardTitle>오늘 일정</CardTitle><CardDescription>Google Calendar 기준</CardDescription></div>
-        <Button variant="ghost" size="sm" asChild><Link href="/calendar">열기 <ArrowRight /></Link></Button>
+      <CardHeader>
+        <CardTitle>오늘 일정</CardTitle>
+        <CardDescription>Google Calendar 기준</CardDescription>
+        <CardAction><Button variant="ghost" size="sm" asChild><Link href="/calendar">열기 <ArrowRight /></Link></Button></CardAction>
       </CardHeader>
       <CardContent className="space-y-2">
         <CalendarHealthBanner health={health} timeZone={timeZone} compact />
@@ -354,9 +356,10 @@ async function TodayLedger({
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between space-y-0">
-        <div><CardTitle>가계 스냅샷</CardTitle><CardDescription>{getAccountingMonthKey(today)} 회계월 합계</CardDescription></div>
-        <Button variant="ghost" size="sm" asChild><Link href="/ledger">열기 <ArrowRight /></Link></Button>
+      <CardHeader>
+        <CardTitle>가계 스냅샷</CardTitle>
+        <CardDescription>{getAccountingMonthKey(today)} 회계월 합계</CardDescription>
+        <CardAction><Button variant="ghost" size="sm" asChild><Link href="/ledger">열기 <ArrowRight /></Link></Button></CardAction>
       </CardHeader>
       <CardContent className="space-y-4">
         <div>
@@ -391,17 +394,15 @@ async function TodayInbox({
 
   return (
     <Card className="border-amber-200/80 dark:border-amber-900/80">
-      <CardHeader className="flex-row items-center justify-between space-y-0">
-        <div>
-          <div className="flex items-center gap-2">
-            <CardTitle>정리 대기</CardTitle>
-            <Badge variant="outline" className="gap-1 border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
-              <Inbox aria-hidden="true" className="size-3" />확인 필요 {inboxTasks.length}개
-            </Badge>
-          </div>
-          <CardDescription>오늘 시작 전에 분류할 인박스</CardDescription>
+      <CardHeader>
+        <div className="flex flex-wrap items-center gap-2">
+          <CardTitle>정리 대기</CardTitle>
+          <Badge variant="outline" className="gap-1 border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+            <Inbox aria-hidden="true" className="size-3" />확인 필요 {inboxTasks.length}개
+          </Badge>
         </div>
-        <Button variant="ghost" size="sm" asChild><Link href="/inbox">정리하기 <ArrowRight /></Link></Button>
+        <CardDescription>오늘 시작 전에 분류할 인박스</CardDescription>
+        <CardAction><Button variant="ghost" size="sm" asChild><Link href="/inbox">정리하기 <ArrowRight /></Link></Button></CardAction>
       </CardHeader>
       <CardContent className="px-5">
         <TaskList
@@ -419,16 +420,14 @@ function TodayStatsSkeleton() {
     <div
       data-today-stats-loading="true"
       aria-label="Today 요약 불러오는 중"
-      className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+      className="grid grid-cols-1 gap-px overflow-hidden rounded-xl bg-border ring-1 ring-foreground/10 min-[380px]:grid-cols-2 xl:grid-cols-4"
     >
       {Array.from({ length: 4 }, (_, index) => (
-        <Card key={index} className="py-0">
-          <CardContent className="space-y-2 p-4">
-            <Skeleton className="h-3 w-20" />
-            <Skeleton className="h-7 w-28" />
-            <Skeleton className="h-3 w-24" />
-          </CardContent>
-        </Card>
+        <div key={index} className="space-y-2 bg-card p-4 sm:p-5">
+          <Skeleton className="h-3 w-20" />
+          <Skeleton className="h-7 w-28" />
+          <Skeleton className="h-3 w-24" />
+        </div>
       ))}
     </div>
   );
@@ -473,12 +472,14 @@ function StatCard({
   note: string;
 }) {
   return (
-    <Card className="py-0">
-      <CardContent className="flex items-start justify-between gap-3 p-4">
-        <div className="min-w-0"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 break-words text-xl font-semibold tracking-tight tabular-nums">{value}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{note}</p></div>
-        <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted"><Icon className="size-4" /></div>
-      </CardContent>
-    </Card>
+    <div className="min-w-0 bg-card p-4 sm:p-5">
+      <div className="flex items-start justify-between gap-2">
+        <p className="min-w-0 text-xs leading-4 text-muted-foreground">{label}</p>
+        <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      </div>
+      <p className="mt-2 break-words text-xl font-semibold tracking-[-0.03em] tabular-nums sm:text-2xl">{value}</p>
+      <p className="mt-1 text-xs leading-5 text-muted-foreground">{note}</p>
+    </div>
   );
 }
 
