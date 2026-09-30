@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   buildCutoutFilename,
   getLocalNetworkPermissionState,
@@ -229,20 +230,21 @@ export function ToolboxImageTool({ toolboxUrl }: { toolboxUrl: string }) {
           </div>
           <div className="space-y-2">
             <Label htmlFor="toolbox-cutout-task">이미지 유형</Label>
-            <select
-              id="toolbox-cutout-task"
+            <Select
               value={task}
               disabled={processing !== null}
-              className="h-11 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:h-8"
-              onChange={(event) => {
-                setTask(event.currentTarget.value as ToolboxTaskId);
+              onValueChange={(value) => {
+                setTask(value as ToolboxTaskId);
                 resetCandidates();
               }}
             >
-              {TOOLBOX_TASKS.map((entry) => (
-                <option key={entry.id} value={entry.id}>{entry.name}</option>
-              ))}
-            </select>
+              <SelectTrigger id="toolbox-cutout-task" className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {TOOLBOX_TASKS.map((entry) => (
+                  <SelectItem key={entry.id} value={entry.id}>{entry.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <p className="text-xs leading-5 text-muted-foreground">{selectedTask.description}</p>
           </div>
         </div>

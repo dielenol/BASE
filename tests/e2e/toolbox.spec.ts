@@ -40,7 +40,8 @@ test("connects to loopback and renders the cutout QA workflow", async ({ page },
     mimeType: "image/png",
     buffer: PNG,
   });
-  await page.getByLabel("이미지 유형").selectOption("character");
+  await page.getByRole("combobox", { name: "이미지 유형" }).click();
+  await page.getByRole("option", { name: "캐릭터/일러스트" }).click();
   await page.getByRole("button", { name: "누끼 만들기" }).click();
 
   await expect(page.getByText("구조 검사 통과")).toBeVisible();

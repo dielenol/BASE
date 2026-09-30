@@ -19,6 +19,9 @@ const originalPermissions = Object.getOwnPropertyDescriptor(navigator, "permissi
 beforeEach(() => {
   vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:test-${Math.random()}`);
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  // The task picker is a Radix Select, which measures and scrolls its list.
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
 });
 
 afterEach(() => {
@@ -45,7 +48,8 @@ describe("ToolboxImageTool", () => {
     fireEvent.change(screen.getByLabelText("원본 이미지"), {
       target: { files: [new File(["source"], "portrait.jpg", { type: "image/jpeg" })] },
     });
-    fireEvent.change(screen.getByLabelText("이미지 유형"), { target: { value: "portrait" } });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "이미지 유형" }), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "인물" }));
     fireEvent.click(screen.getByRole("button", { name: "누끼 만들기" }));
 
     expect(await screen.findByText("구조 검사 통과")).toBeInTheDocument();

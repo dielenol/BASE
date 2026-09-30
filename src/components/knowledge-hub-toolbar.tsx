@@ -112,7 +112,7 @@ export function KnowledgeHubToolbar({
         ]}
       />
       <Select value={scope} onValueChange={(value) => setScope((value ?? "all") as typeof scope)} disabled={gameId !== "all"}>
-        <SelectTrigger aria-label="문서 범위"><SelectValue /></SelectTrigger>
+        <SelectTrigger aria-label="문서 범위" className="w-full"><SelectValue /></SelectTrigger>
         <SelectContent>
           <SelectItem value="all">전체 문서</SelectItem>
           <SelectItem value="general">일반 문서</SelectItem>

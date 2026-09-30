@@ -79,7 +79,8 @@ export function SearchableSelect({
             aria-expanded={open}
             aria-controls={listId}
             disabled={disabled}
-            className={cn("w-full justify-between font-normal", className)}
+            // Looks like the Input and Select fields it sits beside, not like an outline button.
+            className={cn("w-full justify-between border-input bg-transparent font-normal hover:bg-transparent aria-expanded:bg-transparent dark:bg-input/30 dark:hover:bg-input/50", className)}
           >
             <span className={cn("flex min-w-0 flex-1 items-center gap-2 text-left", !selectedOption && "text-muted-foreground")}>
               {selectedOption?.icon}
