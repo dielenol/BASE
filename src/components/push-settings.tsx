@@ -8,10 +8,11 @@ import { Button } from "@/components/ui/button";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 
 export function PushSettings({ onSubscriptionChange }: { onSubscriptionChange?: () => void } = {}) {
-  const supported = useSyncExternalStore(
+  const supported = useSyncExternalStore<boolean | null>(
     () => () => undefined,
     () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window,
-    () => false,
+    // Unknown on the server: render the row's final shape so the sections below do not move after hydration.
+    () => null,
   );
   const [subscribed, setSubscribed] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -81,8 +82,8 @@ export function PushSettings({ onSubscriptionChange }: { onSubscriptionChange?: 
     });
   }
 
-  if (!supported) return <p className="text-sm text-muted-foreground">이 브라우저는 Web Push를 지원하지 않습니다.</p>;
-  return <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-medium">{subscribed ? "이 브라우저에서 알림 사용 중" : "이 브라우저의 알림 꺼짐"}</p><p className="mt-1 text-xs text-muted-foreground">가족 일정 알림은 Google Calendar 설정을 따릅니다.</p></div><Button variant={subscribed ? "outline" : "default"} onClick={subscribed ? disable : enable} disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : subscribed ? <BellOff /> : <Bell />}{subscribed ? "이 브라우저 끄기" : "이 브라우저 켜기"}</Button></div>;
+  if (supported === false) return <p className="text-sm text-muted-foreground">이 브라우저는 Web Push를 지원하지 않습니다.</p>;
+  return <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-medium">{supported === null ? "이 브라우저의 알림 확인 중" : subscribed ? "이 브라우저에서 알림 사용 중" : "이 브라우저의 알림 꺼짐"}</p><p className="mt-1 text-xs text-muted-foreground">가족 일정 알림은 Google Calendar 설정을 따릅니다.</p></div><Button variant={subscribed ? "outline" : "default"} onClick={subscribed ? disable : enable} disabled={pending || supported === null}>{pending ? <Loader2 className="animate-spin" /> : subscribed ? <BellOff /> : <Bell />}{subscribed ? "이 브라우저 끄기" : "이 브라우저 켜기"}</Button></div>;
 }
 
 function base64UrlToUint8Array(value: string) {

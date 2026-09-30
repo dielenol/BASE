@@ -25,7 +25,7 @@ type PreferencesResponse = {
 };
 
 test("updates notification preferences and renders worker diagnostics", async ({ page }, testInfo) => {
-  await page.goto("/settings");
+  await openSettings(page);
   await expect(page.getByRole("heading", { name: "설정" })).toBeVisible();
 
   const initialResponse = await page.request.get("/api/v1/notifications/preferences");
@@ -90,7 +90,7 @@ test("configures task and project reminders independently with responsive time c
   expect(response.ok()).toBe(true);
   const initial = await response.json() as PreferencesResponse;
   try {
-    await page.goto("/settings");
+    await openSettings(page);
     const taskSwitch = page.getByRole("switch", { name: "작업 마감 알림 사용", exact: true });
     await expect(taskSwitch).toBeChecked({ checked: initial.preferences.taskDue.enabled });
     await taskSwitch.click();
@@ -132,7 +132,7 @@ test("adds, updates, and deletes multiple Today digest schedules", async ({ page
   let createdId: string | undefined;
 
   try {
-    await page.goto("/settings");
+    await openSettings(page);
     await selectTime(page, "추가할 Today 요약 시각", addTime!);
     await page.getByRole("button", { name: "시각 추가" }).click();
     await expect(page.getByText(`${addTime} Today 요약을 추가했습니다.`)).toBeVisible();
@@ -170,6 +170,15 @@ test("adds, updates, and deletes multiple Today digest schedules", async ({ page
     }
   }
 });
+
+/**
+ * The notification card renders from server data, so its controls are visible before they respond.
+ * The page guide trigger stays disabled until hydration, which makes it the readiness signal.
+ */
+async function openSettings(page: Page) {
+  await page.goto("/settings");
+  await expect(page.locator("[data-page-guide-trigger]")).toBeEnabled();
+}
 
 async function selectTime(page: Page, ariaLabel: string, value: string) {
   const hour = Number(value.slice(0, 2));

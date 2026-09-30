@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { pageGuides } from "@/content/page-guides";
+import { measureServerOperation } from "@/lib/server-performance";
 import { requirePageUser } from "@/modules/auth/page";
 import { listBackups } from "@/modules/backups/service";
 import { needsGoogleCalendarReauthorization } from "@/modules/calendar/health";
@@ -39,42 +40,10 @@ export default async function SettingsPage() {
     getSettingsDiagnostics(user.id),
     listBackups(user.id, 8),
     listCustomEmojis(user.id),
-    getNotificationOverview(user.id),
+    // A notification lookup failure falls back to the card's own client load instead of failing the whole page.
+    measureServerOperation("settings.notifications", () => getNotificationOverview(user.id)).catch(() => null),
   ]);
-  // Match the GET response's date format before crossing the client boundary.
-  // Render the full card before Next.js resolves a settings section fragment.
-  const initialNotifications: NotificationSettingsResponse = {
-    ...notifications,
-    preferences: {
-      ...notifications.preferences,
-      todayDigest: {
-        ...notifications.preferences.todayDigest,
-        todayAcknowledgedAt: notifications.preferences.todayDigest.todayAcknowledgedAt?.toISOString() ?? null,
-        schedules: notifications.preferences.todayDigest.schedules.map((schedule) => ({
-          ...schedule,
-          latestJob: schedule.latestJob ? {
-            ...schedule.latestJob,
-            scheduledAt: schedule.latestJob.scheduledAt.toISOString(),
-            completedAt: schedule.latestJob.completedAt?.toISOString() ?? null,
-          } : null,
-        })),
-      },
-    },
-    diagnostics: {
-      ...notifications.diagnostics,
-      worker: notifications.diagnostics.worker ? {
-        ...notifications.diagnostics.worker,
-        lastScanAt: notifications.diagnostics.worker.lastScanAt?.toISOString() ?? null,
-        lastSuccessAt: notifications.diagnostics.worker.lastSuccessAt?.toISOString() ?? null,
-        lastErrorAt: notifications.diagnostics.worker.lastErrorAt?.toISOString() ?? null,
-      } : null,
-      recentFailures: notifications.diagnostics.recentFailures.map((failure) => ({
-        ...failure,
-        status: failure.status === "dead" ? "dead" : "partial",
-        scheduledAt: failure.scheduledAt.toISOString(),
-      })),
-    },
-  };
+  const initialNotifications = notifications ? toClientNotificationSettings(notifications) : undefined;
   const calendarErrors = calendars.filter((calendar) => calendar.syncError || calendar.permissionLostAt).length;
   const needsCalendarReauthorization = calendars.some(needsGoogleCalendarReauthorization);
   const latestCalendarSync = calendars
@@ -192,6 +161,42 @@ function StatusCard({ title, status, healthy, note }: { title: string; status: s
 
 function SettingsCard({ id, icon: Icon, title, description, children }: { id: string; icon: typeof CalendarDays; title: string; description: string; children: React.ReactNode }) {
   return <Card id={id} className="scroll-mt-6"><CardHeader><div className="flex items-start gap-3"><div className="grid size-9 place-items-center rounded-xl bg-muted"><Icon className="size-4" /></div><div><CardTitle>{title}</CardTitle><CardDescription className="mt-1">{description}</CardDescription></div></div></CardHeader><CardContent>{children}</CardContent></Card>;
+}
+
+/** Matches the GET response's date format before crossing the client boundary, so the card renders complete on the server. */
+function toClientNotificationSettings(notifications: Awaited<ReturnType<typeof getNotificationOverview>>): NotificationSettingsResponse {
+  return {
+    ...notifications,
+    preferences: {
+      ...notifications.preferences,
+      todayDigest: {
+        ...notifications.preferences.todayDigest,
+        todayAcknowledgedAt: notifications.preferences.todayDigest.todayAcknowledgedAt?.toISOString() ?? null,
+        schedules: notifications.preferences.todayDigest.schedules.map((schedule) => ({
+          ...schedule,
+          latestJob: schedule.latestJob ? {
+            ...schedule.latestJob,
+            scheduledAt: schedule.latestJob.scheduledAt.toISOString(),
+            completedAt: schedule.latestJob.completedAt?.toISOString() ?? null,
+          } : null,
+        })),
+      },
+    },
+    diagnostics: {
+      ...notifications.diagnostics,
+      worker: notifications.diagnostics.worker ? {
+        ...notifications.diagnostics.worker,
+        lastScanAt: notifications.diagnostics.worker.lastScanAt?.toISOString() ?? null,
+        lastSuccessAt: notifications.diagnostics.worker.lastSuccessAt?.toISOString() ?? null,
+        lastErrorAt: notifications.diagnostics.worker.lastErrorAt?.toISOString() ?? null,
+      } : null,
+      recentFailures: notifications.diagnostics.recentFailures.map((failure) => ({
+        ...failure,
+        status: failure.status === "dead" ? "dead" : "partial",
+        scheduledAt: failure.scheduledAt.toISOString(),
+      })),
+    },
+  };
 }
 
 function formatDate(value: Date, timeZone: string) {
