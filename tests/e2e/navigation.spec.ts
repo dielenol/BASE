@@ -48,7 +48,7 @@ test("connects every section shortcut to real content and tracks hash navigation
       await link.click();
       await expect(page).toHaveURL(target.href);
       await expect(navigation.locator('a[aria-current="page"]')).toHaveText(target.label);
-      await expect(page.locator(target.href.slice(target.href.indexOf("#")))).toBeInViewport();
+      await expect(page.locator("#app-main").locator(target.href.slice(target.href.indexOf("#")))).toBeInViewport();
     }
     await page.goBack();
     await expect(navigation.locator('a[aria-current="page"]')).toHaveText(targets.at(-2)!.label);
@@ -185,7 +185,19 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
     ["main", devices["Galaxy Z Fold 7"]],
   ] as const) {
     const context = await browser.newContext({ ...device, baseURL: testInfo.project.use.baseURL, storageState });
+    let releasePreferences!: () => void;
+    const preferencesReady = new Promise<void>((resolve) => { releasePreferences = resolve; });
     try {
+      // Keep the first hash jump separate from a late client-side settings load.
+      await context.route("**/api/v1/notifications/preferences", async (route) => {
+        if (route.request().method() !== "GET") {
+          await route.continue();
+          return;
+        }
+        const response = await route.fetch();
+        await preferencesReady;
+        await route.fulfill({ response });
+      });
       const devicePage = await context.newPage();
       const errors: string[] = [];
       devicePage.on("pageerror", (error) => errors.push(error.message));
@@ -264,7 +276,11 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
       await menu.getByRole("list", { name: "설정 하위 페이지" }).getByRole("link", { name: "보안", exact: true }).click();
       await expect(devicePage).toHaveURL(/\/settings#settings-security$/);
       await expect(menu).toHaveCount(0);
-      await expect(devicePage.locator("#settings-security")).toBeInViewport();
+      const security = devicePage.locator("#app-main #settings-security");
+      await expect(security).toBeInViewport();
+      releasePreferences();
+      await expect(devicePage.getByRole("switch", { name: "Today 요약 사용" })).toBeVisible();
+      await expect(security).toBeInViewport();
       await mobile.getByRole("button", { name: "더보기" }).click();
       const settings = menu.getByRole("list", { name: "설정 하위 페이지" });
       await expect(settings.getByRole("link", { name: "보안", exact: true })).toHaveAttribute("aria-current", "page");
@@ -288,6 +304,8 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
       expect(accessibility.violations).toEqual([]);
       expect(errors).toEqual([]);
     } finally {
+      releasePreferences();
+      await context.unrouteAll({ behavior: "wait" });
       await context.close();
     }
   }

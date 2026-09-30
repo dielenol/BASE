@@ -52,7 +52,7 @@ type DigestSchedule = {
   } | null;
 };
 
-type NotificationSettingsResponse = {
+export type NotificationSettingsResponse = {
   preferences: {
     todayDigest: {
       enabled: boolean;
@@ -88,15 +88,31 @@ type NotificationSettingsResponse = {
   };
 };
 
-export function NotificationSettings({ timeZone }: { timeZone: string }) {
-  const [settings, setSettings] = useState<NotificationSettingsResponse>();
-  const [digestTimes, setDigestTimes] = useState<Record<string, string>>({});
-  const [workReminderTimes, setWorkReminderTimes] = useState({ task_due: "09:00", project_review: "10:00" });
+export function NotificationSettings({ timeZone, initialSettings }: {
+  timeZone: string;
+  initialSettings?: NotificationSettingsResponse;
+}) {
+  const [settings, setSettings] = useState(initialSettings);
+  const [digestTimes, setDigestTimes] = useState<Record<string, string>>(() => Object.fromEntries(
+    (initialSettings?.preferences.todayDigest.schedules ?? []).map((schedule) => [schedule.id, schedule.localTime]),
+  ));
+  const [workReminderTimes, setWorkReminderTimes] = useState(() => ({
+    task_due: initialSettings?.preferences.taskDue.localTime ?? "09:00",
+    project_review: initialSettings?.preferences.projectReview.localTime ?? "10:00",
+  }));
   const [newDigestTime, setNewDigestTime] = useState("14:00");
   const [newDigestOnlyIfUnacknowledged, setNewDigestOnlyIfUnacknowledged] =
     useState(true);
   const [pendingAction, setPendingAction] = useState<string>();
   const [loading, startLoading] = useTransition();
+
+  const applySettings = useCallback((next: NotificationSettingsResponse) => {
+    setSettings(next);
+    setWorkReminderTimes({ task_due: next.preferences.taskDue.localTime, project_review: next.preferences.projectReview.localTime });
+    setDigestTimes(Object.fromEntries(
+      next.preferences.todayDigest.schedules.map((schedule) => [schedule.id, schedule.localTime]),
+    ));
+  }, []);
 
   const loadSettings = useCallback(() => {
     startLoading(async () => {
@@ -106,23 +122,16 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
           undefined,
           "알림 설정을 불러오지 못했습니다.",
         );
-        setSettings(next);
-        setWorkReminderTimes({ task_due: next.preferences.taskDue.localTime, project_review: next.preferences.projectReview.localTime });
-        setDigestTimes(Object.fromEntries(
-          next.preferences.todayDigest.schedules.map((schedule) => [
-            schedule.id,
-            schedule.localTime,
-          ]),
-        ));
+        applySettings(next);
       } catch (error) {
         toast.error(getClientRequestMessage(error, "알림 설정을 불러오지 못했습니다."));
       }
     });
-  }, []);
+  }, [applySettings]);
 
   useEffect(() => {
-    loadSettings();
-  }, [loadSettings]);
+    if (!initialSettings) loadSettings();
+  }, [initialSettings, loadSettings]);
 
   async function updatePreference(
     action: string,

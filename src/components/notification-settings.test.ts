@@ -3,9 +3,10 @@ import "@testing-library/jest-dom/vitest";
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { NotificationSettings } from "@/components/notification-settings";
+import { NotificationSettings, type NotificationSettingsResponse } from "@/components/notification-settings";
 
 const { toast } = vi.hoisted(() => ({
   toast: { error: vi.fn(), success: vi.fn() },
@@ -68,7 +69,7 @@ const settingsPayload = {
       lastErrorCode: "PUSH_UNAVAILABLE",
     }],
   },
-} as const;
+} satisfies NotificationSettingsResponse;
 
 afterEach(() => {
   cleanup();
@@ -77,6 +78,81 @@ afterEach(() => {
 });
 
 describe("NotificationSettings", () => {
+  it("renders complete server-provided settings before client effects or preference fetches", () => {
+    const initialSettings = {
+      ...settingsPayload,
+      preferences: {
+        ...settingsPayload.preferences,
+        taskDue: { enabled: false, localTime: "11:20" },
+        projectReview: { enabled: false, localTime: "16:35" },
+      },
+    };
+    const html = renderToString(createElement(NotificationSettings, {
+      timeZone: "Asia/Seoul", initialSettings,
+    }));
+    expect(html).toContain("Today 요약");
+    expect(html).toContain("알림 실행 상태");
+    expect(html).not.toContain("알림 설정을 확인하고 있습니다.");
+    expect(html).toContain('value="11:20"');
+    expect(html).toContain('value="16:35"');
+
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(NotificationSettings, { timeZone: "Asia/Seoul", initialSettings }));
+    expect(screen.getByRole("button", { name: "작업 마감 알림 시각" })).toHaveTextContent("11:20");
+    expect(screen.getByRole("button", { name: "프로젝트 검토 알림 시각" })).toHaveTextContent("4:35");
+    expect(screen.getByRole("button", { name: "10:00 시각 저장" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "작업 마감 알림 시각 저장" })).toBeDisabled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refreshes server-provided settings and still reloads after updates", async () => {
+    const updated = {
+      ...settingsPayload,
+      preferences: { ...settingsPayload.preferences, taskDue: { enabled: true, localTime: "12:15" } },
+    };
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+      Response.json(init?.method === "PUT" ? { preference: {} } : updated),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(NotificationSettings, { timeZone: "Asia/Seoul", initialSettings: settingsPayload }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "새로고침" }));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "작업 마감 알림 사용" })).toBeChecked());
+    expect(screen.getByRole("button", { name: "작업 마감 알림 시각" })).toHaveTextContent("12:15");
+    fireEvent.click(screen.getByRole("switch", { name: "작업 마감 알림 사용" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/v1/notifications/preferences", expect.objectContaining({
+      method: "PUT", body: JSON.stringify({ kind: "task_due", enabled: false, localTime: "12:15" }),
+    }));
+  });
+
+  it("preserves editable drafts when unrelated refreshed server props arrive", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const { rerender } = render(createElement(NotificationSettings, { timeZone: "Asia/Seoul", initialSettings: settingsPayload }));
+    selectTime("작업 마감 알림 시각", "11:20");
+    selectTime("10:00 Today 요약 시각", "11:25");
+    rerender(createElement(NotificationSettings, {
+      timeZone: "Asia/Seoul",
+      initialSettings: {
+        ...settingsPayload,
+        preferences: {
+          ...settingsPayload.preferences,
+          taskDue: { enabled: true, localTime: "12:00" },
+          todayDigest: {
+            ...settingsPayload.preferences.todayDigest,
+            schedules: [{ ...settingsPayload.preferences.todayDigest.schedules[0], localTime: "12:30" }],
+          },
+        },
+      },
+    }));
+    expect(screen.getByRole("button", { name: "작업 마감 알림 시각" })).toHaveTextContent("11:20");
+    expect(screen.getByRole("button", { name: "10:00 Today 요약 시각" })).toHaveTextContent("11:25");
+    expect(screen.getByRole("button", { name: "10:00 시각 저장" })).toBeEnabled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("shows preferences and worker delivery health", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(settingsPayload)));
 
