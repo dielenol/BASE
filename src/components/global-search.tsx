@@ -2,7 +2,7 @@
 
 import { FileText, Folder, ListTodo, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Command, CommandDialog, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -17,6 +17,9 @@ const groups = [
 
 export function GlobalSearch() {
   const router = useRouter();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  // The dialog has no DialogTrigger, so it records where focus should come back to.
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [response, setResponse] = useState<{ query: string; results: SearchResult[]; error?: string }>({ query: "", results: [] });
@@ -28,7 +31,10 @@ export function GlobalSearch() {
     function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing) return;
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === "k") {
-        event.preventDefault(); setOpen((current) => !current);
+        event.preventDefault();
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && !active.closest('[role="dialog"]')) returnFocusRef.current = active;
+        setOpen((current) => !current);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -56,14 +62,29 @@ export function GlobalSearch() {
     <Button
       variant="outline"
       className="size-10 rounded-full px-0 text-muted-foreground sm:size-10 lg:h-9 lg:w-full lg:max-w-md lg:justify-start lg:rounded-lg lg:px-3"
-      onClick={() => setOpen(true)}
+      ref={triggerRef}
+      onClick={() => {
+        returnFocusRef.current = triggerRef.current;
+        setOpen(true);
+      }}
       aria-label="전체 검색"
     >
       <Search className="size-4" />
       <span className="hidden font-normal lg:inline">전체 검색</span>
       <kbd className="ml-auto hidden rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground lg:inline">⌘/Ctrl K</kbd>
     </Button>
-    <CommandDialog open={open} onOpenChange={setOpen} title="전체 검색" description="할 일, 프로젝트, 지식과 게임 문서를 검색합니다." showCloseButton>
+    <CommandDialog
+      open={open}
+      onOpenChange={setOpen}
+      title="전체 검색"
+      description="할 일, 프로젝트, 지식과 게임 문서를 검색합니다."
+      showCloseButton
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        const target = returnFocusRef.current?.isConnected ? returnFocusRef.current : triggerRef.current;
+        target?.focus();
+      }}
+    >
       <Command shouldFilter={false}>
         <CommandInput value={query} onValueChange={setQuery} placeholder="할 일, 프로젝트, 문서 검색" maxLength={200} autoFocus />
         <CommandList aria-busy={pending}>

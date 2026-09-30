@@ -552,6 +552,27 @@ test("renders calendar views and mobile navigation", async ({ page }, testInfo) 
   expect(hydrationErrors).toEqual([]);
 });
 
+test("skips the repeated navigation to the page content from the keyboard", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Keyboard navigation starts from the desktop sidebar");
+  await page.goto("/today");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+  const skipLink = page.getByRole("link", { name: "본문으로 건너뛰기" });
+  await page.keyboard.press("Tab");
+  await expect(skipLink).toBeFocused();
+  // It rests above the viewport and slides in only while focused.
+  await expect.poll(async () => (await skipLink.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(0);
+
+  await page.keyboard.press("Enter");
+  const main = page.locator("#app-main");
+  await expect(main).toBeFocused();
+  expect(new URL(page.url()).hash).toBe("");
+
+  await page.keyboard.press("Tab");
+  await expect.poll(() => page.evaluate(() => document.getElementById("app-main")?.contains(document.activeElement) ?? false)).toBe(true);
+  await expect(main).not.toHaveAttribute("tabindex");
+});
+
 test("organizes inbox work, traverses task details, and completes project review", async ({ page }, testInfo) => {
   const stamp = `${testInfo.project.name}-${Date.now()}`;
   const projectName = `E2E_FLOW_PROJECT_${stamp}`;

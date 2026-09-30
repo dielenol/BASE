@@ -8,6 +8,7 @@ import { MobileNavigation } from "@/components/mobile-navigation";
 import { QuickAdd } from "@/components/quick-add";
 import { SignOutButton } from "@/components/sign-out-button";
 import { TaskHierarchyActionProvider } from "@/components/task-hierarchy-action-provider";
+import { SkipLink } from "@/components/ui/skip-link";
 import type { User } from "@/db/schema";
 import type { NavigationGame } from "@/lib/navigation";
 
@@ -18,6 +19,7 @@ export function AppShell({ children, user, games }: { children: React.ReactNode;
     <TaskHierarchyActionProvider>
       <InboxSyncProvider>
         <div className="min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
+          <SkipLink targetId="app-main">본문으로 건너뛰기</SkipLink>
           <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col border-r bg-sidebar lg:flex">
             <div className="flex h-16 shrink-0 items-center gap-3 border-b px-5">
               <BrandMark className="size-8" />
@@ -61,7 +63,7 @@ export function AppShell({ children, user, games }: { children: React.ReactNode;
                 </div>
               </div>
             </header>
-            <main className="mx-auto min-h-[calc(100dvh-3.5rem)] w-full max-w-[1500px] px-4 pb-28 pt-5 sm:px-6 lg:min-h-[calc(100dvh-4rem)] lg:px-8 lg:pb-12 lg:pt-7">
+            <main id="app-main" className="mx-auto min-h-[calc(100dvh-3.5rem)] w-full outline-none max-w-[1500px] px-4 pb-28 pt-5 sm:px-6 lg:min-h-[calc(100dvh-4rem)] lg:px-8 lg:pb-12 lg:pt-7">
               {children}
             </main>
           </div>
