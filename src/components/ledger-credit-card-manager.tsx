@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { toast } from "sonner";
 
+import { EmptyState } from "@/components/empty-state";
 import { CreditCardDialog } from "@/components/ledger-credit-card-dialog";
 import { PageHeader } from "@/components/page-header";
 import {
@@ -48,15 +49,11 @@ export function LedgerCreditCardManager({
         </CardHeader>
         <CardContent>
           {creditCards.length === 0 ? (
-            <div className="grid min-h-44 place-items-center rounded-xl border border-dashed p-6 text-center">
-              <div>
-                <CreditCardIcon className="mx-auto size-8 text-muted-foreground" />
-                <p className="mt-3 font-medium">등록된 신용카드가 없습니다.</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  카드를 등록하면 고정 항목과 가용현금에서 같은 청구 주기를 재사용할 수 있습니다.
-                </p>
-              </div>
-            </div>
+            <EmptyState
+              icon={CreditCardIcon}
+              title="등록된 신용카드가 없습니다."
+              description="카드를 등록하면 고정 항목과 가용현금에서 같은 청구 주기를 재사용할 수 있습니다."
+            />
           ) : (
             <div className="divide-y">
               {creditCards.map((card) => {

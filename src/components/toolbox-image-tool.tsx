@@ -248,7 +248,7 @@ export function ToolboxImageTool({ toolboxUrl }: { toolboxUrl: string }) {
         </div>
 
         {file && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/50 p-3">
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{file.name}</p>
               <p className="text-xs text-muted-foreground">{formatBytes(file.size)}</p>
@@ -264,7 +264,7 @@ export function ToolboxImageTool({ toolboxUrl }: { toolboxUrl: string }) {
         )}
 
         {processing && (
-          <div role="status" className="flex items-start gap-3 rounded-lg border bg-muted/30 p-3 text-sm">
+          <div role="status" className="flex items-start gap-3 rounded-lg bg-muted/50 p-3 text-sm">
             <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin" />
             <div>
               <p className="font-medium">

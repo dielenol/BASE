@@ -117,7 +117,7 @@ export function CalendarSettings({
   return (
     <div className="space-y-4">
       {(!googleConnected || needsReauthorization) && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/30">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-4 dark:bg-amber-950/30">
           <div>
             <p className="text-sm font-medium">
               {needsReauthorization
@@ -149,8 +149,8 @@ export function CalendarSettings({
           </Button>
         </div>
       </div>
-      {calendars.length === 0 ? <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">연결된 캘린더가 없습니다.</div> : (
-        <div className="divide-y rounded-xl border">{calendars.map((calendar) => <div key={calendar.id} className="flex flex-wrap items-center gap-3 p-3"><span className="size-3 rounded-full" style={{ backgroundColor: calendar.color }} /><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className="truncate text-sm font-medium">{calendar.name}</p>{calendar.kind !== "visible" && <Badge variant="outline">{calendar.kind === "family" ? "가족" : "시간 블록"}</Badge>}<Badge variant={calendar.syncState === "synced" ? "secondary" : "outline"}>{syncStateLabel(calendar.syncState)}</Badge></div><p className="mt-1 truncate text-[11px] text-muted-foreground">{accessRoleLabel(calendar.accessRole)}{calendar.lastSyncedAt ? ` · ${new Date(calendar.lastSyncedAt).toLocaleString("ko-KR")}` : " · 동기화 전"}{calendar.syncError ? ` · ${calendar.syncError}` : ""}</p></div><Switch checked={calendar.isSelected} onCheckedChange={(checked) => update(calendar.id, checked)} disabled={!calendarActionsEnabled || pendingId === calendar.id} aria-label={`${calendar.name} 표시`} /><Button size="icon-sm" variant="ghost" onClick={() => sync(calendar.id)} disabled={!calendarActionsEnabled || pendingId === calendar.id} aria-label={`${calendar.name} 지금 동기화`}>{pendingId === calendar.id ? <Loader2 className="animate-spin" /> : <RefreshCw />}</Button></div>)}</div>
+      {calendars.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">연결된 캘린더가 없습니다.</p> : (
+        <div className="divide-y border-y">{calendars.map((calendar) => <div key={calendar.id} className="flex flex-wrap items-center gap-3 py-3"><span className="size-3 rounded-full" style={{ backgroundColor: calendar.color }} /><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className="truncate text-sm font-medium">{calendar.name}</p>{calendar.kind !== "visible" && <Badge variant="outline">{calendar.kind === "family" ? "가족" : "시간 블록"}</Badge>}<Badge variant={calendar.syncState === "synced" ? "secondary" : "outline"}>{syncStateLabel(calendar.syncState)}</Badge></div><p className="mt-1 truncate text-[11px] text-muted-foreground">{accessRoleLabel(calendar.accessRole)}{calendar.lastSyncedAt ? ` · ${new Date(calendar.lastSyncedAt).toLocaleString("ko-KR")}` : " · 동기화 전"}{calendar.syncError ? ` · ${calendar.syncError}` : ""}</p></div><Switch checked={calendar.isSelected} onCheckedChange={(checked) => update(calendar.id, checked)} disabled={!calendarActionsEnabled || pendingId === calendar.id} aria-label={`${calendar.name} 표시`} /><Button size="icon-sm" variant="ghost" onClick={() => sync(calendar.id)} disabled={!calendarActionsEnabled || pendingId === calendar.id} aria-label={`${calendar.name} 지금 동기화`}>{pendingId === calendar.id ? <Loader2 className="animate-spin" /> : <RefreshCw />}</Button></div>)}</div>
       )}
     </div>
   );

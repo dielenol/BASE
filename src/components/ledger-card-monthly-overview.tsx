@@ -55,7 +55,7 @@ export function LedgerCardMonthlyOverview({ state, today }: {
           {groups.map((group) => {
             const card = group.card;
             const name = card?.name ?? "카드 미연결";
-            return <section key={card?.id ?? "unlinked"} aria-label={`${name} 월별 요약`} className="min-w-0 rounded-xl border p-4">
+            return <section key={card?.id ?? "unlinked"} aria-label={`${name} 월별 요약`} className="min-w-0 rounded-xl bg-muted/50 p-4">
               <h3 className="break-words font-semibold">{name}</h3>
               {card && <p className="mt-1 text-xs text-muted-foreground">마감 {card.statementClosingDay}일 · 결제 {card.paymentDay}일</p>}
               <dl className="mt-4 grid grid-cols-2 gap-3">

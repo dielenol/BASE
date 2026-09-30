@@ -20,7 +20,7 @@ export function CalendarHealthBanner({
     <div
       role="status"
       data-calendar-health={health.status}
-      className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100"
+      className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950 in-data-[slot=card]:border-transparent! dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100"
     >
       <Icon className="size-4 shrink-0" />
       <div className="min-w-0 flex-1">

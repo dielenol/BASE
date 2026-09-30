@@ -32,4 +32,14 @@ describe("FilterPanel", () => {
     expect(form).toHaveClass("hidden", "md:flex");
     expect(form).not.toHaveClass("flex");
   });
+
+  it("drops its frame for a lone control and when a card already frames it", () => {
+    const { container } = render(h("div", null, h(FilterPanel, { variant: "plain" }), h(FilterPanel)));
+    const [plain, panel] = container.querySelectorAll("form");
+    expect(plain).toHaveAttribute("data-variant", "plain");
+    // toHaveClass with several names only fails when all are present, so each is checked alone.
+    for (const frameClass of ["border", "bg-card", "rounded-xl"]) expect(plain).not.toHaveClass(frameClass);
+    expect(panel).toHaveAttribute("data-variant", "panel");
+    expect(panel).toHaveClass("border", "in-data-[slot=card]:border-0", "in-data-[slot=card]:bg-transparent");
+  });
 });

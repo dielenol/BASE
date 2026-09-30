@@ -555,7 +555,7 @@ export function ReviewFlow({
                   {completionError && (
                     <p role="alert" className="text-sm text-destructive">{completionError}</p>
                   )}
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/40 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/50 p-4">
                     <p className="text-sm text-muted-foreground">
                       완료하는 순간 위 지표를 변경 불가능한 스냅샷으로 보존합니다.
                     </p>
@@ -577,7 +577,7 @@ export function ReviewFlow({
                 </div>
               ) : currentStep.title === "프로젝트 점검" ? (
                 currentProject ? (
-                  <div className="rounded-xl border p-5">
+                  <div>
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="break-words text-lg font-semibold">{currentProject.name}</p>
@@ -609,7 +609,7 @@ export function ReviewFlow({
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-dashed p-12 text-center">
+                  <div className="rounded-xl bg-muted/50 p-12 text-center">
                     <Check className="mx-auto mb-3 size-8 text-emerald-600" />
                     <p className="font-medium">검토 예정 프로젝트를 모두 확인했습니다.</p>
                     <p className="mt-1 text-sm text-muted-foreground">
@@ -618,7 +618,7 @@ export function ReviewFlow({
                   </div>
                 )
               ) : (
-                <div className="rounded-xl border border-dashed p-10 text-center">
+                <div className="rounded-xl bg-muted/50 p-10 text-center">
                   <p className="text-3xl font-semibold">{currentStep.count}</p>
                   <p className="mt-1 text-sm text-muted-foreground">확인할 항목</p>
                   <Button
@@ -686,8 +686,9 @@ function ReviewStepButtons({
       data-review-step-button={index + 1}
       aria-current={index === stepIndex ? "step" : undefined}
       className={cn(
-        "w-full justify-start gap-3 border p-3 text-left",
-        index === stepIndex ? "border-primary bg-primary/5" : "hover:bg-muted",
+        // The current step is a filled row like the sidebar's active item, not a box inside the card.
+        "w-full justify-start gap-3 p-3 text-left",
+        index === stepIndex ? "bg-muted hover:bg-muted dark:hover:bg-muted" : "hover:bg-muted/60 dark:hover:bg-muted/60",
       )}
     >
       <Badge variant={index === stepIndex ? "default" : "outline"}>{index + 1}</Badge>

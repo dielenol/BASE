@@ -335,9 +335,9 @@ export function TodayPlanner({
           <CardAction><Badge variant={calendarAvailable && remainingMinutes < 0 ? "destructive" : "outline"}>{calendarAvailable ? remainingMinutes < 0 ? `${Math.abs(remainingMinutes)}분 과부하` : `${remainingMinutes}분 여유` : "계산 보류"}</Badge></CardAction>
         </CardHeader>
         <CardContent className="space-y-4">
-          {/* Hairline dividers instead of filled boxes keep the three numbers light. */}
-          <div className="grid grid-cols-3 gap-px overflow-hidden rounded-xl border bg-border text-center"><CapacityMetric label="일정" value={calendarAvailable ? busyMinutes : null} /><CapacityMetric label="작업" value={plannedMinutes} /><CapacityMetric label="미산정" value={unestimated} suffix="개" /></div>
-          {calendarAvailable ? <Progress value={Math.min(100, workMinutes > 0 ? ((busyMinutes + plannedMinutes) / workMinutes) * 100 : 100)} /> : <p role="status" className="rounded-lg border border-dashed p-3 text-xs leading-5 text-muted-foreground">일정이 확인되지 않아 여유 시간과 추천 빈 시간을 표시하지 않습니다.</p>}
+          {/* Hairline dividers without a frame of their own: the card already draws the edge. */}
+          <div className="grid grid-cols-3 divide-x text-center"><CapacityMetric label="일정" value={calendarAvailable ? busyMinutes : null} /><CapacityMetric label="작업" value={plannedMinutes} /><CapacityMetric label="미산정" value={unestimated} suffix="개" /></div>
+          {calendarAvailable ? <Progress value={Math.min(100, workMinutes > 0 ? ((busyMinutes + plannedMinutes) / workMinutes) * 100 : 100)} /> : <p role="status" className="rounded-lg bg-muted/50 px-3 py-2.5 text-xs leading-5 text-muted-foreground">일정이 확인되지 않아 여유 시간과 추천 빈 시간을 표시하지 않습니다.</p>}
           {calendarAvailable && <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">{freeSlots.slice(0, 4).map((slot) => <Badge key={slot.startsAt} variant="outline">{formatTime(slot.startsAt, timeZone)}–{formatTime(slot.endsAt, timeZone)} · {slot.durationMinutes}분</Badge>)}{freeSlots.length === 0 && <span>추천할 빈 시간이 없습니다.</span>}</div>}
         </CardContent>
       </Card>
@@ -430,7 +430,7 @@ export function TodayPlanner({
                   <Badge variant="secondary">{completedTasks.length}개</Badge>
                 </span>
               </summary>
-              <div className="mt-2 divide-y rounded-lg border bg-muted/20 px-3">
+              <div className="mt-2 divide-y rounded-lg bg-muted/50 px-3">
                 {completedTasks.map((task) => (
                   <div key={task.id} className="flex items-start gap-2 py-3">
                     <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
@@ -574,7 +574,7 @@ function SortableTodayTask({
           {task.dueOn && <span>마감 {task.dueOn}</span>}
         </div>
         {task.seriesId && task.children.length > 0 && (
-          <div className="pointer-events-auto mt-3 rounded-lg border bg-muted/20 p-3">
+          <div className="pointer-events-auto mt-3 rounded-lg bg-muted/50 p-3">
             <RoutineChecklist items={task.children} pending={pending} onToggle={(child, checked) => onRoutineToggle(task, child, checked)} />
           </div>
         )}
@@ -783,7 +783,7 @@ function DayCloseDialog({
         {step === 1 && (
           <div className="max-h-80 space-y-2 overflow-y-auto">
             {routineRows.length > 0 && (
-              <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+              <p className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:bg-amber-950 dark:text-amber-100">
                 <History className="mr-1 inline size-3.5" />루틴 {routineRows.length}개는 체크 상태를 유지한 채 다음 날 Today로 자동 이월됩니다.
               </p>
             )}
@@ -802,8 +802,8 @@ function DayCloseDialog({
                   data-day-close-task-visual-depth={visualDepth}
                 >
                   <div className={cn(
-                    "rounded-lg border p-3",
-                    task.parentTaskId && "border-l-2 border-l-muted-foreground/40",
+                    "rounded-lg bg-muted/50 p-3",
+                    task.parentTaskId && "rounded-l-none border-l-2 border-l-muted-foreground/40",
                   )}>
                     <p className="text-sm font-medium">{task.title}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
@@ -825,7 +825,7 @@ function DayCloseDialog({
           </div>
         )}
         {step === 2 && (
-          <div className="rounded-xl border border-dashed p-10 text-center">
+          <div className="rounded-xl bg-muted/50 p-10 text-center">
             {manualRows.length === 0 ? (
               <>
                 <Check className="mx-auto mb-3 size-9 text-emerald-600" />

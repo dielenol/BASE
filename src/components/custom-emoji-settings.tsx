@@ -127,7 +127,7 @@ export function CustomEmojiSettings({
       </form>
 
       {emojis.length === 0 ? (
-        <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+        <p className="py-4 text-center text-sm text-muted-foreground">
           등록한 커스텀 이모지가 없습니다.
         </p>
       ) : (
@@ -135,7 +135,7 @@ export function CustomEmojiSettings({
           {emojis.map((emoji) => (
             <div
               key={emoji.id}
-              className="flex min-w-0 items-center gap-2 rounded-lg border p-2"
+              className="flex min-w-0 items-center gap-2 rounded-lg bg-muted/50 p-2"
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- private authenticated asset route */}
               <img

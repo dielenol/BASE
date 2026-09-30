@@ -67,7 +67,7 @@ export function WeeklyReviewSnapshot({
 
 function SnapshotSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="min-w-0 rounded-xl border bg-background p-4">
+    <section className="min-w-0 rounded-xl bg-muted/50 p-4">
       <h3 className="mb-3 text-sm font-semibold">{title}</h3>
       <dl className="space-y-2">{children}</dl>
     </section>

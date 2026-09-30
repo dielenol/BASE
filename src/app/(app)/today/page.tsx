@@ -322,11 +322,11 @@ async function TodayEvents({
       <CardContent className="space-y-2">
         <CalendarHealthBanner health={health} timeZone={timeZone} compact />
         {!health.canReadEvents
-          ? <p className="rounded-xl border border-dashed p-6 text-center text-xs leading-5 text-muted-foreground">연결 상태를 해결하면 오늘 일정을 확인할 수 있습니다.</p>
+          ? <p className="px-3 py-4 text-center text-xs leading-5 text-muted-foreground">연결 상태를 해결하면 오늘 일정을 확인할 수 있습니다.</p>
           : events.length === 0
             ? <EmptyState icon={CalendarDays} title="오늘 일정이 없습니다" description="가족 일정 또는 시간 블록을 추가하세요." />
             : events.map((event) => (
-              <div key={event.id} className="flex items-start gap-3 rounded-lg border bg-background p-3">
+              <div key={event.id} className="flex items-start gap-3 rounded-lg bg-muted/50 p-3">
                 <div className="mt-0.5 h-9 w-1 rounded-full" style={{ backgroundColor: event.calendarColor }} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">

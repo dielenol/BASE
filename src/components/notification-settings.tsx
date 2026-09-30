@@ -280,8 +280,9 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
         </div>
       ) : (
         <>
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
+          {/* Sections are divided by lines; the card is their only frame. */}
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2"><BellRing className="size-4" /><p className="text-sm font-medium">시간 블록 리마인더</p></div>
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">Life OS 시간 블록이 시작되기 전에 알려줍니다.</p>
@@ -309,7 +310,8 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
                 aria-label="시간 블록 리마인더 사용"
               />
             </div>
-            <div className="space-y-4 rounded-xl border p-3">
+            <Separator />
+            <div className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2"><Clock3 className="size-4" /><p className="text-sm font-medium">Today 요약</p></div>
@@ -368,7 +370,7 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
 
               <div className="space-y-2">
                 {settings.preferences.todayDigest.schedules.length === 0 ? (
-                  <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
+                  <p className="text-sm text-muted-foreground">
                     등록된 요약 시각이 없습니다. 아래에서 첫 시각을 추가해주세요.
                   </p>
                 ) : settings.preferences.todayDigest.schedules.map((schedule) => {
@@ -376,7 +378,7 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
                   const saving = pendingAction === `digest-update:${schedule.id}`;
                   const deleting = pendingAction === `digest-delete:${schedule.id}`;
                   return (
-                    <div key={schedule.id} className="space-y-2 rounded-lg border p-3">
+                    <div key={schedule.id} className="space-y-2 rounded-lg bg-muted/50 p-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <Label htmlFor={`digest-time-${schedule.id}`} className="sr-only">
                           {schedule.localTime} Today 요약 시각
@@ -470,7 +472,7 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
                 })}
               </div>
 
-              <div className="grid gap-3 rounded-lg border border-dashed p-3 sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:items-end">
+              <div className="grid gap-3 sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:items-end">
                 <div className="space-y-1">
                   <Label htmlFor="notification-new-digest-time" className="text-xs">추가할 Today 요약 시각</Label>
                   <TimePicker
@@ -518,12 +520,12 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
               </div>
             </div>
           </div>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-3">
+          <div className="divide-y border-t">
             {workReminderOptions.map(({ kind, key, label, description }) => {
               const preference = settings.preferences[key];
               const draftTime = workReminderTimes[kind];
               return (
-                <div key={kind} className="space-y-3 rounded-xl border p-3">
+                <div key={kind} className="space-y-3 py-5 last:pb-0">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <Label htmlFor={`notification-${kind}-enabled`} className="text-sm">{label}</Label>
@@ -584,9 +586,9 @@ export function NotificationSettings({ timeZone }: { timeZone: string }) {
           {diagnostics && diagnostics.recentFailures.length > 0 && (
             <div className="space-y-2">
               <p className="text-sm font-medium">최근 실패</p>
-              <div className="divide-y rounded-xl border">
+              <div className="divide-y border-y">
                 {diagnostics.recentFailures.map((job) => (
-                  <div key={job.id} className="flex flex-wrap items-center gap-3 p-3">
+                  <div key={job.id} className="flex flex-wrap items-center gap-3 py-3">
                     <div className="min-w-0 flex-1"><p className="text-sm">{notificationKindLabel(job.kind)} · {formatDate(job.scheduledAt, timeZone)}</p><p className="mt-1 text-xs text-muted-foreground">{job.status}{job.lastErrorCode ? ` · ${job.lastErrorCode}` : ""}</p></div>
                     <Button size="sm" variant="outline" onClick={() => retry(job.id)} disabled={Boolean(pendingAction)}>{pendingAction === `retry:${job.id}` ? <Loader2 className="animate-spin" /> : <RotateCcw />}다시 시도</Button>
                   </div>

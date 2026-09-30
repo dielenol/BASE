@@ -194,7 +194,7 @@ export function CalendarEventDialog({
               종일 일정
             </label>
             {allDay ? (
-              <div className="space-y-3 rounded-xl border p-3">
+              <div className="space-y-3 rounded-xl bg-muted/50 p-3">
                 <label className="flex min-h-10 items-center gap-2 text-sm">
                   <Checkbox
                     checked={multiDay}
@@ -305,7 +305,7 @@ function EventAttendanceDetails({
   if (!hasAttendanceDetails) return null;
 
   return (
-    <section className="space-y-3 rounded-lg border bg-muted/20 p-3" aria-label="회의 및 참석 정보">
+    <section className="space-y-3 rounded-lg bg-muted/50 p-3" aria-label="회의 및 참석 정보">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-medium">
           <Users className="size-4" />
@@ -334,7 +334,7 @@ function EventAttendanceDetails({
       {attendees.length > 0 && (
         <div className="space-y-2">
           <p className="text-xs font-medium text-muted-foreground">참석자 {attendees.length}명</p>
-          <div className="max-h-40 divide-y overflow-y-auto rounded-md border bg-background px-3">
+          <div className="max-h-40 divide-y overflow-y-auto rounded-md bg-background px-3">
             {attendees.map((attendee, index) => (
               <div
                 key={`${attendee.email ?? attendee.displayName ?? "attendee"}-${index}`}
@@ -390,29 +390,32 @@ function DateTimeFields({
   disabled: boolean;
 }) {
   return (
-    <fieldset className="space-y-3 rounded-xl border p-3">
-      <legend className="px-1 text-sm font-medium">{legend}</legend>
-      <Field label="날짜" id={dateId}>
-        <DatePicker
-          id={dateId}
-          name={dateName}
-          ariaLabel={`${legend} 날짜`}
-          required
-          defaultValue={dateValue}
-          disabled={disabled}
-        />
-      </Field>
-      <Field label="시간" id={timeId}>
-        <TimePicker
-          id={timeId}
-          name={timeName}
-          ariaLabel={`${legend} 시간`}
-          required
-          defaultValue={timeValue}
-          minuteStep={1}
-          disabled={disabled}
-        />
-      </Field>
+    // A floated legend flows inside the fill; a rendered one would straddle its top edge.
+    <fieldset className="rounded-xl bg-muted/50 p-3">
+      <legend className="float-left mb-3 w-full text-sm font-medium">{legend}</legend>
+      <div className="clear-both space-y-3">
+        <Field label="날짜" id={dateId}>
+          <DatePicker
+            id={dateId}
+            name={dateName}
+            ariaLabel={`${legend} 날짜`}
+            required
+            defaultValue={dateValue}
+            disabled={disabled}
+          />
+        </Field>
+        <Field label="시간" id={timeId}>
+          <TimePicker
+            id={timeId}
+            name={timeName}
+            ariaLabel={`${legend} 시간`}
+            required
+            defaultValue={timeValue}
+            minuteStep={1}
+            disabled={disabled}
+          />
+        </Field>
+      </div>
     </fieldset>
   );
 }

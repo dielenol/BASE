@@ -37,7 +37,7 @@ export function WeeklyReviewInsightsSkeleton() {
   return (
     <div className="grid gap-3 sm:grid-cols-2" aria-label="주간 지표 불러오는 중">
       {Array.from({ length: 4 }, (_, index) => (
-        <div key={index} className="space-y-3 rounded-xl border p-4">
+        <div key={index} className="space-y-3 rounded-xl bg-muted/50 p-4">
           <Skeleton className="h-4 w-20" />
           <Skeleton className="h-3 w-full" />
           <Skeleton className="h-3 w-4/5" />

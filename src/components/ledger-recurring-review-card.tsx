@@ -80,7 +80,7 @@ export function LedgerRecurringReviewCard({
           <section aria-label="연결 확인이 필요한 반복 항목" className="space-y-2">
             <h3 className="text-sm font-medium">확인 필요 {reviews.length}건</h3>
             {reviews.map(({ scheduled, candidates }) => (
-              <div key={`${scheduled.sourceId}:${scheduled.occurrenceDate}`} className="min-w-0 space-y-3 rounded-lg border p-3">
+              <div key={`${scheduled.sourceId}:${scheduled.occurrenceDate}`} className="min-w-0 space-y-3 rounded-lg bg-muted/50 p-3">
                 <OccurrenceDetails entry={scheduled} label="예정" />
                 {candidates.map((actual, index) => {
                   const pairLabel = `${scheduled.title} ${scheduled.occurrenceDate} 예정의 후보 ${index + 1}, ${actual.title} ${actual.occurrenceDate} ${formatCurrency(actual.amount)}`;
@@ -120,7 +120,7 @@ export function LedgerRecurringReviewCard({
           <section aria-label="연결된 반복 항목" className="space-y-2">
             <h3 className="text-sm font-medium">연결됨 {matches.length}건</h3>
             {matches.map(({ scheduled, actual, automatic }) => (
-              <div key={`${scheduled.sourceId}:${scheduled.occurrenceDate}`} className="min-w-0 space-y-3 rounded-lg border p-3">
+              <div key={`${scheduled.sourceId}:${scheduled.occurrenceDate}`} className="min-w-0 space-y-3 rounded-lg bg-muted/50 p-3">
                 <Badge variant={automatic ? "secondary" : "outline"}>
                   {automatic ? "자동 연결" : "확인 연결"}
                 </Badge>
@@ -150,7 +150,7 @@ export function LedgerRecurringReviewCard({
               두 항목을 각각 합산합니다. 다시 검토하면 일치하는 거래는 자동 연결될 수 있습니다.
             </p>
             {separated.map(({ scheduled, actual }) => (
-              <div key={`${scheduled.sourceId}:${scheduled.occurrenceDate}:${actual.sourceId}`} className="min-w-0 space-y-3 rounded-lg border p-3">
+              <div key={`${scheduled.sourceId}:${scheduled.occurrenceDate}:${actual.sourceId}`} className="min-w-0 space-y-3 rounded-lg bg-muted/50 p-3">
                 <OccurrenceDetails entry={scheduled} label="예정" />
                 <OccurrenceDetails entry={actual} label="실제" />
                 <div className="flex flex-wrap gap-2">

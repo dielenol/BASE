@@ -3,12 +3,24 @@ import * as React from "react"
 import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
 
-/** A quiet surface for filter forms: fields flow on one line and wrap as the page narrows. */
-function FilterPanel({ className, ...props }: React.ComponentProps<"form">) {
+/**
+ * A quiet surface for filter forms: fields flow on one line and wrap as the page narrows.
+ * `plain` drops the frame for a single control, and a panel inside a card drops it on its own.
+ */
+function FilterPanel({
+  className,
+  variant = "panel",
+  ...props
+}: React.ComponentProps<"form"> & { variant?: "panel" | "plain" }) {
   return (
     <form
       data-slot="filter-panel"
-      className={cn("flex flex-wrap items-end gap-3 rounded-xl border bg-card p-3 sm:p-4", className)}
+      data-variant={variant}
+      className={cn(
+        "flex flex-wrap items-end gap-3",
+        variant === "panel" && "rounded-xl border bg-card p-3 sm:p-4 in-data-[slot=card]:rounded-none in-data-[slot=card]:border-0 in-data-[slot=card]:bg-transparent in-data-[slot=card]:p-0!",
+        className
+      )}
       {...props}
     />
   )

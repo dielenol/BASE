@@ -795,7 +795,7 @@ function SeriesEditor({
 
   if (detail.parentTaskId) {
     return (
-      <div className="space-y-2 rounded-xl border p-3">
+      <div className="space-y-2 rounded-xl bg-muted/50 p-3">
         <div className="flex items-center gap-2"><Repeat2 className="size-4" /><p className="text-sm font-medium">반복</p></div>
         <p className="text-xs leading-5 text-muted-foreground">
           하위 작업은 최상위 루틴의 반복 규칙을 따릅니다. 반복 설정은 최상위 작업에서 변경하세요.
@@ -805,7 +805,7 @@ function SeriesEditor({
   }
 
   return (
-    <div className="space-y-3 rounded-xl border p-3">
+    <div className="space-y-3 rounded-xl bg-muted/50 p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2"><Repeat2 className="size-4" /><p className="text-sm font-medium">반복</p></div>
         {detail.series && (

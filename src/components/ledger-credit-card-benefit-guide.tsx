@@ -287,7 +287,7 @@ function BenefitCard({ card, catalogCardId, creditCard }: { card: CardBenefit; c
           </ul>
         </div>
 
-        <div className="rounded-xl bg-primary/5 p-3 ring-1 ring-primary/10">
+        <div className="rounded-xl bg-muted/50 p-3">
           <p className="flex items-center gap-1.5 text-xs font-semibold text-primary">
             <Sparkles className="size-3.5" aria-hidden="true" />
             이렇게 사용
@@ -295,7 +295,7 @@ function BenefitCard({ card, catalogCardId, creditCard }: { card: CardBenefit; c
           <p className="mt-1.5 text-sm leading-6">{card.recommendation}</p>
         </div>
 
-        <div className="flex gap-2 rounded-xl bg-amber-50 p-3 text-amber-950 ring-1 ring-amber-200 dark:bg-amber-950/30 dark:text-amber-100 dark:ring-amber-900">
+        <div className="flex gap-2 rounded-xl bg-amber-50 p-3 text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <p className="text-xs leading-5">{card.caution}</p>
         </div>

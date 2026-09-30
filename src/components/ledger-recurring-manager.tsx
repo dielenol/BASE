@@ -596,7 +596,7 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
                 <Input id="loan-day" name="paymentDay" type="number" min="1" max="31" required defaultValue={entry?.occurrenceDay ?? entry?.loan?.paymentDay ?? 15} />
               </Field>
             </div>
-            {preview && <div className="space-y-2 rounded-lg border p-3" aria-live="polite">
+            {preview && <div className="space-y-2 rounded-lg bg-muted/50 p-3" aria-live="polite">
               <div className="grid grid-cols-2 gap-2"><LoanMetric label="첫 납입 예상" value={preview[0].totalAmount} /><LoanMetric label="마지막 납입 예상" value={preview.at(-1)!.totalAmount} /></div>
               <p id="loan-payment-estimate" className="text-xs text-muted-foreground">연 이율 ÷ 12 기준 예상액이며 마지막 회차에서 남은 원금을 정산합니다. 실제 출금액은 연결한 거래를 따릅니다.</p>
             </div>}
@@ -643,7 +643,7 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
               </Field>
             </div>
             {paymentMethod === "credit-card" && (
-              <div className="space-y-3 rounded-xl border bg-muted/20 p-3">
+              <div className="space-y-3 rounded-xl bg-muted/50 p-3">
                 <Field label="등록 카드" id="loan-credit-card">
                   <CreditCardSelect
                     id="loan-credit-card"
@@ -767,7 +767,7 @@ function LoanMonthlyPaymentDetail({
   today: string;
 }) {
   return (
-    <div id={id} className="rounded-lg border bg-muted/30 p-3">
+    <div id={id} className="rounded-lg bg-muted/50 p-3">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="font-medium">{monthName} 납입 상세</p>

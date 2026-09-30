@@ -141,7 +141,7 @@ export function KnowledgeGameManager({
             </DialogHeader>
             <div className="max-h-[60dvh] space-y-2 overflow-y-auto pr-1">
               {archivedGames.map((game) => (
-                <div key={game.id} className="flex items-center gap-3 rounded-lg border p-3">
+                <div key={game.id} className="flex items-center gap-3 rounded-lg bg-muted/50 p-3">
                   <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-lg">
                     <KnowledgeIcon
                       assetId={game.iconAssetId}
@@ -206,7 +206,7 @@ export function KnowledgeGameManager({
             <div className="space-y-2 border-t pt-4">
               <p className="text-xs font-medium text-muted-foreground">현재 게임</p>
               {games.map((game) => (
-                <div key={game.id} className="flex items-center gap-2 rounded-lg border p-2">
+                <div key={game.id} className="flex items-center gap-2 rounded-lg bg-muted/50 p-2">
                   <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-lg">
                     <KnowledgeIcon
                       assetId={game.iconAssetId}

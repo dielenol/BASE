@@ -137,6 +137,20 @@ test("keeps review step descriptions and page actions readable across the worksp
   }
 });
 
+test("draws one frame per level instead of boxes inside cards", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Frame nesting does not depend on the viewport");
+  test.setTimeout(90_000);
+  for (const route of ["/today", "/inbox", "/tasks?view=all", "/projects", "/calendar?view=month", "/ledger", "/ledger/cards", "/ledger/cashflow", "/review", "/settings", "/tools"]) {
+    await page.goto(route);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    // Client-loaded sections (the notification settings, streamed Today cards) must be on screen before the scan.
+    await expect(page.locator("main .animate-spin, main [data-slot=skeleton]")).toHaveCount(0);
+    const { frames, nested } = await findNestedFrames(page);
+    expect(frames, `${route} should still show its page-level cards`).toBeGreaterThan(0);
+    expect(nested, route).toEqual([]);
+  }
+});
+
 async function expectNoPageOverflow(page: Page) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
@@ -178,6 +192,52 @@ async function expectContentToFit(locator: Locator) {
     };
   }));
   expect(layouts.filter((layout) => !layout.fits)).toEqual([]);
+}
+
+/**
+ * Counts framed regions (a full border or a 1px ring) in the main area and lists the ones inside another frame.
+ * Form controls and badges keep their own edges, and a current item may keep its emphasis ring.
+ */
+function findNestedFrames(page: Page) {
+  return page.evaluate(() => {
+    const alpha = (color: string) => {
+      if (!color || color === "transparent") return 0;
+      const slash = color.match(/\/\s*([\d.]+)(%?)\s*\)$/);
+      if (slash) return Number(slash[1]) / (slash[2] ? 100 : 1);
+      const rgba = color.match(/^rgba\(.*,\s*([\d.]+)\)$/);
+      return rgba ? Number(rgba[1]) : 1;
+    };
+    const hasRing = (shadow: string) => shadow.split(/,(?![^(]*\))/).some((part) => {
+      const color = part.match(/^\s*((?:rgba?|oklab|oklch|lab|lch|color)\([^)]*\)|#\w+)/)?.[1] ?? "";
+      const [x, y, blur, spread] = part.replace(color, "").replace("inset", "").trim().split(/\s+/).map(parseFloat);
+      return x === 0 && y === 0 && blur === 0 && spread > 0 && alpha(color) >= 0.03;
+    });
+    const isFramed = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      if (box.width < 80 || box.height < 28) return false;
+      const style = getComputedStyle(element);
+      const bordered = (["Top", "Right", "Bottom", "Left"] as const).every((side) => (
+        parseFloat(style.getPropertyValue(`border-${side.toLowerCase()}-width`)) >= 0.5
+        && !["none", "hidden"].includes(style.getPropertyValue(`border-${side.toLowerCase()}-style`))
+        && alpha(style.getPropertyValue(`border-${side.toLowerCase()}-color`)) >= 0.03
+      ));
+      return bordered || hasRing(style.boxShadow);
+    };
+    const exempt = "input, textarea, select, kbd, img, svg, [role=combobox], [role=switch], [role=checkbox], [data-slot=badge], [data-slot=input-group]";
+    // Buttons and links keep their outline; only card-sized ones count as frames.
+    const inSmallControl = (element: Element) => {
+      const control = element.closest("button, a");
+      return Boolean(control && control.getBoundingClientRect().height < 64);
+    };
+    const frames = [...document.querySelectorAll("main *")].filter((element) => (
+      !element.closest(exempt) && !element.hasAttribute("aria-current") && !inSmallControl(element) && isFramed(element)
+    ));
+    return {
+      frames: frames.length,
+      nested: frames.filter((element) => frames.some((other) => other !== element && other.contains(element)))
+        .map((element) => `${element.tagName.toLowerCase()}.${String(element.className).slice(0, 80)} «${element.textContent?.trim().slice(0, 30)}»`),
+    };
+  });
 }
 
 async function expectHeaderToFit(page: Page) {

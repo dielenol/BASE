@@ -397,16 +397,17 @@ function DraggableTask({
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform) }}
       className={cn(
-        "flex w-full items-stretch rounded-lg border bg-background shadow-sm transition",
+        // A filled chip inside the bordered tray; it lifts onto a card surface only while dragged.
+        "flex w-full items-stretch rounded-lg bg-muted/50 transition",
         disabled && "opacity-50",
-        isDragging && "z-50 opacity-70 shadow-xl",
+        isDragging && "z-50 bg-card opacity-90 shadow-xl ring-1 ring-foreground/10",
       )}
     >
       <button
         type="button"
         onClick={onSchedule}
         disabled={disabled}
-        className="min-h-11 min-w-0 flex-1 p-2.5 text-left"
+        className="min-h-11 min-w-0 flex-1 rounded-l-lg p-2.5 text-left hover:bg-muted disabled:hover:bg-transparent"
         aria-label={`${task.title}, 시간 선택해 배치`}
       >
         <span className="line-clamp-2 text-xs font-medium leading-4">{task.title}</span>
@@ -416,7 +417,7 @@ function DraggableTask({
         ref={setActivatorNodeRef}
         type="button"
         disabled={!canDrag}
-        className="grid w-11 shrink-0 cursor-grab place-items-center border-l text-muted-foreground hover:bg-muted active:cursor-grabbing disabled:cursor-not-allowed disabled:hover:bg-transparent sm:w-9"
+        className="grid w-11 shrink-0 cursor-grab place-items-center rounded-r-lg text-muted-foreground hover:bg-muted active:cursor-grabbing disabled:cursor-not-allowed disabled:hover:bg-transparent sm:w-9"
         aria-label={
           canDrag && durationMinutes === null
             ? `${task.title}, 캘린더로 이동 후 배치 시간 선택`
@@ -544,7 +545,8 @@ function MonthGrid({ days, eventsByDay, pending, timeZone, today }: { days: stri
 
 function MonthDay({ day, events, timeZone, today }: { day: string; events: CalendarDisplayEvent[]; timeZone: string; today: string }) {
   const { setNodeRef, isOver } = useDroppable({ id: `day-${day}`, data: { day, minute: 9 * 60 } });
-  return <div ref={setNodeRef} className={cn("min-h-28 border-b border-r p-1.5 transition-colors", day === today && "bg-foreground/3 dark:bg-foreground/5", isOver && "bg-foreground/10 dark:bg-foreground/15")}><time dateTime={day} aria-current={day === today ? "date" : undefined} className={cn("mb-1 block w-fit rounded-full px-1.5 py-0.5 text-xs font-medium", day === today && "bg-primary text-primary-foreground")}>{Number(day.slice(8))}</time><div className="space-y-1">{events.slice(0, 3).map((event) => <EventChip key={event.id} event={event} timeZone={timeZone} />)}{events.length > 3 && <MonthOverflowDialog day={day} events={events} timeZone={timeZone} />}</div></div>;
+  // The grid's own frame closes the last column and row, so their inner lines would double it.
+  return <div ref={setNodeRef} className={cn("min-h-28 border-b border-r p-1.5 transition-colors nth-[7n]:border-r-0 nth-last-[-n+7]:border-b-0", day === today && "bg-foreground/3 dark:bg-foreground/5", isOver && "bg-foreground/10 dark:bg-foreground/15")}><time dateTime={day} aria-current={day === today ? "date" : undefined} className={cn("mb-1 block w-fit rounded-full px-1.5 py-0.5 text-xs font-medium", day === today && "bg-primary text-primary-foreground")}>{Number(day.slice(8))}</time><div className="space-y-1">{events.slice(0, 3).map((event) => <EventChip key={event.id} event={event} timeZone={timeZone} />)}{events.length > 3 && <MonthOverflowDialog day={day} events={events} timeZone={timeZone} />}</div></div>;
 }
 
 function MonthOverflowDialog({ day, events, timeZone }: { day: string; events: CalendarDisplayEvent[]; timeZone: string }) {

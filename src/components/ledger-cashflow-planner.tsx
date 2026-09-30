@@ -241,12 +241,14 @@ export function LedgerCashflowPlanner({
                 </div>
                 <div className="grid grid-cols-7 gap-1.5">
                   {calendarDays.map((day) => day.isPadding ? (
-                    <div key={day.key} className="min-h-20 rounded-lg bg-muted/30" />
+                    <div key={day.key} className="min-h-20" />
                   ) : (
+                    // Filled tiles instead of bordered boxes inside the card; only today gets an ink edge.
                     <div
                       key={day.key}
                       data-cashflow-calendar-cell
-                      className={`min-h-20 rounded-lg border p-2.5 ${day.isToday ? "border-foreground bg-foreground/3 dark:bg-foreground/6" : ""}`}
+                      aria-current={day.isToday ? "date" : undefined}
+                      className={`min-h-20 rounded-lg bg-muted/50 p-2.5 ${day.isToday ? "ring-1 ring-foreground ring-inset" : ""}`}
                     >
                       <div className="flex justify-between text-xs">
                         <span className="font-medium">{day.day}</span>
@@ -406,7 +408,7 @@ function AvailableItemDialog({ creditCards, today, item, trigger, open, onOpenCh
             </Field>
           </div>
           {paymentMethod === "credit-card" && (
-            <div className="space-y-3 rounded-xl border bg-muted/20 p-3">
+            <div className="space-y-3 rounded-xl bg-muted/50 p-3">
               <Field label="등록 카드" id="available-credit-card">
                 <CreditCardSelect
                   id="available-credit-card"

@@ -74,7 +74,7 @@ export function LedgerImportReviewCard({ state, today }: { state: LedgerState; t
           {freshness.map((item) => {
             const latestSync = state.cardSyncs.find((sync) => sync.source === item.source);
             return (
-              <div key={item.source} className="rounded-lg border p-3">
+              <div key={item.source} className="rounded-lg bg-muted/50 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm font-medium">{SOURCE_LABELS[item.source]}</p>
                   <Badge variant={item.status === "stale" ? "destructive" : "outline"}>
@@ -103,7 +103,7 @@ export function LedgerImportReviewCard({ state, today }: { state: LedgerState; t
             <div className="flex items-center gap-2 text-sm font-medium"><AlertTriangle className="size-4 text-amber-500" />중복 의심 {state.duplicateCandidates.length}건</div>
             <div className="max-h-96 space-y-2 overflow-y-auto">
             {state.duplicateCandidates.map((candidate) => (
-              <div key={candidate.id} className="rounded-lg border p-3 text-xs">
+              <div key={candidate.id} className="rounded-lg bg-muted/50 p-3 text-xs">
                 <p className="font-medium">{candidate.candidateEntry?.title ?? "삭제된 후보"} · {candidate.candidateEntry ? formatCurrency(candidate.candidateEntry.amount) : "-"}</p>
                 <p className="mt-1 text-muted-foreground">{candidate.reason} · 비교 대상 {candidate.existingEntry?.title ?? "없음"}</p>
                 <div className="mt-2 flex gap-2">
@@ -121,7 +121,7 @@ export function LedgerImportReviewCard({ state, today }: { state: LedgerState; t
             <div className="flex items-center gap-2 text-sm font-medium"><CheckCircle2 className="size-4 text-emerald-500" />재가져오기 무시 {state.importTombstones.length}건</div>
             <div className="max-h-96 space-y-2 overflow-y-auto">
             {state.importTombstones.map((item) => (
-              <div key={item.id} className="flex items-center gap-2 rounded-lg border p-3 text-xs">
+              <div key={item.id} className="flex items-center gap-2 rounded-lg bg-muted/50 p-3 text-xs">
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{item.title} · {formatCurrency(item.amount)}</p>
                   <p className="mt-1 text-muted-foreground">{item.date} · {TOMBSTONE_REASON_LABELS[item.reason]}{item.reconciliationStatus === "pending" ? " · 원거래 미매칭" : item.reconciliationStatus === "matched" ? " · 매칭 완료" : ""}</p>
@@ -134,7 +134,7 @@ export function LedgerImportReviewCard({ state, today }: { state: LedgerState; t
         )}
 
         {state.duplicateCandidates.length === 0 && state.importTombstones.length === 0 && (
-          <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">검토 대기 중인 중복이나 재가져오기 무시 항목이 없습니다.</p>
+          <p className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">검토 대기 중인 중복이나 재가져오기 무시 항목이 없습니다.</p>
         )}
       </CardContent>
     </Card>

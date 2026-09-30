@@ -126,7 +126,7 @@ export function PageGuideDialog({
 function TaskSystemGuide({ flow }: { flow: PageGuideFlow }) {
   return (
     <div data-page-guide-system>
-      <section className="rounded-2xl border bg-muted/30 p-4" aria-labelledby="task-system-title">
+      <section className="rounded-2xl bg-muted/50 p-4" aria-labelledby="task-system-title">
         <p className="text-[11px] font-semibold tracking-[0.16em] text-primary uppercase">작업 시스템 한눈에</p>
         <h3 id="task-system-title" className="mt-1 text-base font-semibold">{flow.title}</h3>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">{flow.description}</p>
@@ -167,7 +167,7 @@ function TaskSystemGuide({ flow }: { flow: PageGuideFlow }) {
         <h3 id="task-system-steps-title" className="mt-1 font-semibold">평소에는 이렇게 순환합니다</h3>
         <ol data-page-guide-flow-steps className="mt-3 space-y-2">
           {flow.steps.map((step, index) => (
-            <li key={step.title} className="flex gap-3 rounded-xl border bg-card p-3.5">
+            <li key={step.title} className="flex gap-3 rounded-xl bg-muted/50 p-3.5">
               <span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
                 {index + 1}
               </span>
@@ -180,7 +180,7 @@ function TaskSystemGuide({ flow }: { flow: PageGuideFlow }) {
         </ol>
       </section>
 
-      <aside data-page-guide-example className="mt-4 flex gap-3 rounded-xl border border-dashed bg-card p-3.5" aria-label={flow.example.title}>
+      <aside data-page-guide-example className="mt-4 flex gap-3 border-l-2 border-foreground/20 py-1 pl-3.5" aria-label={flow.example.title}>
         <Lightbulb className="mt-0.5 size-4 shrink-0 text-foreground" />
         <div>
           <h3 className="text-sm font-medium">{flow.example.title}</h3>
@@ -202,14 +202,14 @@ function TaskSystemGuide({ flow }: { flow: PageGuideFlow }) {
 function TaskSystemPrinciples({ flow }: { flow: PageGuideFlow }) {
   return (
     <div data-page-guide-principles>
-      <section className="rounded-2xl border bg-muted/30 p-4" aria-labelledby="task-principles-title">
+      <section className="rounded-2xl bg-muted/50 p-4" aria-labelledby="task-principles-title">
         <p className="text-[11px] font-semibold tracking-[0.16em] text-primary uppercase">선택 기준</p>
         <h3 id="task-principles-title" className="mt-1 text-base font-semibold">{flow.usage.title}</h3>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">{flow.usage.description}</p>
 
         <div data-page-guide-principle-list className="mt-4 grid gap-2 sm:grid-cols-2">
           {flow.usage.principles.map((principle) => (
-            <article key={principle.title} className="rounded-xl border bg-background/90 p-3.5 sm:last:col-span-2">
+            <article key={principle.title} className="rounded-xl bg-background/90 p-3.5 shadow-xs sm:last:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="font-medium">{principle.title}</h4>
                 <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">{principle.badge}</span>
@@ -227,7 +227,7 @@ function TaskSystemPrinciples({ flow }: { flow: PageGuideFlow }) {
         </div>
         <ul data-page-guide-caution-list className="mt-3 space-y-2">
           {flow.usage.cautions.map((caution) => (
-            <li key={caution.title} className="rounded-xl border bg-card p-3.5">
+            <li key={caution.title} className="rounded-xl bg-muted/50 p-3.5">
               <h4 className="font-medium leading-5">{caution.title}</h4>
               <p className="mt-1 text-sm leading-6 text-muted-foreground">{caution.description}</p>
             </li>
@@ -235,7 +235,7 @@ function TaskSystemPrinciples({ flow }: { flow: PageGuideFlow }) {
         </ul>
       </section>
 
-      <aside data-page-guide-principles-example className="mt-4 flex gap-3 rounded-xl border border-dashed bg-card p-3.5" aria-label={flow.usage.example.title}>
+      <aside data-page-guide-principles-example className="mt-4 flex gap-3 border-l-2 border-foreground/20 py-1 pl-3.5" aria-label={flow.usage.example.title}>
         <Lightbulb className="mt-0.5 size-4 shrink-0 text-foreground" />
         <div>
           <h3 className="text-sm font-medium">{flow.usage.example.title}</h3>
@@ -251,7 +251,7 @@ function PageGuideSteps({ guide }: { guide: PageGuideConfig }) {
     <div data-page-guide-page>
       <ol data-page-guide-page-steps className="space-y-3">
         {guide.steps.map((step, index) => (
-          <li key={step.title} className="flex gap-3 rounded-xl border bg-card p-3.5">
+          <li key={step.title} className="flex gap-3 rounded-xl bg-muted/50 p-3.5">
             <span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
               {index + 1}
             </span>
@@ -287,7 +287,7 @@ function SystemRoleCard({
 }) {
   const Icon = flowRoleIcons[roleKey];
   return (
-    <article data-page-guide-role={roleKey} className="h-full rounded-xl border bg-background/90 p-3.5 shadow-xs">
+    <article data-page-guide-role={roleKey} className="h-full rounded-xl bg-background/90 p-3.5 shadow-xs">
       <div className="flex items-start justify-between gap-2">
         <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><Icon className="size-3.5" /></span>
         <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">{role.badge}</span>

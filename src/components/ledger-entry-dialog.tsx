@@ -224,7 +224,7 @@ export function LedgerEntryDialog({
             </DialogDescription>
           </DialogHeader>
 
-          {isRecurringEdit && <section className="space-y-3 rounded-lg border bg-muted/30 p-3">
+          {isRecurringEdit && <section className="space-y-3 rounded-lg bg-muted/50 p-3">
             <div className="grid gap-3 sm:grid-cols-2"><Field label="변경할 회차" id="recurring-change-date"><DatePicker id="recurring-change-date" value={changeDate} onValueChange={setChangeDate} required /></Field><Field label="변경 범위" id="recurring-change-scope"><Select value={changeScope} onValueChange={(value) => setChangeScope(value as "once" | "future")}><SelectTrigger id="recurring-change-scope" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="once">이번 회차만</SelectItem><SelectItem value="future">이 회차 이후부터</SelectItem></SelectContent></Select></Field></div>
             <p className="text-xs text-muted-foreground">실제 발생일을 선택하세요. 선택한 회차 이전의 금액과 일정은 그대로 보존됩니다.</p>
             <Button type="button" variant="outline" disabled={pending} onClick={skipOccurrence}>{changeScope === "once" ? "이번 회차 건너뛰기" : "이후 회차 건너뛰기"}</Button>
@@ -306,7 +306,7 @@ export function LedgerEntryDialog({
             )}
           </div>
           {paymentMethod === "credit-card" && (
-            <div className="space-y-3 rounded-xl border bg-muted/20 p-3">
+            <div className="space-y-3 rounded-xl bg-muted/50 p-3">
               <Field label="등록 카드" id="entry-credit-card">
                 <CreditCardSelect
                   id="entry-credit-card"
@@ -347,7 +347,7 @@ export function LedgerEntryDialog({
             <Field label="할부 개월" id="entry-installment-months"><Input id="entry-installment-months" name="installmentTotalMonths" type="number" min="2" step="1" defaultValue={entry?.installment?.totalMonths} disabled={isFixed} /></Field>
           </div>)}
           <Field label="메모" id="entry-memo"><Textarea id="entry-memo" name="memo" maxLength={2000} defaultValue={entry?.memo ?? undefined} /></Field>
-          {!fixedMode && <div className="rounded-lg border bg-muted/30 p-3">
+          {!fixedMode && <div className="rounded-lg bg-muted/50 p-3">
             <label htmlFor="entry-settled" className="flex items-center gap-2 text-sm font-medium">
               <Checkbox
                 id="entry-settled"

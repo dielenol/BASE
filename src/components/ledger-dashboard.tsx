@@ -311,7 +311,7 @@ export function LedgerDashboard({
         <DialogContent preventOutsideDismiss>
           <DialogHeader><DialogTitle>일괄 변경 확인</DialogTitle><DialogDescription>선택한 원본 {selectedIds.length}개에 적용합니다. 반복 원본은 모든 회차에 적용되며 유지로 표시한 값은 바꾸지 않습니다.</DialogDescription></DialogHeader>
           <dl className="grid grid-cols-2 gap-2 text-sm"><dt>카테고리</dt><dd>{bulkCategory === "keep" ? "기존 값 유지" : bulkCategory}</dd><dt>집계 상태</dt><dd>{bulkAggregation === "keep" ? "기존 값 유지" : AGGREGATION_STATUS_LABELS[bulkAggregation]}</dd><dt>결제수단</dt><dd>{bulkPaymentMethod === "keep" ? "기존 값 유지" : PAYMENT_METHOD_LABELS[bulkPaymentMethod]}</dd></dl>
-          <ul className="max-h-60 space-y-2 overflow-y-auto rounded-lg border p-3 text-sm" aria-label="선택 항목 변경 내용">{selectedIds.map((id) => {
+          <ul className="max-h-60 space-y-2 overflow-y-auto rounded-lg bg-muted/50 p-3 text-sm" aria-label="선택 항목 변경 내용">{selectedIds.map((id) => {
             const entry = sourceEntries.get(id);
             return <li key={id}><p className="font-medium">{entry?.title ?? "변경된 원장 항목"}</p>{entry && <p className="text-xs text-muted-foreground">{[bulkCategory === "keep" ? null : `카테고리: ${entry.category} → ${bulkCategory}`, bulkAggregation === "keep" ? null : `집계: ${AGGREGATION_STATUS_LABELS[getEntryAggregationStatus(entry)]} → ${AGGREGATION_STATUS_LABELS[bulkAggregation]}`, bulkPaymentMethod === "keep" ? null : `수단: ${PAYMENT_METHOD_LABELS[getEntryPaymentMethod(entry)]} → ${PAYMENT_METHOD_LABELS[bulkPaymentMethod]}`].filter(Boolean).join(" · ")}</p>}</li>;
           })}</ul>
