@@ -36,9 +36,22 @@ test("Week 0 connects the table of contents to explained, runnable practice", as
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toContain('cd "$week0_git_dir"');
 
+  const returnStep = page.locator("#week0-git-return-project");
+  await expect(returnStep.getByRole("heading", { name: /프로젝트 폴더로 돌아가기/ })).toBeVisible();
+  await returnStep.getByRole("button", { name: "2-6 명령 복사" }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain('cd "$week0_project_dir"');
+  await expect(returnStep.getByText(/새 터미널은 앞 창의 변수를 기억하지 않습니다/)).toBeVisible();
+
   await git.getByRole("link", { name: "다음 단계로 이동" }).click();
   const database = page.locator("#week0-database");
   await expect(database).toBeVisible();
+  await expect(database.getByText(/no configuration file provided: not found/)).toBeVisible();
+  await database.getByRole("button", { name: "3-1 명령 복사" }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain("Life OS 루트가 아닙니다");
   await expect(database.getByText(/rolled_back이 t\(true\)/)).toBeVisible();
   await expect(
     database.getByText(/이 프로젝트에는 db:rollback 명령이 없습니다/),

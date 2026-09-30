@@ -66,6 +66,39 @@ describe("Week 0 learning contract", () => {
     expect(() => validateOnboardingGuide(guide())).not.toThrow();
   });
 
+  it("keeps readiness names stable and teaches project restoration before the DB lesson", () => {
+    expect(onboardingChecks.map((check) => check.name)).toEqual([
+      "runtime", "git", "database", "requirements",
+    ]);
+    const git = onboardingLessons.find((lesson) => lesson.id === "git")!;
+    const restore = git.steps.at(-1)!;
+    expect(restore.id).toBe("return-project");
+    expect(restore.instruction).toContain("정상 진행에서도");
+    expect(restore.recovery).toContain("새 터미널");
+    expect(restore.recovery).toContain("변수를 기억하지 않습니다");
+    const postgres = onboardingLessons.find((lesson) => lesson.id === "database")!
+      .steps.find((step) => step.id === "postgres")!;
+    expect(postgres.recovery).toContain("no configuration file provided: not found");
+    expect(postgres.recovery).toContain("첫 수업의 폴더 블록");
+  });
+
+  it("prepares valid local auth settings and distinguishes the running server terminal", () => {
+    const environment = onboardingLessons.find((lesson) => lesson.id === "environment")!;
+    const env = environment.steps.find((step) => step.id === "env")!;
+    expect(env.command).toContain('randomBytes(32).toString("hex")');
+    expect(env.instruction).toContain("AUTH_SECRET");
+    expect(env.instruction).toContain("ALLOWED_GOOGLE_EMAIL");
+    expect(env.instruction).toContain("AUTH_DEV_EMAIL");
+    expect(env.expected).toContain("설정 파일 내용은 메모·제출·Git에 넣지 않습니다");
+    expect(environment.steps.find((step) => step.id === "versions")!.expected)
+      .toContain("Compose는 v2 이상");
+    const dev = onboardingLessons.find((lesson) => lesson.id === "quality")!
+      .steps.find((step) => step.id === "dev")!;
+    expect(dev.instruction).toContain("터미널 B");
+    expect(dev.instruction).toContain("첫 수업의 폴더 블록");
+    expect(dev.instruction).toContain("A는 실행 중인 서버 창");
+  });
+
   it.each(["pnpm validate", "pnpm run validate"])(
     "rejects the original nonexistent script regression: %s",
     (command) => {
