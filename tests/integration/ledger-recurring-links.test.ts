@@ -513,7 +513,9 @@ describe("persisted loan amount and schedule consistency", () => {
       installmentNumber: 1,
       totalAmount: 90_000,
       principalAmount: 90_000,
-      isPaid: false,
+      isPaid: true,
+      paymentBasis: "schedule",
+      actualDate: null,
     });
     expect(getEntryRecurrenceEndDate(entry)).toBe("2027-01-15");
   });

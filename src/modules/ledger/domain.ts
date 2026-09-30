@@ -313,7 +313,9 @@ export type LoanMonthlyPayment = {
   principalAmount: number;
   interestAmount: number;
   totalAmount: number;
+  /** Reflected as paid using paymentBasis; schedule-based payments are estimates. */
   isPaid: boolean;
+  paymentBasis: "schedule" | "manual" | "transaction";
   actualDate?: string | null;
 };
 

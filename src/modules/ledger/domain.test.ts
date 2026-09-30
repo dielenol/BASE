@@ -545,7 +545,7 @@ describe("ledger domain", () => {
     expect(summary).toMatchObject({ paidMonths: 2, paidPrincipal: 200_000, remainingPrincipal: 1_000_000 });
   });
 
-  it("separates principal and interest without treating the due date as payment evidence", () => {
+  it("separates principal and interest and reflects due payments using the schedule", () => {
     const loanEntry: LedgerEntry = {
       ...expense,
       date: "2026-01-15",
@@ -570,7 +570,7 @@ describe("ledger domain", () => {
       isPaid: false,
     });
     expect(getLoanMonthlyPayment(loanEntry, "2026-03", "2026-03-15"))
-      .toMatchObject({ isPaid: false });
+      .toMatchObject({ isPaid: true, paymentBasis: "schedule", actualDate: null });
   });
 
   it("adjusts a month-end payment date and stops progress when a loan ends", () => {

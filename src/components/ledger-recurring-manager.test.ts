@@ -265,7 +265,7 @@ describe("LedgerRecurringManager loans", () => {
     await waitFor(() => expect(loansTab).toHaveAttribute("aria-selected", "true"));
 
     expect(screen.getByText("7월 납입 계획")).toBeInTheDocument();
-    expect(screen.getByText("납입 확인 0건 · 출금 확인 필요 1건 · 예정 0건")).toBeInTheDocument();
+    expect(screen.getByText("납입 반영 1건 · 확인 필요 0건 · 예정 0건")).toBeInTheDocument();
     expect(screen.getByText("7월 원금")).toBeInTheDocument();
     expect(screen.getByText("₩277,778")).toBeInTheDocument();
     expect(screen.getByText("7월 이자")).toBeInTheDocument();
@@ -275,8 +275,8 @@ describe("LedgerRecurringManager loans", () => {
     expect(screen.getByText("상환율 1.9%")).toBeInTheDocument();
     expect(screen.getByText(/연 4.5%/)).toBeInTheDocument();
     expect(screen.getByText("상환 중")).toHaveClass("bg-foreground/6", "text-foreground");
-    expect(screen.getByText("7월 15일 출금 확인 필요"))
-      .toHaveClass("text-amber-700");
+    expect(screen.getByText("7월 15일 납입 반영(일정 기준)"))
+      .toHaveClass("text-emerald-700");
 
     const loanDetails = screen.getByRole("button", { name: new RegExp(loan.title) });
     expect(loanDetails).toHaveAttribute("data-size", "content");
@@ -285,14 +285,18 @@ describe("LedgerRecurringManager loans", () => {
 
     expect(await screen.findByText("7월 납입 상세")).toBeInTheDocument();
     expect(screen.getByText("7월 15일 · 7회차")).toBeInTheDocument();
-    expect(screen.getByText("출금 확인 필요")).toHaveClass("bg-amber-100", "text-amber-700");
-    expect(screen.getByText(/아직 연결된 실제 거래나 확인한 납입 회차가 없습니다/))
+    expect(screen.getByText("납입 반영(일정 기준)")).toHaveClass("bg-emerald-100", "text-emerald-700");
+    expect(screen.getByText(/납입일을 기준으로 자동 반영했습니다. 다른 계좌에서 납입해도 거래 연결은 필요하지 않습니다/))
       .toBeInTheDocument();
   });
 
-  it("shows the scheduled payment date for an upcoming payment", async () => {
-    render(createElement(LedgerLoanManager, {
-      state: { ...EMPTY_LEDGER_STATE, entries: [loan] },
+  it("reflects the payment when today reaches the due date without persisting a confirmation", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const state = { ...EMPTY_LEDGER_STATE, entries: [loan] };
+    const original = structuredClone(state);
+    const { rerender } = render(createElement(LedgerLoanManager, {
+      state,
       today: "2026-07-14",
     }));
 
@@ -302,6 +306,62 @@ describe("LedgerRecurringManager loans", () => {
 
     expect(screen.getByText("7월 15일 납입 예정"))
       .toHaveClass("text-amber-700");
+    expect(screen.getByText("납입 반영 0건 · 확인 필요 0건 · 예정 1건")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(loan.title) }));
+    expect(screen.getByText(/납입일에 일정 기준으로 자동 반영됩니다/)).toBeInTheDocument();
+
+    for (const today of ["2026-07-15", "2026-07-16"]) {
+      rerender(createElement(LedgerLoanManager, { state, today }));
+      expect(screen.getByText("7월 15일 납입 반영(일정 기준)")).toBeInTheDocument();
+      expect(screen.getByText("납입 반영 1건 · 확인 필요 0건 · 예정 0건")).toBeInTheDocument();
+      expect(screen.getByText(/납입일을 기준으로 자동 반영했습니다/)).toBeInTheDocument();
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(state).toEqual(original);
+  });
+
+  it.each([
+    [0, "납입 확인 필요", "납입 반영 0건 · 확인 필요 1건 · 예정 0건", "직접 입력한 납입 회차에 포함되지 않았습니다."],
+    [7, "납입 확인", "납입 반영 1건 · 확인 필요 0건 · 예정 0건", "직접 입력한 납입 회차를 기준으로 확인했습니다."],
+  ])("shows the manual payment override for a paid count of %s", (paidPaymentCount, status, totals, detail) => {
+    const saved = { ...loan, loan: { ...loan.loan!, paidPaymentCount } };
+    render(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [saved] },
+      today: "2026-07-24",
+    }));
+
+    expect(screen.getByText(`7월 15일 ${status}`)).toBeInTheDocument();
+    expect(screen.getByText(totals)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(loan.title) }));
+    expect(screen.getByText(status, { exact: true })).toBeInTheDocument();
+    expect(screen.getByText(detail, { exact: false })).toBeInTheDocument();
+  });
+
+  it("uses a linked actual withdrawal over a manual zero count", () => {
+    const saved = { ...loan, loan: { ...loan.loan!, paidPaymentCount: 0 } };
+    const actual: LedgerEntry = {
+      ...loan,
+      id: "actual-payment",
+      title: "다른 계좌 납입",
+      account: "다른 은행",
+      loan: undefined,
+      amount: 890_000,
+      cadence: "variable",
+      repeat: "none",
+      date: "2026-07-17",
+      recurringEntryId: loan.id,
+      recurringOccurrenceDate: "2026-07-15",
+      recurringDecision: "matched",
+    };
+    render(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [saved, actual] },
+      today: "2026-07-24",
+    }));
+
+    expect(screen.getByText("7월 17일 납입 확인")).toBeInTheDocument();
+    expect(screen.getByText("월 ₩890,000")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(loan.title) }));
+    expect(screen.getByText(/7월 17일 실제 거래 ₩890,000가 연결되었습니다/)).toBeInTheDocument();
   });
 
   it("does not mutate before confirmation and remains retryable after a network failure", async () => {

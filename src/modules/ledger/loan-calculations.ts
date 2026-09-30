@@ -115,6 +115,7 @@ export function buildLoanSummary(entry: LedgerEntry, today: string) {
 }
 
 /**
+ * Without a linked transaction or manual count, reflect payments by their due date.
  * `confirmedPayment` must already be linked to this installment by the caller. Its date
  * may fall in the next month when the actual withdrawal was delayed.
  */
@@ -156,9 +157,10 @@ export function getLoanMonthlyPayment(
     principalAmount,
     interestAmount: totalAmount - principalAmount,
     totalAmount,
+    paymentBasis: confirmedPayment ? "transaction" : explicitPaidMonths !== null ? "manual" : "schedule",
     isPaid: confirmedPayment
       ? confirmedPayment.date <= today
-      : explicitPaidMonths !== null && explicitPaidMonths >= monthDistance + 1,
+      : explicitPaidMonths !== null ? explicitPaidMonths >= monthDistance + 1 : dueDate <= today,
   };
 }
 

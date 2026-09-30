@@ -137,11 +137,41 @@ describe("loan payment schedule", () => {
 });
 
 describe("loan settlement evidence", () => {
-  it("keeps past payments unconfirmed and labels date-based progress as estimated", () => {
-    expect(getLoanMonthlyPayment(loanEntry, "2026-03", "2026-09-11")).toMatchObject({
-      isPaid: false,
+  it.each([
+    ["2026-03-14", false],
+    ["2026-03-15", true],
+    ["2026-03-16", true],
+  ])("reflects an unlinked installment on its due date: %s", (today, isPaid) => {
+    const original = structuredClone(loanEntry);
+
+    expect(getLoanMonthlyPayment(loanEntry, "2026-03", today)).toMatchObject({
+      dueDate: "2026-03-15",
+      isPaid,
+      actualDate: null,
+      paymentBasis: "schedule",
+    });
+    expect(loanEntry).toEqual(original);
+  });
+
+  it.each([
+    ["2026-02", "2026-02-27", "2026-02-28", false],
+    ["2026-02", "2026-02-28", "2026-02-28", true],
+    ["2026-02", "2026-03-01", "2026-02-28", true],
+    ["2028-02", "2028-02-28", "2028-02-29", false],
+    ["2028-02", "2028-02-29", "2028-02-29", true],
+    ["2028-02", "2028-03-01", "2028-02-29", true],
+  ])("uses the clamped month-end payment date for %s on %s", (month, today, dueDate, isPaid) => {
+    const entry = { ...loanEntry, date: `${month}-01`, occurrenceDay: 31 };
+
+    expect(getLoanMonthlyPayment(entry, month, today)).toMatchObject({
+      dueDate,
+      isPaid,
+      paymentBasis: "schedule",
       actualDate: null,
     });
+  });
+
+  it("keeps date-based principal progress estimated after automatic payment reflection", () => {
     expect(buildLoanSummary(loanEntry, "2026-03-14")).toMatchObject({
       paidMonths: 2,
       paidPrincipal: 200_000,
@@ -153,13 +183,28 @@ describe("loan settlement evidence", () => {
   it("uses an explicit paid count for both progress and the individual installment", () => {
     const entry = { ...loanEntry, loan: { ...loanEntry.loan!, paidPaymentCount: 2 } };
 
-    expect(getLoanMonthlyPayment(entry, "2026-02", "2026-09-11")).toMatchObject({ isPaid: true });
-    expect(getLoanMonthlyPayment(entry, "2026-03", "2026-09-11")).toMatchObject({ isPaid: false });
+    expect(getLoanMonthlyPayment(entry, "2026-02", "2026-01-15")).toMatchObject({
+      isPaid: true, paymentBasis: "manual", actualDate: null,
+    });
+    expect(getLoanMonthlyPayment(entry, "2026-03", "2026-09-11")).toMatchObject({
+      isPaid: false, paymentBasis: "manual", actualDate: null,
+    });
     expect(buildLoanSummary(entry, "2026-09-11")).toMatchObject({
       paidMonths: 2,
       paidPrincipal: 200_000,
       isEstimated: false,
     });
+  });
+
+  it("preserves an explicit zero paid count after the due date", () => {
+    const entry = { ...loanEntry, loan: { ...loanEntry.loan!, paidPaymentCount: 0 } };
+
+    expect(getLoanMonthlyPayment(entry, "2026-03", "2026-09-11")).toMatchObject({
+      isPaid: false,
+      paymentBasis: "manual",
+      actualDate: null,
+    });
+    expect(buildLoanSummary(entry, "2026-09-11")).toMatchObject({ paidMonths: 0, isEstimated: false });
   });
 
   it.each([
@@ -177,7 +222,8 @@ describe("loan settlement evidence", () => {
   });
 
   it("reflects the actual date and amount of a confirmed withdrawal", () => {
-    expect(getLoanMonthlyPayment(loanEntry, "2026-03", "2026-03-17", {
+    const entry = { ...loanEntry, loan: { ...loanEntry.loan!, paidPaymentCount: 0 } };
+    expect(getLoanMonthlyPayment(entry, "2026-03", "2026-03-17", {
       date: "2026-03-17",
       amount: 109_000,
     })).toMatchObject({
@@ -187,6 +233,7 @@ describe("loan settlement evidence", () => {
       interestAmount: 9_000,
       totalAmount: 109_000,
       isPaid: true,
+      paymentBasis: "transaction",
     });
   });
 
@@ -200,6 +247,7 @@ describe("loan settlement evidence", () => {
       installmentNumber: 3,
       totalAmount: 111_000,
       isPaid: true,
+      paymentBasis: "transaction",
     });
   });
 
@@ -209,7 +257,7 @@ describe("loan settlement evidence", () => {
     expect(getLoanMonthlyPayment(entry, "2026-03", "2026-03-16", {
       date: "2026-03-17",
       amount: 109_000,
-    })).toMatchObject({ actualDate: "2026-03-17", isPaid: false });
+    })).toMatchObject({ actualDate: "2026-03-17", isPaid: false, paymentBasis: "transaction" });
   });
 });
 
@@ -285,7 +333,15 @@ describe("loan amount consistency", () => {
       principalAmount: 0,
       interestAmount: 6_000,
       totalAmount: 6_000,
-      isPaid: false,
+      isPaid: true,
+      paymentBasis: "schedule",
+      actualDate: null,
+    });
+    expect(getLoanMonthlyPayment(entry, "2026-03", "2026-03-14")).toMatchObject({
+      isPaid: false, paymentBasis: "schedule", principalAmount: 0,
+    });
+    expect(getLoanMonthlyPayment(entry, "2026-03", "2026-03-15")).toMatchObject({
+      isPaid: true, paymentBasis: "schedule", principalAmount: 0,
     });
     expect(buildLoanSummary(entry, "2026-03-31")).toMatchObject({
       paidMonths: null,
@@ -294,5 +350,7 @@ describe("loan amount consistency", () => {
       repaymentRate: 0.25,
       isEstimated: false,
     });
+    expect(buildLoanSummary({ ...entry, loan: { ...entry.loan!, paidPrincipalAmount: undefined } }, "2026-03-31"))
+      .toMatchObject({ paidPrincipal: 0, remainingPrincipal: 1_000_000, isEstimated: false });
   });
 });

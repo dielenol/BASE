@@ -265,7 +265,7 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                 <CardHeader>
                   <CardTitle>{monthName} 납입 계획</CardTitle>
                   <CardDescription>
-                    납입 확인 {paidThisMonth}건 · 출금 확인 필요 {unconfirmedThisMonth}건 · 예정 {monthlyPayments.length - paidThisMonth - unconfirmedThisMonth}건
+                    납입 반영 {paidThisMonth}건 · 확인 필요 {unconfirmedThisMonth}건 · 예정 {monthlyPayments.length - paidThisMonth - unconfirmedThisMonth}건
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -290,7 +290,7 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                     />
                   </div>
                 </CardContent>
-                <p className="px-6 pb-6 text-xs text-muted-foreground">실제 거래를 연결하거나 납입 회차를 직접 입력해야 납입이 확인됩니다. 원금·이자 배분과 회차 미입력 대출의 상환율은 일정 기준 추정치입니다.</p>
+                <p className="px-6 pb-6 text-xs text-muted-foreground">납입일이 되면 계좌 연동 없이 일정 기준으로 자동 반영합니다. 직접 입력한 납입 회차나 연결한 실제 거래가 있으면 해당 정보를 우선합니다. 원금·이자 배분과 일정 기준 상환율은 추정치입니다.</p>
               </Card>
               <div className="grid gap-4 lg:grid-cols-2">
                 {loanItems.map(({ entry, summary, monthlyPayment }) => {
@@ -608,7 +608,8 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
             )}
             {loanKind === "amortized" && (
               <Field label="확인한 납입 회차" id="loan-paid-count">
-                <Input id="loan-paid-count" name="paidPaymentCount" type="number" min="0" step="1" defaultValue={entry?.loan?.paidPaymentCount} placeholder="미입력 시 일정 기준 추정" />
+                <Input id="loan-paid-count" name="paidPaymentCount" type="number" min="0" step="1" defaultValue={entry?.loan?.paidPaymentCount} placeholder="미입력 시 납입일 기준 자동 반영" aria-describedby="loan-paid-count-help" />
+                <p id="loan-paid-count-help" className="text-xs text-muted-foreground">비워 두면 납입일 기준으로 자동 반영합니다. 직접 입력하면 해당 회차까지만 납입한 것으로 계산합니다.</p>
                 <p className="mt-1 text-xs text-muted-foreground">첫 회차부터 연속으로 납입한 회차 수입니다. 일부 회차만 납입했다면 소비내역에서 해당 거래를 연결해주세요.</p>
               </Field>
             )}
@@ -800,7 +801,11 @@ function LoanMonthlyPaymentDetail({
           <p className="mt-3 text-xs text-muted-foreground">
             {payment.actualDate
               ? `${formatPaymentDate(payment.actualDate)} 실제 거래 ${formatCurrency(payment.totalAmount)}가 연결되었습니다.`
-              : payment.isPaid ? "직접 입력한 납입 회차를 기준으로 확인했습니다." : "아직 연결된 실제 거래나 확인한 납입 회차가 없습니다."}
+              : payment.paymentBasis === "schedule"
+                ? payment.isPaid
+                  ? "납입일을 기준으로 자동 반영했습니다. 다른 계좌에서 납입해도 거래 연결은 필요하지 않습니다."
+                  : "납입일에 일정 기준으로 자동 반영됩니다."
+                : payment.isPaid ? "직접 입력한 납입 회차를 기준으로 확인했습니다." : "직접 입력한 납입 회차에 포함되지 않았습니다."}
             {" 원금·이자 배분은 입력한 대출 조건에 따른 추정치입니다."}
           </p>
         </>
@@ -814,7 +819,8 @@ function LoanMonthlyPaymentDetail({
 }
 
 function loanPaymentStatus(payment: LoanMonthlyPayment, today: string) {
-  return payment.isPaid ? "납입 확인" : payment.dueDate <= today ? "출금 확인 필요" : "납입 예정";
+  if (payment.isPaid) return payment.paymentBasis === "schedule" ? "납입 반영(일정 기준)" : "납입 확인";
+  return payment.dueDate <= today ? "납입 확인 필요" : "납입 예정";
 }
 
 function formatRate(rate: number) {
