@@ -329,7 +329,8 @@ async function verifyCardDialogLayouts(page: Page, dialog: Locator, testInfo: Te
     await expect(dialog.getByLabel("결제일", { exact: true })).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(dialog.getByLabel("청구 마감일", { exact: true })).toBeFocused();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    // Responsive controls transition their size after a viewport change.
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     for (const button of await dialog.getByRole("button").all()) {
       await expect(button).toBeVisible();
