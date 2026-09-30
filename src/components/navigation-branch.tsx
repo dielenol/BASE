@@ -34,7 +34,7 @@ export function NavigationBranch({ item, location, variant = "sidebar" }: Naviga
       <div className={cn(
         "flex min-w-0 items-center rounded-lg",
         inSheet && "border bg-card",
-        active && (inSheet ? "border-violet-300 bg-violet-50 dark:bg-violet-950" : "bg-sidebar-accent/50"),
+        active && (inSheet ? "border-foreground/25 bg-accent" : "bg-sidebar-accent/50"),
       )}>
         <NavigationLink item={item} active={active} current={active && !open} inSheet={inSheet} parent onSelect={() => setManualOpen(true)} />
         <CollapsibleTrigger asChild>
@@ -90,8 +90,8 @@ function NavigationLink({ item, href = item.href, active, current = active, inSh
           ? parent
             ? "text-foreground"
             : inSheet
-              ? "border-violet-300 bg-violet-50 text-violet-800 dark:bg-violet-950 dark:text-violet-200"
-              : "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
+              ? "border-foreground/25 bg-accent text-foreground"
+              : "relative bg-sidebar-accent text-sidebar-accent-foreground before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-foreground"
           : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
       )}
     >

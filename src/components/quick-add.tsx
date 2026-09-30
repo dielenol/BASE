@@ -19,7 +19,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
-export function QuickAdd() {
+/** `floating` is the phone FAB above the tab bar; `toolbar` sits in the desktop top bar. */
+export function QuickAdd({ variant = "floating" }: { variant?: "floating" | "toolbar" }) {
   const { captureTask } = useInboxSync();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
@@ -51,18 +52,25 @@ export function QuickAdd() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button
-          size="icon-lg"
-          disabled={pending}
-          aria-label="인박스에 빠르게 추가"
-          data-quick-add
-          className={cn(
-            "fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 size-12 rounded-full shadow-xl shadow-black/20 transition-opacity lg:right-7 lg:bottom-7",
-            open && "pointer-events-none opacity-0",
-          )}
-        >
-          <Plus className="size-5" />
-        </Button>
+        {variant === "toolbar" ? (
+          <Button size="sm" disabled={pending} aria-label="인박스에 빠르게 추가" className="gap-1.5 px-3 sm:h-9">
+            <Plus className="size-4" />
+            빠르게 추가
+          </Button>
+        ) : (
+          <Button
+            size="icon-lg"
+            disabled={pending}
+            aria-label="인박스에 빠르게 추가"
+            data-quick-add
+            className={cn(
+              "fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 size-12 rounded-full shadow-xl shadow-black/20 transition-opacity lg:hidden",
+              open && "pointer-events-none opacity-0",
+            )}
+          >
+            <Plus className="size-5" />
+          </Button>
+        )}
       </DialogTrigger>
       <DialogContent preventOutsideDismiss className="sm:max-w-md">
         <form onSubmit={submit}>

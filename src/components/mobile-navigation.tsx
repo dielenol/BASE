@@ -49,10 +49,10 @@ export function MobileNavigation({ games = [] }: { games?: readonly NavigationGa
             aria-current={moreActive ? "page" : undefined}
             className={cn(
               "min-h-14 flex-col gap-1 rounded-none px-1 py-0 text-[10px] font-medium pointer-coarse:min-h-14",
-              moreActive ? "text-violet-700 dark:text-violet-300" : "text-muted-foreground",
+              moreActive ? "font-semibold text-foreground" : "text-muted-foreground",
             )}
           >
-            <Menu className="size-5" />
+            <TabGlyph active={moreActive}><Menu className="size-5" /></TabGlyph>
             <span>더보기</span>
           </Button>
         </SheetTrigger>
@@ -108,14 +108,25 @@ function MobileLink({
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex min-h-14 flex-col items-center justify-center gap-1 text-[10px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-        active ? "text-violet-700 dark:text-violet-300" : "text-muted-foreground",
+        active ? "font-semibold text-foreground" : "text-muted-foreground",
       )}
     >
-      <PendingLinkIndicator
-        fallback={<Icon className={cn("size-5", active && "stroke-[2.4]")} />}
-        className="size-5"
-      />
+      <TabGlyph active={active}>
+        <PendingLinkIndicator fallback={<Icon className="size-5" />} className="size-5" />
+      </TabGlyph>
       <span>{item.label}</span>
     </IntentPrefetchLink>
+  );
+}
+
+/** The current tab's icon sits in an ink pill so the active place reads without color. */
+function TabGlyph({ active, children }: { active: boolean; children: React.ReactNode }) {
+  return (
+    <span className={cn(
+      "grid h-7 w-12 place-items-center rounded-full transition-colors motion-reduce:transition-none",
+      active && "bg-primary text-primary-foreground",
+    )}>
+      {children}
+    </span>
   );
 }

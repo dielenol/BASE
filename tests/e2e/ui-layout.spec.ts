@@ -96,6 +96,8 @@ test("keeps shared controls usable on Galaxy Fold cover and main displays", asyn
       await guide.getByRole("button", { name: "사용법 닫기" }).click();
       await expect(guide).toBeHidden();
       await expectNoPageOverflow(devicePage);
+      await expectTouchTarget(devicePage.getByRole("link", { name: "Life OS 홈" }));
+      await expectTouchTarget(devicePage.getByRole("button", { name: "전체 검색", exact: true }));
       expect(errors).toEqual([]);
     } finally {
       await context.close();

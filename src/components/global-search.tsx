@@ -52,8 +52,16 @@ export function GlobalSearch() {
   function navigate(href: string) { setOpen(false); router.push(href); }
 
   return <>
-    <Button variant="outline" size="sm" className="mb-4 w-full justify-start text-muted-foreground sm:max-w-sm" onClick={() => setOpen(true)} aria-label="전체 검색">
-      <Search className="size-4" /> 전체 검색 <kbd className="ml-auto text-[10px]">⌘/Ctrl K</kbd>
+    {/* An icon on phones, a search field look on desktop; the dialog is the same everywhere. */}
+    <Button
+      variant="outline"
+      className="size-10 rounded-full px-0 text-muted-foreground sm:size-10 lg:h-9 lg:w-full lg:max-w-md lg:justify-start lg:rounded-lg lg:px-3"
+      onClick={() => setOpen(true)}
+      aria-label="전체 검색"
+    >
+      <Search className="size-4" />
+      <span className="hidden font-normal lg:inline">전체 검색</span>
+      <kbd className="ml-auto hidden rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground lg:inline">⌘/Ctrl K</kbd>
     </Button>
     <CommandDialog open={open} onOpenChange={setOpen} title="전체 검색" description="할 일, 프로젝트, 지식과 게임 문서를 검색합니다." showCloseButton>
       <Command shouldFilter={false}>
