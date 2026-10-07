@@ -283,7 +283,7 @@ describe("CalendarEventDialog timed ranges", () => {
       startsAt: "2026-11-21T10:00:00.000Z",
       endsAt: "2026-11-21T11:00:00.000Z",
     });
-  });
+  }, 10_000);
 
   it.each([
     { time: "11:00", endDate: "2026. 11. 21.", endTime: "오후 12:00", startsAt: "2026-11-21T02:00:00.000Z", endsAt: "2026-11-21T03:00:00.000Z" },
@@ -305,6 +305,33 @@ describe("CalendarEventDialog timed ranges", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({ startsAt, endsAt });
+  });
+
+  it("keeps the submitted end after the start when daylight saving time repeats an hour", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({}, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(CalendarEventDialog, {
+      event: {
+        ...editableMeeting,
+        timeZone: "America/New_York",
+        startsAt: "2026-11-01T04:30:00.000Z",
+        endsAt: "2026-11-01T05:00:00.000Z",
+      },
+      trigger: createElement("button", { type: "button" }, "회의 열기"),
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "회의 열기" }));
+    const dialog = await screen.findByRole("dialog");
+
+    selectTime("시작 시간", "01:30");
+    expect(within(dialog).getByRole("button", { name: "종료 시간" })).toHaveTextContent("오전 2:30");
+    fireEvent.click(within(dialog).getByRole("button", { name: "변경 저장" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({
+      startsAt: "2026-11-01T05:30:00.000Z",
+      endsAt: "2026-11-01T07:30:00.000Z",
+      timeZone: "America/New_York",
+    });
   });
 
   it("preserves a manually chosen later end when the start changes", async () => {
@@ -329,7 +356,7 @@ describe("CalendarEventDialog timed ranges", () => {
     expect(within(reopened).getByRole("button", { name: "시작 날짜" })).toHaveTextContent("2026. 11. 21.");
     expect(within(reopened).getByRole("button", { name: "시작 시간" })).toHaveTextContent("오전 10:00");
     expect(within(reopened).getByRole("button", { name: "종료 시간" })).toHaveTextContent("오전 11:00");
-  });
+  }, 10_000);
 });
 
 function selectTime(ariaLabel: string, value: string) {

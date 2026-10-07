@@ -89,7 +89,13 @@ export function CalendarEventDialog({
       const endsAt = localInputToUtc(next.endDate, next.endTime, effectiveTimeZone);
       if (endsAt > startsAt) return next;
 
-      const end = zonedValue(new Date(startsAt.getTime() + 60 * 60_000).toISOString(), effectiveTimeZone, true);
+      let candidate = startsAt;
+      let end: string;
+      do {
+        candidate = new Date(candidate.getTime() + 60 * 60_000);
+        end = zonedValue(candidate.toISOString(), effectiveTimeZone, true);
+        // Repeated DST hours lose their offset in the pickers; verify the saved value too.
+      } while (localInputToUtc(end.slice(0, 10), end.slice(11, 16), effectiveTimeZone) <= startsAt);
       return { ...next, endDate: end.slice(0, 10), endTime: end.slice(11, 16) };
     });
   }

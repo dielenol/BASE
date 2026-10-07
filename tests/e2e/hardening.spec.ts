@@ -544,8 +544,14 @@ async function verifyTimedEventRange(page: Page, profile: string) {
       timeZone: "Asia/Seoul",
     });
   } finally {
-    await page.request.delete(`/api/v1/tasks/${task.id}?permanent=true`).catch(() => undefined);
-    await deleteCalendarFixture(calendarFixture);
+    try {
+      const trashed = await page.request.delete(`/api/v1/tasks/${task.id}`);
+      expect(trashed.ok()).toBe(true);
+      const removed = await page.request.delete(`/api/v1/tasks/${task.id}?permanent=true`);
+      expect(removed.ok()).toBe(true);
+    } finally {
+      await deleteCalendarFixture(calendarFixture);
+    }
   }
 }
 
