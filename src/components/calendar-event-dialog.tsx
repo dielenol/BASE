@@ -36,6 +36,7 @@ import { zonedDateTimeToUtc } from "@/lib/time-zone";
 import type { CalendarDisplayEvent } from "@/modules/calendar/types";
 
 type CalendarOption = { id: string; name: string; kind: string; accessRole: string };
+type TimedRange = { startDate: string; startTime: string; endDate: string; endTime: string };
 
 export function CalendarEventDialog({
   calendars = [],
@@ -64,6 +65,7 @@ export function CalendarEventDialog({
   const [multiDay, setMultiDay] = useState(() => isMultiDayEvent(event, effectiveTimeZone));
   const [allDayStartDate, setAllDayStartDate] = useState(defaults.startDate);
   const [allDayEndDate, setAllDayEndDate] = useState(defaults.allDayEndDate);
+  const [timedRange, setTimedRange] = useState<TimedRange>(defaults);
   const [forcePayload, setForcePayload] = useState<Record<string, unknown> | null>(null);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
@@ -75,8 +77,21 @@ export function CalendarEventDialog({
       setMultiDay(isMultiDayEvent(event, effectiveTimeZone));
       setAllDayStartDate(defaults.startDate);
       setAllDayEndDate(defaults.allDayEndDate);
+      setTimedRange(defaults);
     }
     if (!next) setForcePayload(null);
+  }
+
+  function changeTimedStart(change: Partial<Pick<TimedRange, "startDate" | "startTime">>) {
+    setTimedRange((current) => {
+      const next = { ...current, ...change };
+      const startsAt = localInputToUtc(next.startDate, next.startTime, effectiveTimeZone);
+      const endsAt = localInputToUtc(next.endDate, next.endTime, effectiveTimeZone);
+      if (endsAt > startsAt) return next;
+
+      const end = zonedValue(new Date(startsAt.getTime() + 60 * 60_000).toISOString(), effectiveTimeZone, true);
+      return { ...next, endDate: end.slice(0, 10), endTime: end.slice(11, 16) };
+    });
   }
 
   function submit(formEvent: React.FormEvent<HTMLFormElement>) {
@@ -168,7 +183,7 @@ export function CalendarEventDialog({
           {trigger ?? <Button disabled={!event && writable.length === 0}><Plus />일정</Button>}
         </DialogTrigger>
         <DialogContent preventOutsideDismiss className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
-          <form onSubmit={submit} className="space-y-5">
+          <form onSubmit={submit} className="min-w-0 space-y-5">
             <DialogHeader>
               <div className="flex items-center gap-2"><DialogTitle>{event ? "일정 상세" : "새 일정"}</DialogTitle>{event && <Badge variant="outline">{event.calendarName}</Badge>}</div>
               <DialogDescription>{event?.timeBlockId ? "Life OS 작업 시간 블록입니다. 시간 변경과 해제가 Google에 함께 반영됩니다." : event ? "권한이 있는 일정만 수정하거나 삭제할 수 있습니다." : "대상 Google 캘린더를 명시해 저장합니다."}</DialogDescription>
@@ -251,20 +266,25 @@ export function CalendarEventDialog({
                   legend="시작"
                   dateId="event-start-date"
                   dateName="startDate"
-                  dateValue={defaults.startDate}
+                  dateValue={timedRange.startDate}
+                  onDateChange={(startDate) => changeTimedStart({ startDate })}
                   timeId="event-start-time"
                   timeName="startTime"
-                  timeValue={defaults.startTime}
+                  timeValue={timedRange.startTime}
+                  onTimeChange={(startTime) => changeTimedStart({ startTime })}
                   disabled={!canEdit}
                 />
                 <DateTimeFields
                   legend="종료"
                   dateId="event-end-date"
                   dateName="endDate"
-                  dateValue={defaults.endDate}
+                  dateValue={timedRange.endDate}
+                  minDateValue={timedRange.startDate}
+                  onDateChange={(endDate) => setTimedRange((current) => ({ ...current, endDate }))}
                   timeId="event-end-time"
                   timeName="endTime"
-                  timeValue={defaults.endTime}
+                  timeValue={timedRange.endTime}
+                  onTimeChange={(endTime) => setTimedRange((current) => ({ ...current, endTime }))}
                   disabled={!canEdit}
                 />
               </div>
@@ -375,18 +395,24 @@ function DateTimeFields({
   dateId,
   dateName,
   dateValue,
+  minDateValue,
+  onDateChange,
   timeId,
   timeName,
   timeValue,
+  onTimeChange,
   disabled,
 }: {
   legend: "시작" | "종료";
   dateId: string;
   dateName: string;
   dateValue: string;
+  minDateValue?: string;
+  onDateChange: (value: string) => void;
   timeId: string;
   timeName: string;
   timeValue: string;
+  onTimeChange: (value: string) => void;
   disabled: boolean;
 }) {
   return (
@@ -400,7 +426,9 @@ function DateTimeFields({
             name={dateName}
             ariaLabel={`${legend} 날짜`}
             required
-            defaultValue={dateValue}
+            value={dateValue}
+            minValue={minDateValue}
+            onValueChange={onDateChange}
             disabled={disabled}
           />
         </Field>
@@ -410,7 +438,8 @@ function DateTimeFields({
             name={timeName}
             ariaLabel={`${legend} 시간`}
             required
-            defaultValue={timeValue}
+            value={timeValue}
+            onValueChange={onTimeChange}
             minuteStep={1}
             disabled={disabled}
           />

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { devices, expect, test, type Locator, type Page } from "@playwright/test";
 import { Client } from "pg";
 
 test("recovers an Auth.js callback error on the sign-in page", async ({ page }) => {
@@ -464,6 +464,90 @@ test("creates a one-day all-day event without losing its draft to the backdrop",
     await deleteCalendarFixture(calendarFixture);
   }
 });
+
+test("keeps a timed event's end after its selected start", async ({ browser, page }, testInfo) => {
+  if (testInfo.project.name === "desktop-chromium") {
+    await verifyTimedEventRange(page, testInfo.project.name);
+    return;
+  }
+
+  test.setTimeout(60_000);
+  const storageState = await page.context().storageState();
+  for (const profile of ["Galaxy Z Fold 7 Cover", "Galaxy Z Fold 7"] as const) {
+    await test.step(profile, async () => {
+      const context = await browser.newContext({
+        ...devices[profile],
+        baseURL: testInfo.project.use.baseURL,
+        storageState,
+      });
+      try {
+        await verifyTimedEventRange(await context.newPage(), profile);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+});
+
+async function verifyTimedEventRange(page: Page, profile: string) {
+  const stamp = `${profile}_${Date.now()}`;
+  const creation = await page.request.post("/api/v1/tasks", {
+    data: { title: `E2E_TIMED_EVENT_${stamp}`, status: "active" },
+  });
+  expect(creation.status()).toBe(201);
+  const { task } = await creation.json() as { task: { id: string; userId: string } };
+  const calendarFixture = await insertLifeOsCalendar(task.userId, stamp);
+  let eventPayload: Record<string, unknown> | undefined;
+
+  try {
+    await page.clock.setFixedTime(new Date("2026-11-20T01:00:00.000Z"));
+    await page.route("**/api/v1/calendar/events", async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      eventPayload = route.request().postDataJSON() as Record<string, unknown>;
+      await route.fulfill({ status: 201, contentType: "application/json", body: "{}" });
+    });
+    await page.goto("/calendar?view=month");
+    await page.getByRole("button", { name: "일정", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "새 일정" });
+    await dialog.getByLabel("제목", { exact: true }).fill("저녁 약속");
+    await expect(dialog.getByRole("checkbox", { name: "종일 일정" })).not.toBeChecked();
+
+    await dialog.getByRole("button", { name: "시작 날짜" }).click();
+    await page.getByRole("button", { name: "2026년 11월 21일 선택" }).click();
+    await expect(dialog.getByRole("button", { name: "종료 날짜" })).toHaveText("2026. 11. 21.");
+    await selectTime(page, "시작 시간", "19:00");
+    await expect(dialog.getByRole("button", { name: "시작 시간", exact: true })).toBeFocused();
+    await expect(dialog.getByRole("button", { name: "종료 시간", exact: true })).toHaveText("오후 8:00");
+
+    await dialog.getByRole("button", { name: "종료 날짜" }).click();
+    await expect(page.getByRole("button", { name: "2026년 11월 20일 선택" })).toBeDisabled();
+    await page.getByRole("button", { name: "2026년 11월 21일 선택" }).click();
+    await selectTime(page, "종료 시간", "21:45");
+    await selectTime(page, "시작 시간", "20:00");
+    await expect(dialog.getByRole("button", { name: "종료 시간", exact: true })).toHaveText("오후 9:45");
+
+    await selectTime(page, "시작 시간", "23:30");
+    await expect(dialog.getByRole("button", { name: "종료 날짜" })).toHaveText("2026. 11. 22.");
+    await expect(dialog.getByRole("button", { name: "종료 시간", exact: true })).toHaveText("오전 12:30");
+    expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await dialog.getByRole("button", { name: "Google에 저장" }).click();
+
+    await expect(page.getByText("일정을 만들었습니다.")).toBeVisible();
+    expect(eventPayload).toMatchObject({
+      summary: "저녁 약속",
+      allDay: false,
+      startsAt: "2026-11-21T14:30:00.000Z",
+      endsAt: "2026-11-21T15:30:00.000Z",
+      timeZone: "Asia/Seoul",
+    });
+  } finally {
+    await page.request.delete(`/api/v1/tasks/${task.id}?permanent=true`).catch(() => undefined);
+    await deleteCalendarFixture(calendarFixture);
+  }
+}
 
 test("asks for duration after dropping an unestimated task", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Pointer drag is covered in the desktop project.");

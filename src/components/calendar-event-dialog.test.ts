@@ -243,3 +243,102 @@ describe("CalendarEventDialog all-day ranges", () => {
     });
   });
 });
+
+describe("CalendarEventDialog timed ranges", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const editableMeeting: CalendarDisplayEvent = {
+    ...readOnlyMeeting,
+    startsAt: "2026-11-21T01:00:00.000Z",
+    endsAt: "2026-11-21T02:00:00.000Z",
+    calendarAccessRole: "owner",
+    editable: true,
+  };
+
+  it("moves a new event's end after its selected start date and time", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-20T01:00:00.000Z"));
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({}, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(CalendarEventDialog, {
+      calendars: [{ id: "calendar-family", name: "가족", kind: "family", accessRole: "owner" }],
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: "일정" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("제목"), { target: { value: "저녁 약속" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "시작 날짜" }));
+    fireEvent.click(screen.getByRole("button", { name: "2026년 11월 21일 선택" }));
+    expect(within(dialog).getByRole("button", { name: "종료 날짜" })).toHaveTextContent("2026. 11. 21.");
+    selectTime("시작 시간", "19:00");
+    expect(within(dialog).getByRole("button", { name: "종료 시간" })).toHaveTextContent("오후 8:00");
+    fireEvent.click(within(dialog).getByRole("button", { name: "종료 날짜" }));
+    expect(screen.getByRole("button", { name: "2026년 11월 20일 선택" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "2026년 11월 21일 선택" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Google에 저장" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({
+      summary: "저녁 약속",
+      allDay: false,
+      startsAt: "2026-11-21T10:00:00.000Z",
+      endsAt: "2026-11-21T11:00:00.000Z",
+    });
+  });
+
+  it.each([
+    { time: "11:00", endDate: "2026. 11. 21.", endTime: "오후 12:00", startsAt: "2026-11-21T02:00:00.000Z", endsAt: "2026-11-21T03:00:00.000Z" },
+    { time: "23:30", endDate: "2026. 11. 22.", endTime: "오전 12:30", startsAt: "2026-11-21T14:30:00.000Z", endsAt: "2026-11-21T15:30:00.000Z" },
+  ])("keeps an edited event valid when its start becomes $time", async ({ time, endDate, endTime, startsAt, endsAt }) => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({}, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(CalendarEventDialog, {
+      event: editableMeeting,
+      trigger: createElement("button", { type: "button" }, "회의 열기"),
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "회의 열기" }));
+    const dialog = await screen.findByRole("dialog");
+
+    selectTime("시작 시간", time);
+    expect(within(dialog).getByRole("button", { name: "종료 날짜" })).toHaveTextContent(endDate);
+    expect(within(dialog).getByRole("button", { name: "종료 시간" })).toHaveTextContent(endTime);
+    fireEvent.click(within(dialog).getByRole("button", { name: "변경 저장" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({ startsAt, endsAt });
+  });
+
+  it("preserves a manually chosen later end when the start changes", async () => {
+    render(createElement(CalendarEventDialog, {
+      event: editableMeeting,
+      trigger: createElement("button", { type: "button" }, "회의 열기"),
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "회의 열기" }));
+    const dialog = await screen.findByRole("dialog");
+
+    selectTime("종료 시간", "21:45");
+    selectTime("시작 시간", "19:00");
+    expect(within(dialog).getByRole("button", { name: "종료 시간" })).toHaveTextContent("오후 9:45");
+    fireEvent.click(within(dialog).getByRole("button", { name: "시작 날짜" }));
+    fireEvent.click(screen.getByRole("button", { name: "2026년 11월 20일 선택" }));
+    expect(within(dialog).getByRole("button", { name: "종료 날짜" })).toHaveTextContent("2026. 11. 21.");
+    expect(within(dialog).getByRole("button", { name: "종료 시간" })).toHaveTextContent("오후 9:45");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "회의 열기" }));
+    const reopened = await screen.findByRole("dialog");
+    expect(within(reopened).getByRole("button", { name: "시작 날짜" })).toHaveTextContent("2026. 11. 21.");
+    expect(within(reopened).getByRole("button", { name: "시작 시간" })).toHaveTextContent("오전 10:00");
+    expect(within(reopened).getByRole("button", { name: "종료 시간" })).toHaveTextContent("오전 11:00");
+  });
+});
+
+function selectTime(ariaLabel: string, value: string) {
+  const hour = Number(value.slice(0, 2));
+  const hourLabel = `${hour < 12 ? "오전" : "오후"} ${hour % 12 || 12}시`;
+  fireEvent.click(screen.getByRole("button", { name: ariaLabel }));
+  fireEvent.click(screen.getByRole("combobox", { name: `${ariaLabel} 시` }));
+  fireEvent.click(screen.getByRole("option", { name: hourLabel }));
+  fireEvent.click(screen.getByRole("combobox", { name: `${ariaLabel} 분` }));
+  fireEvent.click(screen.getByRole("option", { name: `${value.slice(3, 5)}분` }));
+  fireEvent.click(screen.getByRole("button", { name: `${ariaLabel} 적용` }));
+}
