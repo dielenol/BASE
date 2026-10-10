@@ -25,6 +25,8 @@ export function GameLogo({ gameKey, className, sizes = "160px", framed = false }
         src={`/images/games/${gameKey}.png`}
         alt=""
         fill
+        // Serve bundled logos directly; cancelled optimizer requests can stall later loads.
+        unoptimized
         sizes={sizes}
         className={cn("object-contain", framed && "p-1.5")}
         data-game-logo={gameKey}
