@@ -8,7 +8,7 @@ import { toast } from "sonner";
 
 import { GameRecordDetails } from "@/components/game-record-details";
 import { GameRecordEditor } from "@/components/game-record-editor";
-import { gameAccents, gameIcons } from "@/components/game-workspace-visuals";
+import { GameLogo, gameAccents } from "@/components/game-workspace-visuals";
 import { PageHeader } from "@/components/page-header";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -39,7 +39,6 @@ export function GameWorkspace({ profile, initialRecords, references, controls }:
   const inFlight = useRef(false);
   const router = useRouter();
   const baseUrl = `/api/v1/game-workspaces/${profile.key}/records`;
-  const Icon = gameIcons[profile.key];
   const accent = gameAccents[profile.accent];
   const selectedRecord = records.find((record) => record.id === selected);
   const reference = references.find((item) => `reference:${item.id}` === selected);
@@ -117,7 +116,7 @@ export function GameWorkspace({ profile, initialRecords, references, controls }:
   return (
     <div data-game-workspace={profile.key}>
       <Link href="/games" className="mb-5 inline-flex min-h-9 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" />게임 허브</Link>
-      <PageHeader eyebrow={profile.englishName} title={profile.name} description={profile.description} leading={<div className={cn("grid size-12 shrink-0 place-items-center rounded-xl border", accent.text, accent.surface, accent.border)}><Icon className="size-6" /></div>} actions={<Button onClick={create} disabled={pending}><Plus />새 {profile.recordLabel}</Button>} />
+      <PageHeader eyebrow={profile.englishName} title={profile.name} description={profile.description} leading={<GameLogo gameKey={profile.key} framed className="h-16 w-20 sm:w-28" sizes="(min-width: 640px) 112px, 80px" />} actions={<Button onClick={create} disabled={pending}><Plus />새 {profile.recordLabel}</Button>} />
       <div className="mb-6 grid grid-cols-3 gap-2 sm:gap-4">
         <Metric label={profile.recordPlural} value={String(records.length)} detail="저장한 기록" />
         <Metric label="사용 중" value={String(active.length)} detail="현재 플레이" />
@@ -148,7 +147,7 @@ export function GameWorkspace({ profile, initialRecords, references, controls }:
               </div>
             </div>
             <GameRecordDetails key={selected} profile={profile} record={current} reference={reference} controls={controls} pending={pending} onGoalChange={selectedRecord ? toggleGoal : undefined} />
-          </> : <div className="py-6 sm:py-10"><div className={cn("mb-5 grid size-14 place-items-center rounded-2xl", accent.surface, accent.text)}><Icon className="size-7" /></div><p className="mb-2 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">Ready for your first record</p><h2 className="text-xl font-semibold tracking-tight">첫 {profile.recordLabel}을 준비해볼까요?</h2><p className="mt-3 max-w-xl text-sm leading-7 text-muted-foreground">{profile.description} 지금 필요한 정보부터 채우면 다음 플레이 때 바로 이어갈 수 있습니다.</p><div className="my-7 grid gap-3 sm:grid-cols-2">{profile.tables.map((table, index) => <div key={table.key} className="rounded-xl border bg-muted/25 p-4"><span className="font-mono text-[10px] text-muted-foreground">0{index + 1}</span><h3 className="mb-1.5 mt-2 text-sm font-semibold">{table.label}</h3><p className="text-xs leading-6 text-muted-foreground">{table.description}</p></div>)}</div><Button onClick={create}><Plus />첫 {profile.recordLabel} 만들기</Button></div>}
+          </> : <div className="py-6 sm:py-10"><GameLogo gameKey={profile.key} framed className="mb-5 h-20 w-40" /><p className="mb-2 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">Ready for your first record</p><h2 className="text-xl font-semibold tracking-tight">첫 {profile.recordLabel}을 준비해볼까요?</h2><p className="mt-3 max-w-xl text-sm leading-7 text-muted-foreground">{profile.description} 지금 필요한 정보부터 채우면 다음 플레이 때 바로 이어갈 수 있습니다.</p><div className="my-7 grid gap-3 sm:grid-cols-2">{profile.tables.map((table, index) => <div key={table.key} className="rounded-xl border bg-muted/25 p-4"><span className="font-mono text-[10px] text-muted-foreground">0{index + 1}</span><h3 className="mb-1.5 mt-2 text-sm font-semibold">{table.label}</h3><p className="text-xs leading-6 text-muted-foreground">{table.description}</p></div>)}</div><Button onClick={create}><Plus />첫 {profile.recordLabel} 만들기</Button></div>}
         </section>
       </div>
       {editor && <GameRecordEditor profile={profile} initialValue={editor.initialValue} editing={!!editor.existing} onSave={save} onClose={() => setEditor(undefined)} />}

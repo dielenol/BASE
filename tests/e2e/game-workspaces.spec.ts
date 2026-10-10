@@ -61,6 +61,58 @@ function populatedFixture(profile: GameProfile, title: string): GameRecordInput 
   return input;
 }
 
+async function expectLogoLoaded(logo: Locator) {
+  await expect(logo).toBeVisible();
+  await logo.scrollIntoViewIfNeeded();
+  await expect.poll(() => logo.evaluate((element) => {
+    const image = element as HTMLImageElement;
+    if (!image.complete || !image.naturalWidth || getComputedStyle(image).objectFit !== "contain") return false;
+    // A decoded APNG can still display a completely blank initial frame.
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 48;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0, 48, 48);
+    return context.getImageData(0, 0, 48, 48).data.some((value, index) => index % 4 === 3 && value > 0);
+  })).toBe(true);
+}
+
+test("loads the original game logos in both themes, workspaces and navigation", async ({ page }, testInfo) => {
+  test.setTimeout(90_000);
+  await page.goto("/games");
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((value) => localStorage.setItem("theme", value), theme);
+    await page.goto("/games");
+    await expect(page.locator("html")).toHaveClass(new RegExp(theme));
+    for (const profile of GAME_PROFILES) {
+      const card = page.locator("#app-main").getByRole("link", { name: `${profile.name} 전용 페이지`, exact: true });
+      await expectLogoLoaded(card.locator("img"));
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: testInfo.outputPath(`game-logos-${theme}.png`), fullPage: !testInfo.project.use.isMobile });
+
+    const mobile = testInfo.project.use.isMobile;
+    if (mobile) await page.getByRole("navigation", { name: "모바일 주 내비게이션" }).getByRole("button", { name: "더보기" }).click();
+    const navigation = mobile
+      ? page.getByRole("dialog", { name: "Life OS 메뉴" })
+      : page.getByRole("navigation", { name: "주 내비게이션", exact: true });
+    for (const profile of GAME_PROFILES) {
+      const link = navigation.getByRole("link", { name: profile.name, exact: true });
+      await expectLogoLoaded(link.locator("img"));
+      expect(await link.evaluate((element) => {
+        const image = element.querySelector("img")!.getBoundingClientRect();
+        const label = element.lastElementChild!.getBoundingClientRect();
+        return image.right <= label.left && label.right <= element.getBoundingClientRect().right;
+      })).toBe(true);
+    }
+    await page.screenshot({ path: testInfo.outputPath(`game-logo-menu-${theme}.png`) });
+    for (const profile of GAME_PROFILES) {
+      await page.goto(`/games/workspaces/${profile.key}`);
+      for (const logo of await page.locator("#app-main img[data-game-logo]").all()) await expectLogoLoaded(logo);
+      await assertNoOverflow(page);
+    }
+  }
+});
+
 test("opens six specialized spaces and keeps game notebooks separate", async ({ page }) => {
   await page.goto("/games");
   const main = page.locator("#app-main");
@@ -69,6 +121,7 @@ test("opens six specialized spaces and keeps game notebooks separate", async ({ 
     const link = main.getByRole("link", { name: `${profile.name} 전용 페이지`, exact: true });
     await expect(link).toHaveAttribute("href", `/games/workspaces/${profile.key}`);
     await expect(link).toBeVisible();
+    await expectLogoLoaded(link.locator("img"));
   }
   await expect(main.getByRole("link", { name: /전용 페이지$/ })).toHaveCount(6);
   await main.getByRole("link", { name: "게임 노트북", exact: true }).click();

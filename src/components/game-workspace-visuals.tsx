@@ -1,11 +1,37 @@
-import { Castle, Crosshair, Feather, Flame, Hexagon, Swords, type LucideIcon } from "lucide-react";
+import Image from "next/image";
 
+import { cn } from "@/lib/utils";
 import type { GameKey, GameProfile } from "@/modules/game-hub/types";
 
-export const gameIcons: Record<GameKey, LucideIcon> = {
-  "monster-hunter": Swords, arknights: Crosshair, "fate-grand-order": Hexagon,
-  "limbus-company": Flame, "wuthering-waves": Feather, rimworld: Castle,
+// Keep a consistent backdrop in both themes so the original logo colors stay legible.
+export const gameLogoSurfaces: Record<GameKey, string> = {
+  "monster-hunter": "bg-[#26241f] text-amber-100",
+  arknights: "bg-[#18252d] text-cyan-100",
+  "fate-grand-order": "bg-[#e8eef8] text-blue-900",
+  "limbus-company": "bg-[#ede5d6] text-red-950",
+  "wuthering-waves": "bg-[#1d302e] text-teal-100",
+  rimworld: "bg-[#202b25] text-green-100",
 };
+
+export function GameLogo({ gameKey, className, sizes = "160px", framed = false }: {
+  gameKey: GameKey;
+  className?: string;
+  sizes?: string;
+  framed?: boolean;
+}) {
+  return (
+    <span className={cn("relative block h-16 w-40 shrink-0", framed && ["rounded-lg", gameLogoSurfaces[gameKey]], className)}>
+      <Image
+        src={`/images/games/${gameKey}.png`}
+        alt=""
+        fill
+        sizes={sizes}
+        className={cn("object-contain", framed && "p-1.5")}
+        data-game-logo={gameKey}
+      />
+    </span>
+  );
+}
 
 export const gameAccents: Record<GameProfile["accent"], { text: string; surface: string; border: string }> = {
   amber: { text: "text-amber-800 dark:text-amber-300", surface: "bg-amber-100/70 dark:bg-amber-950/40", border: "border-amber-300/60 dark:border-amber-800/60" },
