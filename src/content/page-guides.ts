@@ -49,6 +49,7 @@ export const pageGuideKeys = [
   "ledgerCashflow",
   "knowledge",
   "games",
+  "gameNotebooks",
   "knowledgeGame",
   "knowledgeDocument",
   "knowledgeCollection",
@@ -389,6 +390,24 @@ export const pageGuides = {
     note: "즐겨찾기는 계정에 저장되어 기기 간 동기화됩니다. 문서에서 프로젝트·수업을 연결할 수 있고, 전체 검색(⌘/Ctrl K)은 작업·프로젝트·문서를 함께 찾습니다.",
   },
   games: {
+    summary: "여섯 게임의 전용 작업 공간에서 플레이 계획과 게임별 기록을 관리합니다.",
+    steps: [
+      {
+        title: "게임 작업 공간 선택",
+        description: "게임 카드나 사이드바에서 몬스터 헌터·명일방주·페이트 그랜드 오더·림버스 컴퍼니·명조·림월드를 여세요.",
+      },
+      {
+        title: "게임별 기록 작성",
+        description: "게임에 맞는 항목과 표를 이용해 준비할 목표와 진행 상황을 정리하세요.",
+      },
+      {
+        title: "기존 게임 노트북 열기",
+        description: "자유 형식의 메모와 하위 페이지는 게임 노트북 목록에서 계속 관리하세요.",
+      },
+    ],
+    note: "전용 게임 작업 공간과 게임 노트북은 별도입니다. 기존 노트북의 문서 주소는 그대로 사용할 수 있습니다.",
+  },
+  gameNotebooks: {
     summary: "게임별 메인 페이지와 하위 페이지를 갖는 노트북을 관리합니다.",
     steps: [
       {

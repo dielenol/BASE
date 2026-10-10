@@ -112,7 +112,7 @@ test("refreshes game creation and tree creation, duplication and active-page del
   const name = `REFRESH TREE ${testInfo.project.name} ${Date.now()}`;
   let gameId: string | undefined;
   try {
-    await page.goto("/games");
+    await page.goto("/games/notebooks");
     await page.getByRole("button", { name: "게임 추가" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("이름").fill(name);
@@ -125,6 +125,7 @@ test("refreshes game creation and tree creation, duplication and active-page del
     const homeUrl = page.url();
     await expect(page.getByLabel("문서 제목")).toHaveValue(name, { timeout: 15_000 });
     await page.goBack();
+    await expect(page).toHaveURL(/\/games\/notebooks$/);
     await expect(page.locator(`[data-slot="card"] a[href="/games/${gameId}"]`)).toContainText(name);
     await page.locator(`[data-slot="card"] a[href="/games/${gameId}"]`).click();
     await expect(page.getByLabel("문서 제목")).toHaveValue(name);

@@ -73,9 +73,9 @@ export function KnowledgeWorkspace({
       <main className="min-w-0">
         <div className="mb-3 flex min-w-0 items-center gap-2">
           <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-xs text-muted-foreground" aria-label="문서 경로">
-            <Link href={game ? "/games" : "/knowledge"} className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 hover:bg-muted hover:text-foreground">
+            <Link href={game ? "/games/notebooks" : "/knowledge"} className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 hover:bg-muted hover:text-foreground">
               {game ? <Gamepad2 className="size-3.5" /> : <Library className="size-3.5" />}
-              {game ? "게임" : "지식"}
+              {game ? "게임 노트북" : "지식"}
             </Link>
             {game && (
               <>

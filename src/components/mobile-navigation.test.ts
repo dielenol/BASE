@@ -15,6 +15,25 @@ afterEach(cleanup);
 beforeEach(() => { route.pathname = "/review"; });
 
 describe("MobileNavigation", () => {
+  it.each([
+    ["/games", "게임 허브"],
+    ["/games/notebooks", "게임 노트북"],
+    ["/games/workspaces/arknights", "명일방주"],
+    ["/games/notebook/pages/home", "나의 노트북"],
+  ])("distinguishes game workspaces and legacy notebooks at %s", (pathname, current) => {
+    route.pathname = pathname;
+    render(h(MobileNavigation, { games: [{ id: "notebook", name: "나의 노트북" }] }));
+    fireEvent.click(screen.getByRole("button", { name: "더보기" }));
+    const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));
+    const children = within(menu.getByRole("list", { name: "게임 하위 페이지" }));
+    expect(children.getAllByRole("link")).toHaveLength(9);
+    expect(children.getByRole("link", { name: "게임 허브" })).toHaveAttribute("href", "/games");
+    expect(children.getByRole("link", { name: "게임 노트북" })).toHaveAttribute("href", "/games/notebooks");
+    expect(children.getByRole("link", { name: "나의 노트북" })).toHaveAttribute("href", "/games/notebook");
+    expect(menu.getAllByRole("link", { current: "page" })).toEqual([children.getByRole("link", { name: current })]);
+    expect(children.getByRole("link", { name: current })).toHaveFocus();
+  });
+
   it("keeps the four primary destinations and groups the remaining links without duplicates", () => {
     render(h(MobileNavigation));
     const navigation = screen.getByRole("navigation", { name: "모바일 주 내비게이션" });

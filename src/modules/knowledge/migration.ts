@@ -48,6 +48,7 @@ export async function migrateKnowledgePages({
     (game) => !documentRows.some((document) => document.gameId === game.id && document.isHome),
   );
   const collectionsToConvert = collectionRows.filter((collection) => {
+    if (collection.schema.kind === "game-workspace") return false;
     const migratedDocumentId = collection.schema.migratedDocumentId;
     return typeof migratedDocumentId !== "string" || !documentIds.has(migratedDocumentId);
   });

@@ -69,16 +69,22 @@ test("connects every section shortcut to real content and tracks hash navigation
 
 test("shows registered game notebooks in the second depth", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Desktop sidebar interaction");
-  await page.goto("/games");
+  await page.goto("/games/notebooks");
   const notebook = page.locator("main").getByRole("link").filter({ has: page.locator('[data-slot="card-title"]') }).first();
   const name = await notebook.locator('[data-slot="card-title"]').innerText();
   const href = await notebook.getAttribute("href");
   const navigation = page.getByRole("navigation", { name: "주 내비게이션", exact: true });
-  const link = navigation.getByRole("list", { name: "게임 하위 페이지" }).getByRole("link", { name, exact: true });
+  const link = navigation.getByRole("list", { name: "게임 하위 페이지" }).locator(`a[href="${href}"]`);
+  await expect(link).toHaveText(name);
   await expect(link).toHaveAttribute("href", href!);
   await link.click();
   await expect(page).toHaveURL(new RegExp(`${href}/pages/`));
   await expect(navigation.locator('a[aria-current="page"]')).toHaveText(name);
+  const breadcrumb = page.getByRole("navigation", { name: "문서 경로" });
+  await expect(breadcrumb.getByRole("link", { name: "게임 노트북", exact: true })).toHaveAttribute("href", "/games/notebooks");
+  await breadcrumb.getByRole("link", { name: "게임 노트북", exact: true }).click();
+  await expect(page).toHaveURL(/\/games\/notebooks$/);
+  await expect(navigation.getByRole("link", { name: "게임 노트북", exact: true })).toHaveAttribute("aria-current", "page");
 });
 
 test("persists sidebar groups and reveals the current destination", async ({ page }, testInfo) => {
@@ -106,7 +112,7 @@ test("persists sidebar groups and reveals the current destination", async ({ pag
 
   await page.goto("/games");
   await expect(navigation.getByRole("button", { name: "생활과 취미" })).toHaveAttribute("aria-expanded", "true");
-  await expect(navigation.getByRole("link", { name: "게임 노트북", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(navigation.getByRole("link", { name: "게임 허브", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(growth).toHaveAttribute("aria-expanded", "false");
   await navigation.getByRole("link", { name: "Today", exact: true }).click();
   await expect(page).toHaveURL(/\/today$/);
@@ -234,14 +240,15 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
       await expect(menu.getByRole("button", { name: "로그아웃" })).toBeInViewport();
       expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
       expect(await devicePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      await menu.screenshot({ path: testInfo.outputPath(`navigation-fold-${profile}.png`) });
+      // Element captures can reset Chromium touch emulation for subsequent checks.
+      await devicePage.screenshot({ path: testInfo.outputPath(`navigation-fold-${profile}.png`) });
 
       await menu.getByRole("link", { name: "게임", exact: true }).click();
       await expect(devicePage).toHaveURL(/\/games$/);
       await expect(menu).toHaveCount(0);
       await expect(mobile.getByRole("button", { name: "더보기" })).toHaveAttribute("aria-current", "page");
       await mobile.getByRole("button", { name: "더보기" }).click();
-      await expect(menu.getByRole("link", { name: "게임 노트북", exact: true })).toHaveAttribute("aria-current", "page");
+      await expect(menu.getByRole("link", { name: "게임 허브", exact: true })).toHaveAttribute("aria-current", "page");
 
       const learningToggle = menu.getByRole("button", { name: "학습 하위 메뉴" });
       await learningToggle.click();
@@ -263,7 +270,7 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
       await learning.getByRole("link", { name: "학습 설정", exact: true }).scrollIntoViewIfNeeded();
       await expect(menu.getByRole("link", { name: "설정", exact: true })).toBeInViewport();
       expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-      await menu.screenshot({ path: testInfo.outputPath(`navigation-fold-${profile}-learning.png`) });
+      await devicePage.screenshot({ path: testInfo.outputPath(`navigation-fold-${profile}-learning.png`) });
       await learningToggle.click();
       const taskToggle = menu.getByRole("button", { name: "할 일 하위 메뉴" });
       await taskToggle.click();
@@ -299,7 +306,7 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
       expect(settingsGeometry.every(({ height, fits }) => height >= 44 && fits)).toBe(true);
       await expect(menu.getByRole("button", { name: "로그아웃" })).toBeInViewport();
       expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-      await menu.screenshot({ path: testInfo.outputPath(`navigation-fold-${profile}-settings.png`) });
+      await devicePage.screenshot({ path: testInfo.outputPath(`navigation-fold-${profile}-settings.png`) });
       const accessibility = await new AxeBuilder({ page: devicePage }).include('[role="dialog"]').analyze();
       expect(accessibility.violations).toEqual([]);
       expect(errors).toEqual([]);

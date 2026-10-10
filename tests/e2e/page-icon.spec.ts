@@ -89,7 +89,7 @@ test("uploads, persists, displays, and removes a game page image icon", async ({
     await expect(
       page.getByRole("button", { name: "페이지 아이콘 선택" }).locator(iconSelector),
     ).toBeVisible();
-    await page.goto("/games");
+    await page.goto("/games/notebooks");
     const cardIcons = page
       .locator('[data-slot="card"]', { hasText: gameName })
       .locator(iconSelector);

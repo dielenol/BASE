@@ -17,6 +17,14 @@ describe("navigation destinations", () => {
     ["/knowledge", "/knowledge?scope=general", "일반 문서"],
     ["/knowledge", "/knowledge?scope=games&trash=1", "휴지통"],
     ["/knowledge", "/knowledge/pages/a-document", "전체 문서"],
+    ["/games", "/games", "게임 허브"],
+    ["/games", "/games/notebooks", "게임 노트북"],
+    ["/games", "/games/workspaces/monster-hunter", "몬스터 헌터"],
+    ["/games", "/games/workspaces/arknights", "명일방주"],
+    ["/games", "/games/workspaces/fate-grand-order", "페이트 그랜드 오더"],
+    ["/games", "/games/workspaces/limbus-company", "림버스 컴퍼니"],
+    ["/games", "/games/workspaces/wuthering-waves", "명조"],
+    ["/games", "/games/workspaces/rimworld", "림월드"],
     ["/games", "/games/game-id/pages/a-document", "나의 게임"],
     ["/today", "/today#today-calendar", "오늘 일정"],
     ["/review", "/review#review-history-title", "최근 리뷰"],
@@ -30,6 +38,23 @@ describe("navigation destinations", () => {
   it("requires a complete path segment even when queries and anchors are present", () => {
     expect(isNavigationItemActive("/tasks-other?view=all", "/tasks")).toBe(false);
     expect(isNavigationItemActive("/tasks?view=all#top", "/tasks")).toBe(true);
+  });
+
+  it("keeps dedicated game destinations separate from the notebook list and existing UUID links", () => {
+    const children = allItems.find((item) => item.href === "/games")!.children!;
+    expect(children.map((child) => child.href)).toEqual([
+      "/games",
+      "/games/workspaces/monster-hunter",
+      "/games/workspaces/arknights",
+      "/games/workspaces/fate-grand-order",
+      "/games/workspaces/limbus-company",
+      "/games/workspaces/wuthering-waves",
+      "/games/workspaces/rimworld",
+      "/games/notebooks",
+      "/games/game-id",
+    ]);
+    expect(getCurrentNavigationDestination("/games/workspaces/missing", children)).toBeUndefined();
+    expect(getCurrentNavigationDestination("/games/notebooks-other", children)).toBeUndefined();
   });
 
   it("preserves filters only for section jumps within the current page", () => {

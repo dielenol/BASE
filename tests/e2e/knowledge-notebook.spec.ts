@@ -36,7 +36,7 @@ test("creates and edits a PALWORLD notebook, adds a child page, and finds it in 
 
   try {
     await page.addInitScript(() => localStorage.setItem("theme", "dark"));
-    await page.goto("/games");
+    await page.goto("/games/notebooks");
     await page.getByRole("button", { name: "게임 추가" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("button", { name: "게임 아이콘 선택" }).click();
@@ -229,7 +229,7 @@ test("adds, repositions, replaces, and removes a document cover", async ({ page 
   page.on("pageerror", (error) => browserErrors.push(error.message));
 
   try {
-    await page.goto("/games");
+    await page.goto("/games/notebooks");
     await page.getByRole("button", { name: "게임 추가" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("이름").fill(gameName);
@@ -310,14 +310,14 @@ test("archives and restores a game notebook", async ({ page }, testInfo) => {
   let gameId: string | undefined;
 
   try {
-    await page.goto("/games");
+    await page.goto("/games/notebooks");
     await page.getByRole("button", { name: "게임 추가" }).click();
     const createDialog = page.getByRole("dialog");
     await createDialog.getByLabel("이름").fill(gameName);
     await createDialog.getByRole("button", { name: "노트북 만들기" }).click();
     await expect(page).toHaveURL(/\/games\/[^/]+\/pages\/[^/]+/);
     gameId = page.url().match(/\/games\/([^/]+)/)?.[1];
-    await page.goto("/games");
+    await page.goto("/games/notebooks");
     await page.getByRole("button", { name: "게임 추가" }).click();
     await page.getByRole("button", { name: `${gameName} 보관` }).click();
     await page.getByRole("button", { name: "보관", exact: true }).click();
@@ -340,7 +340,7 @@ test("preserves local edits as a new page after a save conflict", async ({ page 
   let gameId: string | undefined;
 
   try {
-    await page.goto("/games");
+    await page.goto("/games/notebooks");
     await page.getByRole("button", { name: "게임 추가" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("이름").fill(gameName);

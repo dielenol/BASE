@@ -37,6 +37,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { GAME_PROFILES } from "@/modules/game-hub/catalog";
+
 export type NavigationDestination = {
   href: string;
   label: string;
@@ -115,7 +117,9 @@ const items = {
     { href: "/knowledge?trash=1", label: "휴지통", icon: Trash2 },
   ] },
   games: { href: "/games", label: "게임", icon: Gamepad2, children: [
-    { href: "/games", label: "게임 노트북", icon: Gamepad2, exact: true },
+    { href: "/games", label: "게임 허브", icon: Gamepad2, exact: true },
+    ...GAME_PROFILES.map((game) => ({ href: `/games/workspaces/${game.key}`, label: game.name, icon: Gamepad2 })),
+    { href: "/games/notebooks", label: "게임 노트북", icon: BookOpenText, exact: true },
   ] },
   tools: { href: "/tools", label: "도구", icon: Wrench, children: [
     { href: "/tools#tools-image", label: "Toolbox · Image", icon: Image, default: true },
