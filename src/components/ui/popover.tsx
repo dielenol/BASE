@@ -21,6 +21,7 @@ function PopoverContent({
   className,
   align = "center",
   sideOffset = 4,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
   return (
@@ -33,6 +34,21 @@ function PopoverContent({
           "z-50 flex w-72 origin-(--radix-popover-content-transform-origin) flex-col gap-2.5 rounded-lg bg-popover p-2.5 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event)
+          if (event.defaultPrevented) return
+
+          // Radix restores focus after the closing content unmounts. Another
+          // control or popover may have received focus during its exit animation.
+          const content = event.target as HTMLElement
+          const activeElement = content.ownerDocument.activeElement
+          if (activeElement?.isConnected
+            && activeElement !== content.ownerDocument.body
+            && activeElement !== content.ownerDocument.documentElement
+            && !content.contains(activeElement)) {
+            event.preventDefault()
+          }
+        }}
         {...props}
       />
     </PopoverPrimitive.Portal>

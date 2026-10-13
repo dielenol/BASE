@@ -1,4 +1,4 @@
-import { devices, expect, test, type Locator, type Page } from "@playwright/test";
+import { devices, expect, request as apiRequest, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { Client } from "pg";
 
 test("recovers an Auth.js callback error on the sign-in page", async ({ page }) => {
@@ -468,32 +468,40 @@ test("creates a one-day all-day event without losing its draft to the backdrop",
 });
 
 test("keeps a timed event's end after its selected start", async ({ browser, page }, testInfo) => {
-  if (testInfo.project.name === "desktop-chromium") {
-    await verifyTimedEventRange(page, testInfo.project.name);
-    return;
-  }
-
-  test.setTimeout(60_000);
   const storageState = await page.context().storageState();
-  for (const profile of ["Galaxy Z Fold 7 Cover", "Galaxy Z Fold 7"] as const) {
-    await test.step(profile, async () => {
-      const context = await browser.newContext({
-        ...devices[profile],
-        baseURL: testInfo.project.use.baseURL,
-        storageState,
+  // Keep fixture cleanup independent of browser contexts, which Playwright
+  // disposes when a test times out.
+  const fixtureRequest = await apiRequest.newContext({ baseURL: testInfo.project.use.baseURL, storageState });
+  try {
+    if (testInfo.project.name === "desktop-chromium") {
+      await verifyTimedEventRange(page, testInfo.project.name, fixtureRequest, testInfo.outputPath("timed-event-desktop.png"));
+      return;
+    }
+
+    test.setTimeout(60_000);
+    for (const profile of ["Galaxy Z Fold 7 Cover", "Galaxy Z Fold 7"] as const) {
+      await test.step(profile, async () => {
+        const context = await browser.newContext({
+          ...devices[profile],
+          baseURL: testInfo.project.use.baseURL,
+          storageState,
+        });
+        try {
+          await verifyTimedEventRange(await context.newPage(), profile, fixtureRequest,
+            testInfo.outputPath(profile === "Galaxy Z Fold 7 Cover" ? "timed-event-fold-cover.png" : "timed-event-fold-main.png"));
+        } finally {
+          await context.close();
+        }
       });
-      try {
-        await verifyTimedEventRange(await context.newPage(), profile);
-      } finally {
-        await context.close();
-      }
-    });
+    }
+  } finally {
+    await fixtureRequest.dispose();
   }
 });
 
-async function verifyTimedEventRange(page: Page, profile: string) {
+async function verifyTimedEventRange(page: Page, profile: string, fixtureRequest: APIRequestContext, screenshotPath: string) {
   const stamp = `${profile}_${Date.now()}`;
-  const creation = await page.request.post("/api/v1/tasks", {
+  const creation = await fixtureRequest.post("/api/v1/tasks", {
     data: { title: `E2E_TIMED_EVENT_${stamp}`, status: "active" },
   });
   expect(creation.status()).toBe(201);
@@ -535,6 +543,7 @@ async function verifyTimedEventRange(page: Page, profile: string) {
     await expect(dialog.getByRole("button", { name: "종료 날짜" })).toHaveText("2026. 11. 22.");
     await expect(dialog.getByRole("button", { name: "종료 시간", exact: true })).toHaveText("오전 12:30");
     expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await page.screenshot({ path: screenshotPath, fullPage: true });
     await dialog.getByRole("button", { name: "Google에 저장" }).click();
 
     await expect(page.getByText("일정을 만들었습니다.")).toBeVisible();
@@ -547,9 +556,9 @@ async function verifyTimedEventRange(page: Page, profile: string) {
     });
   } finally {
     try {
-      const trashed = await page.request.delete(`/api/v1/tasks/${task.id}`);
+      const trashed = await fixtureRequest.delete(`/api/v1/tasks/${task.id}`);
       expect(trashed.ok()).toBe(true);
-      const removed = await page.request.delete(`/api/v1/tasks/${task.id}?permanent=true`);
+      const removed = await fixtureRequest.delete(`/api/v1/tasks/${task.id}?permanent=true`);
       expect(removed.ok()).toBe(true);
     } finally {
       await deleteCalendarFixture(calendarFixture);
