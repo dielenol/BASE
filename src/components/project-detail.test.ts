@@ -112,3 +112,22 @@ describe("ProjectDetail", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("프로젝트를 저장했습니다."));
   });
 });
+
+it("keeps a rejected pause out of the next save payload and updates only after success", async () => {
+  const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ message: "보류 실패" }), { status: 500, headers: { "content-type": "application/json" } }))
+    .mockImplementation(async () => new Response("{}", { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  render(createElement(ProjectDetail, { project, areas: [], timeZone: "Asia/Seoul" }));
+  fireEvent.click(screen.getByRole("button", { name: "보류" }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("프로젝트를 변경하지 못했습니다."));
+  await waitFor(() => expect(screen.getByRole("button", { name: "보류" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: /^저장$/ }));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body).status).toBe("active");
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  // refresh is called inside the transition; wait for the actual control to become interactive.
+  await waitFor(() => expect(screen.getByRole("button", { name: "보류" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "보류" }));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(screen.getByRole("button", { name: "재개" })).toBeEnabled());
+});

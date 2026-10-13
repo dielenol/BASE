@@ -681,3 +681,32 @@ describe("TodayPlanner routines", () => {
     });
   });
 });
+
+it("accepts same-ID server title and duration changes while an open detail stays open", () => {
+  const props = { tasks: [routine], completedTasks: [], freeSlots: [], busyMinutes: 0, workMinutes: 120, today: "2026-07-22", tomorrow: "2026-07-23", timeZone: "Asia/Seoul" };
+  const { rerender } = render(createElement(TodayPlanner, props));
+  fireEvent.click(screen.getByRole("button", { name: "운동 루틴 상세 열기" }));
+  rerender(createElement(TodayPlanner, { ...props, tasks: [{ ...routine, title: "갱신한 루틴", durationMinutes: 100 }] }));
+  expect(screen.getByText("상세 패널: 갱신한 루틴")).toBeInTheDocument();
+  expect(screen.getByText("20분 여유")).toBeInTheDocument();
+});
+
+it("includes hidden work in capacity and prevents a misleading whole-day closure", () => {
+  render(createElement(TodayPlanner, { tasks: [], completedTasks: [], hiddenDemand: [{ id: "hidden", status: "active", durationMinutes: 90 }], freeSlots: [], busyMinutes: 0, workMinutes: 120, today: "2026-07-22", tomorrow: "2026-07-23", timeZone: "Asia/Seoul" }));
+  expect(screen.getByText("30분 여유")).toBeInTheDocument();
+  expect(screen.queryByText("오늘 계획한 작업이 없습니다.")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "하루 마감" }));
+  fireEvent.click(screen.getByRole("button", { name: "다음" }));
+  fireEvent.click(screen.getByRole("button", { name: "다음" }));
+  expect(screen.getByRole("button", { name: "마감 완료" })).toBeDisabled();
+  expect(screen.queryByText("오늘의 일반 작업을 모두 정리했습니다.")).not.toBeInTheDocument();
+});
+
+it.each(["waiting", "someday"] as const)("hides invalid Inbox transitions for %s tasks", (status) => {
+  render(createElement(TodayPlanner, { tasks: [{ ...routine, seriesId: null, status, children: [] }], completedTasks: [], freeSlots: [], busyMinutes: 0, workMinutes: 120, today: "2026-07-22", tomorrow: "2026-07-23", timeZone: "Asia/Seoul" }));
+  expect(screen.queryByRole("button", { name: /^Inbox$/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "하루 마감" }));
+  fireEvent.click(screen.getByRole("button", { name: "다음" }));
+  expect(screen.queryByRole("button", { name: /^Inbox$/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "운동 루틴 계획일 연기" })).toBeInTheDocument();
+});

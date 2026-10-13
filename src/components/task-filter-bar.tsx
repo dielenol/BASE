@@ -20,6 +20,12 @@ type TaskFilterBarProps = {
 };
 
 export function TaskFilterBar(props: TaskFilterBarProps) {
+  const [resetRevision, setResetRevision] = useState(0);
+  const snapshotKey = JSON.stringify([props.view, props.query ?? "", props.projectId ?? "", props.tagId ?? "", props.group, props.sort, props.upcomingBy, props.range]);
+  return <TaskFilterForm key={`${snapshotKey}:${resetRevision}`} {...props} onReset={() => setResetRevision((value) => value + 1)} />;
+}
+
+function TaskFilterForm(props: TaskFilterBarProps & { onReset: () => void }) {
   const [filterOpen, setFilterOpen] = useState(false);
   const filterCount = Number(Boolean(props.projectId)) + Number(Boolean(props.tagId)) + Number(props.group !== "none") + Number(props.sort !== "priority");
   return <div className="mb-4 space-y-3">
@@ -37,7 +43,7 @@ export function TaskFilterBar(props: TaskFilterBarProps) {
             <input type="hidden" name="view" value={props.view} />
             <input type="hidden" name="q" value={props.query ?? ""} />
             <FilterControls {...props} prefix="mobile" />
-            <SheetFooter className="grid grid-cols-2 gap-2"><Button variant="outline" asChild><Link href={`/tasks?view=${props.view}`}>초기화</Link></Button><Button type="submit">적용</Button></SheetFooter>
+            <SheetFooter className="grid grid-cols-2 gap-2"><Button variant="outline" asChild><Link href={`/tasks?view=${props.view}`} onClick={props.onReset}>초기화</Link></Button><Button type="submit">적용</Button></SheetFooter>
           </form>
         </SheetContent>
       </Sheet>
@@ -46,7 +52,7 @@ export function TaskFilterBar(props: TaskFilterBarProps) {
       <input type="hidden" name="view" value={props.view} />
       <FilterField label="검색" htmlFor="desktop-task-query" className="min-w-56 flex-[2]"><Input id="desktop-task-query" name="q" defaultValue={props.query} placeholder="제목과 메모 검색" aria-label="작업 검색" /></FilterField>
       <FilterControls {...props} prefix="desktop" />
-      <FilterActions><Button type="submit" variant="outline"><Search />적용</Button><Button variant="ghost" asChild><Link href={`/tasks?view=${props.view}`}>초기화<X /></Link></Button></FilterActions>
+      <FilterActions><Button type="submit" variant="outline"><Search />적용</Button><Button variant="ghost" asChild><Link href={`/tasks?view=${props.view}`} onClick={props.onReset}>초기화<X /></Link></Button></FilterActions>
     </FilterPanel>
   </div>;
 }

@@ -209,7 +209,7 @@ async function TodayStats({
   calendarPromise: ReturnType<typeof loadTodayCalendar>;
   ledgerPromise: ReturnType<typeof loadTodayLedger>;
 }) {
-  const [{ todayTasks, completedTasks }, { events, health }, { analytics, endDate, summary }] = await Promise.all([
+  const [{ todayTaskTotal, completedTaskTotal }, { events, health }, { analytics, endDate, summary }] = await Promise.all([
     tasksPromise,
     calendarPromise,
     ledgerPromise,
@@ -221,8 +221,8 @@ async function TodayStats({
       <StatCard
         icon={CheckCircle2}
         label="오늘 할 일"
-        value={`${todayTasks.length}개`}
-        note={completedTasks.length ? `오늘 완료 ${completedTasks.length}개` : todayTasks.length ? "하나씩 끝내기" : "깨끗한 하루"}
+        value={`${todayTaskTotal}개`}
+        note={completedTaskTotal ? `오늘 완료 ${completedTaskTotal}개` : todayTaskTotal ? "하나씩 끝내기" : "깨끗한 하루"}
       />
       <StatCard
         icon={CalendarDays}
@@ -267,7 +267,7 @@ async function TodayPlan({
   tomorrow: string;
   timeZone: string;
 }) {
-  const [{ todayTasks, completedTasks, todayTaskHierarchy }, { events, health }] = await Promise.all([tasksPromise, calendarPromise]);
+  const [{ todayTasks, completedTasks, todayTaskHierarchy, completedTaskTotal, hiddenDemand }, { events, health }] = await Promise.all([tasksPromise, calendarPromise]);
   const busyEvents = health.canReadEvents ? events.filter((event) => event.busy) : [];
   const window = getRemainingPlanningWindow(today, timeZone, dayStartTime, dayEndTime, now);
   const busyMinutes = getBusyMinutes(busyEvents, today, timeZone, window.startMinute, window.endMinute);
@@ -275,9 +275,11 @@ async function TodayPlan({
 
   return (
     <TodayPlanner
-      key={`${todayTasks.map((task) => `${task.id}:${task.parentTaskId ?? "root"}`).join(",")}|${completedTasks.map((task) => task.id).join(",")}`}
+      key={today}
       tasks={todayTasks}
       completedTasks={completedTasks}
+      completedTaskTotal={completedTaskTotal}
+      hiddenDemand={hiddenDemand}
       hierarchyContext={todayTaskHierarchy}
       freeSlots={freeSlots}
       busyMinutes={busyMinutes}

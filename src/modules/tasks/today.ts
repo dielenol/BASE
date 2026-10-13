@@ -1,3 +1,5 @@
+export type TodayHiddenDemand = { id: string; status: string; durationMinutes: number | null };
+
 export type TodayCapacity = {
   plannedMinutes: number;
   unestimatedCount: number;
@@ -13,9 +15,11 @@ export function summarizeTodayCapacity(
   scheduledTaskIds: Iterable<string>,
   busyMinutes: number,
   workMinutes: number,
+  hiddenDemand: TodayHiddenDemand[] = [],
 ): TodayCapacity {
   const scheduled = new Set(scheduledTaskIds);
-  const unscheduledTasks = tasks.filter(
+  const visibleIds = new Set(tasks.map((task) => task.id));
+  const unscheduledTasks = [...tasks, ...hiddenDemand.filter((task) => !visibleIds.has(task.id))].filter(
     (task) => task.status !== "done" && !scheduled.has(task.id),
   );
   const plannedMinutes = unscheduledTasks.reduce(

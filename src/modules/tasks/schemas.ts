@@ -29,7 +29,9 @@ const taskObject = z.object({
     tagIds: z.array(z.string().uuid()).max(20).default([]),
   });
 
-export const createTaskSchema = taskObject.superRefine((value, context) => {
+export const createTaskSchema = taskObject.extend({
+  clientRequestId: z.string().uuid().optional(),
+}).superRefine((value, context) => {
     if (value.status === "waiting" && !value.waitingFor) {
       context.addIssue({
         code: "custom",

@@ -44,7 +44,8 @@ import {
   type TaskHierarchyRow,
 } from "@/modules/tasks/hierarchy";
 import type { TaskDetailChild, TaskSummary, TodayTaskSummary } from "@/modules/tasks/types";
-import { summarizeTodayCapacity } from "@/modules/tasks/today";
+import { canTransitionTask } from "@/modules/tasks/domain";
+import { summarizeTodayCapacity, type TodayHiddenDemand } from "@/modules/tasks/today";
 
 /** Matches the row strip's `mask-image` stop: the right 18% of the phone strip is faded. */
 const STRIP_FADE_START = 0.82;
@@ -52,6 +53,8 @@ const STRIP_FADE_START = 0.82;
 export function TodayPlanner({
   tasks: initialTasks,
   completedTasks: initialCompletedTasks,
+  completedTaskTotal = initialCompletedTasks.length,
+  hiddenDemand = [],
   hierarchyContext = {},
   freeSlots,
   busyMinutes,
@@ -66,6 +69,8 @@ export function TodayPlanner({
 }: {
   tasks: TodayTaskSummary[];
   completedTasks: TaskSummary[];
+  completedTaskTotal?: number;
+  hiddenDemand?: TodayHiddenDemand[];
   hierarchyContext?: TaskHierarchyContext;
   freeSlots: FreeTimeSlot[];
   busyMinutes: number;
@@ -85,6 +90,17 @@ export function TodayPlanner({
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
   const [schedulingTask, setSchedulingTask] = useState<TodayTaskSummary | null>(null);
   const [pending, startTransition] = useTransition();
+  const [sourceTasks, setSourceTasks] = useState(initialTasks);
+  const [sourceCompleted, setSourceCompleted] = useState(initialCompletedTasks);
+  // Refresh authoritative same-ID fields without remounting the detail/duration dialogs.
+  // In-flight local actions finish before accepting a new server snapshot.
+  if (!pending && (sourceTasks !== initialTasks || sourceCompleted !== initialCompletedTasks)) {
+    setSourceTasks(initialTasks);
+    setSourceCompleted(initialCompletedTasks);
+    setTasks([...initialTasks].sort((left, right) => left.position - right.position));
+    setCompletedTasks(initialCompletedTasks);
+  }
+  const completedCount = completedTaskTotal + completedTasks.length - initialCompletedTasks.length;
   const runHierarchyAction = useTaskHierarchyAction();
   const router = useRouter();
   const sensors = useSensors(
@@ -122,6 +138,7 @@ export function TodayPlanner({
     scheduledBlockByTaskId.keys(),
     busyMinutes,
     workMinutes,
+    hiddenDemand,
   );
 
   function rememberCompletion(task: TaskSummary) {
@@ -355,7 +372,8 @@ export function TodayPlanner({
             <DayCloseDialog
               taskRows={taskRows.filter(({ task }) => task.status !== "done")}
               hierarchyContext={hierarchyContext}
-              completedCount={completedTasks.length}
+              completedCount={completedCount}
+              hiddenCount={hiddenDemand.length}
               today={today}
               tomorrow={tomorrow}
               onPatch={patchTask}
@@ -364,7 +382,8 @@ export function TodayPlanner({
           </CardAction>
         </CardHeader>
         <CardContent className="px-5">
-          {tasks.length === 0 ? (
+          {hiddenDemand.length > 0 && <p role="status" className="mb-3 rounded-lg bg-muted p-3 text-sm">목록 밖 오늘 작업 {hiddenDemand.length}개도 용량에 포함했습니다. <Link href="/tasks?view=today" className="underline">전체 작업 확인</Link></p>}
+          {tasks.length === 0 && hiddenDemand.length === 0 ? (
             <div className="py-12 text-center"><Check className="mx-auto mb-2 size-8 text-emerald-600" /><p className="font-medium">{completedTasks.length ? "오늘의 열린 작업을 모두 마쳤습니다." : "오늘 계획한 작업이 없습니다."}</p><p className="mt-1 text-sm text-muted-foreground">{completedTasks.length ? "아래에서 오늘 완료한 기록을 다시 확인할 수 있습니다." : "Calendar에서 작업을 배치하거나 여유를 지키세요."}</p></div>
           ) : (
             <DndContext
@@ -427,7 +446,7 @@ export function TodayPlanner({
                 <span className="ml-1 inline-flex items-center gap-2">
                   <CheckCircle2 className="size-4 text-emerald-600" />
                   오늘 완료
-                  <Badge variant="secondary">{completedTasks.length}개</Badge>
+                  <Badge variant="secondary">{completedCount}개</Badge>
                 </span>
               </summary>
               <div className="mt-2 divide-y rounded-lg bg-muted/50 px-3">
@@ -463,7 +482,7 @@ export function TodayPlanner({
       {schedulingTask && (
         <TodayDurationDialog
           key={schedulingTask.id}
-          task={schedulingTask}
+          task={tasks.find((task) => task.id === schedulingTask.id) ?? schedulingTask}
           pending={pending}
           onClose={() => setSchedulingTask(null)}
           onPlace={(duration) => schedule(schedulingTask, duration)}
@@ -594,7 +613,7 @@ function SortableTodayTask({
             <>
               <Button size="xs" variant="ghost" className="shrink-0 text-muted-foreground" onClick={() => onPatch(task, { plannedOn: tomorrow, status: "active" }, "내일로 연기했습니다.")} disabled={pending}><RotateCcw />내일</Button>
               <DatePicker ariaLabel={`${task.title} 특정일로 연기`} className="h-10 w-32 shrink-0 text-xs sm:h-7" minValue={today} todayValue={today} onValueChange={(date) => date && onPatch(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} />
-              <Button size="xs" variant="ghost" className="shrink-0 text-muted-foreground" onClick={() => onPatch(task, { plannedOn: null, status: "inbox" }, "인박스로 이동했습니다.")} disabled={pending}><Inbox />Inbox</Button>
+              {canTransitionTask(task.status, "inbox") && <Button size="xs" variant="ghost" className="shrink-0 text-muted-foreground" onClick={() => onPatch(task, { plannedOn: null, status: "inbox" }, "인박스로 이동했습니다.")} disabled={pending}><Inbox />Inbox</Button>}
             </>
           )}
         </div>
@@ -735,6 +754,7 @@ function DayCloseDialog({
   taskRows,
   hierarchyContext,
   completedCount,
+  hiddenCount,
   today,
   tomorrow,
   onPatch,
@@ -743,6 +763,7 @@ function DayCloseDialog({
   taskRows: TaskHierarchyRow<TodayTaskSummary>[];
   hierarchyContext: TaskHierarchyContext;
   completedCount: number;
+  hiddenCount: number;
   today: string;
   tomorrow: string;
   onPatch: (task: TodayTaskSummary, payload: Record<string, unknown>, message: string) => void;
@@ -770,9 +791,10 @@ function DayCloseDialog({
               ? "완료한 일과 남은 약속을 확인합니다."
               : step === 1
                 ? "일반 작업을 재계획합니다. 미완료 루틴은 다음 날 자동으로 이월됩니다."
-                : "오늘의 일반 작업을 모두 정리했습니다."}
+                : hiddenCount > 0 ? "목록 밖 작업도 확인한 뒤 하루를 마감하세요." : manualRows.length > 0 ? "남은 일반 작업을 확인합니다." : "오늘의 일반 작업을 모두 정리했습니다."}
           </DialogDescription>
         </DialogHeader>
+        {hiddenCount > 0 && <p role="status" className="rounded-lg border p-3 text-sm">목록 밖에 오늘 작업 {hiddenCount}개가 남아 있습니다. <Link href="/tasks?view=today" className="underline">전체 작업에서 정리하기</Link></p>}
         {step === 0 && (
           <div className="grid grid-cols-3 gap-3">
             <CapacityMetric label="완료" value={completedCount} suffix="개" />
@@ -814,8 +836,8 @@ function DayCloseDialog({
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1">
                       <Button size="sm" variant="outline" onClick={() => onPatch(task, { plannedOn: tomorrow, status: "active" }, "내일로 연기했습니다.")} disabled={pending}>내일</Button>
-                      <DatePicker ariaLabel={`${task.title} 마감 연기일`} className="w-36" minValue={today} todayValue={today} onValueChange={(date) => date && onPatch(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} />
-                      <Button size="sm" variant="outline" onClick={() => onPatch(task, { plannedOn: null, status: "inbox" }, "인박스로 이동했습니다.")} disabled={pending}>Inbox</Button>
+                      <DatePicker ariaLabel={`${task.title} 계획일 연기`} className="w-36" minValue={today} todayValue={today} onValueChange={(date) => date && onPatch(task, { plannedOn: date, status: "active" }, `${date}로 연기했습니다.`)} disabled={pending} />
+                      {canTransitionTask(task.status, "inbox") && <Button size="sm" variant="outline" onClick={() => onPatch(task, { plannedOn: null, status: "inbox" }, "인박스로 이동했습니다.")} disabled={pending}>Inbox</Button>}
                       <Button size="sm" onClick={() => onPatch(task, { status: "done" }, "작업을 완료했습니다.")} disabled={pending}>완료</Button>
                     </div>
                   </div>
@@ -826,7 +848,7 @@ function DayCloseDialog({
         )}
         {step === 2 && (
           <div className="rounded-xl bg-muted/50 p-10 text-center">
-            {manualRows.length === 0 ? (
+            {manualRows.length === 0 && hiddenCount === 0 ? (
               <>
                 <Check className="mx-auto mb-3 size-9 text-emerald-600" />
                 <p className="font-medium">오늘을 닫을 준비가 됐습니다.</p>
@@ -835,7 +857,7 @@ function DayCloseDialog({
             ) : (
               <>
                 <Loader2 className="mx-auto mb-3 size-7 animate-spin text-muted-foreground" />
-                <p className="font-medium">아직 일반 작업 {manualRows.length}개를 처리해야 합니다.</p>
+                <p className="font-medium">아직 표시된 일반 작업 {manualRows.length}개와 목록 밖 작업 {hiddenCount}개를 확인해야 합니다.</p>
               </>
             )}
           </div>
@@ -844,7 +866,7 @@ function DayCloseDialog({
           <Button variant="outline" onClick={() => setStep((current) => Math.max(0, current - 1))} disabled={step === 0}>이전</Button>
           {step < 2
             ? <Button onClick={() => setStep((current) => current + 1)}>다음</Button>
-            : <Button onClick={() => setOpen(false)} disabled={manualRows.length > 0}>마감 완료</Button>}
+            : <Button onClick={() => setOpen(false)} disabled={pending || manualRows.length > 0 || hiddenCount > 0}>마감 완료</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

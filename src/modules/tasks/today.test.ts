@@ -20,3 +20,15 @@ describe("Today capacity", () => {
     });
   });
 });
+
+it("counts hidden demand beyond the visible limit while excluding scheduled IDs", () => {
+  expect(summarizeTodayCapacity(
+    [{ id: "visible", status: "active", durationMinutes: 10 }], ["hidden-scheduled"], 60, 120,
+    [
+      { id: "hidden-scheduled", status: "active", durationMinutes: 60 },
+      { id: "hidden-open", status: "active", durationMinutes: 30 },
+      { id: "hidden-unknown", status: "waiting", durationMinutes: null },
+      { id: "visible", status: "active", durationMinutes: 10 },
+    ],
+  )).toEqual({ plannedMinutes: 40, unestimatedCount: 1, remainingMinutes: 20 });
+});

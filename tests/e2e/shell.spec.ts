@@ -6,21 +6,21 @@ const interceptedNavigationTest = test.extend({ serviceWorkers: "block" });
 
 test("opens Today and creates an inbox task", async ({ page }, testInfo) => {
   await page.goto("/today");
-  await expect(page.getByRole("heading", { name: /좋은|오늘도/ })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("heading", { name: /좋은|오늘도/ })).toBeVisible();
   await page.getByRole("button", { name: "인박스에 빠르게 추가" }).click();
   const title = `E2E ${testInfo.project.name} ${Date.now()}`;
   await page.getByLabel("작업 제목").fill(title);
   await page.getByRole("button", { name: "인박스에 추가" }).click();
   await expect(page.getByText("인박스에 추가했습니다.")).toBeVisible();
   await page.goto("/inbox");
-  await expect(page.getByText(title)).toBeVisible();
+  await expect(page.getByRole("main").getByText(title)).toBeVisible();
 });
 
 test("creates an inbox task from the list-level input", async ({ page }, testInfo) => {
   const title = `E2E_INLINE_${testInfo.project.name}_${Date.now()}`;
 
   await page.goto("/inbox");
-  const captureForm = page.getByRole("form", { name: "인박스 바로 추가" });
+  const captureForm = page.getByRole("main").getByRole("form", { name: "인박스 바로 추가" });
   const titleInput = captureForm.getByLabel("인박스에 바로 추가할 작업 제목");
   await titleInput.fill(title);
   await titleInput.press("Enter");
@@ -28,8 +28,8 @@ test("creates an inbox task from the list-level input", async ({ page }, testInf
   await expect(titleInput).toBeFocused();
   await expect(titleInput).toHaveValue("");
   await expect(page.getByText("인박스에 추가했습니다.")).toBeVisible();
-  await expect(page.locator("[data-inbox-pending-state]")).toHaveCount(0);
-  await expect(page.getByText(title, { exact: true })).toBeVisible();
+  await expect(page.getByRole("main").locator("[data-inbox-pending-state]")).toHaveCount(0);
+  await expect(page.getByRole("main").getByText(title, { exact: true })).toBeVisible();
   await cleanupTasksByTitle(title);
 });
 
@@ -68,8 +68,8 @@ test("shows Today inbox subtasks as nested work before cascade completion", asyn
 
   try {
     await page.goto("/today");
-    const parentRow = page.locator('[data-task-depth="0"]').filter({ hasText: parentTitle });
-    const childRow = page.locator('[data-task-depth="1"]').filter({ hasText: childTitle });
+    const parentRow = page.getByRole("main").locator('[data-task-depth="0"]').filter({ hasText: parentTitle });
+    const childRow = page.getByRole("main").locator('[data-task-depth="1"]').filter({ hasText: childTitle });
 
     await expect(parentRow).toHaveCount(1);
     await expect(childRow).toHaveCount(1);
@@ -138,8 +138,8 @@ test("shows Today action subtasks as nested work before cascade completion", asy
 
   try {
     await page.goto("/today");
-    const parentRow = page.locator('[data-today-task-depth="0"]').filter({ hasText: parentTitle });
-    const childRow = page.locator('[data-today-task-depth="1"]').filter({ hasText: childTitle });
+    const parentRow = page.getByRole("main").locator('[data-today-task-depth="0"]').filter({ hasText: parentTitle });
+    const childRow = page.getByRole("main").locator('[data-today-task-depth="1"]').filter({ hasText: childTitle });
 
     await expect(parentRow).toHaveCount(1);
     await expect(childRow).toHaveCount(1);
@@ -167,7 +167,7 @@ test("shows Today action subtasks as nested work before cascade completion", asy
     expect(childTitleBox).not.toBeNull();
     expect(childTitleBox!.x - parentTitleBox!.x).toBeGreaterThanOrEqual(16);
 
-    await page.getByRole("button", { name: "하루 마감" }).click();
+    await page.getByRole("main").getByRole("button", { name: "하루 마감" }).click();
     const dayCloseDialog = page.getByRole("dialog", { name: /하루 마감/ });
     await dayCloseDialog.getByRole("button", { name: "다음" }).click();
     const dayCloseParentRow = dayCloseDialog
@@ -224,7 +224,7 @@ test("refreshes Today hierarchy after assigning a parent in task detail", async 
 
   try {
     await page.goto("/today");
-    const initialChildRow = page.locator('[data-today-task-depth="0"]')
+    const initialChildRow = page.getByRole("main").locator('[data-today-task-depth="0"]')
       .filter({ hasText: childTitle });
     await expect(initialChildRow).toHaveCount(1);
     const detailButton = initialChildRow
@@ -245,7 +245,7 @@ test("refreshes Today hierarchy after assigning a parent in task detail", async 
     await saveButton.click({ force: testInfo.project.name === "mobile-chromium" });
     await expect(page.getByText("작업 상세를 저장했습니다.")).toBeVisible();
 
-    const nestedChildRow = page.locator('[data-today-task-depth="1"]')
+    const nestedChildRow = page.getByRole("main").locator('[data-today-task-depth="1"]')
       .filter({ hasText: childTitle });
     await expect(nestedChildRow).toHaveCount(1);
     await expect(nestedChildRow.locator('[data-today-task-relationship="subtask"]'))
@@ -280,7 +280,7 @@ test("reopens only the parent while keeping completed descendants closed", async
     expect(completionResponse.ok()).toBe(true);
 
     await page.goto(`/tasks?view=completed&q=${encodeURIComponent(parentTitle)}`);
-    await page.getByRole("button", { name: `${parentTitle} 완료 취소` }).click();
+    await page.getByRole("main").getByRole("button", { name: `${parentTitle} 완료 취소` }).click();
     const confirmation = page.getByRole("alertdialog");
     await expect(confirmation).toContainText("하위 작업 1개도 다시 열기할까요?");
 
@@ -312,7 +312,7 @@ test("moves a task to the trash from its detail sheet", async ({ page }, testInf
 
   try {
     await page.goto(`/tasks?view=all&q=${encodeURIComponent(title)}`);
-    await page.getByText(title, { exact: true }).click();
+    await page.getByRole("main").getByText(title, { exact: true }).click();
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByLabel("제목", { exact: true })).toHaveValue(title);
 
@@ -331,7 +331,7 @@ test("moves a task to the trash from its detail sheet", async ({ page }, testInf
 
     await expect(page.getByText("작업을 휴지통으로 이동했습니다.")).toBeVisible();
     await expect(sheet).toBeHidden();
-    await expect(page.getByText(title, { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("main").getByText(title, { exact: true })).toHaveCount(0);
   } finally {
     await cleanupTasksByTitle(title);
   }
@@ -342,7 +342,7 @@ test("chooses and shows a representative icon for a project", async ({ page }, t
 
   try {
     await page.goto("/projects");
-    await page.getByRole("button", { name: "프로젝트", exact: true }).click();
+    await page.getByRole("main").getByRole("button", { name: "프로젝트", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("이름").fill(name);
     await dialog.getByRole("button", { name: "대표 아이콘: 게임" }).click();
@@ -357,7 +357,7 @@ test("chooses and shows a representative icon for a project", async ({ page }, t
     expect((await creationResponse).status()).toBe(201);
     await expect(page.getByText("프로젝트를 만들었습니다.")).toBeVisible();
 
-    const projectCard = page.getByRole("link", { name: new RegExp(name) });
+    const projectCard = page.getByRole("main").getByRole("link", { name: new RegExp(name) });
     await expect(projectCard).toBeVisible();
     await expect(projectCard.locator('[data-project-icon="game"]')).toBeVisible();
   } finally {
@@ -390,7 +390,7 @@ test("groups projects by status in a fixed visual order", async ({ page }, testI
     }
 
     await page.goto("/projects");
-    const groups = page.locator("[data-project-status-group]");
+    const groups = page.getByRole("main").locator("[data-project-status-group]");
     await expect(groups).toHaveCount(4);
     expect(await groups.evaluateAll((elements) =>
       elements.map((element) => element.getAttribute("data-project-status-group")),
@@ -399,13 +399,13 @@ test("groups projects by status in a fixed visual order", async ({ page }, testI
       .toEqual(["진행 중", "보류", "완료", "보관"]);
 
     for (const fixture of fixtures) {
-      const group = page.locator(`[data-project-status-group="${fixture.status}"]`);
+      const group = page.getByRole("main").locator(`[data-project-status-group="${fixture.status}"]`);
       await expect(group.getByText(fixture.name, { exact: true })).toBeVisible();
       await expect(group.locator(`[data-project-status-badge="${fixture.status}"]`).first())
         .toBeVisible();
     }
     const badgeColors = await Promise.all(fixtures.map((fixture) =>
-      page.locator(`[data-project-status-badge="${fixture.status}"]`).first()
+      page.getByRole("main").locator(`[data-project-status-badge="${fixture.status}"]`).first()
         .evaluate((element) => getComputedStyle(element).backgroundColor),
     ));
     expect(new Set(badgeColors).size).toBe(4);
@@ -438,9 +438,10 @@ test("shows a pending inbox row until delayed creation is reflected", async ({ p
   await page.getByRole("dialog").getByLabel("작업 제목").fill(title);
   await page.getByRole("button", { name: "인박스에 추가" }).click();
 
-  const pendingRow = page.locator('[data-inbox-pending-state="saving"]');
+  // Capture is already durable in IndexedDB while its first POST is awaiting the network.
+  const pendingRow = page.getByRole("main").locator('[data-inbox-pending-state="syncing"]');
   await expect(pendingRow).toContainText(title);
-  await expect(pendingRow).toContainText("저장 중");
+  await expect(pendingRow).toContainText("동기화 중");
   await expect(pendingRow.locator("[data-inbox-sync-spinner=true]")).toBeVisible();
 
   const creationResponse = page.waitForResponse((response) =>
@@ -448,11 +449,11 @@ test("shows a pending inbox row until delayed creation is reflected", async ({ p
   );
   postGate.resolve();
   expect((await creationResponse).status()).toBe(201);
-  await expect(page.locator('[data-inbox-pending-state="refreshing"]')).toContainText("목록 반영 중");
+  await expect(page.getByRole("main").locator('[data-inbox-pending-state="refreshing"]')).toContainText("목록 반영 중");
 
   refreshGate.resolve();
-  await expect(page.locator("[data-inbox-pending-state]")).toHaveCount(0);
-  await expect(page.getByText(title, { exact: true })).toBeVisible();
+  await expect(page.getByRole("main").locator("[data-inbox-pending-state]")).toHaveCount(0);
+  await expect(page.getByRole("main").getByText(title, { exact: true })).toBeVisible();
   await cleanupTasksByTitle(title);
 });
 
@@ -467,7 +468,7 @@ test("flushes one queued inbox task after reconnecting", async ({ page }, testIn
   await page.getByRole("button", { name: "인박스에 빠르게 추가" }).click();
   await page.getByRole("dialog").getByLabel("작업 제목").fill(title);
   await page.getByRole("button", { name: "인박스에 추가" }).click();
-  await expect(page.locator('[data-inbox-pending-state="queued"]')).toContainText("동기화 대기");
+  await expect(page.getByRole("main").locator('[data-inbox-pending-state="queued"]')).toContainText("동기화 대기");
 
   let taskPostCount = 0;
   await page.route("**/api/v1/tasks", async (route) => {
@@ -486,14 +487,14 @@ test("flushes one queued inbox task after reconnecting", async ({ page }, testIn
     response.request().method() === "POST" && response.url().includes("/api/v1/tasks"),
   );
   await page.context().setOffline(false);
-  await expect(page.locator('[data-inbox-pending-state="syncing"]')).toContainText("동기화 중");
+  await expect(page.getByRole("main").locator('[data-inbox-pending-state="syncing"]')).toContainText("동기화 중");
   flushGate.resolve();
   expect((await creationResponse).status()).toBe(201);
-  await expect(page.locator('[data-inbox-pending-state="refreshing"]')).toContainText("목록 반영 중");
+  await expect(page.getByRole("main").locator('[data-inbox-pending-state="refreshing"]')).toContainText("목록 반영 중");
 
   refreshGate.resolve();
-  await expect(page.locator("[data-inbox-pending-state]")).toHaveCount(0);
-  await expect(page.getByText(title, { exact: true })).toBeVisible();
+  await expect(page.getByRole("main").locator("[data-inbox-pending-state]")).toHaveCount(0);
+  await expect(page.getByRole("main").getByText(title, { exact: true })).toBeVisible();
   expect(taskPostCount).toBe(1);
   expect(await countTasksByTitle(title)).toBe(1);
   await cleanupTasksByTitle(title);
@@ -513,13 +514,13 @@ for (const navigation of [
     name: "tasks today tab",
     startingPath: "/tasks?view=all",
     expectedPath: "/tasks?view=today",
-    link: (page: Page) => page.locator("main").getByRole("link", { name: "오늘", exact: true }),
+    link: (page: Page) => page.getByRole("main").getByRole("link", { name: "오늘", exact: true }),
   },
   {
     name: "calendar month tab",
     startingPath: "/calendar?view=week",
     expectedPath: "/calendar?view=month",
-    link: (page: Page) => page.locator("main").getByRole("link", { name: "월", exact: true }),
+    link: (page: Page) => page.getByRole("main").getByRole("link", { name: "월", exact: true }),
   },
   {
     name: "ledger cashflow tab",
@@ -542,7 +543,7 @@ test("renders calendar views and mobile navigation", async ({ page }, testInfo) 
     }
   });
   await page.goto("/calendar?view=month");
-  await expect(page.getByRole("heading", { name: /년.*월/ })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("heading", { name: /년.*월/ })).toBeVisible();
   if (testInfo.project.name === "mobile-chromium") {
     await expect(page.getByRole("navigation", { name: "모바일 주 내비게이션" })).toBeVisible();
     await page.getByRole("button", { name: "더보기" }).click();
@@ -558,7 +559,7 @@ test("renders calendar views and mobile navigation", async ({ page }, testInfo) 
 test("skips the repeated navigation to the page content from the keyboard", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Keyboard navigation starts from the desktop sidebar");
   await page.goto("/today");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
 
   const skipLink = page.getByRole("link", { name: "본문으로 건너뛰기" });
   await page.keyboard.press("Tab");
@@ -567,7 +568,7 @@ test("skips the repeated navigation to the page content from the keyboard", asyn
   await expect.poll(async () => (await skipLink.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(0);
 
   await page.keyboard.press("Enter");
-  const main = page.locator("#app-main");
+  const main = page.getByRole("main");
   await expect(main).toBeFocused();
   expect(new URL(page.url()).hash).toBe("");
 
@@ -604,7 +605,7 @@ test("organizes inbox work, traverses task details, and completes project review
   }
 
   await page.goto(`/tasks?view=all&sort=title&q=${encodeURIComponent(taskPrefix)}`);
-  await page.getByText(firstTitle, { exact: true }).click();
+  await page.getByRole("main").getByText(firstTitle, { exact: true }).click();
   const sheet = page.getByRole("dialog");
   await expect(sheet.getByLabel("제목", { exact: true })).toHaveValue(firstTitle);
   await page.keyboard.press("Alt+ArrowDown");
@@ -626,10 +627,10 @@ test("organizes inbox work, traverses task details, and completes project review
   await expect(page.getByText("작업 상세를 저장했습니다.")).toBeVisible();
 
   await page.goto(`/projects/${project.id}`);
-  await expect(page.getByText(secondTitle, { exact: true })).toBeVisible();
-  const projectLayout = await page.evaluate(() => ({
-    tasksTop: document.querySelector("[data-project-tasks]")?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY,
-    metricsTop: document.querySelector("[data-project-metrics]")?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY,
+  await expect(page.getByRole("main").getByText(secondTitle, { exact: true })).toBeVisible();
+  const projectLayout = await page.getByRole("main").evaluate((main) => ({
+    tasksTop: main.querySelector("[data-project-tasks]")?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY,
+    metricsTop: main.querySelector("[data-project-metrics]")?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY,
   }));
   if (testInfo.project.name === "mobile-chromium") {
     expect(projectLayout.tasksTop).toBeLessThan(projectLayout.metricsTop);
@@ -638,18 +639,19 @@ test("organizes inbox work, traverses task details, and completes project review
   }
   await page.goto("/review");
   if (testInfo.project.name === "mobile-chromium") {
-    await page.locator("[data-review-steps] summary").click();
+    await page.getByRole("main").locator("[data-review-steps] summary").click();
   }
-  await page.getByRole("button", { name: /프로젝트 점검/ }).click();
-  await expect(page.getByText(projectName, { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "검토 완료" }).click();
+  await page.getByRole("main").getByRole("button", { name: /프로젝트 점검/ }).click();
+  await expect(page.getByRole("main").getByText(projectName, { exact: true })).toBeVisible();
+  await page.getByRole("main").getByRole("button", { name: "검토 완료" }).click();
   await expect(page.getByText("검토를 완료하고 다음 프로젝트로 이동했습니다.")).toBeVisible();
-  await expect(page.getByText(projectName, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("main").getByText(projectName, { exact: true })).toHaveCount(0);
 
   await cleanupWorkflowFixture(project.userId, project.id, taskPrefix);
 });
 
 test("rolls a nested daily routine one occurrence at a time", async ({ page }, testInfo) => {
+  const main = page.getByRole("main");
   const prefix = `E2E_ROUTINE_${testInfo.project.name}_${Date.now()}`;
   const rootTitle = `${prefix}_운동`;
   const childTitle = `${prefix}_턱걸이`;
@@ -697,18 +699,18 @@ test("rolls a nested daily routine one occurrence at a time", async ({ page }, t
 
   try {
     await page.goto(`/tasks?view=all&q=${encodeURIComponent(prefix)}&sort=title`);
-    await expect(page.getByText(rootTitle, { exact: true })).toBeVisible();
-    await expect(page.getByText(childTitle, { exact: true })).toBeVisible();
-    await expect(page.getByText(grandchildTitle, { exact: true })).toBeVisible();
-    await expect(page.locator(`[data-task-depth="0"]`).filter({ hasText: rootTitle })).toHaveCount(1);
-    await expect(page.locator(`[data-task-depth="1"]`).filter({ hasText: childTitle })).toHaveCount(1);
-    await expect(page.locator(`[data-task-depth="2"]`).filter({ hasText: grandchildTitle })).toHaveCount(1);
+    await expect(main.getByText(rootTitle, { exact: true })).toBeVisible();
+    await expect(main.getByText(childTitle, { exact: true })).toBeVisible();
+    await expect(main.getByText(grandchildTitle, { exact: true })).toBeVisible();
+    await expect(main.locator(`[data-task-depth="0"]`).filter({ hasText: rootTitle })).toHaveCount(1);
+    await expect(main.locator(`[data-task-depth="1"]`).filter({ hasText: childTitle })).toHaveCount(1);
+    await expect(main.locator(`[data-task-depth="2"]`).filter({ hasText: grandchildTitle })).toHaveCount(1);
 
-    const todayTab = page.locator("main").getByRole("link", { name: "오늘" });
+    const todayTab = main.getByRole("link", { name: "오늘" });
     await todayTab.hover();
     await expect(todayTab).toHaveAttribute("data-prefetch-mode", "full");
 
-    await page.getByRole("button", { name: `${rootTitle} 상세 열기` }).click();
+    await main.getByRole("button", { name: `${rootTitle} 상세 열기` }).click();
     const sheet = page.getByRole("dialog");
     if (testInfo.project.name === "mobile-chromium") {
       await sheet.locator('[data-task-editor-section="recurrence"] summary').click();
@@ -728,29 +730,29 @@ test("rolls a nested daily routine one occurrence at a time", async ({ page }, t
 
     await todayTab.click();
     await expect(page).toHaveURL(/\/tasks\?view=today/);
-    const recurringTodayRow = page.locator(`[data-task-depth="0"]`).filter({ hasText: rootTitle });
+    const recurringTodayRow = main.locator(`[data-task-depth="0"]`).filter({ hasText: rootTitle });
     await expect(recurringTodayRow).toHaveCount(1);
     await expect(recurringTodayRow.getByLabel("반복 일정 매일"))
       .toHaveText("매일");
 
     await page.goto("/today");
-    await expect(page.getByText(rootTitle, { exact: true })).toBeVisible();
-    await expect(page.getByText(childTitle, { exact: true })).toBeVisible();
-    await expect(page.getByText(grandchildTitle, { exact: true })).toBeVisible();
+    await expect(main.getByText(rootTitle, { exact: true })).toBeVisible();
+    await expect(main.getByText(childTitle, { exact: true })).toBeVisible();
+    await expect(main.getByText(grandchildTitle, { exact: true })).toBeVisible();
     const completionResponse = page.waitForResponse((response) =>
       response.request().method() === "PATCH"
       && response.url().includes(`/api/v1/tasks/${grandchild.id}`),
     );
-    await page.getByRole("checkbox", { name: `${grandchildTitle} 루틴 완료 상태` }).click();
+    await main.getByRole("checkbox", { name: `${grandchildTitle} 루틴 완료 상태` }).click();
     expect((await completionResponse).ok()).toBe(true);
     await expect(page.getByText("루틴 항목을 완료했습니다.")).toBeVisible();
 
-    await expect(page.getByText(rootTitle, { exact: true })).toBeVisible();
-    await expect(page.getByRole("checkbox", { name: `${rootTitle} 완료 상태` }))
+    await expect(main.getByText(rootTitle, { exact: true })).toBeVisible();
+    await expect(main.getByRole("checkbox", { name: `${rootTitle} 완료 상태` }))
       .not.toBeChecked();
-    await expect(page.getByRole("checkbox", { name: `${childTitle} 루틴 완료 상태` }))
+    await expect(main.getByRole("checkbox", { name: `${childTitle} 루틴 완료 상태` }))
       .not.toBeChecked();
-    await expect(page.getByRole("checkbox", { name: `${grandchildTitle} 루틴 완료 상태` }))
+    await expect(main.getByRole("checkbox", { name: `${grandchildTitle} 루틴 완료 상태` }))
       .toBeChecked();
 
     const [rootState, childState, grandchildState] = await Promise.all([
@@ -767,15 +769,15 @@ test("rolls a nested daily routine one occurrence at a time", async ({ page }, t
       && response.url().includes(`/api/v1/tasks/${root.id}`)
       && response.ok(),
     );
-    await page.getByRole("checkbox", { name: `${rootTitle} 완료 상태` }).click();
+    await main.getByRole("checkbox", { name: `${rootTitle} 완료 상태` }).click();
     const confirmation = page.getByRole("alertdialog");
     await expect(confirmation).toContainText("하위 작업 1개도 완료 처리할까요?");
     await confirmation.getByRole("button", { name: "모두 완료" }).click();
     expect((await parentCompletionResponse).ok()).toBe(true);
 
     await page.goto(`/tasks?view=upcoming&q=${encodeURIComponent(prefix)}`);
-    await expect(page.getByText(rootTitle, { exact: true })).toHaveCount(1);
-    await expect(page.getByText(childTitle, { exact: true })).toHaveCount(0);
+    await expect(main.getByText(rootTitle, { exact: true })).toHaveCount(1);
+    await expect(main.getByText(childTitle, { exact: true })).toHaveCount(0);
   } finally {
     await cleanupRoutineFixture(root.userId, prefix);
   }

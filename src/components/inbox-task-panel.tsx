@@ -28,7 +28,7 @@ export function InboxTaskPanel({ tasks, projects, timeZone, hierarchyContext, re
   const visiblePendingTasks = pendingTasks.filter(
     (task) => !task.serverId || !serverTaskIdSet.has(task.serverId),
   );
-  const syncing = visiblePendingTasks.some((task) => task.state !== "queued");
+  const syncing = visiblePendingTasks.some((task) => task.state === "saving" || task.state === "syncing" || task.state === "refreshing");
 
   useEffect(() => {
     acknowledgeTasks(serverTaskIds);
@@ -75,7 +75,9 @@ function InlineInboxCapture() {
     setTitle("");
     try {
       const result = await captureTask(submittedTitle);
-      if (result.outcome === "queued") {
+      if (result.outcome === "failed") {
+          toast.error(result.message ?? "작업을 기기에 보존했습니다. 복구 화면에서 다시 시도하세요.");
+        } else if (result.outcome === "queued") {
         toast.info("오프라인 인박스에 저장했습니다. 연결되면 자동 동기화됩니다.");
       } else {
         toast.success("인박스에 추가했습니다.");
@@ -114,7 +116,7 @@ function InlineInboxCapture() {
 }
 
 function PendingTaskRow({ task }: { task: PendingInboxTask }) {
-  const queued = task.state === "queued";
+  const queued = task.state === "queued" || task.state === "failed";
   return (
     <div
       data-inbox-pending-state={task.state}
@@ -137,6 +139,7 @@ function PendingTaskRow({ task }: { task: PendingInboxTask }) {
 }
 
 function pendingStateLabel(state: PendingInboxTask["state"]) {
+  if (state === "failed") return "동기화 실패 · 복구 화면에서 확인하세요.";
   if (state === "saving") return "저장 중";
   if (state === "syncing") return "동기화 중";
   if (state === "refreshing") return "목록 반영 중";

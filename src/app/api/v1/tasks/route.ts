@@ -1,7 +1,7 @@
-import { jsonError, assertSameOrigin } from "@/lib/http";
+import { jsonError, assertSameOrigin, PublicHttpError } from "@/lib/http";
 import { requireUser } from "@/modules/auth/session";
 import { getDateKey } from "@/modules/tasks/domain";
-import { createTask, listTaskPage } from "@/modules/tasks/repository";
+import { createTaskIdempotently, listTaskPage } from "@/modules/tasks/repository";
 import { createTaskSchema, taskListQuerySchema } from "@/modules/tasks/schemas";
 
 export async function GET(request: Request) {
@@ -19,9 +19,13 @@ export async function POST(request: Request) {
   try {
     assertSameOrigin(request);
     const user = await requireUser();
+    const expectedUserId = request.headers.get("x-life-os-user-id");
+    if (expectedUserId && expectedUserId !== user.id) {
+      throw new PublicHttpError(401, "ACCOUNT_CHANGED", "원래 계정으로 로그인한 뒤 다시 시도하세요.");
+    }
     const input = createTaskSchema.parse(await request.json());
     return Response.json({
-      task: await createTask(user.id, input, {
+      task: await createTaskIdempotently(user.id, input, {
         minimumDate: getDateKey(new Date(), user.timeZone),
       }),
     }, { status: 201 });

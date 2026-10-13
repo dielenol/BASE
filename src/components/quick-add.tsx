@@ -36,7 +36,9 @@ export function QuickAdd({ variant = "floating" }: { variant?: "floating" | "too
     startTransition(async () => {
       try {
         const result = await capture;
-        if (result.outcome === "queued") {
+        if (result.outcome === "failed") {
+          toast.error(result.message ?? "작업을 기기에 보존했습니다. 복구 화면에서 다시 시도하세요.");
+        } else if (result.outcome === "queued") {
           toast.info("오프라인 인박스에 저장했습니다. 연결되면 자동 동기화됩니다.");
         } else {
           toast.success("인박스에 추가했습니다.");

@@ -74,6 +74,7 @@ export function ProjectDetail({ project, areas, timeZone, sort = "priority" }: {
           headers: { "content-type": "application/json" },
           body: JSON.stringify(payload),
         }, "프로젝트를 변경하지 못했습니다.");
+        if (typeof payload.status === "string") setStatus(payload.status as ProjectSummary["status"]);
         toast.success(message);
         router.refresh();
       } catch (error) {
@@ -200,7 +201,7 @@ export function ProjectDetail({ project, areas, timeZone, sort = "priority" }: {
               <Field label="검토 주기(일)" id="project-review"><Input id="project-review" name="reviewIntervalDays" type="number" min="1" max="365" defaultValue={project.reviewIntervalDays} /></Field>
               <Field label="상태" id="project-status"><Select value={status} onValueChange={(value) => setStatus(value as ProjectSummary["status"])}><SelectTrigger id="project-status" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(STATUS_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></Field>
               <div className="grid grid-cols-2 gap-2"><Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : <Save />}저장</Button><Button type="button" variant="outline" onClick={() => patchProject({ reviewed: true }, "프로젝트 검토를 완료했습니다.")} disabled={pending}><Check />검토 완료</Button></div>
-              <div className="grid grid-cols-2 gap-2"><Button type="button" variant="outline" onClick={() => { setStatus(status === "on_hold" ? "active" : "on_hold"); patchProject({ status: status === "on_hold" ? "active" : "on_hold" }, status === "on_hold" ? "프로젝트를 재개했습니다." : "프로젝트를 보류했습니다."); }} disabled={pending}><Pause />{status === "on_hold" ? "재개" : "보류"}</Button><AlertDialog><AlertDialogTrigger asChild><Button type="button" variant="destructive"><Trash2 />삭제</Button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>프로젝트를 삭제할까요?</AlertDialogTitle><AlertDialogDescription>작업 자체는 삭제되지 않고 프로젝트 연결만 해제됩니다.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>취소</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={deleteProject}>삭제</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog></div>
+              <div className="grid grid-cols-2 gap-2"><Button type="button" variant="outline" onClick={() => { patchProject({ status: status === "on_hold" ? "active" : "on_hold" }, status === "on_hold" ? "프로젝트를 재개했습니다." : "프로젝트를 보류했습니다."); }} disabled={pending}><Pause />{status === "on_hold" ? "재개" : "보류"}</Button><AlertDialog><AlertDialogTrigger asChild><Button type="button" variant="destructive"><Trash2 />삭제</Button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>프로젝트를 삭제할까요?</AlertDialogTitle><AlertDialogDescription>작업 자체는 삭제되지 않고 프로젝트 연결만 해제됩니다.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>취소</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={deleteProject}>삭제</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog></div>
             </form>
           </CardContent>
         </Card>

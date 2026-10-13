@@ -17,7 +17,7 @@ export function AppShell({ children, user, games }: { children: React.ReactNode;
 
   return (
     <TaskHierarchyActionProvider>
-      <InboxSyncProvider>
+      <InboxSyncProvider userId={user.id}>
         <div className="min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
           <SkipLink targetId="app-main">본문으로 건너뛰기</SkipLink>
           <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col border-r bg-sidebar lg:flex">

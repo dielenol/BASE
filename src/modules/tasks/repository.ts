@@ -9,13 +9,15 @@ import {
   projects,
   tags,
   taskSeries,
+  taskCreationRequests,
   taskTags,
   tasks,
   users,
 } from "@/db/schema";
+import { sha256 } from "@/lib/crypto";
 import { PublicHttpError } from "@/lib/errors";
 import { startOfZonedDay } from "@/lib/time-zone";
-import { withWorkReminderTransaction } from "@/modules/notifications/repository";
+import { withWorkReminderTransaction, type WorkReminderSync } from "@/modules/notifications/repository";
 import { paginateTaskBranches } from "@/modules/tasks/pagination";
 import { buildTaskChildren } from "@/modules/tasks/task-children";
 import { canTransitionTask, getDateKey, getUpcomingDateKey, taskCompletionPatch } from "@/modules/tasks/domain";
@@ -525,18 +527,24 @@ export async function listTodayTaskOverview(
   inboxTasks: TaskSummary[];
   todayTaskHierarchy: TaskHierarchyContext;
   inboxTaskHierarchy: TaskHierarchyContext;
+  todayTaskTotal: number;
+  completedTaskTotal: number;
+  hiddenDemand: Array<{ id: string; status: string; durationMinutes: number | null }>;
 }> {
   await ensureRecurringTasksPrepared(userId, now);
   const prepared = { now, timeZone };
-  const [todayTasks, completedTasks, inboxTasks] = await Promise.all([
-    listTasksPrepared(userId, { view: "today", limit: 100 }, prepared),
+  const [allTodayTasks, allCompletedTasks, inboxTasks] = await Promise.all([
+    listTasksPrepared(userId, { view: "today" }, prepared),
     listTasksPrepared(
       userId,
-      { view: "completed", completedOn: today, limit: 100 },
+      { view: "completed", completedOn: today },
       prepared,
     ),
     listTasksPrepared(userId, { view: "inbox", limit: 5 }, prepared),
   ]);
+  const todayTasks = allTodayTasks.slice(0, 100);
+  const completedTasks = allCompletedTasks.slice(0, 100);
+  const hiddenDemand = allTodayTasks.slice(100).map(({ id, status, durationMinutes }) => ({ id, status, durationMinutes }));
   const childRootIds = todayTasks
     .filter((task) => task.seriesId)
     .map((task) => task.id);
@@ -557,6 +565,9 @@ export async function listTodayTaskOverview(
     inboxTasks,
     todayTaskHierarchy,
     inboxTaskHierarchy,
+    todayTaskTotal: allTodayTasks.length,
+    completedTaskTotal: allCompletedTasks.length,
+    hiddenDemand,
   };
 }
 
@@ -565,88 +576,131 @@ export async function createTask(
   input: CreateTaskInput,
   options: TaskWriteOptions = {},
 ) {
-  assertTaskDatesNotInPast(input, options.minimumDate);
-  return withWorkReminderTransaction(userId, async (tx, syncWorkReminders) => {
-    if (input.areaId) {
-      const [area] = await tx
-        .select({ id: areas.id })
-        .from(areas)
-        .where(and(eq(areas.id, input.areaId), eq(areas.userId, userId)))
-        .limit(1);
-      if (!area) throw new PublicHttpError(400, "INVALID_AREA", "선택한 영역을 사용할 수 없습니다.");
-    }
-    if (input.projectId) {
-      const [project] = await tx
-        .select({ id: projects.id })
-        .from(projects)
-        .where(and(eq(projects.id, input.projectId), eq(projects.userId, userId)))
-        .limit(1);
-      if (!project) throw new PublicHttpError(400, "INVALID_PROJECT", "선택한 프로젝트를 사용할 수 없습니다.");
-    }
-    let parentContext:
-      | {
-          areaId: string | null;
-          projectId: string | null;
-          dueOn: string | null;
-          seriesId: string | null;
-          seriesOccurrenceAt: Date | null;
-        }
-      | undefined;
-    if (input.parentTaskId) {
-      const [parent] = await tx
-        .select({
-          id: tasks.id,
-          areaId: tasks.areaId,
-          projectId: tasks.projectId,
-          dueOn: tasks.dueOn,
-          seriesId: tasks.seriesId,
-          seriesOccurrenceAt: tasks.seriesOccurrenceAt,
-        })
-        .from(tasks)
-        .where(and(eq(tasks.id, input.parentTaskId), eq(tasks.userId, userId), isNull(tasks.deletedAt)))
-        .limit(1);
-      if (!parent) throw new PublicHttpError(400, "INVALID_PARENT_TASK", "상위 작업을 사용할 수 없습니다.");
-      parentContext = parent;
-    }
+  return withWorkReminderTransaction(userId, (tx, syncWorkReminders) =>
+    createTaskInTransaction(userId, input, options, tx, syncWorkReminders));
+}
 
-    const [task] = await tx
-      .insert(tasks)
-      .values({
-        userId,
-        title: input.title,
-        notes: input.notes ?? null,
-        status: input.status,
-        areaId: parentContext ? parentContext.areaId : input.areaId ?? null,
-        projectId: parentContext ? parentContext.projectId : input.projectId ?? null,
-        parentTaskId: input.parentTaskId ?? null,
-        seriesId: parentContext?.seriesId ?? null,
-        seriesOccurrenceAt: parentContext?.seriesOccurrenceAt ?? null,
-        plannedOn: input.plannedOn ?? null,
-        dueOn: Object.hasOwn(input, "dueOn")
-          ? input.dueOn ?? null
-          : parentContext?.dueOn ?? null,
-        durationMinutes: input.durationMinutes ?? null,
-        waitingFor: input.waitingFor ?? null,
-        priority: input.priority,
-      })
-      .returning();
-
-    if (input.tagIds.length > 0) {
-      const ownedTags = await tx
-        .select({ id: tags.id })
-        .from(tags)
-        .where(and(eq(tags.userId, userId), inArray(tags.id, input.tagIds)));
-
-      if (ownedTags.length !== input.tagIds.length) {
-        throw new Error("One or more tags do not belong to this user.");
+/** The receipt and task commit together; the unique claim serializes concurrent replays. */
+export async function createTaskIdempotently(
+  userId: string,
+  input: CreateTaskInput,
+  options: TaskWriteOptions = {},
+): Promise<{ id: string; title: string }> {
+  if (!input.clientRequestId) return createTask(userId, input, options);
+  const clientRequestId = input.clientRequestId;
+  // Parsed input has stable defaults; sorted keys and set-like tags avoid JSON key order differences.
+  const { clientRequestId: _requestId, ...payload } = input;
+  void _requestId;
+  const canonical = Object.fromEntries(Object.entries({ ...payload, tagIds: [...payload.tagIds].sort() }).sort(([a], [b]) => a.localeCompare(b)));
+  const inputHash = sha256(JSON.stringify(canonical));
+  return withWorkReminderTransaction(userId, async (tx, sync) => {
+    const [claim] = await tx.insert(taskCreationRequests).values({
+      userId, clientRequestId, inputHash,
+    }).onConflictDoNothing({ target: [taskCreationRequests.userId, taskCreationRequests.clientRequestId] }).returning({ id: taskCreationRequests.id });
+    if (!claim) {
+      const [receipt] = await tx.select().from(taskCreationRequests).where(and(
+        eq(taskCreationRequests.userId, userId), eq(taskCreationRequests.clientRequestId, clientRequestId),
+      ));
+      if (!receipt || receipt.inputHash !== inputHash) {
+        throw new PublicHttpError(409, "TASK_REQUEST_CONFLICT", "같은 요청 식별자로 다른 작업을 추가할 수 없습니다.");
       }
+      if (!receipt.result) throw new PublicHttpError(503, "TASK_REQUEST_PENDING", "작업 저장 결과를 아직 확인하지 못했습니다.");
+      return receipt.result;
+    }
+    const task = await createTaskInTransaction(userId, input, options, tx, sync);
+    const result = { id: task.id, title: task.title };
+    await tx.update(taskCreationRequests).set({ taskId: task.id, result, updatedAt: new Date() }).where(eq(taskCreationRequests.id, claim.id));
+    return result;
+  });
+}
 
-      await tx.insert(taskTags).values(ownedTags.map((tag) => ({ taskId: task.id, tagId: tag.id })));
+async function createTaskInTransaction(
+  userId: string,
+  input: CreateTaskInput,
+  options: TaskWriteOptions,
+  tx: RepositoryTransaction,
+  syncWorkReminders: WorkReminderSync,
+) {
+  assertTaskDatesNotInPast(input, options.minimumDate);
+  if (input.areaId) {
+    const [area] = await tx
+      .select({ id: areas.id })
+      .from(areas)
+      .where(and(eq(areas.id, input.areaId), eq(areas.userId, userId)))
+      .limit(1);
+    if (!area) throw new PublicHttpError(400, "INVALID_AREA", "선택한 영역을 사용할 수 없습니다.");
+  }
+  if (input.projectId) {
+    const [project] = await tx
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(projects.id, input.projectId), eq(projects.userId, userId)))
+      .limit(1);
+    if (!project) throw new PublicHttpError(400, "INVALID_PROJECT", "선택한 프로젝트를 사용할 수 없습니다.");
+  }
+  let parentContext:
+    | {
+        areaId: string | null;
+        projectId: string | null;
+        dueOn: string | null;
+        seriesId: string | null;
+        seriesOccurrenceAt: Date | null;
+      }
+    | undefined;
+  if (input.parentTaskId) {
+    const [parent] = await tx
+      .select({
+        id: tasks.id,
+        areaId: tasks.areaId,
+        projectId: tasks.projectId,
+        dueOn: tasks.dueOn,
+        seriesId: tasks.seriesId,
+        seriesOccurrenceAt: tasks.seriesOccurrenceAt,
+      })
+      .from(tasks)
+      .where(and(eq(tasks.id, input.parentTaskId), eq(tasks.userId, userId), isNull(tasks.deletedAt)))
+      .limit(1);
+    if (!parent) throw new PublicHttpError(400, "INVALID_PARENT_TASK", "상위 작업을 사용할 수 없습니다.");
+    parentContext = parent;
+  }
+
+  const [task] = await tx
+    .insert(tasks)
+    .values({
+      userId,
+      title: input.title,
+      notes: input.notes ?? null,
+      status: input.status,
+      areaId: parentContext ? parentContext.areaId : input.areaId ?? null,
+      projectId: parentContext ? parentContext.projectId : input.projectId ?? null,
+      parentTaskId: input.parentTaskId ?? null,
+      seriesId: parentContext?.seriesId ?? null,
+      seriesOccurrenceAt: parentContext?.seriesOccurrenceAt ?? null,
+      plannedOn: input.plannedOn ?? null,
+      dueOn: Object.hasOwn(input, "dueOn")
+        ? input.dueOn ?? null
+        : parentContext?.dueOn ?? null,
+      durationMinutes: input.durationMinutes ?? null,
+      waitingFor: input.waitingFor ?? null,
+      priority: input.priority,
+    })
+    .returning();
+
+  if (input.tagIds.length > 0) {
+    const ownedTags = await tx
+      .select({ id: tags.id })
+      .from(tags)
+      .where(and(eq(tags.userId, userId), inArray(tags.id, input.tagIds)));
+
+    if (ownedTags.length !== input.tagIds.length) {
+      throw new Error("One or more tags do not belong to this user.");
     }
 
-    if (task.dueOn) await syncWorkReminders("task_due", [task.id]);
-    return task;
-  });
+    await tx.insert(taskTags).values(ownedTags.map((tag) => ({ taskId: task.id, tagId: tag.id })));
+  }
+
+  if (task.dueOn) await syncWorkReminders("task_due", [task.id]);
+  return task;
 }
 
 export async function updateTask(

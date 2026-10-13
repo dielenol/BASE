@@ -4,13 +4,16 @@ import { LogOut } from "lucide-react";
 import { signOut } from "next-auth/react";
 import { useTransition } from "react";
 
+import { useInboxSync } from "@/components/inbox-sync-provider";
 import { Button } from "@/components/ui/button";
 
 export function SignOutButton() {
+  const { pauseSync } = useInboxSync();
   const [pending, startTransition] = useTransition();
 
   function handleSignOut() {
     startTransition(async () => {
+      pauseSync();
       navigator.serviceWorker?.controller?.postMessage("CLEAR_PRIVATE_CACHE");
       if ("caches" in window) {
         const keys = await caches.keys();
@@ -18,7 +21,6 @@ export function SignOutButton() {
           keys.filter((key) => key.startsWith("life-os-private-")).map((key) => caches.delete(key)),
         );
       }
-      indexedDB.deleteDatabase("life-os-offline");
       await signOut({ redirectTo: "/sign-in" });
     });
   }
