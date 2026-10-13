@@ -6,7 +6,7 @@ import { availableItems, ledgerEntries, users } from "@/db/schema";
 import { normalizeAvailableItems, buildCashflowProjection } from "@/modules/ledger/cashflow";
 import { EMPTY_LEDGER_STATE, getLedgerBudget, getOccurrences, type LedgerEntry } from "@/modules/ledger/domain";
 import { saveRecurringLink } from "@/modules/ledger/recurring-links";
-import { changeLedgerRecurringOccurrence, createLedgerEntry, deleteAvailableItem, deleteLedgerEntry, readAvailableItems, readLedgerState, replaceAvailableItems, resolveAvailableItem, saveAvailableItem, saveLedgerSettings, searchLedgerEntries, updateLedgerEntriesBulk } from "@/modules/ledger/repository";
+import { changeLedgerRecurringOccurrence, createLedgerEntry, deleteAvailableItem, deleteLedgerEntry, readAvailableItems, readLedgerState, replaceAvailableItems, resolveAvailableItem, saveAvailableItem, saveLedgerSettings, searchLedgerEntries, updateLedgerEntriesBulk, updateLedgerEntry } from "@/modules/ledger/repository";
 
 let ownerId: string;
 let strangerId: string;
@@ -34,6 +34,23 @@ async function plan(userId = ownerId) {
 function state() { return readLedgerState(ownerId, { includeClassificationSuggestions: false }); }
 
 describe("ledger safety and history improvements", () => {
+  it("restores planned cash flow when an edited linked actual loses eligibility", async () => {
+    for (const patch of [{ aggregationStatus: "excluded" as const }, { settled: false }, { kind: "income" as const }, { repeat: "monthly" as const }]) {
+      const planned = await plan();
+      const actual = await createLedgerEntry(ownerId, entry());
+      await resolveAvailableItem(ownerId, planned.id, { action: "link", entryId: actual.id });
+      await updateLedgerEntry(ownerId, actual.id, { memo: "보존 검증" });
+      expect((await readAvailableItems(ownerId)).find((row) => row.id === planned.id)?.status).toBe("linked");
+      await updateLedgerEntry(ownerId, actual.id, patch);
+      expect((await readAvailableItems(ownerId)).find((row) => row.id === planned.id)).toMatchObject({ status: "planned", linkedEntryId: null });
+    }
+    const planned = await plan();
+    const actual = await createLedgerEntry(ownerId, entry());
+    await resolveAvailableItem(ownerId, planned.id, { action: "link", entryId: actual.id });
+    await updateLedgerEntriesBulk(ownerId, [actual.id], { aggregationStatus: "excluded" });
+    expect((await readAvailableItems(ownerId)).find((row) => row.id === planned.id)).toMatchObject({ status: "planned", linkedEntryId: null });
+  });
+
   it("updates only explicit bulk fields and refuses a mixed-owner selection", async () => {
     const first = await createLedgerEntry(ownerId, entry({ aggregationStatus: "review" }));
     const second = await createLedgerEntry(strangerId, entry());

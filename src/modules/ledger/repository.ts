@@ -326,6 +326,7 @@ export async function updateLedgerEntry(
       .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entryId)))
       .returning();
     if (entry && recurrenceChanged) await clearInvalidRecurringLinks(tx, userId, toDomainEntry(entry), updatedAt);
+    if (entry) await clearInvalidAvailableLinks(tx, userId, [toDomainEntry(entry)], updatedAt);
     if (entry && classificationEdited) {
       await recordClassificationChange(tx, userId, before, entry, "manual");
     }
@@ -403,9 +404,14 @@ export async function updateLedgerEntriesBulk(
       .returning();
     const beforeById = new Map(beforeRows.map((entry) => [entry.id, entry]));
     const classificationChanges: Array<typeof ledgerClassificationHistory.$inferInsert> = [];
+    const availableLinkChanges: LedgerEntry[] = [];
     for (const entry of updated) {
       const before = beforeById.get(entry.id);
       if (!before) continue;
+      const domainEntry = toDomainEntry(entry);
+      if (getEntryAggregationStatus(toDomainEntry(before)) !== getEntryAggregationStatus(domainEntry)) {
+        availableLinkChanges.push(domainEntry);
+      }
       // Category edits (including unchanged aggregation/payment fields sent by the
       // UI) cannot invalidate a financial link. Preserve its identity untouched.
       if (getEntryAggregationStatus(toDomainEntry(before)) !== getEntryAggregationStatus(toDomainEntry(entry)) ||
@@ -416,6 +422,7 @@ export async function updateLedgerEntriesBulk(
       const change = classificationChangeValues(userId, before, entry, "manual");
       if (change) classificationChanges.push(change);
     }
+    await clearInvalidAvailableLinks(tx, userId, availableLinkChanges, updatedAt);
     for (let offset = 0; offset < classificationChanges.length; offset += 500) {
       await tx.insert(ledgerClassificationHistory).values(classificationChanges.slice(offset, offset + 500));
     }
@@ -1202,7 +1209,10 @@ export async function applyLedgerClassificationRules(
     if (updatedIds.length > 0) {
       const updatedRows = await tx.select().from(ledgerEntries)
         .where(and(eq(ledgerEntries.userId, userId), inArray(ledgerEntries.id, updatedIds)));
-      for (const row of updatedRows) await clearInvalidRecurringLinks(tx, userId, toDomainEntry(row), appliedAt);
+      for (const row of updatedRows) {
+        await clearInvalidRecurringLinks(tx, userId, toDomainEntry(row), appliedAt);
+      }
+      await clearInvalidAvailableLinks(tx, userId, updatedRows.map(toDomainEntry), appliedAt);
     }
     return updatedIds;
   });
@@ -2411,7 +2421,7 @@ export async function resolveAvailableItem(userId: string, itemId: string, rawIn
       const [row] = await tx.select().from(ledgerEntries).where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, input.entryId))).for("update");
       if (!row) throw new PublicHttpError(404, "ENTRY_NOT_FOUND", "연결할 실제 거래를 찾을 수 없습니다.");
       entry = toDomainEntry(row);
-      if (entry.repeat !== "none" || entry.loan || entry.kind !== item.kind || getEntryAggregationStatus(entry) !== "included" || !entry.settled) {
+      if (!canLinkAvailableEntry(entry, item.kind)) {
         throw new PublicHttpError(400, "INVALID_AVAILABLE_LINK", "같은 수입·지출 구분의 정산 완료·집계 포함 거래를 연결해주세요.");
       }
       const [existing] = await tx.select({ id: availableItems.id }).from(availableItems).where(and(eq(availableItems.userId, userId), eq(availableItems.linkedEntryId, entry.id))).limit(1);
@@ -2463,4 +2473,27 @@ export async function deleteAvailableItem(userId: string, itemId: string) {
     if (!deleted) throw new PublicHttpError(404, "AVAILABLE_ITEM_NOT_FOUND", "예정 항목을 찾을 수 없습니다.");
     return deleted;
   });
+}
+
+function canLinkAvailableEntry(entry: LedgerEntry, kind: string | null | undefined) {
+  return entry.repeat === "none" && !entry.loan && entry.kind === kind && getEntryAggregationStatus(entry) === "included" && entry.settled;
+}
+
+async function clearInvalidAvailableLinks(tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], userId: string, entries: LedgerEntry[], now: Date) {
+  if (!entries.length) return;
+  const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+  const linked = await tx.select({ id: availableItems.id, kind: availableItems.kind, linkedEntryId: availableItems.linkedEntryId }).from(availableItems)
+    .where(and(eq(availableItems.userId, userId), inArray(availableItems.linkedEntryId, [...entriesById.keys()]))).for("update");
+  const invalidIds = linked.filter((item) => {
+    const entry = item.linkedEntryId ? entriesById.get(item.linkedEntryId) : undefined;
+    return entry && !canLinkAvailableEntry(entry, item.kind);
+  }).map((item) => item.id);
+  if (invalidIds.length) await tx.update(availableItems).set({ status: "planned", linkedEntryId: null, updatedAt: now })
+    .where(and(eq(availableItems.userId, userId), inArray(availableItems.id, invalidIds)));
+}
+
+export async function getLedgerEntry(userId: string, entryId: string) {
+  const [entry] = await getDb().select().from(ledgerEntries)
+    .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entryId))).limit(1);
+  return entry ? toDomainEntry(entry) : undefined;
 }

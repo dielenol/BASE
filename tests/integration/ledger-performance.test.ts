@@ -5,7 +5,7 @@ import { Client } from "pg";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
-import { creditCards, ledgerClassificationHistory, ledgerDuplicateCandidates, ledgerEntries, users } from "@/db/schema";
+import { availableItems, creditCards, ledgerClassificationHistory, ledgerDuplicateCandidates, ledgerEntries, users } from "@/db/schema";
 import { buildCashflowProjection } from "@/modules/ledger/cashflow";
 import { buildLedgerAnalytics, getLedgerReconciliation, getOccurrences, type LedgerEntry } from "@/modules/ledger/domain";
 import { buildLedgerImportIdentity } from "@/modules/ledger/import-identity";
@@ -210,6 +210,24 @@ describe("batched ledger writes", () => {
       .rejects.toMatchObject({ status: 404, code: "ENTRY_NOT_FOUND" });
     const [unchanged] = await getDb().select().from(ledgerEntries).where(and(eq(ledgerEntries.userId, ownerId), eq(ledgerEntries.id, "bulk-0")));
     expect(unchanged.category).toBe("개인 생활비");
+  });
+
+  it("invalidates cash-plan links in one batch without touching another owner's links", async () => {
+    const rows = Array.from({ length: 20 }, (_, index) => entry(`linked-${index}`, { aggregationStatus: "included" }));
+    await insertEntries(ownerId, rows);
+    await insertEntries(strangerId, [rows[0]]);
+    await getDb().insert(availableItems).values([
+      ...rows.map((row) => ({ id: row.id, userId: ownerId, name: row.title, amount: row.amount, kind: row.kind, status: "linked" as const, linkedEntryId: row.id })),
+      { id: rows[0].id, userId: strangerId, name: "다른 계정", amount: 1000, kind: "expense", status: "linked" as const, linkedEntryId: rows[0].id },
+    ]);
+    const measured = await captureQueries(() => updateLedgerEntriesBulk(ownerId, rows.map((row) => row.id), { aggregationStatus: "excluded" }));
+    expect(measured.queries.filter((query) => query.includes('from "available_items"'))).toHaveLength(1);
+    expect(measured.queries.filter((query) => query.startsWith('update "available_items"'))).toHaveLength(1);
+    const restored = await getDb().select().from(availableItems).where(eq(availableItems.userId, ownerId));
+    expect(restored).toHaveLength(rows.length);
+    expect(restored.every((item) => item.status === "planned" && item.linkedEntryId === null)).toBe(true);
+    const [foreign] = await getDb().select().from(availableItems).where(eq(availableItems.userId, strangerId));
+    expect(foreign).toMatchObject({ status: "linked", linkedEntryId: rows[0].id });
   });
 
   it("inserts large imports in bounded batches and skips a repeated file without entry writes", async () => {
