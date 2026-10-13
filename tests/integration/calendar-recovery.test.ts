@@ -4,9 +4,12 @@ import { and, eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { getDb, getPool } from "@/db/client";
 import { calendarMutationQueue, externalCalendars, externalEvents, notificationJobs, notificationPreferences, pushSubscriptions, tasks, timeBlocks, users } from "@/db/schema";
+import { encryptSecret } from "@/lib/crypto";
+import { buildBackupEnvelope, previewBackupRestore, restoreEncryptedBackup } from "@/modules/backups/service";
 import { GoogleCalendarApiError } from "@/modules/calendar/errors";
 import { createTimeBlock, enqueueCalendarIntent, enqueueTimeBlockInTransaction, inspectCalendarOrphan, processCalendarMutationQueue, resolveCalendarIntent, resolveCalendarOrphan, retryFailedCalendarMutations, updateCalendarEvent } from "@/modules/calendar/mutations";
 import { syncCalendar } from "@/modules/calendar/sync";
+import * as calendarRepository from "@/modules/calendar/repository";
 import { syncTimeBlockReminderJobInTransaction } from "@/modules/notifications/repository";
 import type { CalendarEventInput, GoogleCalendarEvent } from "@/modules/calendar/types";
 
@@ -14,7 +17,7 @@ const { remoteRequest } = vi.hoisted(() => ({ remoteRequest: vi.fn() }));
 vi.mock("@/modules/calendar/google-client", () => ({ googleCalendarRequest: remoteRequest, calendarPath: (calendarId: string, suffix = "") => `/calendars/${encodeURIComponent(calendarId)}${suffix}` }));
 vi.mock("@/modules/notifications/wake", () => ({ scheduleWorkerWake: vi.fn() }));
 const ownerIds: string[] = [];
-afterEach(() => vi.resetAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.resetAllMocks(); });
 afterAll(async () => { for (const id of ownerIds) await getDb().delete(users).where(eq(users.id, id)); await getPool().end(); });
 
 async function fixture() {
@@ -44,8 +47,73 @@ async function queueCreate(f: Awaited<ReturnType<typeof fixture>>) { return getD
 async function readIntent(id: string) { return (await getDb().select().from(calendarMutationQueue).where(eq(calendarMutationQueue.id, id)))[0]; }
 async function readEvent(id: string) { return (await getDb().select().from(externalEvents).where(eq(externalEvents.id, id)))[0]; }
 async function reminder(blockId: string) { return (await getDb().select().from(notificationJobs).where(eq(notificationJobs.sourceId, blockId)))[0]; }
+function pauseCalendarLookup() {
+  const lookup = calendarRepository.getOwnedCalendar;
+  let release!: () => void;
+  let entered!: () => void;
+  const waiting = new Promise<void>((resolve) => { entered = resolve; });
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  vi.spyOn(calendarRepository, "getOwnedCalendar").mockImplementationOnce(async (userId, id) => {
+    entered();
+    await gate;
+    return lookup(userId, id);
+  });
+  return { waiting, release };
+}
 
 describe("calendar recovery transaction and concurrency regressions", () => {
+  it("blocks restore after a processor claims but before it acquires its calendar lease", async () => {
+    const f = await fixture(); const queued = await queueCreate(f);
+    const ciphertext = encryptSecret(JSON.stringify(await buildBackupEnvelope(f.userId)), "BACKUP_ENCRYPTION_KEY");
+    await getDb().update(tasks).set({ title: "복원 전 현재 데이터" }).where(eq(tasks.id, f.task.id));
+    const paused = pauseCalendarLookup();
+    remoteRequest.mockResolvedValue(remoteEvent(queued.event));
+    const processing = processCalendarMutationQueue(1, f.userId, queued.intent.id);
+    try {
+      await paused.waiting;
+      const claimed = await readIntent(queued.intent.id);
+      expect(claimed.status).toBe("processing");
+      const beforeCalendar = (await getDb().select().from(externalCalendars).where(eq(externalCalendars.id, f.calendar.id)))[0];
+      expect(beforeCalendar.operationLeaseToken).toBeNull();
+      const beforeEvent = await readEvent(queued.event.id); const beforeReminder = await reminder(queued.timeBlockId);
+      const preview = await previewBackupRestore(f.userId, ciphertext);
+      await expect(restoreEncryptedBackup(f.userId, ciphertext, preview.sha256, preview.currentRevision)).rejects.toMatchObject({ status: 409, code: "BACKUP_CALENDAR_BUSY" });
+      expect(await readIntent(queued.intent.id)).toEqual(claimed);
+      expect(await readEvent(queued.event.id)).toEqual(beforeEvent);
+      expect(await reminder(queued.timeBlockId)).toEqual(beforeReminder);
+      expect((await getDb().select().from(externalCalendars).where(eq(externalCalendars.id, f.calendar.id)))[0]).toEqual(beforeCalendar);
+      expect((await getDb().select().from(tasks).where(eq(tasks.id, f.task.id)))[0].title).toBe("복원 전 현재 데이터");
+      expect(remoteRequest).not.toHaveBeenCalled();
+      paused.release();
+      expect(await processing).toEqual([{ id: queued.intent.id, status: "completed" }]);
+      expect(remoteRequest).toHaveBeenCalledOnce();
+      const freshPreview = await previewBackupRestore(f.userId, ciphertext);
+      expect(await restoreEncryptedBackup(f.userId, ciphertext, freshPreview.sha256, freshPreview.currentRevision)).toMatchObject({ pausedCalendarIntents: 1 });
+      expect(await readIntent(queued.intent.id)).toMatchObject({ status: "paused", processingToken: null, processingStartedAt: null });
+      expect((await getDb().select().from(tasks).where(eq(tasks.id, f.task.id)))[0].title).toBe(f.task.title);
+      expect(remoteRequest).toHaveBeenCalledOnce();
+    } finally { paused.release(); await Promise.allSettled([processing]); }
+  });
+  it.each(["paused", "replacement claim"])("sends no remote mutation if the intent becomes %s before calendar lease acquisition", async (mode) => {
+    const f = await fixture(); const queued = await queueCreate(f);
+    const paused = pauseCalendarLookup(); const replacementToken = randomUUID();
+    remoteRequest.mockResolvedValue(remoteEvent(queued.event));
+    const processing = processCalendarMutationQueue(1, f.userId, queued.intent.id);
+    try {
+      await paused.waiting;
+      expect((await readIntent(queued.intent.id)).status).toBe("processing");
+      await getDb().update(calendarMutationQueue).set(mode === "paused"
+        ? { status: "paused", processingToken: null, processingStartedAt: null }
+        : { processingToken: replacementToken }).where(eq(calendarMutationQueue.id, queued.intent.id));
+      const currentIntent = await readIntent(queued.intent.id); const currentEvent = await readEvent(queued.event.id);
+      paused.release();
+      expect(await processing).toEqual([{ id: queued.intent.id, status: "superseded" }]);
+      expect(remoteRequest).not.toHaveBeenCalled();
+      expect(await readIntent(queued.intent.id)).toEqual(currentIntent);
+      expect(await readEvent(queued.event.id)).toEqual(currentEvent);
+      expect((await getDb().select().from(externalCalendars).where(eq(externalCalendars.id, f.calendar.id)))[0]).toMatchObject({ operationLeaseToken: null, operationLeaseUntil: null });
+    } finally { paused.release(); await Promise.allSettled([processing]); }
+  });
   it("claims database-due work even when the application clock trails the database", async () => {
     const f = await fixture();
     const queued = await queueCreate(f);

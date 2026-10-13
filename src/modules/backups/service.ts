@@ -2,7 +2,7 @@ import "server-only";
 
 import { MAX_TODAY_DIGEST_SCHEDULES } from "@life-os/notification-core";
 import { put } from "@vercel/blob";
-import { desc, eq, getTableColumns, getTableName, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, getTableName, gt, inArray, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
@@ -533,6 +533,15 @@ export async function restoreEncryptedBackup(
         learningCurriculumConditionActivations] : []),
     ].sort((left, right) => getTableName(left).localeCompare(getTableName(right)));
     await tx.execute(sql`lock table ${sql.join(restoreTables.map((table) => sql`${table}`), sql`, `)} in share row exclusive mode`);
+    // A processor claims before acquiring its calendar lease. Keep all processing
+    // claims protected, even stale ones: an outbound request may still be running.
+    const [processingIntent] = await tx.select({ id: calendarMutationQueue.id }).from(calendarMutationQueue)
+      .where(and(eq(calendarMutationQueue.userId, userId), eq(calendarMutationQueue.status, "processing"))).limit(1);
+    const [activeCalendarOperation] = await tx.select({ id: externalCalendars.id }).from(externalCalendars)
+      .where(and(eq(externalCalendars.userId, userId), gt(externalCalendars.operationLeaseUntil, sql`now()`))).limit(1);
+    if (processingIntent || activeCalendarOperation) {
+      throw new PublicHttpError(409, "BACKUP_CALENDAR_BUSY", "캘린더 작업이 진행 중입니다. 작업이 끝난 뒤 복원 미리보기를 다시 확인해주세요.");
+    }
     if (expectedCurrentRevision) {
       const current = await buildBackupSnapshot(tx, userId, true);
       if (currentBackupRevision(current, envelope) !== expectedCurrentRevision) {

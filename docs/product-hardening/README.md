@@ -376,3 +376,14 @@ Calendar 대기열은 DB timestamp의 microsecond 정밀도와 앱 시계 차이
 - Galaxy Z Fold cover 344×882·main 768×882에서 목표 입력, 리포트, 복구함 스크린샷 6장을 확인했다. 키보드·focus 복원·저장 중 disabled·실패 재시도·가로 넘침을 검증했다. 실제 휴대폰 기기가 아닌 Chromium device emulation 결과다.
 
 검증에 사용한 DB와 외부 서비스는 합성 데이터·mock 전용이다. 실제 Google·Push 쓰기는 수행하지 않았다. 운영 마이그레이션과 Worker 권한 변경, push·배포는 수행하지 않았다. 운영 반영 시 Worker는 `external_events`, `calendar_mutation_queue`의 SELECT 권한과 schema/앱 코드가 함께 갱신되어야 한다(`docs/notifications-worker.md`).
+
+## 2026-10-13 배포 전 추가 리뷰
+
+사용자의 추가 리뷰·검증·push·배포 요청으로 `bf2a828..ccb7277`을 읽기 전용 reviewer 한 명이 다시 검토했다. Calendar 의도를 claim한 처리기가 lease 획득 전에 복원과 겹치면, 복원된 일시정지 의도를 기존 처리기가 원격에 전송할 수 있는 P1 경합을 확인했다.
+
+- 복원은 기존 테이블 잠금 안에서 해당 사용자의 `processing` 의도 또는 활성 Calendar lease를 확인하고, 있으면 모든 쓰기 전에 `409 BACKUP_CALENDAR_BUSY`로 중단한다. 오래된 `processing`도 진행 중인 원격 요청을 배제할 수 없으므로 보호한다. 큐 처리가 끝난 뒤 새 미리보기로 다시 복원할 수 있다.
+- Calendar 처리기는 lease 획득 직후 status·처리 토큰·lease를 다시 확인한다. 취소되거나 대체된 claim은 원격 호출 없이 `superseded`로 끝내며, 원격 응답 이후의 기존 검사도 유지한다.
+- 전용 PostgreSQL 17과 mock Google을 사용한 Calendar·백업 통합 4파일 62개가 통과했다. claim 직후 정지 → 복원 거부와 데이터 보존 → 처리 완료 → 새 미리보기에서 일시정지 복원, 오래된 claim, 다른 사용자 격리, 대체된 토큰의 원격 호출 0회를 검증했다. 대상 ESLint와 diff 공백 검사도 통과했다.
+- 운영 DB의 기존 `life_os_worker` role에 두 테이블의 `SELECT` 권한이 없음을 확인하고 배포 사전 조치로 추가했다. 두 테이블 모두 `SELECT=true`, `INSERT/UPDATE/DELETE=false`를 트랜잭션 안에서 검증했다. 개인 업무 데이터는 변경하지 않았다.
+
+수정 후 `pnpm check` 전체가 통과했다. schema·lint·typecheck, 앱 850개, DB 통합 288개, 학습 411개·실습 84개, notification-core 14개, Worker 단위 47개·DB 통합 17개, 운영 빌드를 포함한다. 이번 수정은 서버 동시성 경로에 한정되므로 기존 데스크톱·Galaxy Z Fold 실제 렌더링 및 E2E 근거를 재사용한다. push 이후 GitHub `quality`의 전체 브라우저 E2E, Vercel Deployment Checks와 Worker 준비 상태를 별도로 확인한다.

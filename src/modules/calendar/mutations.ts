@@ -221,6 +221,9 @@ export async function processCalendarMutationQueue(limit = 25, userId?: string, 
       if (!calendar) throw new Error("Calendar no longer exists.");
       writable(calendar);
       const lease = await withCalendarOperationLease(calendar, async (locked) => {
+        // A claim can be replaced while calendar lookup or lease acquisition is
+        // waiting. Fence the outbound write as well as its eventual local result.
+        if (!await getDb().transaction((tx) => claimCurrent(tx, item, locked))) return false;
         if (!["create_event", "update_event", "delete_event"].includes(item.operation)) throw new Error("Unsupported calendar operation.");
         const event = item.externalEventId ? await getOwnedEvent(item.userId, item.externalEventId) : undefined;
         if (!event && item.operation !== "create_event") throw new Error("Queued event no longer exists.");

@@ -20,7 +20,7 @@ async function owner() {
 const encrypted = (envelope: unknown) => encryptSecret(JSON.stringify(envelope), "BACKUP_ENCRYPTION_KEY");
 async function calendarFixture(userId: string) {
   const [calendar] = await getDb().insert(externalCalendars).values({
-    userId, googleCalendarId: `backup-v2-${randomUUID()}`, name: "변경 복구", accessRole: "owner", syncToken: "old-token", syncState: "synced", lastFullSyncAt: new Date(), lastSyncedAt: new Date(), operationLeaseToken: randomUUID(), operationLeaseUntil: new Date(Date.now() + 60_000),
+    userId, googleCalendarId: `backup-v2-${randomUUID()}`, name: "변경 복구", accessRole: "owner", syncToken: "old-token", syncState: "synced", lastFullSyncAt: new Date(), lastSyncedAt: new Date(), operationLeaseToken: randomUUID(), operationLeaseUntil: new Date(Date.now() - 60_000),
   }).returning();
   const [task] = await getDb().insert(tasks).values({ userId, title: "복구할 시간 배치", status: "active" }).returning();
   const [event] = await getDb().insert(externalEvents).values({
@@ -28,7 +28,7 @@ async function calendarFixture(userId: string) {
   }).returning();
   const [block] = await getDb().insert(timeBlocks).values({ userId, taskId: task.id, externalCalendarId: calendar.id, externalEventId: event.id, startsAt: event.startsAt, endsAt: event.endsAt, timeZone: "Asia/Seoul" }).returning();
   const [intent] = await getDb().insert(calendarMutationQueue).values({
-    userId, externalCalendarId: calendar.id, externalEventId: event.id, operation: "create_event", status: "processing", attempts: 3, processingToken: randomUUID(), processingStartedAt: new Date(), lastError: "runtime detail", expectedEtag: "etag", rollbackBlocks: [{ ...block }],
+    userId, externalCalendarId: calendar.id, externalEventId: event.id, operation: "create_event", status: "pending", attempts: 3, lastError: "runtime detail", expectedEtag: "etag", rollbackBlocks: [{ ...block }],
     payload: { googleEventId: event.googleEventId, summary: event.title, startsAt: event.startsAt.toISOString(), endsAt: event.endsAt.toISOString(), timeZone: "Asia/Seoul", accessToken: "must-not-export", extendedProperties: { private: { lifeOsTaskId: task.id, lifeOsTimeBlockId: block.id, secret: "must-not-export" } } },
   }).returning();
   return { calendar, task, event, block, intent };
@@ -38,6 +38,7 @@ describe("backup v2 recovery", () => {
   it("exports typed intent fields and restores pending creates paused with leases reset", async () => {
     const userId = await owner();
     const fixture = await calendarFixture(userId);
+    await getDb().update(calendarMutationQueue).set({ status: "processing", processingToken: randomUUID(), processingStartedAt: new Date() }).where(eq(calendarMutationQueue.id, fixture.intent.id));
     const envelope = await buildBackupEnvelope(userId);
     expect(envelope.version).toBe(2);
     expect(envelope.data.calendarMutationQueue).toHaveLength(1);
@@ -50,6 +51,7 @@ describe("backup v2 recovery", () => {
     expect(saved).not.toHaveProperty("payload.accessToken");
     expect(saved).not.toHaveProperty("payload.extendedProperties.private.secret");
     const ciphertext = encrypted(envelope);
+    await getDb().update(calendarMutationQueue).set({ status: "pending", processingToken: null, processingStartedAt: null }).where(eq(calendarMutationQueue.id, fixture.intent.id));
     const preview = await previewBackupRestore(userId, ciphertext);
     const result = await restoreEncryptedBackup(userId, ciphertext, preview.sha256, preview.currentRevision);
     expect(result.pausedCalendarIntents).toBe(1);
@@ -59,6 +61,37 @@ describe("backup v2 recovery", () => {
     expect(calendar).toMatchObject({ syncToken: null, syncState: "pending", lastFullSyncAt: null, lastSyncedAt: null, operationLeaseToken: null, operationLeaseUntil: null });
     const [event] = await getDb().select().from(externalEvents).where(eq(externalEvents.id, fixture.event.id));
     expect(event).toMatchObject({ title: "로컬 변경 제목", remoteSnapshot: { title: "원격 이전 제목" }, recoveryRequired: false });
+  });
+  it.each(["processing", "stale processing", "calendar lease"])("rejects restore during %s before replacing any data", async (mode) => {
+    const userId = await owner(); const fixture = await calendarFixture(userId);
+    const ciphertext = encrypted(await buildBackupEnvelope(userId));
+    await getDb().update(tasks).set({ title: "현재 데이터를 보존" }).where(eq(tasks.id, fixture.task.id));
+    if (mode === "calendar lease") {
+      await getDb().update(externalCalendars).set({ operationLeaseToken: randomUUID(), operationLeaseUntil: new Date(Date.now() + 60_000) }).where(eq(externalCalendars.id, fixture.calendar.id));
+    } else {
+      await getDb().update(calendarMutationQueue).set({ status: "processing", processingToken: randomUUID(), processingStartedAt: new Date(Date.now() - (mode === "stale processing" ? 30 * 60_000 : 0)) }).where(eq(calendarMutationQueue.id, fixture.intent.id));
+    }
+    const preview = await previewBackupRestore(userId, ciphertext);
+    const beforeCalendar = (await getDb().select().from(externalCalendars).where(eq(externalCalendars.id, fixture.calendar.id)))[0];
+    const beforeIntent = (await getDb().select().from(calendarMutationQueue).where(eq(calendarMutationQueue.id, fixture.intent.id)))[0];
+    await expect(restoreEncryptedBackup(userId, ciphertext, preview.sha256, preview.currentRevision)).rejects.toMatchObject({ status: 409, code: "BACKUP_CALENDAR_BUSY" });
+    expect((await getDb().select().from(tasks).where(eq(tasks.id, fixture.task.id)))[0].title).toBe("현재 데이터를 보존");
+    expect((await getDb().select().from(externalCalendars).where(eq(externalCalendars.id, fixture.calendar.id)))[0]).toEqual(beforeCalendar);
+    expect((await getDb().select().from(calendarMutationQueue).where(eq(calendarMutationQueue.id, fixture.intent.id)))[0]).toEqual(beforeIntent);
+    expect(remoteRequest).not.toHaveBeenCalled();
+  });
+  it("does not block restore for another user's processing claim and active lease", async () => {
+    const userId = await owner(); const fixture = await calendarFixture(userId);
+    const otherUserId = await owner(); const other = await calendarFixture(otherUserId);
+    await getDb().update(calendarMutationQueue).set({ status: "processing", processingToken: randomUUID(), processingStartedAt: new Date() }).where(eq(calendarMutationQueue.id, other.intent.id));
+    await getDb().update(externalCalendars).set({ operationLeaseToken: randomUUID(), operationLeaseUntil: new Date(Date.now() + 60_000) }).where(eq(externalCalendars.id, other.calendar.id));
+    const otherCalendar = (await getDb().select().from(externalCalendars).where(eq(externalCalendars.id, other.calendar.id)))[0];
+    const otherIntent = (await getDb().select().from(calendarMutationQueue).where(eq(calendarMutationQueue.id, other.intent.id)))[0];
+    const ciphertext = encrypted(await buildBackupEnvelope(userId)); const preview = await previewBackupRestore(userId, ciphertext);
+    expect(await restoreEncryptedBackup(userId, ciphertext, preview.sha256, preview.currentRevision)).toMatchObject({ pausedCalendarIntents: 1 });
+    expect((await getDb().select().from(calendarMutationQueue).where(eq(calendarMutationQueue.id, fixture.intent.id)))[0].status).toBe("paused");
+    expect((await getDb().select().from(externalCalendars).where(eq(externalCalendars.id, other.calendar.id)))[0]).toEqual(otherCalendar);
+    expect((await getDb().select().from(calendarMutationQueue).where(eq(calendarMutationQueue.id, other.intent.id)))[0]).toEqual(otherIntent);
   });
   it("preserves legacy orphan local snapshots and flags them for manual recovery", async () => {
     const userId = await owner(); const fixture = await calendarFixture(userId);
