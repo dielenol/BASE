@@ -25,8 +25,8 @@ test("creates and edits tags, filters due-only upcoming work, and opens a task d
     const task = (await response.json()).task;
     taskIds.push(task.id);
     await page.goto(`/tasks?view=upcoming&upcomingBy=due&range=7&tagId=${tagId}`);
-    await expect(page.getByText(`마감 작업-${stamp}`, { exact: true })).toBeVisible();
-    await expect(page.getByText("작업 전체 1개 · 1/1 페이지")).toBeVisible();
+    await expect(page.getByRole("main").getByText(`마감 작업-${stamp}`, { exact: true })).toBeVisible();
+    await expect(page.getByRole("main").getByText("작업 전체 1개 · 1/1 페이지")).toBeVisible();
     await page.goto(`/tasks?taskId=${task.id}`);
     await expect(page.getByRole("dialog").getByLabel("제목", { exact: true })).toHaveValue(`마감 작업-${stamp}`);
   } finally {

@@ -50,7 +50,7 @@ test("reflects an unlinked loan paid from another account and persists manual ov
 
     await page.goto("/ledger/loans");
     await page.reload();
-    const card = page.locator('[data-slot="card"]').filter({ has: page.getByText(title, { exact: true }) });
+    const card = page.getByRole("main").locator('[data-slot="card"]').filter({ has: page.getByText(title, { exact: true }) });
     const scheduledStatus = `${Number(calendarMonth.slice(5, 7))}월 1일 납입 반영(일정 기준)`;
     await expect(card.getByText(scheduledStatus, { exact: true })).toBeVisible();
     expect((await savedLoan()).loan?.paidPaymentCount).toBeUndefined();

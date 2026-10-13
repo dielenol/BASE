@@ -45,7 +45,7 @@ test("updates notification preferences and renders worker diagnostics", async ({
     const updated = await updatedResponse.json() as PreferencesResponse;
     expect(updated.preferences.todayDigest.enabled).toBe(nextEnabled);
 
-    await expect(page.getByText(/브라우저 구독 \d+개 · 대기 \d+ · 지연 \d+ · 실패 \d+/)).toBeVisible();
+    await expect(page.getByRole("main").getByText(/브라우저 구독 \d+개 · 대기 \d+ · 지연 \d+ · 실패 \d+/)).toBeVisible();
     await expect(page.getByRole("button", { name: "테스트 발송" })).toBeVisible();
 
     if (testInfo.project.name === "desktop-chromium") {
@@ -177,7 +177,7 @@ test("adds, updates, and deletes multiple Today digest schedules", async ({ page
  */
 async function openSettings(page: Page) {
   await page.goto("/settings");
-  await expect(page.locator("[data-page-guide-trigger]")).toBeEnabled();
+  await expect(page.getByRole("main").locator("[data-page-guide-trigger]")).toBeEnabled();
 }
 
 async function selectTime(page: Page, ariaLabel: string, value: string) {

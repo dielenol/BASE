@@ -387,3 +387,19 @@ Calendar 대기열은 DB timestamp의 microsecond 정밀도와 앱 시계 차이
 - 운영 DB의 기존 `life_os_worker` role에 두 테이블의 `SELECT` 권한이 없음을 확인하고 배포 사전 조치로 추가했다. 두 테이블 모두 `SELECT=true`, `INSERT/UPDATE/DELETE=false`를 트랜잭션 안에서 검증했다. 개인 업무 데이터는 변경하지 않았다.
 
 수정 후 `pnpm check` 전체가 통과했다. schema·lint·typecheck, 앱 850개, DB 통합 288개, 학습 411개·실습 84개, notification-core 14개, Worker 단위 47개·DB 통합 17개, 운영 빌드를 포함한다. 이번 수정은 서버 동시성 경로에 한정되므로 기존 데스크톱·Galaxy Z Fold 실제 렌더링 및 E2E 근거를 재사용한다. push 이후 GitHub `quality`의 전체 브라우저 E2E, Vercel Deployment Checks와 Worker 준비 상태를 별도로 확인한다.
+
+### 배포 검사에서 발견한 브라우저 회귀
+
+첫 push `d6c0368`의 [GitHub CI](https://github.com/dielenol/life-os/actions/runs/38354761177)는 `pnpm check`와 학습 브라우저 검사를 통과했지만 전체 E2E에서 실패했다. Vercel 빌드는 완료됐으나 `quality` Deployment Check가 운영 별칭 갱신을 차단해 `lenol.me`는 이전 정상 배포를 유지했다. 이 빌드에서 운영 스키마 27개 마이그레이션과 신규 테이블·문서 조회 인덱스 적용은 확인했다.
+
+- 알림 설정 테스트는 보이는 본문과 숨은 streaming 사본의 안내 버튼을 동시에 선택했다. 대출 상태 테스트도 같은 원인으로 간헐 실패했다. 두 선택자를 접근 가능한 `main`으로 한정했고, 운영 빌드에서 각 파일을 3회 반복해 27개 통과·기존 기기 중복 제외 3개를 확인했다.
+- Calendar 시간 범위 테스트의 Galaxy Z Fold cover trace에서는 날짜 선택창의 닫힘 애니메이션 뒤 실행되는 포커스 복원이 이미 열린 시간 선택창을 닫았다. 첫 번째 기기에서 발생한 실제 포커스 경합이며 전체 테스트 시간 부족으로 분류하지 않았다. 테스트 fixture 정리는 브라우저 context와 독립된 인증 API context를 사용해 실패 원인을 추가 정리 오류가 가리지 않게 했다.
+- 공용 Popover는 닫힘 콜백 실행 시 포커스가 다른 연결된 요소로 이미 이동했으면 기존 trigger로 강제 복귀하지 않는다. 일반 선택·Escape의 복귀, modal·상위 dialog 포커스, caller 콜백·`preventDefault`·ref를 보존한다. 이전 구현에서 실패한 두 선택창 간 포커스 이동 회귀를 포함해 Popover·DatePicker·TimePicker 13개가 통과했다. E2E에는 날짜 닫힘을 기다리는 우회나 timeout 증가를 추가하지 않았다.
+
+포커스 수정 후 `pnpm check` 전체가 다시 통과했다. 앱 테스트는 신규 회귀 6개를 포함한 856개이며, DB 통합 288개·학습 411개·실습 84개·notification-core 14개·Worker 단위 47개와 DB 통합 17개, lint·typecheck·운영 빌드가 통과했다.
+
+수정된 운영 빌드의 전체 E2E는 10.8분 동안 484개를 실행해 410개 통과·기존 중복 제외 73개·실패 1개였다. 마지막 실패는 `planning-improvements`의 작업 제목 선택자가 숨은 streaming 사본까지 고른 오탐으로, 작업 제목과 페이지 집계를 실제 `main`으로 한정했다. 제품 코드는 이 재실행에서 바꾸지 않았다.
+
+선택자 보정 후 해당 파일은 데스크톱·모바일 각각 3회, 총 6회 모두 통과했다. 대상 ESLint·전체 TypeScript 검사·diff 공백 검사도 통과했다. 로컬 최종 근거는 전체 실행과 영향 파일 재실행을 합한 411개 실행 대상의 통과이며, 기존 중복 제외 73개를 유지한다. 전체 명령 자체의 exit 0과 혼동하지 않는다. 후속 push의 GitHub 전체 E2E·Vercel Deployment Check·Worker readiness는 운영 전환의 별도 필수 게이트다.
+
+Calendar의 빠른 연속 선택·자정 넘김·저장값 검사는 데스크톱과 Galaxy Z Fold 7 Cover(360×764)·Fold 7(984×1016)에서 모두 통과했다. 세 기기의 실제 렌더링 캡처를 확인해 날짜·시간 표시와 가로 넘침에 문제가 없음을 확인했다. Fold cover의 긴 양식은 모달 내부 스크롤로 저장 버튼에 접근하며 저장 검증까지 통과했다. 실제 휴대폰이 아닌 Chromium device emulation 결과다.
