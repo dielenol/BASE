@@ -68,6 +68,8 @@ type LedgerDashboardProps = {
   periodStart: string;
   periodEnd: string;
   today: string;
+  linkedEntry?: LedgerEntry;
+  linkedEntryId?: string;
 };
 
 export function LedgerDashboard({
@@ -76,6 +78,8 @@ export function LedgerDashboard({
   periodStart,
   periodEnd,
   today,
+  linkedEntry,
+  linkedEntryId,
 }: LedgerDashboardProps) {
   const analytics = useMemo(
     () => buildLedgerAnalytics(state, selectedMonth, periodStart, periodEnd),
@@ -212,6 +216,7 @@ export function LedgerDashboard({
 
   return (
     <>
+      {linkedEntryId && (linkedEntry ? <LinkedLedgerEntry key={linkedEntryId} entry={linkedEntry} creditCards={state.creditCards} /> : <p role="status" className="mb-4 text-sm text-muted-foreground">선택한 가계 항목을 찾을 수 없습니다.</p>)}
       <PageHeader
         eyebrow="Household ledger"
         title="가계"
@@ -431,4 +436,9 @@ function FilterSelect({ value, onChange, options, label, caption }: { value: str
 
 function monthHref(month: string, periodStart: string, periodEnd: string) {
   return `/ledger?month=${month}&periodStart=${periodStart}&periodEnd=${periodEnd}`;
+}
+
+function LinkedLedgerEntry({ entry, creditCards }: { entry: LedgerEntry; creditCards: CreditCard[] }) {
+  const [open, setOpen] = useState(true);
+  return <LedgerEntryDialog entry={entry} creditCards={creditCards} trigger={null} open={open} onOpenChange={setOpen} />;
 }

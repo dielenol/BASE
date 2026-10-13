@@ -7,7 +7,7 @@ import { collectionRecords, collections } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
 import { getGameProfile, isGameKey } from "@/modules/game-hub/catalog";
 import { createGameRecordSchema } from "@/modules/game-hub/schemas";
-import type { GameKey, GameRecord, GameRecordInput } from "@/modules/game-hub/types";
+import type { GameKey, GameRecord, GameRecordInput, GameRecordSummary, GameRecordStatus } from "@/modules/game-hub/types";
 
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 type RecordRow = typeof collectionRecords.$inferSelect;
@@ -30,8 +30,8 @@ function inputSchema(gameKey: GameKey) {
   return createGameRecordSchema(profile);
 }
 
-function toRecord(row: RecordRow, gameKey: GameKey): GameRecord {
-  const input = inputSchema(gameKey).parse({ ...row.values, title: row.title });
+function toRecord(row: RecordRow, gameKey: GameKey, schema = inputSchema(gameKey)): GameRecord {
+  const input = schema.parse({ ...row.values, title: row.title });
   return { ...input, id: row.id, gameKey, updatedAt: row.updatedAt.toISOString() };
 }
 
@@ -57,12 +57,34 @@ async function findRecord(tx: Transaction, userId: string, gameKey: GameKey, id:
 }
 
 export async function listGameRecords(userId: string, gameKey: GameKey): Promise<GameRecord[]> {
-  inputSchema(gameKey);
+  const schema = inputSchema(gameKey);
   const rows = await getDb().select({ record: collectionRecords }).from(collectionRecords)
     .innerJoin(collections, eq(collectionRecords.collectionId, collections.id))
     .where(and(collectionScope(userId, gameKey), eq(collectionRecords.userId, userId)))
     .orderBy(desc(collectionRecords.updatedAt), asc(collectionRecords.id));
-  return rows.map(({ record }) => toRecord(record, gameKey));
+  return rows.map(({ record }) => toRecord(record, gameKey, schema));
+}
+
+export async function listGameRecordSummaries(userId: string, gameKey: GameKey): Promise<GameRecordSummary[]> {
+  if (!getGameProfile(gameKey)) throw new PublicHttpError(404, "GAME_WORKSPACE_NOT_FOUND", "게임 작업 공간을 찾을 수 없습니다.");
+  const rows = await getDb().select({ id: collectionRecords.id, title: collectionRecords.title,
+    updatedAt: collectionRecords.updatedAt,
+    status: sql<GameRecordStatus>`${collectionRecords.values}->>'status'`,
+    searchText: sql<string>`coalesce((select string_agg(value, ' ') from jsonb_each_text(coalesce(${collectionRecords.values}->'fields', '{}'::jsonb))), '')`,
+    goalCount: sql<number>`(select count(*)::int from jsonb_array_elements(coalesce(${collectionRecords.values}->'tables'->'goals', '[]'::jsonb)) goal where btrim(coalesce(goal->>'target', '')) <> '')`,
+    completedGoalCount: sql<number>`(select count(*)::int from jsonb_array_elements(coalesce(${collectionRecords.values}->'tables'->'goals', '[]'::jsonb)) goal where btrim(coalesce(goal->>'target', '')) <> '' and goal->>'state' = '완료')`,
+  }).from(collectionRecords).innerJoin(collections, eq(collectionRecords.collectionId, collections.id))
+    .where(and(collectionScope(userId, gameKey), eq(collectionRecords.userId, userId)))
+    .orderBy(desc(collectionRecords.updatedAt), asc(collectionRecords.id));
+  return rows.map((row) => ({ ...row, gameKey, updatedAt: row.updatedAt.toISOString() }));
+}
+
+export async function getGameRecord(userId: string, gameKey: GameKey, id: string): Promise<GameRecord | undefined> {
+  const schema = inputSchema(gameKey);
+  const [row] = await getDb().select({ record: collectionRecords }).from(collectionRecords)
+    .innerJoin(collections, eq(collectionRecords.collectionId, collections.id))
+    .where(and(collectionScope(userId, gameKey), eq(collectionRecords.userId, userId), eq(collectionRecords.id, id))).limit(1);
+  return row ? toRecord(row.record, gameKey, schema) : undefined;
 }
 
 export async function listGameRecordCounts(userId: string): Promise<Partial<Record<GameKey, number>>> {

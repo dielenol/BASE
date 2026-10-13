@@ -2,12 +2,11 @@
 
 import { ArrowLeft, BookOpen, CheckCheck, Copy, Loader2, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { GameRecordDetails } from "@/components/game-record-details";
-import { GameRecordEditor } from "@/components/game-record-editor";
 import { GameLogo, gameAccents } from "@/components/game-workspace-visuals";
 import { PageHeader } from "@/components/page-header";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -19,33 +18,54 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import { cn } from "@/lib/utils";
 import { createEmptyGameRecord } from "@/modules/game-hub/catalog";
-import { RECORD_STATUSES, RECORD_STATUS_LABELS, type GameProfile, type GameRecord, type GameRecordInput, type GameRecordStatus, type GameReference } from "@/modules/game-hub/types";
+import { RECORD_STATUSES, RECORD_STATUS_LABELS, summarizeGameRecord, type GameRecordSummary, type GameProfile, type GameRecord, type GameRecordInput, type GameRecordStatus, type GameReference } from "@/modules/game-hub/types";
+
+const GameRecordDetails = dynamic(() => import("@/components/game-record-details").then((module) => module.GameRecordDetails), { loading: () => <p role="status">상세 불러오는 중…</p> });
+const GameRecordEditor = dynamic(() => import("@/components/game-record-editor").then((module) => module.GameRecordEditor), { loading: () => <p role="status">편집기 불러오는 중…</p> });
 
 type EditorState = { initialValue: GameRecordInput; existing?: GameRecord };
 
-export function GameWorkspace({ profile, initialRecords, references, controls }: {
+export function GameWorkspace({ profile, initialRecords, initialDetail, references, controls }: {
   profile: GameProfile;
-  initialRecords: GameRecord[];
+  initialRecords: GameRecordSummary[];
+  initialDetail?: GameRecord;
   references: readonly GameReference[];
   controls: readonly { input: string; action: string }[];
 }) {
+  const router = useRouter();
   const [records, setRecords] = useState(initialRecords);
-  const [selected, setSelected] = useState(initialRecords[0]?.id ?? (references[0] ? `reference:${references[0].id}` : ""));
+  const searchParams = useSearchParams();
+  const selected = searchParams.get("recordId") ?? records[0]?.id ?? (references[0] ? `reference:${references[0].id}` : "");
+  const [details, setDetails] = useState<Record<string, GameRecord>>(initialDetail ? { [initialDetail.id]: initialDetail } : {});
+  const [detailError, setDetailError] = useState<{ id: string; message: string }>();
+  function setSelected(id: string) {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("recordId", id); else url.searchParams.delete("recordId");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  }
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<GameRecordStatus | "all">("all");
   const [editor, setEditor] = useState<EditorState>();
   const [deleteTarget, setDeleteTarget] = useState<GameRecord>();
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
-  const router = useRouter();
   const baseUrl = `/api/v1/game-workspaces/${profile.key}/records`;
   const accent = gameAccents[profile.accent];
-  const selectedRecord = records.find((record) => record.id === selected);
+  const selectedSummary = records.find((record) => record.id === selected);
+  const selectedRecord = selectedSummary && details[selected]?.updatedAt === selectedSummary.updatedAt ? details[selected] : undefined;
+  useEffect(() => {
+    if (!selectedSummary || selectedRecord) return;
+    const controller = new AbortController();
+    void requestJson<{ record: GameRecord }>(`${baseUrl}/${selectedSummary.id}`, { signal: controller.signal }).then(({ record }) => {
+      if (!controller.signal.aborted) { setDetails({ [record.id]: record }); setRecords((current) => current.map((item) => item.id === record.id ? summarizeGameRecord(record) : item)); setDetailError(undefined); }
+    }).catch((error) => { if (!controller.signal.aborted) setDetailError({ id: selectedSummary.id, message: getClientRequestMessage(error) }); });
+    return () => controller.abort();
+  }, [baseUrl, selectedSummary, selectedRecord]);
   const reference = references.find((item) => `reference:${item.id}` === selected);
   const current = selectedRecord ?? reference?.record;
-  const filtered = records.filter((record) => (status === "all" || record.status === status) && `${record.title} ${Object.values(record.fields).join(" ")}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const filtered = records.filter((record) => (status === "all" || record.status === status) && `${record.title} ${record.searchText}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const active = records.filter((record) => record.status === "active");
-  const goals = records.filter((record) => record.status !== "archived").flatMap((record) => record.tables.goals ?? []).filter((row) => row.target?.trim());
+  const goalRecords = records.filter((record) => record.status !== "archived");
 
   async function transact<T>(operation: () => Promise<T>): Promise<T> {
     if (inFlight.current) throw new Error("다른 요청을 처리하고 있습니다.");
@@ -55,8 +75,10 @@ export function GameWorkspace({ profile, initialRecords, references, controls }:
     finally { inFlight.current = false; setPending(false); }
   }
   function receive(record: GameRecord) {
-    setRecords((currentRecords) => [record, ...currentRecords.filter((item) => item.id !== record.id)]);
+    setRecords((currentRecords) => [summarizeGameRecord(record), ...currentRecords.filter((item) => item.id !== record.id)]);
     setSelected(record.id);
+    setDetails({ [record.id]: record });
+    // Successful writes invalidate restored hub counts; manual refresh remains a single list read.
     router.refresh();
   }
   async function save(input: GameRecordInput) {
@@ -77,9 +99,8 @@ export function GameWorkspace({ profile, initialRecords, references, controls }:
   async function refresh() {
     try {
       await transact(async () => {
-        const { records: latest } = await requestJson<{ records: GameRecord[] }>(baseUrl, { cache: "no-store" }, "기록을 불러오지 못했습니다.");
+        const { records: latest } = await requestJson<{ records: GameRecordSummary[] }>(`${baseUrl}?view=summary`, { cache: "no-store" }, "기록을 불러오지 못했습니다.");
         setRecords(latest);
-        router.refresh();
         if (!latest.some((record) => record.id === selected) && !selected.startsWith("reference:")) setSelected(latest[0]?.id ?? (references[0] ? `reference:${references[0].id}` : ""));
       });
     } catch (error) { toast.error(getClientRequestMessage(error)); }
@@ -120,7 +141,7 @@ export function GameWorkspace({ profile, initialRecords, references, controls }:
       <div className="mb-6 grid grid-cols-3 gap-2 sm:gap-4">
         <Metric label={profile.recordPlural} value={String(records.length)} detail="저장한 기록" />
         <Metric label="사용 중" value={String(active.length)} detail="현재 플레이" />
-        <Metric label="준비 완료" value={`${goals.filter((row) => row.state === "완료").length} / ${goals.length}`} detail="보관 기록 제외" />
+        <Metric label="준비 완료" value={`${goalRecords.reduce((sum, record) => sum + record.completedGoalCount, 0)} / ${goalRecords.reduce((sum, record) => sum + record.goalCount, 0)}`} detail="보관 기록 제외" />
       </div>
       <div className="grid items-start gap-5 xl:grid-cols-[260px_minmax(0,1fr)]">
         <aside className="min-w-0 space-y-4" aria-label={`${profile.name} 기록 목록`}>
@@ -139,7 +160,7 @@ export function GameWorkspace({ profile, initialRecords, references, controls }:
           <div className="rounded-xl border border-dashed p-4"><p className="mb-3 text-xs font-semibold">기록할 때 기억할 것</p><ul className="space-y-2">{profile.tips.map((tip) => <li key={tip} className="flex gap-2 text-xs leading-6 text-muted-foreground"><CheckCheck className="mt-1 size-3.5 shrink-0" /><span>{tip}</span></li>)}</ul></div>
         </aside>
         <section className="min-w-0 rounded-xl border bg-card p-4 sm:p-6" aria-label="선택한 기록">
-          {current ? <>
+          {selectedSummary && !current ? <p role={detailError?.id === selected ? "alert" : "status"}>{detailError?.id === selected ? detailError.message : "기록 불러오는 중…"}</p> : selected && !selectedSummary && !reference ? <p role="status">선택한 기록을 찾을 수 없습니다. 다른 기록을 선택하세요.</p> : current ? <>
             <div className="mb-5 flex flex-col items-start justify-between gap-4 border-b pb-5 sm:flex-row">
               <div className="w-full min-w-0 flex-1 sm:w-auto"><div className="mb-2 flex flex-wrap gap-2"><Badge variant="secondary">{reference ? "참고 세팅" : RECORD_STATUS_LABELS[current.status]}</Badge>{current.fields.version && <span className="text-xs leading-6 text-muted-foreground">{current.fields.version}</span>}</div><h2 className="break-words text-xl font-semibold leading-snug tracking-tight [overflow-wrap:anywhere]">{current.title}</h2>{selectedRecord && <p className="mt-2 text-xs text-muted-foreground">최근 저장 {new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeZone: "Asia/Seoul" }).format(new Date(selectedRecord.updatedAt))}</p>}</div>
               <div className="flex flex-wrap items-center gap-1.5">

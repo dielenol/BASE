@@ -27,6 +27,7 @@ export const updateGameSchema = gameSchema.partial().extend({
 export const knowledgeQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
   gameId: z.string().uuid().optional(),
+  cursor: z.string().max(300).optional(),
   scope: z.enum(["all", "general", "games"]).default("all"),
   trash: z
     .union([z.boolean(), z.enum(["0", "1", "false", "true"])])
@@ -73,3 +74,14 @@ export const reorderDocumentSchema = z.object({
   parentId: z.string().uuid().optional().nullable(),
   position: z.number().int().min(0),
 });
+
+const knowledgeCursorSchema = z.object({ updatedAt: z.iso.datetime({ offset: true }), id: z.uuid() });
+export function encodeKnowledgeCursor(value: { updatedAt: Date | string; id: string }) {
+  return btoa(JSON.stringify({ updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : value.updatedAt.toISOString(), id: value.id }));
+}
+export function decodeKnowledgeCursor(value: string) {
+  try {
+    const parsed = knowledgeCursorSchema.safeParse(JSON.parse(atob(value)));
+    return parsed.success ? { updatedAt: parsed.data.updatedAt, id: parsed.data.id } : undefined;
+  } catch { return undefined; }
+}

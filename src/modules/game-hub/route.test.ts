@@ -2,15 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/modules/auth/session", () => ({ requireUser: vi.fn(), AuthenticationError: class AuthenticationError extends Error {} }));
-vi.mock("@/modules/game-hub/repository", () => ({ listGameRecords: vi.fn(), createGameRecord: vi.fn(), updateGameRecord: vi.fn(), deleteGameRecord: vi.fn() }));
+vi.mock("@/modules/game-hub/repository", () => ({ getGameRecord: vi.fn(), listGameRecordSummaries: vi.fn(), listGameRecords: vi.fn(), createGameRecord: vi.fn(), updateGameRecord: vi.fn(), deleteGameRecord: vi.fn() }));
 
 import { revalidatePath } from "next/cache";
 import { GET, POST } from "@/app/api/v1/game-workspaces/[gameKey]/records/route";
-import { DELETE, PATCH } from "@/app/api/v1/game-workspaces/[gameKey]/records/[recordId]/route";
+import { DELETE, GET as GET_DETAIL, PATCH } from "@/app/api/v1/game-workspaces/[gameKey]/records/[recordId]/route";
 import { PublicHttpError } from "@/lib/errors";
 import { AuthenticationError, requireUser } from "@/modules/auth/session";
 import { GAME_PROFILES, createEmptyGameRecord } from "@/modules/game-hub/catalog";
-import { createGameRecord, deleteGameRecord, listGameRecords, updateGameRecord } from "@/modules/game-hub/repository";
+import { createGameRecord, deleteGameRecord, getGameRecord, listGameRecordSummaries, listGameRecords, updateGameRecord } from "@/modules/game-hub/repository";
 
 const recordId = "11111111-1111-4111-8111-111111111111";
 const gameKey = "monster-hunter";
@@ -95,5 +95,26 @@ describe("game workspace API boundary", () => {
     expect(await update.json()).toMatchObject({ error: "GAME_RECORD_CONFLICT" });
     expect((await DELETE(request("DELETE", { expectedUpdatedAt }), context())).status).toBe(404);
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe("game summary and detail reads", () => {
+  it("keeps the full list contract and returns the opt-in summary projection", async () => {
+    const summary = { id: recordId, title: input.title, gameKey: "monster-hunter" as const, status: input.status, updatedAt: expectedUpdatedAt, searchText: "", goalCount: 0, completedGoalCount: 0 };
+    vi.mocked(listGameRecordSummaries).mockResolvedValue([summary]);
+    const response = await GET(new Request("http://localhost/api/v1/game-workspaces/monster-hunter/records?view=summary"), context());
+    expect(await response.json()).toEqual({ records: [summary] });
+    expect(listGameRecordSummaries).toHaveBeenCalledExactlyOnceWith("owner", gameKey);
+    expect(listGameRecords).not.toHaveBeenCalled();
+  });
+  it("validates detail identifiers, uses the session owner and safely handles missing records", async () => {
+    expect((await GET_DETAIL(request("GET"), context(gameKey, "bad-id"))).status).toBe(400);
+    vi.mocked(getGameRecord).mockResolvedValue(undefined);
+    expect((await GET_DETAIL(request("GET"), context())).status).toBe(404);
+    vi.mocked(getGameRecord).mockResolvedValue(record);
+    const response = await GET_DETAIL(request("GET"), context());
+    expect(await response.json()).toEqual({ record });
+    expect(getGameRecord).toHaveBeenLastCalledWith("owner", gameKey, recordId);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 });

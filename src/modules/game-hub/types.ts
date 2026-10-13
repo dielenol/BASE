@@ -65,3 +65,14 @@ export type GameReference = {
   cautions: readonly string[];
   record: GameRecordInput;
 };
+
+export type GameRecordSummary = Pick<GameRecord, "id" | "title" | "status" | "gameKey" | "updatedAt"> & {
+  searchText: string;
+  goalCount: number;
+  completedGoalCount: number;
+};
+export function summarizeGameRecord(record: GameRecord): GameRecordSummary {
+  const goals = (record.tables.goals ?? []).filter((row) => row.target?.trim());
+  return { id: record.id, title: record.title, status: record.status, gameKey: record.gameKey, updatedAt: record.updatedAt,
+    searchText: Object.values(record.fields).join(" "), goalCount: goals.length, completedGoalCount: goals.filter((row) => row.state === "완료").length };
+}

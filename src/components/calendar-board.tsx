@@ -155,6 +155,7 @@ export function CalendarBoard({
   timeZone,
   initialNow,
   health,
+  initialEventId,
 }: {
   view: "day" | "week" | "month";
   days: string[];
@@ -164,7 +165,9 @@ export function CalendarBoard({
   timeZone: string;
   initialNow: string;
   health: CalendarHealth;
+  initialEventId?: string;
 }) {
+  const linkedEvent = initialEventId ? events.find((event) => event.id === initialEventId && calendars.some((calendar) => calendar.id === event.calendarId && calendar.isSelected)) : undefined;
   const router = useRouter();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -288,6 +291,8 @@ export function CalendarBoard({
   }
 
   return (
+    <>
+      {initialEventId && (linkedEvent ? <CalendarEventDialog key={linkedEvent.id} event={linkedEvent} timeZone={timeZone} trigger={null} initialOpen /> : <p role="status" className="mb-4 text-sm text-muted-foreground">선택한 일정을 찾을 수 없습니다.</p>)}
     <DndContext
       id="calendar-board"
       sensors={sensors}
@@ -366,6 +371,7 @@ export function CalendarBoard({
         <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>가족 일정과 겹칩니다</AlertDialogTitle><AlertDialogDescription>같은 시간에 가족 일정이 있습니다. 내용을 확인한 뒤에도 필요하면 이 시간에 강제로 배치할 수 있습니다.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>다른 시간 선택</AlertDialogCancel><AlertDialogAction onClick={() => conflict && mutatePlacement(conflict, true)}>그래도 배치</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
       </AlertDialog>
     </DndContext>
+    </>
   );
 }
 

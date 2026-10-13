@@ -43,11 +43,13 @@ export function CalendarEventDialog({
   event,
   trigger,
   timeZone = "Asia/Seoul",
+  initialOpen = false,
 }: {
   calendars?: CalendarOption[];
   event?: CalendarDisplayEvent;
   trigger?: ReactNode;
   timeZone?: string;
+  initialOpen?: boolean;
 }) {
   const writable = calendars.filter(
     (calendar) => calendar.accessRole === "writer" || calendar.accessRole === "owner",
@@ -60,7 +62,7 @@ export function CalendarEventDialog({
   const defaults = event
     ? eventDefaults(event, effectiveTimeZone)
     : createDefaults(effectiveTimeZone);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initialOpen);
   const [allDay, setAllDay] = useState(event?.allDay ?? false);
   const [multiDay, setMultiDay] = useState(() => isMultiDayEvent(event, effectiveTimeZone));
   const [allDayStartDate, setAllDayStartDate] = useState(defaults.startDate);
@@ -185,9 +187,9 @@ export function CalendarEventDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogTrigger asChild>
+        {trigger !== null && <DialogTrigger asChild>
           {trigger ?? <Button disabled={!event && writable.length === 0}><Plus />일정</Button>}
-        </DialogTrigger>
+        </DialogTrigger>}
         <DialogContent preventOutsideDismiss className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
           <form onSubmit={submit} className="min-w-0 space-y-5">
             <DialogHeader>

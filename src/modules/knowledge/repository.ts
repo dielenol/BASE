@@ -2,11 +2,13 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, exists, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, ilike, inArray, isNotNull, isNull, max, or, sql } from "drizzle-orm";
 import { cache } from "react";
 
 import { getDb } from "@/db/client";
 import { blobAssets, collections, collectionRecords, documents, games } from "@/db/schema";
+import { decodeKnowledgeCursor, encodeKnowledgeCursor } from "@/modules/knowledge/schemas";
+import { searchPattern } from "@/modules/search/types";
 import { PublicHttpError } from "@/lib/errors";
 import {
   EMPTY_KNOWLEDGE_BODY,
@@ -46,10 +48,12 @@ export async function listKnowledge(
     scope?: "all" | "general" | "games";
     trash?: boolean;
   } = {},
-  options: { plainText?: "full" | "preview" } = {},
+  options: { plainText?: "full" | "preview"; pageSize?: number; cursor?: string } = {},
 ) {
   const query = filters.query?.trim();
-  const queryPattern = query ? `%${query}%` : undefined;
+  const queryPattern = query ? searchPattern(query) : undefined;
+  const cursor = options.cursor ? decodeKnowledgeCursor(options.cursor) : undefined;
+  const pageSize = options.pageSize ? Math.min(100, Math.max(1, options.pageSize)) : undefined;
   const trashCondition = filters.trash ? isNotNull(documents.deletedAt) : isNull(documents.deletedAt);
   const scopeCondition =
     filters.scope === "general"
@@ -82,12 +86,14 @@ export async function listKnowledge(
         deletedAt: documents.deletedAt,
         createdAt: documents.createdAt,
         updatedAt: documents.updatedAt,
+        cursorUpdatedAt: sql<string>`to_char(${documents.updatedAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       })
       .from(documents)
       .where(
         and(
           eq(documents.userId, userId),
           trashCondition,
+          cursor ? or(sql`${documents.updatedAt} < ${cursor.updatedAt}::timestamptz`, and(sql`${documents.updatedAt} = ${cursor.updatedAt}::timestamptz`, gtDocumentId(cursor.id))) : undefined,
           filters.gameId ? eq(documents.gameId, filters.gameId) : undefined,
           scopeCondition,
           or(
@@ -106,18 +112,22 @@ export async function listKnowledge(
             : undefined,
         ),
       )
-      .orderBy(desc(documents.updatedAt)),
+      .orderBy(desc(documents.updatedAt), asc(documents.id))
+      .limit(pageSize ? pageSize + 1 : 2_147_483_647),
   ]);
 
   const gameById = new Map(gameRows.map((game) => [game.id, game]));
   return {
     games: gameRows,
-    documents: documentRows.map((document) => ({
-      ...document,
-      game: document.gameId ? gameById.get(document.gameId) ?? null : null,
-    })),
+    nextCursor: pageSize && documentRows.length > pageSize ? encodeKnowledgeCursor({ id: documentRows[pageSize - 1].id, updatedAt: documentRows[pageSize - 1].cursorUpdatedAt }) : null,
+    documents: (pageSize ? documentRows.slice(0, pageSize) : documentRows).map(({ cursorUpdatedAt, ...document }) => {
+      void cursorUpdatedAt;
+      return { ...document, game: document.gameId ? gameById.get(document.gameId) ?? null : null };
+    }),
   };
 }
+
+function gtDocumentId(id: string) { return sql`${documents.id} > ${id}::uuid`; }
 
 export function listNavigationGames(userId: string) {
   return getDb()
@@ -134,45 +144,26 @@ export async function listGamesWithStats(userId: string) {
       .from(games)
       .where(and(eq(games.userId, userId), isNull(games.archivedAt)))
       .orderBy(asc(games.name)),
-    getDb()
-      .select({
-        id: documents.id,
-        gameId: documents.gameId,
-        isHome: documents.isHome,
-        updatedAt: documents.updatedAt,
-      })
-      .from(documents)
-      .where(and(eq(documents.userId, userId), isNull(documents.deletedAt))),
+    getDb().select({
+      gameId: documents.gameId,
+      pageCount: count(),
+      homeDocumentId: sql<string | null>`min(case when ${documents.isHome} then ${documents.id}::text end)`,
+      lastModifiedAt: max(documents.updatedAt),
+    }).from(documents).where(and(eq(documents.userId, userId), isNull(documents.deletedAt)))
+      .groupBy(documents.gameId),
   ]);
 
-  const documentsByGame = new Map<string, typeof documentRows>();
-  for (const document of documentRows) {
-    if (!document.gameId) continue;
-    const gameDocuments = documentsByGame.get(document.gameId);
-    if (gameDocuments) gameDocuments.push(document);
-    else documentsByGame.set(document.gameId, [document]);
-  }
-
-  return Promise.all(
-    gameRows.map(async (game) => {
-      let gameDocuments = documentsByGame.get(game.id) ?? [];
-      let home = gameDocuments.find((document) => document.isHome);
-      if (!home) {
-        home = await ensureGameHomeDocument(userId, game);
-        gameDocuments = [...gameDocuments, home];
-      }
-      const latest = gameDocuments.reduce<Date>(
-        (current, document) => (document.updatedAt > current ? document.updatedAt : current),
-        game.updatedAt,
-      );
-      return {
-        ...game,
-        homeDocumentId: home.id,
-        pageCount: gameDocuments.length,
-        lastModifiedAt: latest,
-      };
-    }),
-  );
+  const statsByGame = new Map(documentRows.map((row) => [row.gameId, row]));
+  return Promise.all(gameRows.map(async (game) => {
+    const stats = statsByGame.get(game.id);
+    const repairedHome = stats?.homeDocumentId ? undefined : await ensureGameHomeDocument(userId, game);
+    const latest = stats?.lastModifiedAt ? new Date(stats.lastModifiedAt) : game.updatedAt;
+    return { ...game,
+      homeDocumentId: stats?.homeDocumentId ?? repairedHome!.id,
+      pageCount: Number(stats?.pageCount ?? 0) + (repairedHome ? 1 : 0),
+      lastModifiedAt: new Date(Math.max(game.updatedAt.getTime(), latest.getTime(), repairedHome?.updatedAt.getTime() ?? 0)),
+    };
+  }));
 }
 
 export function listArchivedGames(userId: string) {

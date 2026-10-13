@@ -17,8 +17,8 @@ test("searches across pages, syncs notebook favorites and follows document backl
     }
     await page.getByRole("button", { name: "전체 검색", exact: true }).click();
     const search = page.getByRole("dialog", { name: "전체 검색", exact: true });
-    await search.getByPlaceholder("할 일, 프로젝트, 문서 검색").fill(`찾을 작업-${suffix}`);
-    await search.getByRole("option", { name: `찾을 작업-${suffix}`, exact: true }).click();
+    await search.getByRole("combobox").fill(`찾을 작업-${suffix}`);
+    await search.getByRole("option").filter({ hasText: `찾을 작업-${suffix}` }).click();
     await expect(page.getByRole("dialog").getByLabel("제목", { exact: true })).toHaveValue(`찾을 작업-${suffix}`);
     await page.keyboard.press("Escape");
     await page.goto(`/knowledge/pages/${documentIds[0]}`);

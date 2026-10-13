@@ -1,18 +1,18 @@
 "use client";
 
-import { FileText, Folder, ListTodo, Search } from "lucide-react";
+import { CalendarDays, FileText, Folder, Gamepad2, GraduationCap, ListTodo, ReceiptText, Repeat2, Search, Target } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Command, CommandDialog, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { requestJson } from "@/lib/client-request";
-import type { SearchResult } from "@/modules/search/types";
+import { SEARCH_KIND_LABELS, type SearchResult } from "@/modules/search/types";
 
 const groups = [
-  { kind: "task", title: "할 일", Icon: ListTodo, href: "/tasks" },
-  { kind: "project", title: "프로젝트", Icon: Folder, href: "/projects" },
-  { kind: "document", title: "문서", Icon: FileText, href: "/knowledge" },
+  { kind: "task", Icon: ListTodo }, { kind: "project", Icon: Folder }, { kind: "document", Icon: FileText },
+  { kind: "calendar", Icon: CalendarDays }, { kind: "ledger", Icon: ReceiptText }, { kind: "game", Icon: Gamepad2 },
+  { kind: "learning", Icon: GraduationCap }, { kind: "goal", Icon: Target }, { kind: "habit", Icon: Repeat2 },
 ] as const;
 
 export function GlobalSearch() {
@@ -77,7 +77,7 @@ export function GlobalSearch() {
       open={open}
       onOpenChange={setOpen}
       title="전체 검색"
-      description="할 일, 프로젝트, 지식과 게임 문서를 검색합니다."
+      description="할 일, 일정, 가계, 게임, 학습과 목표·습관을 검색합니다."
       showCloseButton
       onCloseAutoFocus={(event) => {
         event.preventDefault();
@@ -86,16 +86,16 @@ export function GlobalSearch() {
       }}
     >
       <Command shouldFilter={false}>
-        <CommandInput value={query} onValueChange={setQuery} placeholder="할 일, 프로젝트, 문서 검색" maxLength={200} autoFocus />
+        <CommandInput value={query} onValueChange={setQuery} placeholder="제목, 메모, 일정, 가계 검색" maxLength={200} autoFocus />
         <CommandList aria-busy={pending}>
           {!trimmed ? <p className="p-5 text-center text-sm text-muted-foreground">제목이나 본문에 포함된 검색어를 입력하세요.</p>
             : pending ? <p role="status" className="p-5 text-center text-sm">검색 중…</p>
             : response.error ? <div role="alert" className="space-y-2 p-4 text-sm"><p>{response.error}</p><Button variant="outline" onClick={() => setRetry((n) => n + 1)}>다시 시도</Button></div>
             : <>
               {response.results.length === 0 && <p role="status" className="p-4 text-center text-sm text-muted-foreground">검색 결과가 없습니다.</p>}
-              {groups.map(({ kind, title, Icon, href }) => <CommandGroup key={kind} heading={title}>
-                {response.results.filter((result) => result.kind === kind).map((result) => <CommandItem key={`${kind}:${result.id}`} value={`${kind}:${result.id}`} onSelect={() => navigate(result.href)}><Icon /><span className="truncate">{result.title}</span></CommandItem>)}
-                <CommandItem value={`more:${kind}`} onSelect={() => navigate(`${href}?q=${encodeURIComponent(trimmed)}`)} className="text-xs text-muted-foreground">{title} 페이지에서 계속 검색</CommandItem>
+              {groups.map(({ kind, Icon }) => <CommandGroup key={kind} heading={SEARCH_KIND_LABELS[kind]}>
+                {response.results.filter((result) => result.kind === kind).map((result) => <CommandItem key={`${kind}:${result.id}`} value={`${kind}:${result.id}`} onSelect={() => navigate(result.href)}><Icon /><span className="min-w-0"><span className="block truncate">{result.title}</span>{result.subtitle && <span className="block truncate text-xs text-muted-foreground">{result.subtitle}</span>}</span></CommandItem>)}
+                <CommandItem value={`more:${kind}`} onSelect={() => navigate(`/search?type=${kind}&q=${encodeURIComponent(trimmed)}`)} className="text-xs text-muted-foreground">{SEARCH_KIND_LABELS[kind]} 검색 결과 더 보기</CommandItem>
                 {kind === "task" && <CommandItem value="completed:task" onSelect={() => navigate(`/tasks?view=completed&q=${encodeURIComponent(trimmed)}`)} className="text-xs text-muted-foreground">완료한 할 일에서 검색</CommandItem>}
               </CommandGroup>)}
             </>}

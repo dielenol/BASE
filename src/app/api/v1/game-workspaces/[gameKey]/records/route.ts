@@ -3,16 +3,16 @@ import { revalidatePath } from "next/cache";
 import { assertSameOrigin, jsonError, PublicHttpError } from "@/lib/http";
 import { requireUser } from "@/modules/auth/session";
 import { getGameProfile } from "@/modules/game-hub/catalog";
-import { createGameRecord, listGameRecords } from "@/modules/game-hub/repository";
+import { createGameRecord, listGameRecords, listGameRecordSummaries } from "@/modules/game-hub/repository";
 import { createGameRecordSchema } from "@/modules/game-hub/schemas";
 
-export async function GET(_request: Request, context: RouteContext<"/api/v1/game-workspaces/[gameKey]/records">) {
+export async function GET(request: Request, context: RouteContext<"/api/v1/game-workspaces/[gameKey]/records">) {
   try {
     const user = await requireUser();
     const { gameKey } = await context.params;
     const profile = getGameProfile(gameKey);
     if (!profile) throw new PublicHttpError(404, "GAME_WORKSPACE_NOT_FOUND", "게임 작업 공간을 찾을 수 없습니다.");
-    return Response.json({ records: await listGameRecords(user.id, profile.key) });
+    return Response.json({ records: await (new URL(request.url).searchParams.get("view") === "summary" ? listGameRecordSummaries(user.id, profile.key) : listGameRecords(user.id, profile.key)) }, { headers: { "cache-control": "private, no-store" } });
   } catch (error) {
     return jsonError(error);
   }

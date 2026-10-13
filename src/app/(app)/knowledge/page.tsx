@@ -7,6 +7,7 @@ import { KnowledgeHubActions, KnowledgeHubToolbar } from "@/components/knowledge
 import { KnowledgeIcon } from "@/components/knowledge-icon";
 import { KnowledgeRestoreButton } from "@/components/knowledge-restore-button";
 import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { pageGuides } from "@/content/page-guides";
@@ -21,15 +22,16 @@ export default async function KnowledgePage({ searchParams }: PageProps<"/knowle
   const user = await requirePageUser();
   const params = await searchParams;
   const parsed = knowledgeQuerySchema.safeParse({
+    cursor: typeof params.cursor === "string" ? params.cursor : undefined,
     q: typeof params.q === "string" ? params.q : undefined,
     gameId: typeof params.gameId === "string" ? params.gameId : undefined,
     scope: typeof params.scope === "string" ? params.scope : undefined,
     trash: typeof params.trash === "string" ? params.trash : undefined,
   });
-  const { q: query, gameId, scope, trash } = parsed.success
+  const { q: query, gameId, scope, trash, cursor } = parsed.success
     ? parsed.data
     : { q: undefined, gameId: undefined, scope: "all" as const, trash: false };
-  const knowledge = await listKnowledge(user.id, { query, gameId, scope, trash }, { plainText: "preview" });
+  const knowledge = await listKnowledge(user.id, { query, gameId, scope, trash }, { plainText: "preview", pageSize: 30, cursor });
   const dateFormatter = new Intl.DateTimeFormat("ko-KR", {
     dateStyle: "medium",
     timeStyle: "short",
@@ -108,6 +110,7 @@ export default async function KnowledgePage({ searchParams }: PageProps<"/knowle
           ))}
         </div>
       )}
+      {knowledge.nextCursor && <div className="mt-6 flex justify-end"><Button variant="outline" asChild><Link href={`/knowledge?${new URLSearchParams({ ...(query ? { q: query } : {}), ...(gameId ? { gameId } : {}), scope, ...(trash ? { trash: "1" } : {}), cursor: knowledge.nextCursor })}`}>다음 문서</Link></Button></div>}
     </>
   );
 }

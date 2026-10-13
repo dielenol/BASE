@@ -131,6 +131,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
           timeZone={user.timeZone}
           view={view}
           initialNow={now.toISOString()}
+          initialEventId={typeof params.eventId === "string" ? params.eventId : undefined}
         />
       </Suspense>
     </>
@@ -187,6 +188,7 @@ async function CalendarContent({
   timeZone,
   view,
   initialNow,
+  initialEventId,
 }: {
   boardDataPromise: ReturnType<typeof loadCalendarBoardData>;
   calendarsPromise: Promise<CalendarRows>;
@@ -195,6 +197,7 @@ async function CalendarContent({
   timeZone: string;
   view: "day" | "week" | "month";
   initialNow: string;
+  initialEventId?: string;
 }) {
   const [{ events, taskRows }, calendarRows, health] = await Promise.all([
     boardDataPromise,
@@ -222,6 +225,7 @@ async function CalendarContent({
       health={health}
       timeZone={timeZone}
       initialNow={initialNow}
+      initialEventId={initialEventId}
     />
   );
 }
