@@ -591,6 +591,9 @@ export class PostgresNotificationStore implements NotificationStore {
         and preference.kind = 'time_block_reminder'
         and preference.enabled = true
        where block.starts_at > $1
+         and block.sync_state not in ('failed', 'conflict', 'deleted')
+         and not exists (select 1 from external_events e where e.id = block.external_event_id and e.recovery_required = true)
+         and not exists (select 1 from calendar_mutation_queue q where q.external_event_id = block.external_event_id and q.status in ('paused', 'conflict'))
          and task.deleted_at is null
          and task.status not in ('done', 'canceled', 'skipped')
          and preference.lead_minutes is not null
@@ -674,7 +677,10 @@ export class PostgresNotificationStore implements NotificationStore {
            where block.id = job.source_id
              and block.user_id = job.user_id
              and block.starts_at > $1
-             and task.deleted_at is null
+             and block.sync_state not in ('failed', 'conflict', 'deleted')
+         and not exists (select 1 from external_events e where e.id = block.external_event_id and e.recovery_required = true)
+         and not exists (select 1 from calendar_mutation_queue q where q.external_event_id = block.external_event_id and q.status in ('paused', 'conflict'))
+         and task.deleted_at is null
              and task.status not in ('done', 'canceled', 'skipped')
              and preference.lead_minutes is not null
              and exists (
@@ -993,7 +999,9 @@ export class PostgresNotificationStore implements NotificationStore {
   async loadTimeBlockContext(job: ClaimedJob): Promise<TimeBlockContext | null> {
     const result = await this.#pool.query<QueryResultRow & TimeBlockContext>(
       `select
-         coalesce(preference.enabled, false) as enabled,
+         coalesce(preference.enabled, false) and block.id is not null and block.sync_state not in ('failed', 'conflict', 'deleted')
+         and not exists (select 1 from external_events e where e.id = block.external_event_id and e.recovery_required = true)
+         and not exists (select 1 from calendar_mutation_queue q where q.external_event_id = block.external_event_id and q.status in ('paused', 'conflict')) as enabled,
          preference.lead_minutes as "leadMinutes",
          block.starts_at as "startsAt",
          block.time_zone as "timeZone",

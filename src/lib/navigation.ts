@@ -33,6 +33,7 @@ import {
   Smile,
   Sparkles,
   Trash2,
+  ArchiveRestore,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -141,6 +142,7 @@ const items = {
     { href: "/settings#settings-emoji", label: "커스텀 이모지", icon: Smile },
     { href: "/settings#settings-notifications", label: "알림", icon: Bell },
     { href: "/settings#settings-backup", label: "백업", icon: History },
+    { href: "/settings/recovery", label: "복구함", icon: ArchiveRestore, exact: true },
     { href: "/settings#settings-security", label: "보안", icon: Shield },
   ] },
 } as const satisfies Record<string, NavigationItem>;

@@ -385,3 +385,20 @@ describe("NotificationConsumer", () => {
     expect(completeJob).toHaveBeenCalledWith(workJob, expect.objectContaining({ status: "skipped", errorCode: "SOURCE_INACTIVE" }), now);
   });
 });
+
+it("does not allocate deliveries or send push for a recovery-suppressed time block", async () => {
+  const claimed: ClaimedJob = { ...job, kind: "time_block_reminder", sourceType: "time_block", sourceId: "00000000-0000-4000-8000-000000000006" };
+  const getOrCreateDeliveryTargets = vi.fn(async () => [target]);
+  let completion: JobCompletion | null = null;
+  const store = {
+    claimDueJobs: async () => [claimed], renewLeases: async () => 1, verifyClaim: async () => true,
+    loadTimeBlockContext: async () => ({ enabled: false, leadMinutes: 10, startsAt: new Date(now.getTime() + 3_600_000), timeZone: "Asia/Seoul", taskTitle: "복구 전송 중지", taskStatus: "active", taskDeletedAt: null }),
+    getOrCreateDeliveryTargets,
+    completeJob: async (_job: ClaimedJob, value: JobCompletion) => { completion = value; return true; },
+  } as unknown as NotificationStore;
+  const push: PushGateway = { send: vi.fn(async () => ({ status: "sent" })) };
+  const consumer = new NotificationConsumer(makeConfig(), store, push, silentLogger, () => now);
+  await consumer.runDueBatch(now);
+  expect(completion).toMatchObject({ status: "skipped", errorCode: "PREFERENCE_DISABLED" });
+  expect(getOrCreateDeliveryTargets).not.toHaveBeenCalled(); expect(push.send).not.toHaveBeenCalled();
+});

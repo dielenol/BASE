@@ -4,7 +4,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { WorkerConfig } from "./config.js";
-import { PostgresNotificationStore } from "./database.js";
+import { PostgresNotificationStore, type ClaimedJob } from "./database.js";
 import type { WorkerLogger } from "./logger.js";
 import { prepareNotification } from "./notification-content.js";
 
@@ -779,7 +779,7 @@ describe("PostgresNotificationStore", () => {
       await admin.query(`grant usage on schema public to ${roleIdentifier}`);
       // Match docs/notifications-worker.md, initially omitting the newly needed
       // projects grant to reproduce the existing-deployment upgrade failure.
-      await admin.query(`grant select on users, tasks, time_blocks, notification_preferences,
+      await admin.query(`grant select on users, tasks, time_blocks, external_events, calendar_mutation_queue, notification_preferences,
         today_digest_schedules, today_digest_acknowledgements, notification_dispatch_control to ${roleIdentifier}`);
       await admin.query(`grant select, update, delete on push_subscriptions to ${roleIdentifier}`);
       await admin.query(`grant select, insert, update, delete on notification_jobs,
@@ -828,4 +828,33 @@ describe("PostgresNotificationStore", () => {
       }
     }
   });
+});
+
+
+it("blocks send-time reminder context for paused, conflicted and orphan calendar events", async () => {
+  const owner = randomUUID(); const calendar = randomUUID(); const event = randomUUID(); const task = randomUUID(); const block = randomUUID(); const intent = randomUUID(); const jobId = randomUUID(); const token = randomUUID();
+  const starts = new Date("2036-01-02T03:00:00Z"); const ends = new Date("2036-01-02T04:00:00Z");
+  try {
+    await admin.query(`insert into users (id, email) values ($1, $2)`, [owner, `worker-recovery-${owner}@life-os.local`]);
+    await admin.query(`insert into external_calendars (id, user_id, google_calendar_id, name, access_role) values ($1, $2, $3, 'recovery', 'owner')`, [calendar, owner, `worker-${calendar}`]);
+    await admin.query(`insert into external_events (id, user_id, external_calendar_id, google_event_id, title, starts_at, ends_at, sync_state) values ($1, $2, $3, $4, 'paused event', $5, $6, 'synced')`, [event, owner, calendar, `event-${event}`, starts, ends]);
+    await admin.query(`insert into tasks (id, user_id, title, status) values ($1, $2, 'active reminder task', 'active')`, [task, owner]);
+    await admin.query(`insert into time_blocks (id, user_id, task_id, external_calendar_id, external_event_id, starts_at, ends_at, sync_state) values ($1, $2, $3, $4, $5, $6, $7, 'synced')`, [block, owner, task, calendar, event, starts, ends]);
+    await admin.query(`insert into notification_preferences (user_id, kind, enabled, lead_minutes) values ($1, 'time_block_reminder', true, 10)`, [owner]);
+    await admin.query(`insert into notification_jobs (id, user_id, kind, schedule_key, source_type, source_id, status, scheduled_at, expires_at, available_at, lease_token, lease_expires_at) values ($1, $2, 'time_block_reminder', $3, 'time_block', $4, 'processing', $5, $6, $5, $7, $6)`, [jobId, owner, `time-block-recovery:${block}`, block, now, ends, token]);
+    const claimed: ClaimedJob = { id: jobId, userId: owner, kind: "time_block_reminder", scheduleKey: `time-block-recovery:${block}`, sourceType: "time_block", sourceId: block, revision: 1, status: "processing", scheduledAt: now, expiresAt: ends, availableAt: now, attempts: 0, leaseToken: token, leaseExpiresAt: ends };
+    expect(await store.loadTimeBlockContext(claimed)).toMatchObject({ enabled: true, taskStatus: "active" });
+    await admin.query(`insert into calendar_mutation_queue (id, user_id, external_calendar_id, external_event_id, operation, payload, status) values ($1, $2, $3, $4, 'update_event', '{}'::jsonb, 'paused')`, [intent, owner, calendar, event]);
+    expect(await store.loadTimeBlockContext(claimed)).toMatchObject({ enabled: false });
+    expect(await prepareNotification(store, claimed, now)).toMatchObject({ status: "skip" });
+    await admin.query(`update calendar_mutation_queue set status = 'conflict' where id = $1`, [intent]);
+    expect(await store.loadTimeBlockContext(claimed)).toMatchObject({ enabled: false });
+    await admin.query(`update calendar_mutation_queue set status = 'canceled' where id = $1`, [intent]);
+    await admin.query(`update external_events set recovery_required = true where id = $1`, [event]);
+    expect(await store.loadTimeBlockContext(claimed)).toMatchObject({ enabled: false });
+    await admin.query(`update external_events set recovery_required = false where id = $1`, [event]);
+    expect(await store.loadTimeBlockContext(claimed)).toMatchObject({ enabled: true });
+    await admin.query(`update time_blocks set sync_state = 'failed' where id = $1`, [block]);
+    expect(await store.loadTimeBlockContext(claimed)).toMatchObject({ enabled: false });
+  } finally { await admin.query(`delete from users where id = $1`, [owner]); }
 });

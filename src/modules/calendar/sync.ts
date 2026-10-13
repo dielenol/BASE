@@ -1,7 +1,7 @@
 import "server-only";
 
 import { addMinutes } from "date-fns";
-import { and, eq, inArray, isNotNull, isNull, lt, notInArray, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import {
@@ -15,6 +15,7 @@ import { getServerEnv } from "@/lib/env";
 import { isGoogleReauthorizationRequiredError } from "@/modules/auth/errors";
 import { GoogleCalendarApiError } from "@/modules/calendar/errors";
 import { calendarPath, googleCalendarRequest } from "@/modules/calendar/google-client";
+import { activeIntentStatuses } from "@/modules/calendar/intent-schema";
 import { normalizeGoogleEvent } from "@/modules/calendar/normalization";
 import { withCalendarOperationLease } from "@/modules/calendar/operation-lease";
 import { buildEventsListQuery, shouldResetExpiredSyncToken } from "@/modules/calendar/policy";
@@ -134,7 +135,11 @@ export async function syncCalendar(userId: string, calendarRecordId: string, for
           permissionLostAt: permissionLost ? new Date() : lockedCalendar.permissionLostAt,
           updatedAt: new Date(),
         })
-        .where(eq(externalCalendars.id, lockedCalendar.id));
+        .where(and(
+          eq(externalCalendars.id, lockedCalendar.id),
+          eq(externalCalendars.operationLeaseToken, lockedCalendar.operationLeaseToken!),
+          sql`${externalCalendars.operationLeaseUntil} > now()`,
+        ));
       throw error;
     }
   });
@@ -174,7 +179,20 @@ async function performCalendarSync(
   let deleted = 0;
 
   await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`calendar-intents:${calendar.id}`}, 0))`);
+    const [currentCalendar] = await tx.select({ token: externalCalendars.operationLeaseToken, until: externalCalendars.operationLeaseUntil }).from(externalCalendars).where(eq(externalCalendars.id, calendar.id)).for("update");
+    if (currentCalendar?.token !== calendar.operationLeaseToken || !currentCalendar.until || currentCalendar.until <= new Date()) throw new Error("Calendar lease expired during sync.");
+    const protectedRows = await tx.select({ id: externalEvents.id, googleEventId: externalEvents.googleEventId }).from(externalEvents)
+      .leftJoin(calendarMutationQueue, and(eq(calendarMutationQueue.externalEventId, externalEvents.id), inArray(calendarMutationQueue.status, activeIntentStatuses)))
+      .where(and(eq(externalEvents.userId, userId), eq(externalEvents.externalCalendarId, calendar.id), or(isNotNull(calendarMutationQueue.id), eq(externalEvents.recoveryRequired, true))));
+    const protectedIds = new Set(protectedRows.map((row) => row.id));
+    const protectedGoogleIds = new Map(protectedRows.map((row) => [row.googleEventId, row.id]));
     for (const remote of events) {
+      const protectedId = protectedGoogleIds.get(remote.id);
+      if (protectedId) {
+        await tx.update(externalEvents).set({ remoteSnapshot: remote, lastSyncedAt: new Date() }).where(eq(externalEvents.id, protectedId));
+        continue;
+      }
       if (remote.status === "cancelled") {
         const localRows = await tx
           .update(externalEvents)
@@ -243,22 +261,8 @@ async function performCalendarSync(
       }
     }
 
-    if (forceFull) {
-      const protectedRows = await tx
-        .select({ id: calendarMutationQueue.externalEventId })
-        .from(calendarMutationQueue)
-        .where(
-          and(
-            eq(calendarMutationQueue.externalCalendarId, calendar.id),
-            // `failed` stays protected so a queued change the user can still retry from
-            // settings keeps its local event to retry against.
-            inArray(calendarMutationQueue.status, ["pending", "processing", "failed"]),
-            isNotNull(calendarMutationQueue.externalEventId),
-          ),
-        );
-      const protectedEventIds = protectedRows
-        .map((row) => row.id)
-        .filter((id): id is string => Boolean(id));
+    if (!syncToken) {
+      const protectedEventIds = [...protectedIds];
       const staleRows = await tx
         .select({ id: externalEvents.id })
         .from(externalEvents)
@@ -299,7 +303,7 @@ async function performCalendarSync(
         syncError: null,
         permissionLostAt: null,
         lastSyncedAt: new Date(),
-        ...(forceFull ? { lastFullSyncAt: new Date() } : {}),
+        ...(!syncToken ? { lastFullSyncAt: new Date() } : {}),
         updatedAt: new Date(),
       })
       .where(eq(externalCalendars.id, calendar.id));

@@ -52,6 +52,12 @@ import {
   sideProjects,
   tags,
   taskSeries,
+  taskCreationRequests,
+  goals,
+  goalProjects,
+  habits,
+  habitTargets,
+  planningApplications,
   taskTags,
   tasks,
   timeBlocks,
@@ -64,6 +70,7 @@ import { requireEnv } from "@/lib/env";
 import { PublicHttpError } from "@/lib/errors";
 import { ensureNotificationDefaultsAndSchedulesInTransaction } from "@/modules/notifications/repository";
 import { creditCardSchema, hyundaiCardImportAccountSchema } from "@/modules/ledger/schemas";
+import { activeIntentStatuses, backupCalendarIntentSchema } from "@/modules/calendar/intent-schema";
 import { dayWindowSchema } from "@/modules/settings/schemas";
 
 type BackupTransaction = Parameters<
@@ -124,7 +131,7 @@ async function insertRowsInBatches<T extends PgTable>(
 }
 
 const backupEnvelopeSchema = z.object({
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   exportedAt: z.string().datetime(),
   userId: z.string().uuid(),
   timeZone: z.string(),
@@ -156,6 +163,13 @@ const restoreDatasetNames = [
   "tasks",
   "weeklyReviews",
   "taskSeries",
+  "taskCreationRequests",
+  "goals",
+  "goalProjects",
+  "habits",
+  "habitTargets",
+  "planningApplications",
+  "calendarMutationQueue",
   "tags",
   "taskTags",
   "timeBlocks",
@@ -192,7 +206,7 @@ export async function buildBackupEnvelope(userId: string) {
   return getDb().transaction((db) => buildBackupSnapshot(db, userId), { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 
-async function buildBackupSnapshot(db: BackupTransaction, userId: string) {
+async function buildBackupSnapshot(db: BackupTransaction, userId: string, includeRuntimeForRevision = false) {
   const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   if (!user) throw new Error("Backup user not found.");
   const [
@@ -295,8 +309,17 @@ async function buildBackupSnapshot(db: BackupTransaction, userId: string) {
     await db.select().from(learningCurriculumConditionActivations).where(eq(learningCurriculumConditionActivations.userId, userId)),
   ] as const;
 
+  const receiptRows = await db.select().from(taskCreationRequests).where(eq(taskCreationRequests.userId, userId));
+  const goalRows = await db.select().from(goals).where(eq(goals.userId, userId));
+  const goalProjectRows = await db.select({ goalId: goalProjects.goalId, projectId: goalProjects.projectId }).from(goalProjects).innerJoin(goals, eq(goalProjects.goalId, goals.id)).where(eq(goals.userId, userId));
+  const habitRows = await db.select().from(habits).where(eq(habits.userId, userId));
+  const habitTargetRows = await db.select().from(habitTargets).where(eq(habitTargets.userId, userId));
+  const planningRows = await db.select().from(planningApplications).where(eq(planningApplications.userId, userId));
+  const intents = await db.select().from(calendarMutationQueue).where(eq(calendarMutationQueue.userId, userId));
+  const intentRows = includeRuntimeForRevision ? [] : intents.filter((intent) => activeIntentStatuses.includes(intent.status)).map((intent) => backupCalendarIntentSchema.parse(intent));
+
   return {
-    version: 1 as const,
+    version: 2 as const,
     exportedAt: new Date().toISOString(),
     userId,
     timeZone: user.timeZone,
@@ -321,6 +344,13 @@ async function buildBackupSnapshot(db: BackupTransaction, userId: string) {
       tasks: taskRows,
       weeklyReviews: weeklyReviewRows,
       taskSeries: seriesRows,
+      taskCreationRequests: receiptRows,
+      goals: goalRows,
+      goalProjects: goalProjectRows,
+      habits: habitRows,
+      habitTargets: habitTargetRows,
+      planningApplications: planningRows,
+      calendarMutationQueue: includeRuntimeForRevision ? intents : intentRows,
       tags: tagRows,
       taskTags: taskTagRows,
       timeBlocks: timeBlockRows,
@@ -403,7 +433,7 @@ export function listBackups(userId: string, limit = 10) {
 
 export async function previewBackupRestore(userId: string, ciphertext: string) {
   const envelope = parseBackupEnvelope(ciphertext, userId);
-  const current = await buildBackupEnvelope(userId);
+  const current = await getDb().transaction((tx) => buildBackupSnapshot(tx, userId, true), { isolationLevel: "repeatable read", accessMode: "read only" });
   const changes = Object.fromEntries(
     restoreDatasetNames.map((name) => [
       name,
@@ -421,6 +451,8 @@ export async function previewBackupRestore(userId: string, ciphertext: string) {
   return {
     valid: true as const,
     sha256: sha256(ciphertext),
+    currentRevision: currentBackupRevision(current, envelope),
+    calendarRecovery: { pausedIntentCount: (envelope.data.calendarMutationQueue ?? []).length, orphanEventCount: orphanEventIds(envelope).size },
     exportedAt: envelope.exportedAt,
     timeZone: envelope.timeZone,
     dayWindow: envelope.dayWindow,
@@ -455,6 +487,7 @@ export async function restoreEncryptedBackup(
   userId: string,
   ciphertext: string,
   expectedSha256: string,
+  expectedCurrentRevision?: string,
 ) {
   const actualSha256 = sha256(ciphertext);
   if (actualSha256 !== expectedSha256) {
@@ -484,6 +517,7 @@ export async function restoreEncryptedBackup(
     // finish before this snapshot replacement or wait for its commit.
     const restoreTables = [
       users, areas, projects, taskSeries, tasks, weeklyReviews, tags, taskTags,
+      taskCreationRequests, goals, goalProjects, habits, habitTargets, planningApplications,
       timeBlocks, externalCalendars, externalEvents, calendarMutationQueue,
       calendarSyncChannels, notificationPreferences, todayDigestSchedules,
       notificationJobs, notificationJobDeliveries, creditCards, ledgerEntries,
@@ -499,6 +533,12 @@ export async function restoreEncryptedBackup(
         learningCurriculumConditionActivations] : []),
     ].sort((left, right) => getTableName(left).localeCompare(getTableName(right)));
     await tx.execute(sql`lock table ${sql.join(restoreTables.map((table) => sql`${table}`), sql`, `)} in share row exclusive mode`);
+    if (expectedCurrentRevision) {
+      const current = await buildBackupSnapshot(tx, userId, true);
+      if (currentBackupRevision(current, envelope) !== expectedCurrentRevision) {
+        throw new PublicHttpError(409, "BACKUP_PREVIEW_STALE", "미리보기 이후 데이터가 변경되었습니다. 다시 미리보기를 실행하세요.");
+      }
+    }
     // Older backups omit these datasets. Preserve only links to restored records,
     // because replacing their parent documents/projects cascades their removal.
     const favoriteRows = Object.hasOwn(envelope.data, "knowledgeFavorites")
@@ -547,6 +587,12 @@ export async function restoreEncryptedBackup(
           tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.userId, userId)),
         ),
       );
+    await tx.delete(habitTargets).where(eq(habitTargets.userId, userId));
+    await tx.delete(habits).where(eq(habits.userId, userId));
+    await tx.delete(goalProjects).where(inArray(goalProjects.goalId, tx.select({ id: goals.id }).from(goals).where(eq(goals.userId, userId))));
+    await tx.delete(goals).where(eq(goals.userId, userId));
+    await tx.delete(taskCreationRequests).where(eq(taskCreationRequests.userId, userId));
+    await tx.delete(planningApplications).where(eq(planningApplications.userId, userId));
     await tx.delete(tasks).where(eq(tasks.userId, userId));
     if (restoresWeeklyReviews) {
       await tx.delete(weeklyReviews).where(eq(weeklyReviews.userId, userId));
@@ -587,8 +633,25 @@ export async function restoreEncryptedBackup(
       syncToken: null,
       syncState: "pending" as const,
       syncError: null,
+      lastSyncedAt: null,
+      lastFullSyncAt: null,
+      permissionLostAt: null,
+      operationLeaseToken: null,
+      operationLeaseUntil: null,
     }));
-    const eventRows = restoreRows<typeof externalEvents.$inferInsert>(envelope, "externalEvents");
+    const orphanIds = orphanEventIds(envelope);
+    const pausedEventIds = new Set((envelope.data.calendarMutationQueue ?? []).map((row) => asRecord(row, "calendarMutationQueue").externalEventId));
+    const eventRows = restoreRows<typeof externalEvents.$inferInsert>(envelope, "externalEvents").map((event) => ({
+      ...event,
+      recoveryRequired: Boolean(event.recoveryRequired) || orphanIds.has(event.id!),
+      syncState: pausedEventIds.has(event.id) || orphanIds.has(event.id!) ? "pending" as const : event.syncState,
+      syncError: pausedEventIds.has(event.id) ? "백업 복원 후 전송 일시정지" : orphanIds.has(event.id!) ? "이전 백업의 변경 의도가 없어 직접 복구가 필요합니다." : null,
+    }));
+    const intentRows = (envelope.data.calendarMutationQueue ?? []).map((row) => ({
+      ...backupCalendarIntentSchema.parse(row), status: "paused", attempts: 0,
+      availableAt: new Date(), lastError: "백업 복원 후 전송 일시정지", processingToken: null,
+      processingStartedAt: null, completedAt: null,
+    }));
     const timeBlockRows = restoreRows<typeof timeBlocks.$inferInsert>(envelope, "timeBlocks");
     const notificationPreferenceRows = restoreRows<typeof notificationPreferences.$inferInsert>(
       envelope,
@@ -634,6 +697,10 @@ export async function restoreEncryptedBackup(
     await insertRowsInBatches(tx, areas, areaRows);
     await insertRowsInBatches(tx, projects, projectRows);
     await insertRowsInBatches(tx, taskSeries, seriesRows);
+    await insertRowsInBatches(tx, goals, restoreRows<typeof goals.$inferInsert>(envelope, "goals"));
+    await insertRowsInBatches(tx, goalProjects, restoreRows<typeof goalProjects.$inferInsert>(envelope, "goalProjects"));
+    await insertRowsInBatches(tx, habits, restoreRows<typeof habits.$inferInsert>(envelope, "habits"));
+    await insertRowsInBatches(tx, habitTargets, restoreRows<typeof habitTargets.$inferInsert>(envelope, "habitTargets"));
     await insertRowsInBatches(tx, tasks, sortParentsFirst(taskRows, "parentTaskId"));
     if (restoresWeeklyReviews) await insertRowsInBatches(tx, weeklyReviews, weeklyReviewRows);
     await insertRowsInBatches(tx, tags, tagRows);
@@ -641,6 +708,9 @@ export async function restoreEncryptedBackup(
     await insertRowsInBatches(tx, externalCalendars, calendarRows);
     await insertRowsInBatches(tx, externalEvents, eventRows);
     await insertRowsInBatches(tx, timeBlocks, timeBlockRows);
+    await insertRowsInBatches(tx, calendarMutationQueue, intentRows);
+    await insertRowsInBatches(tx, taskCreationRequests, restoreRows<typeof taskCreationRequests.$inferInsert>(envelope, "taskCreationRequests"));
+    await insertRowsInBatches(tx, planningApplications, restoreRows<typeof planningApplications.$inferInsert>(envelope, "planningApplications"));
     await insertRowsInBatches(tx, notificationPreferences, notificationPreferenceRows);
     await insertRowsInBatches(tx, todayDigestSchedules, todayDigestScheduleRows);
     await insertRowsInBatches(tx, creditCards, creditCardRows);
@@ -682,6 +752,8 @@ export async function restoreEncryptedBackup(
   return {
     restored,
     calendarResyncRequired: (envelope.data.externalCalendars ?? []).length,
+    pausedCalendarIntents: (envelope.data.calendarMutationQueue ?? []).length,
+    orphanCalendarEvents: orphanEventIds(envelope).size,
   };
 }
 
@@ -706,6 +778,13 @@ function parseBackupEnvelope(ciphertext: string, expectedUserId?: string) {
   if (learningKeys.length !== 0 && learningKeys.length !== learningDatasetNames.length) {
     throw new PublicHttpError(400, "INCOMPLETE_LEARNING_BACKUP", "학습 백업에는 프로필과 모든 학습 기록 테이블이 함께 있어야 합니다.");
   }
+  for (const name of Object.keys(envelope.data)) {
+    if (!restoreDatasetNames.includes(name as RestoreDatasetName)) throw new PublicHttpError(400, "UNKNOWN_BACKUP_DATASET", `지원하지 않는 백업 데이터: ${name}`);
+  }
+  try {
+    // The schema strips unrecognized payload/runtime fields before preview or insertion.
+    if (envelope.data.calendarMutationQueue) envelope.data.calendarMutationQueue = envelope.data.calendarMutationQueue.map((row) => backupCalendarIntentSchema.parse(row));
+  } catch { throw new PublicHttpError(400, "INVALID_BACKUP_CALENDAR_INTENT", "캘린더 변경 의도의 형식이 유효하지 않습니다."); }
   assertBackupOwnership(envelope);
   assertBackupRelations(envelope);
   return envelope;
@@ -713,7 +792,7 @@ function parseBackupEnvelope(ciphertext: string, expectedUserId?: string) {
 
 function assertBackupOwnership(envelope: BackupEnvelope) {
   for (const name of restoreDatasetNames) {
-    if (name === "taskTags") continue;
+    if (name === "taskTags" || name === "goalProjects") continue;
     for (const value of envelope.data[name] ?? []) {
       const record = asRecord(value, name);
       const rowOwner = name === "learningProfiles" ? record.id : record.userId;
@@ -772,6 +851,37 @@ function assertBackupRelations(envelope: BackupEnvelope) {
     reference("learningSubmissions", record, "assignmentInstanceId", "learningAssignmentInstances");
   }
 
+  for (const record of rows("goals")) reference("goals", record, "areaId", "areas");
+  for (const record of rows("goalProjects")) {
+    reference("goalProjects", record, "goalId", "goals");
+    reference("goalProjects", record, "projectId", "projects");
+  }
+  for (const record of rows("habits")) {
+    reference("habits", record, "seriesId", "taskSeries");
+    reference("habits", record, "goalId", "goals");
+  }
+  for (const record of rows("habitTargets")) reference("habitTargets", record, "habitId", "habits");
+  for (const record of rows("taskCreationRequests")) reference("taskCreationRequests", record, "taskId", "tasks");
+  for (const record of rows("calendarMutationQueue")) {
+    reference("calendarMutationQueue", record, "externalCalendarId", "externalCalendars");
+    reference("calendarMutationQueue", record, "externalEventId", "externalEvents");
+    const event = rows("externalEvents").find((event) => event.id === record.externalEventId);
+    if (event && event.externalCalendarId !== record.externalCalendarId) throw new PublicHttpError(400, "INVALID_BACKUP_RELATION", "캘린더 변경 의도와 일정의 캘린더가 일치하지 않습니다.");
+    const intent = backupCalendarIntentSchema.parse(record);
+    for (const block of intent.rollbackBlocks ?? []) {
+      if (block.userId !== envelope.userId) throw new PublicHttpError(403, "BACKUP_ROW_OWNER_MISMATCH", "캘린더 복구 시간 블록의 소유권이 일치하지 않습니다.");
+      reference("calendarMutationQueue", block, "taskId", "tasks");
+      reference("calendarMutationQueue", block, "externalCalendarId", "externalCalendars");
+      reference("calendarMutationQueue", block, "externalEventId", "externalEvents");
+    }
+    if (intent.operation !== "delete_event") {
+      const privateFields = intent.payload.extendedProperties?.private;
+      if (privateFields) {
+        reference("calendarMutationQueue", { taskId: privateFields.lifeOsTaskId }, "taskId", "tasks");
+        reference("calendarMutationQueue", { timeBlockId: privateFields.lifeOsTimeBlockId }, "timeBlockId", "timeBlocks");
+      }
+    }
+  }
   for (const record of rows("projects")) reference("projects", record, "areaId", "areas");
   for (const record of rows("tasks")) {
     reference("tasks", record, "areaId", "areas");
@@ -867,6 +977,7 @@ function rowKey(
   record: Record<string, unknown>,
   index: number,
 ) {
+  if (name === "goalProjects") return `${record.goalId}:${record.projectId}`;
   if (name === "taskTags") return `${record.taskId}:${record.tagId}`;
   if (name === "ledgerSettings") return `${record.userId}:${record.key}`;
   if (name === "notificationPreferences") return `${record.userId}:${record.kind}`;
@@ -875,8 +986,33 @@ function rowKey(
   return `${name}:${index}:${canonicalValue(record)}`;
 }
 
-function canonicalValue(value: unknown) {
-  return JSON.stringify(value);
+function canonicalValue(value: unknown): string {
+  function normalize(item: unknown): unknown {
+    if (item instanceof Date) return item.toISOString();
+    if (Array.isArray(item)) return item.map(normalize);
+    if (item && typeof item === "object") return Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b)).map(([key, child]) => [key, normalize(child)]));
+    return item;
+  }
+  return JSON.stringify(normalize(value));
+}
+
+function currentBackupRevision(current: { timeZone: string; dayWindow?: unknown; data: Record<string, unknown[]> }, target: BackupEnvelope) {
+  const data = Object.fromEntries(restoreDatasetNames.filter((name) => !shouldPreserveCurrentDataset(name, target)).map((name) => [name, (current.data[name] ?? []).map(canonicalValue).sort()]));
+  return sha256(canonicalValue({ timeZone: current.timeZone, dayWindow: current.dayWindow, data }));
+}
+
+function orphanEventIds(envelope: BackupEnvelope) {
+  const linkedEvents = new Set((envelope.data.calendarMutationQueue ?? []).map((row) => asRecord(row, "calendarMutationQueue").externalEventId));
+  return new Set((envelope.data.externalEvents ?? []).map((row) => asRecord(row, "externalEvents"))
+    .filter((event) => {
+      // v1 omitted the mutation queue, so a local delete tombstone may represent an
+      // unsent delete. v2 preserves active delete intents and can safely distinguish
+      // completed tombstones from work that still needs an explicit resolution.
+      const legacyDelete = envelope.version === 1
+        && (event.syncState === "deleted" || (event.deletedAt !== null && event.deletedAt !== undefined));
+      return (["pending", "conflict", "failed"].includes(String(event.syncState)) || legacyDelete)
+        && !linkedEvents.has(event.id);
+    }).map((event) => event.id));
 }
 
 function restoreRows<T>(envelope: BackupEnvelope, name: RestoreDatasetName) {

@@ -5,6 +5,7 @@ import { jsonError, assertSameOrigin } from "@/lib/http";
 import { PublicHttpError } from "@/lib/errors";
 import { requireUser } from "@/modules/auth/session";
 import { restoreEncryptedBackup } from "@/modules/backups/service";
+import { reconcileStaleCalendars } from "@/modules/calendar/sync";
 import { scheduleWorkerWake } from "@/modules/notifications/wake";
 
 const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
@@ -20,9 +21,15 @@ export async function POST(request: Request) {
       .string()
       .regex(/^[a-f0-9]{64}$/)
       .parse(request.headers.get("x-backup-preview-sha256"));
+    const expectedCurrentRevision = z.string().regex(/^[a-f0-9]{64}$/).parse(request.headers.get("x-backup-preview-revision"));
     const ciphertext = await readBackup(request);
-    const restored = await restoreEncryptedBackup(user.id, ciphertext, expectedSha256);
-    after(scheduleWorkerWake);
+    const restored = await restoreEncryptedBackup(user.id, ciphertext, expectedSha256, expectedCurrentRevision);
+    after(async () => {
+      // Restore clears sync tokens/leases. Fetch a full remote snapshot while
+      // preserving the paused restored intents until explicit confirmation.
+      try { await reconcileStaleCalendars(user.id, 0); }
+      finally { await scheduleWorkerWake(); }
+    });
     return Response.json(restored);
   } catch (error) {
     return jsonError(error);

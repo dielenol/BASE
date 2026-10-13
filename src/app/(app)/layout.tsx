@@ -2,7 +2,7 @@ import { after, connection } from "next/server";
 
 import { AppShell } from "@/components/app-shell";
 import { requirePageUser } from "@/modules/auth/page";
-import { processCalendarMutationQueue } from "@/modules/calendar/mutations";
+import { getCalendarRecoveryCount, processCalendarMutationQueue } from "@/modules/calendar/mutations";
 import { reconcileStaleCalendars } from "@/modules/calendar/sync";
 import { scheduleWorkerWake } from "@/modules/notifications/wake";
 import { listNavigationGames } from "@/modules/knowledge/repository";
@@ -10,7 +10,7 @@ import { listNavigationGames } from "@/modules/knowledge/repository";
 export default async function ProtectedLayout({ children }: { children: React.ReactNode }) {
   await connection();
   const user = await requirePageUser();
-  const navigationGames = await listNavigationGames(user.id);
+  const [navigationGames, recoveryCount] = await Promise.all([listNavigationGames(user.id), getCalendarRecoveryCount(user.id)]);
 
   after(async () => {
     try {
@@ -24,5 +24,5 @@ export default async function ProtectedLayout({ children }: { children: React.Re
     }
   });
 
-  return <AppShell user={user} games={navigationGames}>{children}</AppShell>;
+  return <AppShell user={user} games={navigationGames} recoveryCount={recoveryCount}>{children}</AppShell>;
 }

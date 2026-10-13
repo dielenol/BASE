@@ -43,6 +43,8 @@ import {
 
 import { getDb, getPool } from "@/db/client";
 import {
+  calendarMutationQueue,
+  externalEvents,
   notificationDispatchControl,
   notificationJobDeliveries,
   notificationJobs,
@@ -1388,8 +1390,15 @@ async function syncTimeBlockReminderJobWithPreference(
   source: TimeBlockReminderSource,
   input: { enabled: boolean; leadMinutes: number; now: Date },
 ) {
+  const [blocked] = await tx.select({ id: timeBlocks.id }).from(timeBlocks)
+    .leftJoin(externalEvents, eq(externalEvents.id, timeBlocks.externalEventId))
+    .where(and(eq(timeBlocks.id, source.id), eq(timeBlocks.userId, source.userId), or(
+      inArray(timeBlocks.syncState, ["failed", "conflict", "deleted"]),
+      eq(externalEvents.recoveryRequired, true),
+      sql`exists (select 1 from ${calendarMutationQueue} where ${calendarMutationQueue.externalEventId} = ${timeBlocks.externalEventId} and ${calendarMutationQueue.status} in ('paused', 'conflict'))`,
+    ))).limit(1);
   const scheduleKey = timeBlockReminderScheduleKey(source.id);
-  if (!input.enabled || source.startsAt <= input.now) {
+  if (blocked || !input.enabled || source.startsAt <= input.now) {
     await cancelJobByScheduleKey(tx, source.userId, scheduleKey, input.now);
     return;
   }

@@ -48,7 +48,7 @@ export async function getSettingsDiagnostics(userId: string) {
       .where(
         and(
           eq(calendarMutationQueue.userId, userId),
-          inArray(calendarMutationQueue.status, ["pending", "processing", "failed"]),
+          inArray(calendarMutationQueue.status, ["pending", "processing", "failed", "conflict", "paused"]),
         ),
       ),
     getDb()
@@ -78,7 +78,7 @@ export async function getSettingsDiagnostics(userId: string) {
     pendingCalendarMutations: mutationRows.filter((mutation) =>
       ["pending", "processing"].includes(mutation.status),
     ).length,
-    failedCalendarMutations: mutationRows.filter((mutation) => mutation.status === "failed").length,
+    failedCalendarMutations: mutationRows.filter((mutation) => ["failed", "conflict", "paused"].includes(mutation.status)).length,
     pushSubscriptions: pushRows.length,
     pushLastUsedAt: pushRows.reduce<Date | null>(
       (latest, subscription) =>

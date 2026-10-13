@@ -108,7 +108,7 @@ export async function getCalendarHealth(
     .where(
       and(
         eq(calendarMutationQueue.userId, userId),
-        eq(calendarMutationQueue.status, "failed"),
+        inArray(calendarMutationQueue.status, ["failed", "conflict", "paused"]),
       ),
     )
     .limit(1);

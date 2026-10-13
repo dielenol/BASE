@@ -6,13 +6,14 @@ import { GlobalSearch } from "@/components/global-search";
 import { InboxSyncProvider } from "@/components/inbox-sync-provider";
 import { MobileNavigation } from "@/components/mobile-navigation";
 import { QuickAdd } from "@/components/quick-add";
+import { RecoveryIndicator } from "@/components/recovery-indicator";
 import { SignOutButton } from "@/components/sign-out-button";
 import { TaskHierarchyActionProvider } from "@/components/task-hierarchy-action-provider";
 import { SkipLink } from "@/components/ui/skip-link";
 import type { User } from "@/db/schema";
 import type { NavigationGame } from "@/lib/navigation";
 
-export function AppShell({ children, user, games }: { children: React.ReactNode; user: User; games: NavigationGame[] }) {
+export function AppShell({ children, user, games, recoveryCount = 0 }: { children: React.ReactNode; user: User; games: NavigationGame[]; recoveryCount?: number }) {
   const name = user.displayName?.trim() || "Life OS Owner";
 
   return (
@@ -61,6 +62,7 @@ export function AppShell({ children, user, games }: { children: React.ReactNode;
                 <div className="hidden lg:block">
                   <QuickAdd variant="toolbar" />
                 </div>
+                <RecoveryIndicator calendarCount={recoveryCount} />
               </div>
             </header>
             <main id="app-main" className="mx-auto min-h-[calc(100dvh-3.5rem)] w-full outline-none max-w-[1500px] px-4 pb-28 pt-5 sm:px-6 lg:min-h-[calc(100dvh-4rem)] lg:px-8 lg:pb-12 lg:pt-7">

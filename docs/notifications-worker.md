@@ -163,3 +163,15 @@ Dokploy image rollback은 이미 전송된 Push를 취소하지 않는다. 동�
 ## 한계
 
 공용 Dokploy 호스트는 단일 failure domain이다. Healthchecks는 장애를 감지하지만 발송을 대신하지 않는다. 알림이 개인 생산성 기능을 넘어 절대 누락 불가 수준이 되면 worker를 별도 호스트 또는 managed queue/scheduler로 이전하고, 네이티브 기상 알람 수준이 필요하면 APNs/FCM 및 기기 로컬 알림을 별도로 설계한다.
+
+### 캘린더 복구함·백업 v2로 업그레이드
+
+복원 보류·ETag 충돌·복구 필요 일정은 시간 블록 알림을 보내지 않는다. Worker의 배치 scan과 발송 직전 검사가 `external_events`, `calendar_mutation_queue`를 조회하므로 새 Worker 배포 전에 위의 두 테이블 `SELECT` 권한을 기존 전용 role에 추가한다.
+
+```sql
+GRANT SELECT ON TABLE public.external_events, public.calendar_mutation_queue TO life_os_worker;
+SELECT name, has_table_privilege('life_os_worker', name, 'SELECT') AS can_read
+FROM (VALUES ('public.external_events'), ('public.calendar_mutation_queue')) AS tables(name);
+```
+
+ 사용자 지정 role도 동일하며, 변경 권한은 필요하지 않다. migration `0025`와 worker 코드를 함께 적용하고 `/readyz` 및 보류 알림 미발송을 확인한다. 이 작업은 로컬 구현과 전용 DB 검증만 수행하며 운영 권한·배포는 자동 변경하지 않는다.
