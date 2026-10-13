@@ -241,7 +241,7 @@ test("owner links coding-test concepts, practice evidence, and review", async ({
   await expect(page.getByLabel("풀이 시간(분)")).toHaveValue("35");
 
   await page.goto("/learning");
-  await expect(page.getByText(/해결 1 \/ 20/)).toBeVisible();
+  await expect(page.getByRole("main").getByText(/해결 1 \/ 20/)).toBeVisible();
 });
 
 test("owner explicitly switches and persists the primary route", async ({
@@ -291,7 +291,7 @@ test("owner preserves duplicate evidence input and saves a distinct revision", a
     page.getByRole("heading", { name: "Frontend Career", level: 2 }),
   ).toBeVisible();
 
-  const requirement = page.locator("#requirement-fe-target-jd-matrix");
+  const requirement = page.getByRole("main").locator("#requirement-fe-target-jd-matrix");
   await requirement.scrollIntoViewIfNeeded();
   const evidencePanel = requirement.locator("details");
   if (
@@ -312,9 +312,9 @@ test("owner preserves duplicate evidence input and saves a distinct revision", a
   await requirement.getByRole("button", { name: "증거 시도 저장" }).click();
   await expect(page.getByText("자기검증 증거를 저장했습니다.")).toBeVisible();
   await expect(page).toHaveURL(/stage=c0-target-baseline/);
-  await expect(page.locator("[data-roadmap-stage]")).toHaveAttribute("data-roadmap-stage", "c0-target-baseline");
+  await expect(page.getByRole("main").locator("[data-roadmap-stage]")).toHaveAttribute("data-roadmap-stage", "c0-target-baseline");
 
-  const refreshedRequirement = page.locator("#requirement-fe-target-jd-matrix");
+  const refreshedRequirement = page.getByRole("main").locator("#requirement-fe-target-jd-matrix");
   const refreshedPanel = refreshedRequirement.locator("details");
   if (
     !(await refreshedPanel.evaluate((element) => element.hasAttribute("open")))
@@ -395,7 +395,7 @@ test("owner activates and clears the real-offer conditional requirement", async 
     return Number(count.split("/")[1]?.trim());
   };
 
-  const offerRequirement = page.locator("#requirement-fe-offer-reference");
+  const offerRequirement = page.getByRole("main").locator("#requirement-fe-offer-reference");
   await offerRequirement.scrollIntoViewIfNeeded();
   const existingDeactivateButton = offerRequirement.getByRole("button", {
     name: "상황 종료로 조건부 항목 해제",

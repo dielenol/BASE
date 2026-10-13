@@ -19,6 +19,7 @@ test.beforeEach(({}, testInfo) => {
 test("restores autosaved progress, requires three focus items, completes, and edits reflection", async ({ page }) => {
   test.slow();
   const userId = await resetWeeklyReviews(page);
+  const main = page.getByRole("main");
   let failFirstSave = true;
   let focusTaskId: string | undefined;
 
@@ -40,47 +41,47 @@ test("restores autosaved progress, requires three focus items, completes, and ed
     });
 
     await visibleStepButton(page, 6).click();
-    await page.getByLabel("잘된 점").fill("실패할 첫 입력");
+    await main.getByLabel("잘된 점").fill("실패할 첫 입력");
     await expect.poll(() => failFirstSave).toBe(false);
-    await expect(page.getByText("자동 저장하지 못했습니다.")).toBeVisible();
-    await page.getByLabel("잘된 점").fill("오류 뒤에도 유지할 최신 입력");
-    await expect(page.getByText("자동 저장하지 못했습니다.")).toBeVisible();
-    await page.getByRole("button", { name: "재시도" }).click();
+    await expect(main.getByText("자동 저장하지 못했습니다.")).toBeVisible();
+    await main.getByLabel("잘된 점").fill("오류 뒤에도 유지할 최신 입력");
+    await expect(main.getByText("자동 저장하지 못했습니다.")).toBeVisible();
+    await main.getByRole("button", { name: "재시도" }).click();
     await expect(visibleSaveState(page, "saved")).toBeVisible();
-    await expect(page.getByLabel("잘된 점")).toHaveValue("오류 뒤에도 유지할 최신 입력");
+    await expect(main.getByLabel("잘된 점")).toHaveValue("오류 뒤에도 유지할 최신 입력");
 
-    await page.getByLabel("잘된 점").fill("이번 주 자동 저장이 잘 작동했다.");
-    await page.getByLabel("막힌 점").fill("테스트 데이터 정리가 필요했다.");
-    await page.getByLabel("집중 과제 1").fill("첫 번째 집중 과제");
-    await page.getByLabel("집중 과제 2").fill("두 번째 집중 과제");
-    await expect(page.locator("[data-review-complete]")).toBeDisabled();
-    await page.getByLabel("집중 과제 3").fill("세 번째 집중 과제");
+    await main.getByLabel("잘된 점").fill("이번 주 자동 저장이 잘 작동했다.");
+    await main.getByLabel("막힌 점").fill("테스트 데이터 정리가 필요했다.");
+    await main.getByLabel("집중 과제 1").fill("첫 번째 집중 과제");
+    await main.getByLabel("집중 과제 2").fill("두 번째 집중 과제");
+    await expect(main.locator("[data-review-complete]")).toBeDisabled();
+    await main.getByLabel("집중 과제 3").fill("세 번째 집중 과제");
     const focusResponse = page.waitForResponse((response) => response.url().endsWith("/focus-tasks") && response.request().method() === "POST");
-    await page.getByRole("button", { name: "새 작업으로 만들기" }).first().click();
+    await main.getByRole("button", { name: "새 작업으로 만들기" }).first().click();
     focusTaskId = (await (await focusResponse).json()).review.focusTaskIds[0];
     expect(focusTaskId).toBeTruthy();
-    await expect(page.getByRole("link", { name: "연결 작업 열기" })).toHaveAttribute("href", `/tasks?taskId=${focusTaskId}`);
+    await expect(main.getByRole("link", { name: "연결 작업 열기" })).toHaveAttribute("href", `/tasks?taskId=${focusTaskId}`);
 
 
     await visibleStepButton(page, 3).click();
-    await page.getByRole("button", { name: "대상 열기" }).click();
+    await main.getByRole("button", { name: "대상 열기" }).click();
     await expect(page).toHaveURL(/\/tasks\?view=waiting$/);
 
     await page.goto("/review");
-    await expect(page.locator("[data-review-current]").getByText(
+    await expect(main.locator("[data-review-current]").getByText(
       "대기 작업 확인",
       { exact: true },
     )).toBeVisible();
     await visibleStepButton(page, 6).click();
-    await expect(page.getByLabel("잘된 점")).toHaveValue("이번 주 자동 저장이 잘 작동했다.");
-    await expect(page.getByLabel("집중 과제 3")).toHaveValue("세 번째 집중 과제");
+    await expect(main.getByLabel("잘된 점")).toHaveValue("이번 주 자동 저장이 잘 작동했다.");
+    await expect(main.getByLabel("집중 과제 3")).toHaveValue("세 번째 집중 과제");
 
     const completion = await page.request.patch(`/api/v1/tasks/${focusTaskId}`, { data: { status: "done" } });
     expect(completion.ok()).toBeTruthy();
-    await page.locator("[data-review-complete]").click();
-    await expect(page.locator("[data-review-completed-current]")).toBeVisible({ timeout: 20_000 });
+    await main.locator("[data-review-complete]").click();
+    await expect(main.locator("[data-review-completed-current]")).toBeVisible({ timeout: 20_000 });
     await page.reload();
-    const historyCard = page.locator("[data-review-history-card]").first();
+    const historyCard = main.locator("[data-review-history-card]").first();
     await expect(historyCard.getByText("달성", { exact: true })).toBeVisible();
     await expect(historyCard).toContainText("이번 주 자동 저장이 잘 작동했다.");
     await expect(historyCard).toContainText("첫 번째 집중 과제");
@@ -111,6 +112,7 @@ test("restores autosaved progress, requires three focus items, completes, and ed
 test("opens review records older than twelve weeks without offering a duplicate current review", async ({ page }) => {
   test.slow();
   const userId = await resetWeeklyReviews(page);
+  const main = page.getByRole("main");
   try {
     const monday = getMondayKey(getSeoulDateKey());
     for (let index = 0; index <= 12; index += 1) {
@@ -122,12 +124,12 @@ test("opens review records older than twelve weeks without offering a duplicate 
       expect(completion.ok(), await completion.text()).toBe(true);
     }
     await page.goto("/review");
-    await expect(page.locator("[data-review-history-card]")).toHaveCount(12);
-    await page.getByRole("link", { name: "다음 페이지" }).click();
+    await expect(main.locator("[data-review-history-card]")).toHaveCount(12);
+    await main.getByRole("link", { name: "다음 페이지" }).click();
     await expect(page).toHaveURL(/page=2/);
-    await expect(page.locator("[data-review-history-card]")).toHaveCount(1);
-    await expect(page.locator("[data-review-history-card]")).toContainText("보관 회고 12");
-    await expect(page.locator("[data-review-completed-current]")).toBeVisible();
+    await expect(main.locator("[data-review-history-card]")).toHaveCount(1);
+    await expect(main.locator("[data-review-history-card]")).toContainText("보관 회고 12");
+    await expect(main.locator("[data-review-completed-current]")).toBeVisible();
   } finally {
     await deleteWeeklyReviews(userId);
   }
@@ -136,6 +138,7 @@ test("opens review records older than twelve weeks without offering a duplicate 
 test("continues an older draft through Sunday and discards another older draft with confirmation", async ({ page }) => {
   test.slow();
   const userId = await resetWeeklyReviews(page);
+  const main = page.getByRole("main");
   const currentMonday = getMondayKey(getSeoulDateKey());
   const previousMonday = addDateKeyDays(currentMonday, -7);
   const earlierMonday = addDateKeyDays(currentMonday, -14);
@@ -147,12 +150,12 @@ test("continues an older draft through Sunday and discards another older draft w
       focusItems: ["지난 집중 1", "지난 집중 2", "지난 집중 3"],
     });
     await page.reload();
-    await expect(page.getByText("지난 리뷰 초안을 복원했습니다.")).toBeVisible();
-    await expect(page.getByLabel("잘된 점")).toHaveValue("지난주 이어서 완료");
+    await expect(main.getByText("지난 리뷰 초안을 복원했습니다.")).toBeVisible();
+    await expect(main.getByLabel("잘된 점")).toHaveValue("지난주 이어서 완료");
 
-    await page.locator("[data-review-complete]").click();
-    await expect(page.getByText("지난 리뷰 초안을 복원했습니다.")).toBeHidden({ timeout: 20_000 });
-    await expect(page.locator("[data-review-current]").getByText(
+    await main.locator("[data-review-complete]").click();
+    await expect(main.getByText("지난 리뷰 초안을 복원했습니다.")).toBeHidden({ timeout: 20_000 });
+    await expect(main.locator("[data-review-current]").getByText(
       "인박스 비우기",
       { exact: true },
     )).toBeVisible();
@@ -166,11 +169,11 @@ test("continues an older draft through Sunday and discards another older draft w
       focusItems: ["버릴 1", "버릴 2", "버릴 3"],
     });
     await page.reload();
-    await expect(page.getByText("지난 리뷰 초안을 복원했습니다.")).toBeVisible();
-    await page.getByRole("button", { name: "지난 초안 버리기" }).click();
+    await expect(main.getByText("지난 리뷰 초안을 복원했습니다.")).toBeVisible();
+    await main.getByRole("button", { name: "지난 초안 버리기" }).click();
     const confirmation = page.getByRole("alertdialog", { name: "지난 리뷰 초안을 버릴까요?" });
     await confirmation.getByRole("button", { name: "초안 버리기" }).click();
-    await expect(page.getByText("지난 리뷰 초안을 복원했습니다.")).toBeHidden();
+    await expect(main.getByText("지난 리뷰 초안을 복원했습니다.")).toBeHidden();
     expect((await readReviewRows(userId)).filter((row) => row.completed_at === null)).toHaveLength(0);
   } finally {
     await deleteWeeklyReviews(userId);
@@ -179,6 +182,7 @@ test("continues an older draft through Sunday and discards another older draft w
 
 test("stops autosave on a revision conflict until the user reloads", async ({ page }) => {
   const userId = await resetWeeklyReviews(page);
+  const main = page.getByRole("main");
   let saveAttempts = 0;
 
   try {
@@ -196,13 +200,13 @@ test("stops autosave on a revision conflict until the user reloads", async ({ pa
     });
 
     await visibleStepButton(page, 2).click();
-    await expect(page.getByText("변경 충돌로 자동 저장을 멈췄습니다.")).toBeVisible();
+    await expect(main.getByText("변경 충돌로 자동 저장을 멈췄습니다.")).toBeVisible();
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await page.waitForTimeout(300);
     expect(saveAttempts).toBe(1);
 
-    await page.getByRole("button", { name: "새로고침" }).click();
-    await expect(page.locator("[data-review-current]").getByText(
+    await main.getByRole("button", { name: "새로고침" }).click();
+    await expect(main.locator("[data-review-current]").getByText(
       "인박스 비우기",
       { exact: true },
     )).toBeVisible();
@@ -238,11 +242,12 @@ test("keeps Review inputs and actions usable on Galaxy Z Fold cover and main scr
       });
       try {
         const devicePage = await context.newPage();
+        const main = devicePage.getByRole("main");
         await test.step(name, async () => {
           await devicePage.goto("/review");
-          await expect(devicePage.locator("[data-review-final-step]")).toBeVisible();
+          await expect(main.locator("[data-review-final-step]")).toBeVisible();
 
-          const controls = devicePage.locator(
+          const controls = main.locator(
             "[data-review-reflection-fields] textarea, [data-review-reflection-fields] input",
           );
           await expect(controls).toHaveCount(5);
@@ -255,10 +260,10 @@ test("keeps Review inputs and actions usable on Galaxy Z Fold cover and main scr
             expect(box!.x + box!.width).toBeLessThanOrEqual(device.viewport.width + 1);
           }
 
-          await devicePage.getByLabel("집중 과제 1").fill(`${name} 집중 과제`);
+          await main.getByLabel("집중 과제 1").fill(`${name} 집중 과제`);
           await expect(visibleSaveState(devicePage, "saved")).toBeVisible({ timeout: 10_000 });
-          const previousButton = devicePage.locator("[data-review-current]").getByRole("button", { name: "이전", exact: true });
-          const completeButton = devicePage.locator("[data-review-complete]");
+          const previousButton = main.locator("[data-review-current]").getByRole("button", { name: "이전", exact: true });
+          const completeButton = main.locator("[data-review-complete]");
           await expect(previousButton).toBeVisible();
           await expect(completeButton).toBeVisible();
           await expect(completeButton).toBeEnabled();
@@ -284,11 +289,11 @@ test("keeps Review inputs and actions usable on Galaxy Z Fold cover and main scr
 });
 
 function visibleStepButton(page: Page, index: number) {
-  return page.locator(`[data-review-step-button="${index}"]:visible`);
+  return page.getByRole("main").locator(`[data-review-step-button="${index}"]:visible`);
 }
 
 function visibleSaveState(page: Page, state: string) {
-  return page.locator(`[data-review-save-state="${state}"]:visible`);
+  return page.getByRole("main").locator(`[data-review-save-state="${state}"]:visible`);
 }
 
 async function resetWeeklyReviews(page: Page) {

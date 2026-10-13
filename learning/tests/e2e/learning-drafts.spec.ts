@@ -4,7 +4,8 @@ test("career evidence survives server validation and persists after a corrected 
   page,
 }) => {
   await page.goto("/learning/career/evidence-bank");
-  const form = page.locator("form").filter({
+  const main = page.getByRole("main");
+  const form = main.locator("form").filter({
     has: page.locator(
       'input[name="promptId"][value="career-prompt-hardest-problem"]',
     ),
@@ -62,6 +63,7 @@ test("weekly review keeps saved text and energy through revalidation and reload"
   page,
 }) => {
   await page.goto("/learning/review");
+  const main = page.getByRole("main");
   const values = {
     wins: "폼 저장 오류의 재현 조건을 작성하고 입력 보존과 재시도 동작을 브라우저에서 확인했습니다.",
     blockers:
@@ -70,24 +72,24 @@ test("weekly review keeps saved text and energy through revalidation and reload"
       "저장 실패부터 수정과 재시도까지 연결한 회귀 테스트를 실행하고 다음 기능에도 적용합니다.",
   };
   for (const [name, value] of Object.entries(values)) {
-    await page.locator(`[name="${name}"]`).fill(value);
+    await main.locator(`[name="${name}"]`).fill(value);
   }
-  const energy = page
+  const energy = main
     .getByRole("radiogroup", { name: "이번 주 에너지" })
     .getByRole("radio", { name: /^4\s*점$/ });
   await energy.check();
   await expect(energy).toBeChecked();
-  await page
+  await main
     .getByRole("button", { name: "이번 주 회고 저장", exact: true })
     .click();
-  await expect(page.getByText("이번 주 회고를 저장했습니다.")).toBeVisible();
+  await expect(main.getByText("이번 주 회고를 저장했습니다.")).toBeVisible();
   for (const [name, value] of Object.entries(values)) {
-    await expect(page.locator(`[name="${name}"]`)).toHaveValue(value);
+    await expect(main.locator(`[name="${name}"]`)).toHaveValue(value);
   }
   await expect(energy).toBeChecked();
   await page.reload();
   for (const [name, value] of Object.entries(values)) {
-    await expect(page.locator(`[name="${name}"]`)).toHaveValue(value);
+    await expect(main.locator(`[name="${name}"]`)).toHaveValue(value);
   }
   await expect(energy).toBeChecked();
 });

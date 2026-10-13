@@ -199,7 +199,7 @@ test("keeps completed tasks last in the default all view and groups their histor
     ]);
 
     await page.goto(`/tasks?view=completed&q=${encodeURIComponent(completedTitle)}`);
-    await expect(page.locator('section[data-task-group="오늘"]'))
+    await expect(page.getByRole("main").locator('section[data-task-group="오늘"]'))
       .toContainText(completedTitle);
   } finally {
     for (const taskId of [completedTask.id, openTask.id]) {
@@ -237,12 +237,12 @@ test("moves selected tasks to the trash from the bulk toolbar", async ({ page },
     await expect(page.getByText("2개 작업을 휴지통으로 이동했습니다."))
       .toBeVisible();
     for (const title of titles) {
-      await expect(page.getByText(title, { exact: true })).toHaveCount(0);
+      await expect(page.getByRole("main").getByText(title, { exact: true })).toHaveCount(0);
     }
 
     await page.goto(`/tasks?view=trash&q=${encodeURIComponent(prefix)}`);
     for (const title of titles) {
-      await expect(page.getByText(title, { exact: true })).toBeVisible();
+      await expect(page.getByRole("main").getByText(title, { exact: true })).toBeVisible();
     }
   } finally {
     for (const taskId of taskIds) {
@@ -255,9 +255,10 @@ test("moves selected tasks to the trash from the bulk toolbar", async ({ page },
 test("prioritizes the calendar grid and keeps the mobile task tray collapsed", async ({ page }, testInfo) => {
   await page.goto("/calendar?view=week");
 
-  const grid = page.locator("[data-calendar-primary-grid]");
-  const tray = page.locator("[data-calendar-task-tray]");
-  const trayContent = page.locator("#calendar-task-tray-content");
+  const main = page.getByRole("main");
+  const grid = main.locator("[data-calendar-primary-grid]");
+  const tray = main.locator("[data-calendar-task-tray]");
+  const trayContent = main.locator("#calendar-task-tray-content");
   await expect(grid).toBeVisible();
   await expect(tray).toBeVisible();
 
@@ -301,9 +302,10 @@ test("prioritizes the calendar grid and keeps the mobile task tray collapsed", a
 });
 
 test("keeps primary work ahead of summaries and exposes usable mobile controls", async ({ page }, testInfo) => {
+  const main = page.getByRole("main");
   await page.goto("/today");
-  const todayActions = page.locator("[data-today-actions]");
-  const todayStats = page.locator("[data-today-stats]");
+  const todayActions = main.locator("[data-today-actions]");
+  const todayStats = main.locator("[data-today-stats]");
   await expect(todayActions).toBeVisible();
   await expect(todayStats).toBeVisible();
   const todayLayout = await page.evaluate(() => ({
@@ -313,8 +315,8 @@ test("keeps primary work ahead of summaries and exposes usable mobile controls",
   }));
 
   await page.goto("/review");
-  const reviewCurrent = page.locator("[data-review-current]");
-  const reviewSteps = page.locator("[data-review-steps]");
+  const reviewCurrent = main.locator("[data-review-current]");
+  const reviewSteps = main.locator("[data-review-steps]");
   await expect(reviewCurrent).toBeVisible();
   await expect(reviewSteps).toBeVisible();
   const reviewLayout = await page.evaluate(() => ({
@@ -328,16 +330,16 @@ test("keeps primary work ahead of summaries and exposes usable mobile controls",
     expect(reviewLayout.currentTop).toBeLessThan(reviewLayout.stepsTop);
 
     await page.goto("/tasks?view=all");
-    await expectMinimumTouchTarget(page.getByLabel("작업 검색").first());
-    await expectMinimumTouchTarget(page.getByRole("button", { name: /^필터 열기/ }));
-    await expect(page.getByLabel("프로젝트 필터")).toBeHidden();
+    await expectMinimumTouchTarget(main.getByLabel("작업 검색").first());
+    await expectMinimumTouchTarget(main.getByRole("button", { name: /^필터 열기/ }));
+    await expect(main.getByLabel("프로젝트 필터")).toBeHidden();
   } else {
     expect(todayLayout.statsTop).toBeLessThan(todayLayout.actionsTop);
     expect(Math.abs(reviewLayout.stepsTop - reviewLayout.currentTop)).toBeLessThan(20);
 
     await page.goto("/tasks?view=all");
-    await expect(page.getByLabel("프로젝트 필터")).toBeVisible();
-    await expect(page.getByRole("button", { name: /^필터 열기/ })).toBeHidden();
+    await expect(main.getByLabel("프로젝트 필터")).toBeVisible();
+    await expect(main.getByRole("button", { name: /^필터 열기/ })).toBeHidden();
   }
 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

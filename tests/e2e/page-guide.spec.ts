@@ -10,7 +10,7 @@ test("waits for hydration before enabling the guide on a slow first load", async
 
   try {
     await page.goto("/calendar", { waitUntil: "commit" });
-    const trigger = page.locator("[data-page-guide-trigger]");
+    const trigger = page.getByRole("main").locator("[data-page-guide-trigger]");
     await expect(trigger).toBeVisible();
     await expect(trigger).toBeDisabled();
 
@@ -29,7 +29,7 @@ test("shows the right desktop guide and preserves existing header actions", asyn
   test.skip(testInfo.project.name !== "desktop-chromium", "Desktop guide behavior");
 
   await page.goto("/today");
-  const header = page.locator("header").filter({ has: page.locator("[data-page-guide-trigger]") });
+  const header = page.getByRole("main").locator("header:has([data-page-guide-trigger])");
   const headerActions = (await header.locator("button, a").allTextContents()).map((text) => text.trim());
   expect(headerActions.indexOf("사용법")).toBeGreaterThanOrEqual(0);
   expect(headerActions.indexOf("사용법")).toBeLessThan(headerActions.indexOf("주간 리뷰"));
@@ -74,12 +74,12 @@ test("shows the right desktop guide and preserves existing header actions", asyn
   await expect(page).toHaveURL(/\/review$/);
 
   await page.goto("/calendar");
-  await page.locator("[data-page-guide-trigger]").click();
+  await page.getByRole("main").locator("[data-page-guide-trigger]").click();
   await expect(page.locator("[data-page-guide-dialog]").getByText("가족 일정과 Life OS 작업 블록을 한 시간축에서 계획하고 조정합니다.")).toBeVisible();
   await page.keyboard.press("Escape");
 
   await page.goto("/ledger");
-  await page.locator("[data-page-guide-trigger]").click();
+  await page.getByRole("main").locator("[data-page-guide-trigger]").click();
   await expect(page.locator("[data-page-guide-dialog]").getByText("거래를 정리하고 기간별 추이와 예산을 함께 확인합니다.")).toBeVisible();
   await expect(page.locator("[data-page-guide-dialog]").getByText("파일 가져오기는 preview를 확인하기 전까지 DB를 변경하지 않습니다.")).toBeVisible();
 });
@@ -89,7 +89,7 @@ test("shows the same work system guide on all four connected pages", async ({ pa
 
   for (const route of ["/today", "/inbox", "/tasks", "/projects"]) {
     await page.goto(route);
-    await page.locator("[data-page-guide-trigger]").click();
+    await page.getByRole("main").locator("[data-page-guide-trigger]").click();
     const dialog = page.locator("[data-page-guide-dialog]");
     const system = dialog.locator("[data-page-guide-system]");
     await expect(system).toBeVisible();
@@ -108,7 +108,7 @@ test("uses a scrollable bottom sheet without horizontal overflow on mobile", asy
   await page.setViewportSize({ width: 390, height: 600 });
 
   await page.goto("/today");
-  const trigger = page.locator("[data-page-guide-trigger]");
+  const trigger = page.getByRole("main").locator("[data-page-guide-trigger]");
   await expect(trigger).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await trigger.evaluate((element) => {
@@ -169,7 +169,7 @@ test("uses a scrollable bottom sheet without horizontal overflow on mobile", asy
   await expect(dialog).toBeHidden();
 
   await page.goto("/ledger");
-  const ledgerTrigger = page.locator("[data-page-guide-trigger]");
+  const ledgerTrigger = page.getByRole("main").locator("[data-page-guide-trigger]");
   await expect(ledgerTrigger).toBeVisible();
   expect(await ledgerTrigger.evaluate((element) => {
     const header = element.closest("header");

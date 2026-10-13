@@ -8,6 +8,7 @@ test("keeps ledger values, filters and header actions inside their containers at
   const ids: string[] = [];
   const title = `UI_LAYOUT_${Date.now()}`;
   await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+  const main = page.getByRole("main");
   try {
     for (const [kind, amount] of [["income", 3_219_614], ["expense", 4_427_568]] as const) {
       const response = await page.request.post("/api/v1/ledger", {
@@ -20,29 +21,29 @@ test("keeps ledger values, filters and header actions inside their containers at
     for (const width of [344, 639, 640, 768, 1024, 1280, 1440]) {
       await test.step(`${width}px web viewport`, async () => {
         await page.setViewportSize({ width, height: 1000 });
-        await expect(page.getByRole("button", { name: "선택 기간 흐름 거래 보기" })).toContainText("-₩1,207,954");
-        await expectContentToFit(page.getByRole("button", { name: /^선택 기간 .* 거래 보기$/ }));
+        await expect(main.getByRole("button", { name: "선택 기간 흐름 거래 보기" })).toContainText("-₩1,207,954");
+        await expectContentToFit(main.getByRole("button", { name: /^선택 기간 .* 거래 보기$/ }));
         await expectHeaderToFit(page);
-        await expectContentToFit(page.locator("[data-ledger-metric]"));
-        await expectContentToFit(page.getByRole("combobox", { name: /^원장 (구분|카테고리|집계 상태)$/ }));
-        await expectContentToFit(page.locator("[data-ledger-row]"));
+        await expectContentToFit(main.locator("[data-ledger-metric]"));
+        await expectContentToFit(main.getByRole("combobox", { name: /^원장 (구분|카테고리|집계 상태)$/ }));
+        await expectContentToFit(main.locator("[data-ledger-row]"));
         await expectNoPageOverflow(page);
         if (width === 344 || width === 768 || width === 1440) {
           await page.screenshot({ path: testInfo.outputPath(`ledger-${width}.png`), fullPage: true });
         }
       });
     }
-    const periodExpense = page.getByRole("button", { name: "선택 기간 지출 거래 보기" });
+    const periodExpense = main.getByRole("button", { name: "선택 기간 지출 거래 보기" });
     await periodExpense.focus();
     await expect(periodExpense).toBeFocused();
     await periodExpense.press("Enter");
-    await expect(page.locator("#ledger-transactions")).toHaveText("선택 기간 원장");
-    await expect(page.getByRole("combobox", { name: "원장 구분" })).toHaveText("지출");
-    await expect(page.getByRole("button", { name: `${title}_expense 수정 화면 열기` })).toBeVisible();
-    await expect(page.getByRole("button", { name: `${title}_income 수정 화면 열기` })).toHaveCount(0);
-    await page.getByRole("combobox", { name: "원장 구분" }).click();
+    await expect(main.locator("#ledger-transactions")).toHaveText("선택 기간 원장");
+    await expect(main.getByRole("combobox", { name: "원장 구분" })).toHaveText("지출");
+    await expect(main.getByRole("button", { name: `${title}_expense 수정 화면 열기` })).toBeVisible();
+    await expect(main.getByRole("button", { name: `${title}_income 수정 화면 열기` })).toHaveCount(0);
+    await main.getByRole("combobox", { name: "원장 구분" }).click();
     await page.getByRole("option", { name: "수입", exact: true }).click();
-    await expect(page.getByRole("button", { name: `${title}_income 수정 화면 열기` })).toBeVisible();
+    await expect(main.getByRole("button", { name: `${title}_income 수정 화면 열기` })).toBeVisible();
   } finally {
     for (const id of ids) await page.request.delete(`/api/v1/ledger/${id}`);
   }
@@ -56,16 +57,17 @@ test("keeps shared controls usable on Galaxy Fold cover and main displays", asyn
     const context = await browser.newContext({ ...device, baseURL: testInfo.project.use.baseURL, storageState });
     try {
       const devicePage = await context.newPage();
+      const deviceMain = devicePage.getByRole("main");
       const errors: string[] = [];
       devicePage.on("pageerror", (error) => errors.push(error.message));
       await devicePage.goto(ledgerUrl);
       await expectHeaderToFit(devicePage);
-      await expectContentToFit(devicePage.getByRole("button", { name: /^선택 기간 .* 거래 보기$/ }));
-      await expectTouchTarget(devicePage.getByRole("button", { name: "기간 시작", exact: true }));
-      await expectTouchTarget(devicePage.getByRole("combobox", { name: "원장 구분" }));
-      await expectTouchTarget(devicePage.getByRole("textbox", { name: "검색", exact: true }));
-      await expectTouchTarget(devicePage.getByRole("navigation", { name: "가계부 메뉴" }).getByRole("link"));
-      await devicePage.getByRole("button", { name: "기간 시작", exact: true }).click();
+      await expectContentToFit(deviceMain.getByRole("button", { name: /^선택 기간 .* 거래 보기$/ }));
+      await expectTouchTarget(deviceMain.getByRole("button", { name: "기간 시작", exact: true }));
+      await expectTouchTarget(deviceMain.getByRole("combobox", { name: "원장 구분" }));
+      await expectTouchTarget(deviceMain.getByRole("textbox", { name: "검색", exact: true }));
+      await expectTouchTarget(deviceMain.getByRole("navigation", { name: "가계부 메뉴" }).getByRole("link"));
+      await deviceMain.getByRole("button", { name: "기간 시작", exact: true }).click();
       const calendar = devicePage.locator("[data-date-picker-calendar]");
       await expect(calendar).toBeVisible();
       await expectContentToFit(calendar);
@@ -88,8 +90,8 @@ test("keeps shared controls usable on Galaxy Fold cover and main displays", asyn
 
       await devicePage.goto("/tasks?view=all");
       await expectHeaderToFit(devicePage);
-      await expectTouchTarget(devicePage.locator("[data-task-view-tabs]").getByRole("link"));
-      await devicePage.getByRole("button", { name: "할 일 사용법" }).click();
+      await expectTouchTarget(deviceMain.locator("[data-task-view-tabs]").getByRole("link"));
+      await deviceMain.getByRole("button", { name: "할 일 사용법" }).click();
       const guide = devicePage.getByRole("dialog");
       await expectTouchTarget(guide.getByRole("tab"));
       await expectContentToFit(guide.getByRole("tablist"));
@@ -101,7 +103,7 @@ test("keeps shared controls usable on Galaxy Fold cover and main displays", asyn
 
       await devicePage.goto("/projects");
       await expectHeaderToFit(devicePage);
-      const projectFilters = devicePage.locator("[data-slot=filter-panel]");
+      const projectFilters = deviceMain.locator("[data-slot=filter-panel]");
       await expect(projectFilters).toBeVisible();
       await expectContentToFit(projectFilters);
       await expectTouchTarget(projectFilters.getByRole("textbox", { name: "프로젝트 검색" }));
@@ -117,16 +119,17 @@ test("keeps shared controls usable on Galaxy Fold cover and main displays", asyn
 test("keeps review step descriptions and page actions readable across the workspace", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Shared desktop component coverage");
   test.setTimeout(90_000);
+  const main = page.getByRole("main");
   for (const width of [768, 1280]) {
     await page.setViewportSize({ width, height: 1000 });
     for (const route of ["/today", "/inbox", "/tasks", "/projects", "/calendar", "/ledger/cards", "/ledger/cashflow", "/knowledge", "/games", "/tools", "/review", "/settings", "/learning"]) {
       await page.goto(route);
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(main.getByRole("heading", { level: 1 })).toBeVisible();
       // Learning has its own route heading; the app pages share PageHeader.
-      if (await page.locator("[data-page-header-content]").count()) await expectHeaderToFit(page);
+      if (await main.locator("[data-page-header-content]").count()) await expectHeaderToFit(page);
       await expectNoPageOverflow(page);
       if (route === "/review" && width === 1280) {
-        const steps = page.locator("[data-review-step-button]:visible");
+        const steps = main.locator("[data-review-step-button]:visible");
         expect(await steps.count()).toBeGreaterThan(0);
         await expectContentToFit(steps);
         await steps.first().focus();
@@ -140,16 +143,17 @@ test("keeps review step descriptions and page actions readable across the worksp
 test("draws one frame per level instead of boxes inside cards", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Frame nesting does not depend on the viewport");
   test.setTimeout(90_000);
+  const main = page.getByRole("main");
   // Include the connection warning even when the developer's Toolbox is running.
   await page.route("http://127.0.0.1:8000/api/health", (route) => route.abort("connectionfailed"));
   for (const route of ["/today", "/inbox", "/tasks?view=all", "/projects", "/calendar?view=month", "/ledger", "/ledger/cards", "/ledger/cashflow", "/review", "/settings", "/tools"]) {
     await page.goto(route);
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(main.getByRole("heading", { level: 1 })).toBeVisible();
     if (route === "/tools") {
-      await expect(page.locator("#app-main").getByRole("alert")).toContainText("로컬 Toolbox에 연결하지 못했습니다");
+      await expect(main.getByRole("alert")).toContainText("로컬 Toolbox에 연결하지 못했습니다");
     }
     // Client-loaded sections (the notification settings, streamed Today cards) must be on screen before the scan.
-    await expect(page.locator("main .animate-spin, main [data-slot=skeleton]")).toHaveCount(0);
+    await expect(main.locator(".animate-spin, [data-slot=skeleton]")).toHaveCount(0);
     const { frames, nested } = await findNestedFrames(page);
     expect(frames, `${route} should still show its page-level cards`).toBeGreaterThan(0);
     expect(nested, route).toEqual([]);
@@ -207,7 +211,7 @@ async function expectContentToFit(locator: Locator) {
  * Form controls and badges keep their own edges, and a current item may keep its emphasis ring.
  */
 function findNestedFrames(page: Page) {
-  return page.evaluate(() => {
+  return page.getByRole("main").evaluate((main) => {
     const alpha = (color: string) => {
       if (!color || color === "transparent") return 0;
       const slash = color.match(/\/\s*([\d.]+)(%?)\s*\)$/);
@@ -237,7 +241,7 @@ function findNestedFrames(page: Page) {
       const control = element.closest("button, a");
       return Boolean(control && control.getBoundingClientRect().height < 64);
     };
-    const frames = [...document.querySelectorAll("main *")].filter((element) => (
+    const frames = [...main.querySelectorAll("*")].filter((element) => (
       !element.closest(exempt) && !element.hasAttribute("aria-current") && !inSmallControl(element) && isFramed(element)
     ));
     return {
@@ -249,7 +253,7 @@ function findNestedFrames(page: Page) {
 }
 
 async function expectHeaderToFit(page: Page) {
-  const header = page.locator("header").filter({ has: page.locator("[data-page-header-content]") });
+  const header = page.getByRole("main").locator("header:has([data-page-header-content])");
   await expect(header).toBeVisible();
   const fits = await header.evaluate((element) => {
     const content = element.querySelector("[data-page-header-content]")!.getBoundingClientRect();

@@ -16,7 +16,7 @@ test("deadline plan connects the weekly schedule to actionable guides without ch
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.getByRole("region", { name: "실습 후 기록" }).getByRole("link", { name: "Frontend Career · 이 활동에 실습 증거 저장" }).click();
   await expect(page).toHaveURL(/#requirement-fe-frontend-codebase-interview$/);
-  await expect(page.locator("#requirement-fe-frontend-codebase-interview")).toBeVisible();
+  await expect(page.getByRole("main").locator("#requirement-fe-frontend-codebase-interview")).toBeVisible();
   await page.goto("/learning/roadmap?route=fullstack-ax");
   await expect(plan).toHaveCount(0);
 });
@@ -31,7 +31,7 @@ test("monthly review teaches the review and saves evidence through its own requi
   }
   await expect(page.getByText(/45일 이내/)).toBeVisible();
   await page.getByRole("region", { name: "실습 후 기록" }).getByRole("link", { name: "Frontend Career · 이 활동에 실습 증거 저장" }).click();
-  const requirement = page.locator("#requirement-fe-monthly-career-review");
+  const requirement = page.getByRole("main").locator("#requirement-fe-monthly-career-review");
   await requirement.locator("summary").click();
   await requirement.getByLabel("비식별 증거 요약", { exact: true }).fill("브라우저 검증용 가상 월간 점검: 코테·실기는 미실행으로 구분했고 다음 주 화요일의 기준선 평가와 토요일 경력 답변 녹음을 계획했습니다. 실제 채용 성과가 아닙니다.");
   for (const depth of [1, 2]) await requirement.getByRole("checkbox", { name: new RegExp(`^D${depth}\\s`) }).check();

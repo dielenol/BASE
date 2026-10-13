@@ -330,3 +330,49 @@ pnpm test:e2e
 - coverage 93.83% lines는 전체 `src`가 아니라 실패 영향이 큰 공용 요청, 오프라인 큐, 스키마, Calendar·Knowledge·Ledger·Tasks 순수 로직 범위다. UI와 route 동작은 양 viewport E2E, 서버 저장소와 transaction은 통합 테스트로 보완한다.
 - 실제 Google·Push 계정에 파괴적인 쓰기를 수행하지 않았다. Calendar queue/lease·동기화 실패·재시도와 Push 설정 경계는 전용 DB·mock·수동 읽기 전용 점검으로 검증했다.
 - 연결된 개인 Chrome의 확장 프로그램 주입 경고는 제품 코드의 열린 결함으로 분류하지 않았다. 같은 화면을 확장 프로그램 없는 E2E Chrome에서 재검증해 오류 0건을 확인했다.
+
+## 2026-10-13 전반 안정화·기능 확장
+
+기준점 `932d1c4`. Toolbox 자체와 개인 실데이터 변경, push·배포는 제외한다. 아래 검증은 `life_os_improvement_test` 전용 PostgreSQL과 mock 외부 서비스에서 수행한다.
+
+| 영역 | 개선 및 회귀 범위 | 상태 |
+| --- | --- | --- |
+| 빠른 추가·오프라인 | 사용자별 durable 요청 식별자·입력 해시, 응답 유실/동시 재전송의 단일 생성, 사용자별 큐, 실패·대기 표시, 구형 큐 가져오기, 로그아웃 시 보존 | 구현·회귀 검증 완료 |
+| Calendar·복구함 | event/block/reminder/intent 원자 저장, pending 합치기, processing 차단, lease/처리 토큰 비교, 원격 snapshot 보호, 412 비교·재편집·재적용·취소, 알 수 없는 operation 거부 | 구현·회귀 검증 완료 |
+| 백업 v2 | 신규 데이터·검증된 변경 의도 포함, 실행 lease 제외, 모든 복원 의도 일시 중지, v1 orphan 보호, preview revision 잠금 재검사, 전체 원격 재동기화 예약 | 구현·회귀 검증 완료 |
+| 가계부·기존 화면 | 무효한 실제 거래 연결을 planned로 복구, Today 전체 수요/표시 건수 분리·동일 ID 갱신, 상태 전이·필터 URL·프로젝트 실패 상태·계획일 문구 수정 | 구현·회귀 검증 완료 |
+| 검색·조회 | 9종 통합 검색과 유형 필터/더 보기/직접 열기, 지식 30개 keyset·microsecond 보존, 게임 통계 DB 집계·요약/선택 상세 분리·schema 재사용 | 구현·회귀 검증 완료 |
+| 목표·습관 | 완료 기준·수동 진행·프로젝트 연결, 반복 root 완료 기록 공유, 실제 완료일 중복 제거·취소·다음 주 목표 적용, 관계만 삭제/복구 | 구현·회귀 검증 완료 |
+| 리포트·계획 지원 | 동일 길이 기간 비교·예상/실제 시간 구분·원본 연결·기록 없음 표시, 규칙 기반 빈 시간 제안, 서명된 미리보기·소유권/기간/변경 검사·원자적 선택 적용·멱등 재시도 | 구현·회귀 검증 완료 |
+
+성능 fixture 실측(로컬 PostgreSQL, warmup 1회 후 3회 중앙값; 절대 시간은 환경에 따라 달라진다):
+
+| 대상 | 관측 결과 |
+| --- | --- |
+| 게임 500개 | 전체 응답 18,592,893B → 요약 111,393B + 선택 상세 37,183B(약 99.2% 감소). 요약 120.28ms, 상세 3.14ms. 스키마 재사용 33.46ms / 행별 생성 494.39ms |
+| 문서 100 / 1,000 / 5,000개 | 첫 응답 항상 30개·18,389B, DB 31행·14,967B. 중앙값 4.68 / 2.00 / 1.70ms. 인덱스 전 5,000개 13.93ms. 최종 EXPLAIN은 모두 Index Scan → Limit, 실제 31행 |
+| 검색 10,000개 | 첫 응답 30개·4,520B, DB 31행·1,945B. 중앙값 7.75ms. 부분 문자열 검색의 스캔 비용은 데이터 크기에 따라 증가하나 본문/전체 데이터는 전송하지 않음 |
+
+재현: `NODE_OPTIONS=--conditions=react-server TEST_DATABASE_URL=<전용 DB> DATABASE_URL=<동일 DB> pnpm exec tsx scripts/benchmark-query-performance.ts`. 문서만 재검사하려면 `--documents-only`. fixture는 별도 사용자 아래 생성하고 종료 시 삭제한다.
+
+독립 읽기 전용 reviewer는 정확히 1명 실행했다. 수용한 지적은 v1 삭제 tombstone 보호, 하위 작업을 가진 습관 완료 확인, 오래된 Calendar sync 실패의 lease fence다. 각 지적의 집중 회귀를 추가했고 Calendar·백업 29개, 습관 완료 확인 3개를 통과했다. 추가 reviewer는 실행하지 않았다.
+
+전체 회귀에서 발견한 가계부 일괄 분류의 추가 N+1 조회도 수정했다. 연결 자격이 변하지 않는 500개 분류 변경은 기존 6개 쿼리를 유지하며, 자격을 잃는 현금 예정 연결은 한 번의 조회·한 번의 갱신으로 복구한다. `ledger-performance`·`ledger-improvements` 18개 회귀를 통과했다.
+
+Calendar 대기열은 DB timestamp의 microsecond 정밀도와 앱 시계 차이로 실행 대상이 누락되지 않도록 DB 시각으로 처리 가능 여부를 판단한다. 앱 시계를 1초 늦춘 회귀와 기존 Calendar mirror 검사를 포함한 39개를 통과했다.
+
+검증 중 저장 공간 부족(`ENOSPC`)과 Docker PostgreSQL 연결 거부가 발생했다. 이는 환경 실패로 분류했다. 비활성 Next 빌드 캐시를 정리하고, 개인 데이터와 Docker 볼륨을 보존한 채 별도 포트의 임시 PostgreSQL 17.11에 전체 마이그레이션을 적용해 검증을 재개했다. 검증 종료 후 임시 DB를 정상 종료하고 합성 데이터 디렉터리를 정리했다. 테스트 서버 43118과 DB 55433 포트의 종료도 확인했다.
+
+브라우저 회귀에서 게임 저장·삭제 뒤 뒤로 가기 시 허브 수치가 오래된 상태로 복원되는 문제를 수정했다. 성공한 mutation 후 라우터를 갱신하되 수동 새로고침은 요약 API 1회로 유지한다. 운영 빌드의 숨은 streaming 사본을 함께 선택하던 기존 E2E는 실제 main 영역으로 한정하고, 새 메뉴·검색 보조 정보·동기화 상태에 맞게 기대값을 갱신했다. 수동 새로고침의 RSC 검사는 trace에서 확인한 `next-router-prefetch: 1` 메타데이터 사전 로딩만 제외하며, 실제 refresh 요청과 요약 API 중복 호출은 계속 실패로 판정한다.
+
+완료 검증 기록:
+
+- `pnpm check` 통과: schema·lint·typecheck, 앱 850개, 전용 DB 통합 281개, 학습 411개와 실습 84개, notification-core 14개, Worker 단위 47개·DB 통합 17개, 운영 빌드와 학습 콘텐츠 검사. 정해진 핵심 로직 범위의 coverage는 statements 94.69%, branches 83.69%, functions 96.88%, lines 96.03%다(전체 src coverage가 아님).
+- `pnpm learning:test:browser` 통과: 8개 실습의 실제 브라우저 흐름과 접근성 검사.
+- 검색 새로고침·완료 작업 정렬 회귀는 데스크톱·모바일에서 각각 3회, 총 12회 반복 통과했다. 추가 본문 선택자 보정 파일의 ESLint와 전체 TypeScript 검사도 통과했다. 제품 코드가 바뀌지 않아 기존 `pnpm check` 결과를 재사용했다.
+- 전체 Playwright E2E 484개 항목을 실행했다. 마지막 전체 실행은 401개 통과, 숨은 streaming 사본을 고른 테스트 오탐 8개, 해당 직렬 묶음의 후속 미실행 2개, 기기별 중복 범위 제외 73개였다. 오탐이 있던 7개 파일의 본문 선택자를 수정하고 파일 전체를 두 묶음으로 재실행해 각각 46개·36개가 모두 통과했다. 화면 전환 로딩 표시·토스트·portal은 본문 밖의 기존 범위를 유지했다.
+- 최종 E2E 근거는 **전체 실행 + 영향 파일 재실행**이다. 로그의 프로젝트·파일·테스트명으로 중복을 제거하면 실행 대상 411개 전부에 통과 근거가 있으며, 원래 기기별 제외 73개만 남는다. 마지막 전체 명령 자체가 exit 0이었던 것으로 기록하지 않는다. 제품 코드는 동일하므로 나머지 통과 결과를 재사용했다.
+- 보정 후 실행 명령: `pnpm test:e2e learning/tests/e2e/learning-drafts.spec.ts tests/e2e/growth-reports.spec.ts tests/e2e/hardening.spec.ts tests/e2e/ui-layout.spec.ts tests/e2e/weekly-review.spec.ts` 및 `pnpm test:e2e tests/e2e/shell.spec.ts tests/e2e/page-guide.spec.ts`.
+- Galaxy Z Fold cover 344×882·main 768×882에서 목표 입력, 리포트, 복구함 스크린샷 6장을 확인했다. 키보드·focus 복원·저장 중 disabled·실패 재시도·가로 넘침을 검증했다. 실제 휴대폰 기기가 아닌 Chromium device emulation 결과다.
+
+검증에 사용한 DB와 외부 서비스는 합성 데이터·mock 전용이다. 실제 Google·Push 쓰기는 수행하지 않았다. 운영 마이그레이션과 Worker 권한 변경, push·배포는 수행하지 않았다. 운영 반영 시 Worker는 `external_events`, `calendar_mutation_queue`의 SELECT 권한과 schema/앱 코드가 함께 갱신되어야 한다(`docs/notifications-worker.md`).
