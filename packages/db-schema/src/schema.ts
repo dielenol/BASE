@@ -382,6 +382,8 @@ export const externalEvents = pgTable(
       }>
     >(),
     htmlLink: text("html_link"),
+    remoteSnapshot: jsonb("remote_snapshot").$type<Record<string, unknown>>(),
+    recoveryRequired: boolean("recovery_required").default(false).notNull(),
     syncState: syncStateEnum("sync_state").default("synced").notNull(),
     syncError: text("sync_error"),
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }).defaultNow().notNull(),
@@ -468,6 +470,8 @@ export const calendarMutationQueue = pgTable(
     }),
     operation: text("operation").notNull(),
     payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    processingToken: uuid("processing_token"),
+    rollbackBlocks: jsonb("rollback_blocks").$type<Array<Record<string, unknown>>>(),
     expectedEtag: text("expected_etag"),
     status: text("status").default("pending").notNull(),
     processingStartedAt: timestamp("processing_started_at", { withTimezone: true }),
@@ -479,6 +483,66 @@ export const calendarMutationQueue = pgTable(
   },
   (table) => [index("calendar_mutation_queue_due_idx").on(table.status, table.availableAt)],
 );
+
+export const taskCreationRequests = pgTable("task_creation_requests", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  clientRequestId: uuid("client_request_id").notNull(),
+  inputHash: text("input_hash").notNull(),
+  taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+  result: jsonb("result").$type<{ id: string; title: string }>(),
+  ...timestamps,
+}, (table) => [uniqueIndex("task_creation_requests_user_key_unique").on(table.userId, table.clientRequestId)]);
+
+export const goals = pgTable("goals", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  description: text("description"),
+  areaId: uuid("area_id").references(() => areas.id, { onDelete: "set null" }),
+  dueOn: date("due_on"),
+  progressPercent: integer("progress_percent").default(0).notNull(),
+  status: text("status").default("active").notNull(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  ...timestamps,
+}, (table) => [
+  index("goals_user_status_idx").on(table.userId, table.status),
+  check("goals_progress_check", sql`${table.progressPercent} between 0 and 100`),
+  check("goals_status_check", sql`${table.status} in ('active', 'completed', 'archived')`),
+]);
+
+export const goalProjects = pgTable("goal_projects", {
+  goalId: uuid("goal_id").notNull().references(() => goals.id, { onDelete: "cascade" }),
+  projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+}, (table) => [primaryKey({ columns: [table.goalId, table.projectId] })]);
+
+export const habits = pgTable("habits", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  seriesId: uuid("series_id").notNull().references(() => taskSeries.id, { onDelete: "cascade" }),
+  goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  ...timestamps,
+}, (table) => [uniqueIndex("habits_series_unique").on(table.seriesId), index("habits_user_idx").on(table.userId)]);
+
+export const habitTargets = pgTable("habit_targets", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  habitId: uuid("habit_id").notNull().references(() => habits.id, { onDelete: "cascade" }),
+  weekStart: date("week_start").notNull(),
+  targetDays: integer("target_days").notNull(),
+  ...timestamps,
+}, (table) => [uniqueIndex("habit_targets_week_unique").on(table.habitId, table.weekStart), check("habit_targets_days_check", sql`${table.targetDays} between 1 and 7`)]);
+
+export const planningApplications = pgTable("planning_applications", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  requestId: uuid("request_id").notNull(),
+  inputHash: text("input_hash").notNull(),
+  result: jsonb("result").$type<{ timeBlockIds: string[] }>().notNull(),
+  ...timestamps,
+}, (table) => [uniqueIndex("planning_applications_user_key_unique").on(table.userId, table.requestId)]);
 
 export const creditCards = pgTable(
   "credit_cards",
@@ -797,6 +861,9 @@ export const documents = pgTable(
       .on(table.gameId)
       .where(sql`${table.isHome} = true and ${table.gameId} is not null`),
     index("documents_game_idx").on(table.gameId),
+    index("documents_user_recent_active_idx")
+      .on(table.userId, table.updatedAt.desc().nullsFirst(), table.id.asc())
+      .where(sql`${table.deletedAt} is null`),
     index("documents_user_parent_position_idx").on(
       table.userId,
       table.parentId,

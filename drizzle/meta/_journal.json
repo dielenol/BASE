@@ -176,6 +176,20 @@
       "when": 1790009532116,
       "tag": "0024_product_completion",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1791862976561,
+      "tag": "0025_life_os_growth_recovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1791864045173,
+      "tag": "0026_knowledge_cursor_index",
+      "breakpoints": true
     }
   ]
 }

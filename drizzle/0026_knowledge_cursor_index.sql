@@ -1,0 +1,1 @@
+CREATE INDEX "documents_user_recent_active_idx" ON "documents" USING btree ("user_id","updated_at" DESC NULLS FIRST,"id") WHERE "documents"."deleted_at" is null;

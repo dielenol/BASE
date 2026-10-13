@@ -39,6 +39,12 @@ export const allTables = [
   "external_events",
   "games",
   "google_connections",
+  "goals",
+  "goal_projects",
+  "habits",
+  "habit_targets",
+  "planning_applications",
+  "task_creation_requests",
   "knowledge_favorites",
   "knowledge_links",
   "ledger_classification_history",
@@ -101,6 +107,10 @@ export const cloneTables = [
   "collections",
   "tasks",
   "external_events",
+  "goals",
+  "goal_projects",
+  "habits",
+  "habit_targets",
   "collection_records",
   "task_tags",
   "time_blocks",
@@ -110,6 +120,8 @@ export const cloneTables = [
 ] as const;
 
 export const excludedTables = [
+  "task_creation_requests",
+  "planning_applications",
   "notification_dispatch_control",
   "notification_job_deliveries",
   "notification_jobs",
