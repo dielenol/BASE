@@ -24,6 +24,7 @@ export default defineConfig({
   test: {
     env: {
       APP_URL: "https://life-os.test",
+      AUTH_SECRET: "life-os-integration-planning-test-secret",
       AUTH_GOOGLE_ID: "calendar-test-client",
       AUTH_GOOGLE_SECRET: "calendar-test-secret",
       GOOGLE_WEBHOOK_SECRET: "calendar-test-webhook-secret",

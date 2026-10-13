@@ -36,15 +36,15 @@ describe("AppNavigation", () => {
 
     for (const [label, links] of [
       ["바로가기", ["Today", "인박스"]],
-      ["일과 일정", ["할 일", "프로젝트", "캘린더", "주간 리뷰"]],
-      ["지식과 성장", ["지식", "학습"]],
-      ["생활과 취미", ["가계", "게임"]],
+      ["일과 일정", ["할 일", "프로젝트", "캘린더", "계획 지원", "주간 리뷰"]],
+      ["지식과 성장", ["목표", "습관", "지식", "학습"]],
+      ["생활과 취미", ["생활 리포트", "가계", "게임"]],
       ["유틸리티", ["도구", "설정"]],
     ] as const) {
       const group = within(screen.getByRole("group", { name: label }));
       expect(group.getAllByRole("link").map((link) => link.textContent)).toEqual(links);
     }
-    expect(screen.getAllByRole("link")).toHaveLength(12);
+    expect(screen.getAllByRole("link")).toHaveLength(16);
     expect(screen.getAllByRole("button", { expanded: true })).toHaveLength(3);
   });
 
@@ -148,7 +148,8 @@ describe("AppNavigation", () => {
     ["/games/notebook/pages/home", "게임", "테스트 게임", 10],
     ["/review", "주간 리뷰", "이번 주 리뷰", 2],
     ["/tools", "도구", "Toolbox · Image", 2],
-    ["/settings", "설정", "Google Calendar", 8],
+    ["/settings", "설정", "Google Calendar", 9],
+    ["/settings/recovery", "설정", "복구함", 9],
   ] as const)("reveals the section and a single current destination for %s", (pathname, section, current, count) => {
     route.pathname = pathname;
     localStorage.setItem(storageKey, JSON.stringify(["growth", "life"]));
@@ -159,6 +160,17 @@ describe("AppNavigation", () => {
     expect(children.getAllByRole("link")).toHaveLength(count);
     expect(screen.getAllByRole("link", { current: "page" })).toEqual([children.getByRole("link", { name: current })]);
     expect(screen.getByRole("link", { name: section })).not.toHaveAttribute("aria-current");
+  });
+
+  it.each([
+    ["/planning", "계획 지원"],
+    ["/goals/goal-detail", "목표"],
+    ["/habits", "습관"],
+    ["/reports", "생활 리포트"],
+  ])("marks the added destination as the only current page for %s", (pathname, label) => {
+    route.pathname = pathname;
+    render(createElement(AppNavigation, { games }));
+    expect(screen.getAllByRole("link", { current: "page" })).toEqual([screen.getByRole("link", { name: label })]);
   });
 
   it("previews subpages with the keyboard without navigating and reveals them again on route changes", async () => {

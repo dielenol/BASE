@@ -48,7 +48,13 @@ test("connects every section shortcut to real content and tracks hash navigation
       await link.click();
       await expect(page).toHaveURL(target.href);
       await expect(navigation.locator('a[aria-current="page"]')).toHaveText(target.label);
-      await expect(page.locator("#app-main").locator(target.href.slice(target.href.indexOf("#")))).toBeInViewport();
+      const hash = new URL(target.href, "https://life-os.test").hash;
+      if (hash) {
+        await expect(page.locator("#app-main").locator(hash)).toBeInViewport();
+      } else {
+        expect(target.href).toBe("/settings/recovery");
+        await expect(page.getByRole("heading", { level: 1, name: "복구함", exact: true })).toBeVisible();
+      }
     }
     await page.goBack();
     await expect(navigation.locator('a[aria-current="page"]')).toHaveText(targets.at(-2)!.label);
@@ -94,7 +100,10 @@ test("persists sidebar groups and reveals the current destination", async ({ pag
   const navigation = page.getByRole("navigation", { name: "주 내비게이션", exact: true });
   await expect(navigation.getByRole("group", { name: "바로가기" }).locator("a:not(li a)")).toHaveCount(2);
   await expect(navigation.getByRole("button", { expanded: true })).toHaveCount(4);
-  await expect(navigation.getByRole("group", { name: "일과 일정" }).getByRole("link")).toHaveText(["할 일", "프로젝트", "캘린더", "주간 리뷰"]);
+  await expect(navigation.getByRole("group", { name: "일과 일정" }).getByRole("link")).toHaveText(["할 일", "프로젝트", "캘린더", "계획 지원", "주간 리뷰"]);
+  await expect(navigation.getByRole("group", { name: "지식과 성장" }).getByRole("link")).toHaveText(["목표", "습관", "지식", "학습"]);
+  await expect(navigation.getByRole("group", { name: "생활과 취미" }).getByRole("link")).toHaveText(["생활 리포트", "가계", "게임"]);
+  await expect(navigation.locator("a:not(li a)")).toHaveCount(16);
   await navigation.getByRole("link", { name: "게임", exact: true }).scrollIntoViewIfNeeded();
   await expect(navigation.getByRole("link", { name: "게임", exact: true })).toBeInViewport({ ratio: 1 });
   await page.locator("aside").screenshot({ path: testInfo.outputPath("sidebar-expanded.png") });
@@ -214,9 +223,9 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
       const menu = devicePage.getByRole("dialog", { name: "Life OS 메뉴" });
 
       for (const [label, links] of [
-        ["일과 일정", ["할 일", "프로젝트", "캘린더", "주간 리뷰"]],
-        ["지식과 성장", ["지식", "학습"]],
-        ["생활과 취미", ["가계", "게임"]],
+        ["일과 일정", ["할 일", "프로젝트", "캘린더", "계획 지원", "주간 리뷰"]],
+        ["지식과 성장", ["목표", "습관", "지식", "학습"]],
+        ["생활과 취미", ["생활 리포트", "가계", "게임"]],
       ] as const) {
         const region = menu.getByRole("region", { name: label });
         await expect(region.getByRole("heading", { name: label })).toBeVisible();
@@ -235,7 +244,7 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
         expect(geometry.touchHeight).toBeGreaterThanOrEqual(44);
         expect(geometry.separated).toBe(true);
       }
-      await expect(menu.locator("a:not(li a)")).toHaveCount(12);
+      await expect(menu.locator("a:not(li a)")).toHaveCount(16);
       await expect(menu.getByRole("link", { name: "설정", exact: true })).toBeInViewport();
       await expect(menu.getByRole("button", { name: "로그아웃" })).toBeInViewport();
       expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);

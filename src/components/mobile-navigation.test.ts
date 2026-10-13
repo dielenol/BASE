@@ -47,16 +47,16 @@ describe("MobileNavigation", () => {
     const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));
     for (const [label, links] of [
       ["바로가기", ["Today", "인박스"]],
-      ["일과 일정", ["할 일", "프로젝트", "캘린더", "주간 리뷰"]],
-      ["지식과 성장", ["지식", "학습"]],
-      ["생활과 취미", ["가계", "게임"]],
+      ["일과 일정", ["할 일", "프로젝트", "캘린더", "계획 지원", "주간 리뷰"]],
+      ["지식과 성장", ["목표", "습관", "지식", "학습"]],
+      ["생활과 취미", ["생활 리포트", "가계", "게임"]],
     ] as const) {
       const section = within(menu.getByRole("region", { name: label }));
       expect(section.getByRole("heading", { name: label })).toBeVisible();
       expect(section.getAllByRole("link").filter((link) => !link.closest("li")).map((link) => link.textContent)).toEqual(links);
     }
     expect(within(menu.getByRole("group", { name: "유틸리티" })).getAllByRole("link").map((link) => link.textContent)).toEqual(["도구", "설정"]);
-    expect(menu.getAllByRole("link").filter((link) => !link.closest("li"))).toHaveLength(12);
+    expect(menu.getAllByRole("link").filter((link) => !link.closest("li"))).toHaveLength(16);
     expect(menu.getByRole("link", { name: "이번 주 리뷰" })).toHaveAttribute("aria-current", "page");
     expect(menu.getByRole("button", { name: "로그아웃" })).toBeVisible();
     fireEvent.click(menu.getByRole("link", { name: "주간 리뷰" }));
@@ -74,6 +74,23 @@ describe("MobileNavigation", () => {
     expect(menu.getAllByRole("link", { current: "page" })).toEqual([children.getByRole("link", { name: "과제" })]);
     expect(children.getByRole("link", { name: "과제" })).toHaveFocus();
     fireEvent.click(children.getByRole("link", { name: "학습 설정" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("reveals recovery as the single current settings destination and focuses it", () => {
+    route.pathname = "/settings/recovery";
+    render(h(MobileNavigation));
+    const more = screen.getByRole("button", { name: "더보기" });
+    expect(more).toHaveAttribute("aria-current", "page");
+    fireEvent.click(more);
+    const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));
+    const children = within(menu.getByRole("list", { name: "설정 하위 페이지" }));
+    expect(children.getAllByRole("link")).toHaveLength(9);
+    const recovery = children.getByRole("link", { name: "복구함" });
+    expect(recovery).toHaveAttribute("href", "/settings/recovery");
+    expect(menu.getAllByRole("link", { current: "page" })).toEqual([recovery]);
+    expect(recovery).toHaveFocus();
+    fireEvent.click(recovery);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

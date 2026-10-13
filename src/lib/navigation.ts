@@ -33,6 +33,7 @@ import {
   Smile,
   Sparkles,
   Trash2,
+  Target,
   ArchiveRestore,
   Wrench,
   type LucideIcon,
@@ -106,6 +107,10 @@ const items = {
     { href: "/inbox#inbox-guide", label: "정리 질문", icon: ClipboardCheck },
   ] },
   tasks: { href: "/tasks", label: "할 일", icon: CheckSquare2, children: taskNavigation },
+  planning: { href: "/planning", label: "계획 지원", icon: CalendarRange },
+  goals: { href: "/goals", label: "목표", icon: Target },
+  habits: { href: "/habits", label: "습관", icon: Repeat2 },
+  reports: { href: "/reports", label: "생활 리포트", icon: BarChart3 },
   projects: { href: "/projects", label: "프로젝트", icon: FolderKanban, children: [
     { href: "/projects", label: "전체 프로젝트", icon: FolderKanban, default: true },
     { href: "/projects?attention=review", label: "검토 필요", icon: ClipboardCheck },
@@ -150,9 +155,9 @@ const items = {
 export const navigationShortcuts = [items.today, items.inbox] as const;
 
 export const navigationGroups = [
-  { id: "work", label: "일과 일정", items: [items.tasks, items.projects, items.calendar, items.review] },
-  { id: "growth", label: "지식과 성장", items: [items.knowledge, items.learning] },
-  { id: "life", label: "생활과 취미", items: [items.ledger, items.games] },
+  { id: "work", label: "일과 일정", items: [items.tasks, items.projects, items.calendar, items.planning, items.review] },
+  { id: "growth", label: "지식과 성장", items: [items.goals, items.habits, items.knowledge, items.learning] },
+  { id: "life", label: "생활과 취미", items: [items.reports, items.ledger, items.games] },
 ] as const;
 
 export type NavigationGroup = Omit<(typeof navigationGroups)[number], "items"> & { items: readonly NavigationItem[] };
