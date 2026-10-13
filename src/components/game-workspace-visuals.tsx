@@ -35,6 +35,26 @@ export function GameLogo({ gameKey, className, sizes = "160px", framed = false }
   );
 }
 
+export function GameIcon({ gameKey, className, sizes = "24px" }: {
+  gameKey: GameKey;
+  className?: string;
+  sizes?: string;
+}) {
+  return (
+    <span className={cn("relative block size-6 shrink-0 overflow-hidden rounded-md", gameLogoSurfaces[gameKey], className)}>
+      <Image
+        src={`/images/games/icons/${gameKey}.png`}
+        alt=""
+        fill
+        unoptimized
+        sizes={sizes}
+        className="object-contain"
+        data-game-icon={gameKey}
+      />
+    </span>
+  );
+}
+
 export const gameAccents: Record<GameProfile["accent"], { text: string; surface: string; border: string }> = {
   amber: { text: "text-amber-800 dark:text-amber-300", surface: "bg-amber-100/70 dark:bg-amber-950/40", border: "border-amber-300/60 dark:border-amber-800/60" },
   cyan: { text: "text-cyan-800 dark:text-cyan-300", surface: "bg-cyan-100/70 dark:bg-cyan-950/40", border: "border-cyan-300/60 dark:border-cyan-800/60" },

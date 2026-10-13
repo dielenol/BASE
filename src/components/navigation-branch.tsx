@@ -3,7 +3,7 @@
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 
-import { GameLogo } from "@/components/game-workspace-visuals";
+import { GameIcon } from "@/components/game-workspace-visuals";
 import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { PendingLinkIndicator } from "@/components/pending-link-indicator";
 import { Button } from "@/components/ui/button";
@@ -96,8 +96,8 @@ function NavigationLink({ item, href = item.href, active, current = active, inSh
           : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
       )}
     >
-      <PendingLinkIndicator className={item.gameKey ? "h-7 w-10 [&_.pending-link-spinner]:size-4" : undefined} fallback={item.gameKey
-        ? <GameLogo gameKey={item.gameKey} framed className="h-7 w-10" sizes="40px" />
+      <PendingLinkIndicator className={item.gameKey ? "size-6 [&_.pending-link-spinner]:size-4" : undefined} fallback={item.gameKey
+        ? <GameIcon gameKey={item.gameKey} />
         : <Icon aria-hidden="true" className={cn("size-4", active && "stroke-[2.4]")} />
       } />
       <span className="min-w-0 break-words">{item.label}</span>

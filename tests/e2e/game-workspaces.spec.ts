@@ -76,7 +76,7 @@ async function expectLogoLoaded(logo: Locator) {
   })).toBe(true);
 }
 
-test("loads the original game logos in both themes, workspaces and navigation", async ({ page }, testInfo) => {
+test("loads original workspace logos and square navigation game icons in both themes", async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   await page.goto("/games");
   for (const theme of ["light", "dark"]) {
@@ -97,11 +97,15 @@ test("loads the original game logos in both themes, workspaces and navigation", 
       : page.getByRole("navigation", { name: "주 내비게이션", exact: true });
     for (const profile of GAME_PROFILES) {
       const link = navigation.getByRole("link", { name: profile.name, exact: true });
-      await expectLogoLoaded(link.locator("img"));
+      const icon = link.locator(`img[data-game-icon="${profile.key}"]`);
+      await expect(icon).toHaveAttribute("src", `/images/games/icons/${profile.key}.png`);
+      await expect(icon).toHaveAttribute("alt", "");
+      await expectLogoLoaded(icon);
       expect(await link.evaluate((element) => {
         const image = element.querySelector("img")!.getBoundingClientRect();
         const label = element.lastElementChild!.getBoundingClientRect();
-        return image.right <= label.left && label.right <= element.getBoundingClientRect().right;
+        return image.width === image.height && image.width > 0
+          && image.right <= label.left && label.right <= element.getBoundingClientRect().right;
       })).toBe(true);
     }
     await page.screenshot({ path: testInfo.outputPath(`game-logo-menu-${theme}.png`) });
