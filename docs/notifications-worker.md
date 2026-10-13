@@ -56,7 +56,7 @@ LIFE_OS_WORKER_READY_TOKEN
 
 worker에는 `AUTH_SECRET`, Google OAuth/token 암호화 키, Blob·backup 비밀을 주입하지 않는다. Worker용 PostgreSQL role에는 아래 범위만 부여한다.
 
-- `SELECT`: `users`, `tasks`, `projects`, `time_blocks`, `notification_preferences`, `today_digest_schedules`, `today_digest_acknowledgements`, `notification_dispatch_control`
+- `SELECT`: `users`, `tasks`, `projects`, `time_blocks`, `external_events`, `calendar_mutation_queue`, `notification_preferences`, `today_digest_schedules`, `today_digest_acknowledgements`, `notification_dispatch_control`
 - `SELECT/UPDATE/DELETE`: `push_subscriptions`
 - `SELECT/INSERT/UPDATE/DELETE`: `notification_jobs`, `notification_job_deliveries`, `worker_heartbeats`
 - migration 및 Auth/Google/backup 테이블 권한 없음
@@ -170,8 +170,12 @@ Dokploy image rollback은 이미 전송된 Push를 취소하지 않는다. 동�
 
 ```sql
 GRANT SELECT ON TABLE public.external_events, public.calendar_mutation_queue TO life_os_worker;
-SELECT name, has_table_privilege('life_os_worker', name, 'SELECT') AS can_read
+SELECT name,
+  has_table_privilege('life_os_worker', name, 'SELECT') AS can_read,
+  has_table_privilege('life_os_worker', name, 'INSERT') AS can_insert,
+  has_table_privilege('life_os_worker', name, 'UPDATE') AS can_update,
+  has_table_privilege('life_os_worker', name, 'DELETE') AS can_delete
 FROM (VALUES ('public.external_events'), ('public.calendar_mutation_queue')) AS tables(name);
 ```
 
- 사용자 지정 role도 동일하며, 변경 권한은 필요하지 않다. migration `0025`와 worker 코드를 함께 적용하고 `/readyz` 및 보류 알림 미발송을 확인한다. 이 작업은 로컬 구현과 전용 DB 검증만 수행하며 운영 권한·배포는 자동 변경하지 않는다.
+사용자 지정 role도 동일하며, 기대 결과는 `can_read = true`, 나머지는 `false`다. migration `0025`는 기존 role의 ACL을 자동 변경하지 않는다. 두 테이블은 기존 schema에 있으므로 새 Worker 배포 전에 조회 권한을 보완할 수 있다. migration과 앱 배포 후 인증된 `/readyz`의 HTTP 200, `ready: true`, 목표 `sourceRevision`을 확인한다. 보류 알림 미발송 회귀는 전용 테스트 DB에서 검증한다.
