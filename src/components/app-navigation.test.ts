@@ -37,14 +37,14 @@ describe("AppNavigation", () => {
     for (const [label, links] of [
       ["바로가기", ["Today", "인박스"]],
       ["일과 일정", ["할 일", "프로젝트", "캘린더", "계획 지원", "주간 리뷰"]],
-      ["지식과 성장", ["목표", "습관", "지식", "학습"]],
+      ["지식과 성장", ["목표", "습관", "지식", "학습", "커리어"]],
       ["생활과 취미", ["생활 리포트", "가계", "게임"]],
       ["유틸리티", ["도구", "설정"]],
     ] as const) {
       const group = within(screen.getByRole("group", { name: label }));
       expect(group.getAllByRole("link").map((link) => link.textContent)).toEqual(links);
     }
-    expect(screen.getAllByRole("link")).toHaveLength(16);
+    expect(screen.getAllByRole("link")).toHaveLength(17);
     expect(screen.getAllByRole("button", { expanded: true })).toHaveLength(3);
   });
 
@@ -125,6 +125,7 @@ describe("AppNavigation", () => {
   });
 
   it.each([
+    ["/career", "커리어", "개요", 5],
     ["/learning", "학습", "학습 홈", 10],
     ["/learning/diagnostic", "학습", "시작 준비", 10],
     ["/learning/learn/semantic-html", "학습", "커리큘럼", 10],

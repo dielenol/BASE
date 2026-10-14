@@ -41,4 +41,19 @@ describe("database clone table plan", () => {
       }
     }
   });
+
+  it("copies all career records after their referenced task, event and resume parents", () => {
+    const ordered: readonly string[] = cloneTables;
+    const careerTables = tables.filter((table) => getTableName(table).startsWith("career_"));
+    expect(careerTables).toHaveLength(8);
+    for (const table of careerTables) {
+      const tableIndex = ordered.indexOf(getTableName(table));
+      expect(tableIndex).toBeGreaterThan(-1);
+      for (const key of getTableConfig(table).foreignKeys) {
+        const parentIndex = ordered.indexOf(getTableName(key.reference().foreignTable));
+        expect(parentIndex).toBeGreaterThan(-1);
+        expect(parentIndex).toBeLessThan(tableIndex);
+      }
+    }
+  });
 });

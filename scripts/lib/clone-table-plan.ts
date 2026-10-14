@@ -1,5 +1,14 @@
 // Explicit copy order preserves FK dependencies; runtime delivery state is excluded.
 export const allTables = [
+  "career_profiles",
+  "career_assets",
+  "career_cases",
+  "career_resumes",
+  "career_resume_versions",
+  "career_applications",
+  "career_activities",
+  "career_publications",
+
   "credit_cards",
   "custom_emojis",
   "notification_dispatch_control",
@@ -117,6 +126,14 @@ export const cloneTables = [
   "weekly_reviews",
   "notification_preferences",
   "today_digest_schedules",
+  "career_profiles",
+  "career_assets",
+  "career_cases",
+  "career_resumes",
+  "career_resume_versions",
+  "career_applications",
+  "career_activities",
+  "career_publications",
 ] as const;
 
 export const excludedTables = [

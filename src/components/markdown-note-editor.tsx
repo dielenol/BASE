@@ -14,6 +14,8 @@ type MarkdownNoteEditorProps = {
   name: string;
   defaultValue: string;
   maxLength: number;
+  value?: string;
+  onValueChange?: (value: string) => void;
 };
 
 export function MarkdownNoteEditor({
@@ -21,8 +23,15 @@ export function MarkdownNoteEditor({
   name,
   defaultValue,
   maxLength,
+  value: controlledValue,
+  onValueChange,
 }: MarkdownNoteEditorProps) {
-  const [value, setValue] = useState(defaultValue);
+  const [localValue, setLocalValue] = useState(defaultValue);
+  const value = controlledValue ?? localValue;
+  function setValue(nextValue: string) {
+    setLocalValue(nextValue);
+    onValueChange?.(nextValue);
+  }
   const [preview, setPreview] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 

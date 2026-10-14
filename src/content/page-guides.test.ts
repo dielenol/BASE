@@ -20,6 +20,7 @@ const expectedGuideKeys = [
   "knowledgeGame",
   "knowledgeDocument",
   "knowledgeCollection",
+  "career",
   "tools",
   "review",
   "settings",

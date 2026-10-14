@@ -53,6 +53,7 @@ export const pageGuideKeys = [
   "knowledgeGame",
   "knowledgeDocument",
   "knowledgeCollection",
+  "career",
   "tools",
   "review",
   "settings",
@@ -477,6 +478,15 @@ export const pageGuides = {
       },
     ],
     note: "마이그레이션을 적용하면 이 주소는 편집 가능한 표 블록 페이지로 연결됩니다.",
+  },
+  career: {
+    summary: "경력 근거부터 지원 기록까지 한곳에서 관리합니다.",
+    steps: [
+      { title: "경력 자료와 기술 사례 정리", description: "경력·학력·기술과 해결 과정의 근거를 직접 기록하세요. 기존 프로젝트나 문서도 사례 초안으로 가져올 수 있습니다." },
+      { title: "지원별 이력서 만들기", description: "경력 자료와 선택한 사례를 담아 이력서를 만들고, 제출할 때의 내용을 버전으로 저장하세요. 미리보기에서 인쇄하거나 PDF로 저장할 수 있습니다." },
+      { title: "지원과 다음 행동 연결", description: "공고와 진행 상태, 제출 자료를 기록하고 면접이나 준비 활동을 기존 할 일·캘린더와 연결하세요." },
+    ],
+    note: "공개는 선택한 저장 버전에만 적용됩니다. 비공개 희망 조건과 지원 기록은 공개 페이지에 포함되지 않습니다.",
   },
   tools: {
     summary: "로컬 Toolbox로 이미지를 검수하고 사이드 프로젝트의 이름·실행 주소를 카탈로그에 등록합니다.",

@@ -3,10 +3,6 @@ import { Client } from "pg";
 
 test("recovers an Auth.js callback error on the sign-in page", async ({ page }) => {
   await page.goto("/sign-in");
-  await page.evaluate(async () => {
-    if ("serviceWorker" in navigator) await navigator.serviceWorker.ready;
-  });
-
   await page.goto("/api/auth/error?error=Configuration");
 
   await expect(page).toHaveURL(/\/sign-in\?error=Configuration$/);
@@ -83,6 +79,7 @@ test("renders every top-level route without browser errors or horizontal overflo
     "/ledger/cards",
     "/ledger/cashflow",
     "/knowledge",
+    "/career",
     "/games",
     "/tools",
     "/review",

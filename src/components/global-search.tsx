@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, FileText, Folder, Gamepad2, GraduationCap, ListTodo, ReceiptText, Repeat2, Search, Target } from "lucide-react";
+import { Briefcase, CalendarDays, FileText, Folder, Gamepad2, GraduationCap, ListTodo, ReceiptText, Repeat2, Search, Target } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -12,7 +12,7 @@ import { SEARCH_KIND_LABELS, type SearchResult } from "@/modules/search/types";
 const groups = [
   { kind: "task", Icon: ListTodo }, { kind: "project", Icon: Folder }, { kind: "document", Icon: FileText },
   { kind: "calendar", Icon: CalendarDays }, { kind: "ledger", Icon: ReceiptText }, { kind: "game", Icon: Gamepad2 },
-  { kind: "learning", Icon: GraduationCap }, { kind: "goal", Icon: Target }, { kind: "habit", Icon: Repeat2 },
+  { kind: "learning", Icon: GraduationCap }, { kind: "goal", Icon: Target }, { kind: "habit", Icon: Repeat2 }, { kind: "career", Icon: Briefcase },
 ] as const;
 
 export function GlobalSearch() {

@@ -18,7 +18,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const page = await searchWorkspacePage(user.id, filters.q, { ...filters, limit: filters.type === "all" ? 6 : 30, timeZone: user.timeZone });
   const href = (type: string, offset = 0) => `/search?${new URLSearchParams({ q: filters.q, type, ...(offset ? { offset: String(offset) } : {}) })}`;
   return <>
-    <PageHeader title="전체 검색" description="할 일, 프로젝트, 문서, 일정, 가계, 게임, 학습과 목표·습관을 검색합니다." />
+    <PageHeader title="전체 검색" description="할 일, 프로젝트, 문서, 일정, 가계, 게임, 학습, 목표·습관과 커리어를 검색합니다." />
     <form key={`${filters.q}:${filters.type}`} action="/search" className="mb-4 flex flex-wrap items-end gap-2">
       <div className="min-w-48 flex-1 space-y-1"><Label htmlFor="workspace-query">검색어</Label><Input id="workspace-query" name="q" defaultValue={filters.q} maxLength={200} /></div>
       <input type="hidden" name="type" value={filters.type} /><Button type="submit">검색</Button>

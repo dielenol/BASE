@@ -1,4 +1,5 @@
 import { relations, sql } from "drizzle-orm";
+import type { CareerProfileContent, CareerCaseContent, CareerSource, ResumeContent, CareerSubmission, CareerPublicationContent, CareerApplicationStage, CareerApplicationOutcome } from "./career-types.js";
 import type { LearningAssignmentSpec, LearningCompetencyAssessment, LearningFeedbackReport } from "./learning-types.js";
 import {
   AnyPgColumn,
@@ -1786,3 +1787,97 @@ export const learningSubmissionRelations = relations(learningSubmissions, ({ one
     references: [learningProfiles.id],
   }),
 }));
+
+export const careerProfiles = pgTable("career_profiles", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  content: jsonb("content").$type<CareerProfileContent>().notNull(),
+  featuredCaseIds: jsonb("featured_case_ids").$type<string[]>().default([]).notNull(),
+  ...timestamps,
+}, (table) => [uniqueIndex("career_profiles_user_unique").on(table.userId)]);
+
+export const careerCases = pgTable("career_cases", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  content: jsonb("content").$type<CareerCaseContent>().notNull(),
+  source: jsonb("source").$type<CareerSource>(),
+  ...timestamps,
+}, (table) => [index("career_cases_user_updated_idx").on(table.userId, table.updatedAt)]);
+
+export const careerResumes = pgTable("career_resumes", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  content: jsonb("content").$type<ResumeContent>().notNull(),
+  ...timestamps,
+}, (table) => [index("career_resumes_user_updated_idx").on(table.userId, table.updatedAt)]);
+
+export const careerResumeVersions = pgTable("career_resume_versions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  resumeId: uuid("resume_id").references(() => careerResumes.id, { onDelete: "set null" }),
+  name: text("name").notNull(),
+  content: jsonb("content").$type<ResumeContent>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [index("career_resume_versions_user_created_idx").on(table.userId, table.createdAt)]);
+
+export const careerApplications = pgTable("career_applications", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  company: text("company").notNull(),
+  role: text("role").notNull(),
+  jobUrl: text("job_url").default("").notNull(),
+  jobDescription: text("job_description").default("").notNull(),
+  deadline: date("deadline"),
+  interest: text("interest").default("").notNull(),
+  stage: text("stage").$type<CareerApplicationStage>().default("saved").notNull(),
+  outcome: text("outcome").$type<CareerApplicationOutcome>(),
+  contactName: text("contact_name").default("").notNull(),
+  contactEmail: text("contact_email").default("").notNull(),
+  notes: text("notes").default("").notNull(),
+  submission: jsonb("submission").$type<CareerSubmission>(),
+  ...timestamps,
+}, (table) => [
+  index("career_applications_user_stage_idx").on(table.userId, table.stage),
+  check("career_applications_stage_check", sql`${table.stage} in ('saved','preparing','applied','interviewing','offer','closed')`),
+  check("career_applications_outcome_check", sql`(${table.stage} = 'closed' and ${table.outcome} is not null and ${table.outcome} in ('accepted','rejected','withdrawn','closed')) or (${table.stage} <> 'closed' and ${table.outcome} is null)`),
+]);
+
+export const careerActivities = pgTable("career_activities", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  applicationId: uuid("application_id").notNull().references(() => careerApplications.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<"note" | "interview" | "assignment" | "follow_up">().default("note").notNull(),
+  title: text("title").notNull(),
+  notes: text("notes").default("").notNull(),
+  occurredOn: date("occurred_on"),
+  taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+  eventId: uuid("event_id").references(() => externalEvents.id, { onDelete: "set null" }),
+  ...timestamps,
+}, (table) => [
+  index("career_activities_application_idx").on(table.userId, table.applicationId),
+  check("career_activities_kind_check", sql`${table.kind} in ('note','interview','assignment','follow_up')`),
+]);
+
+export const careerPublications = pgTable("career_publications", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<"portfolio" | "resume">().notNull(),
+  snapshot: jsonb("snapshot").$type<CareerPublicationContent>().notNull(),
+  active: boolean("active").default(false).notNull(),
+  publishedAt: timestamp("published_at", { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("career_publications_active_unique").on(table.userId, table.kind).where(sql`${table.active}`),
+  check("career_publications_kind_check", sql`${table.kind} in ('portfolio','resume') and ${table.snapshot}->>'kind' = ${table.kind}`),
+]);
+
+export const careerAssets = pgTable("career_assets", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  pathname: text("pathname").notNull(),
+  contentType: text("content_type").notNull(),
+  size: integer("size").notNull(),
+  originalName: text("original_name").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [uniqueIndex("career_assets_pathname_unique").on(table.pathname), index("career_assets_user_idx").on(table.userId)]);

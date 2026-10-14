@@ -48,7 +48,7 @@ describe("MobileNavigation", () => {
     for (const [label, links] of [
       ["바로가기", ["Today", "인박스"]],
       ["일과 일정", ["할 일", "프로젝트", "캘린더", "계획 지원", "주간 리뷰"]],
-      ["지식과 성장", ["목표", "습관", "지식", "학습"]],
+      ["지식과 성장", ["목표", "습관", "지식", "학습", "커리어"]],
       ["생활과 취미", ["생활 리포트", "가계", "게임"]],
     ] as const) {
       const section = within(menu.getByRole("region", { name: label }));
@@ -56,11 +56,27 @@ describe("MobileNavigation", () => {
       expect(section.getAllByRole("link").filter((link) => !link.closest("li")).map((link) => link.textContent)).toEqual(links);
     }
     expect(within(menu.getByRole("group", { name: "유틸리티" })).getAllByRole("link").map((link) => link.textContent)).toEqual(["도구", "설정"]);
-    expect(menu.getAllByRole("link").filter((link) => !link.closest("li"))).toHaveLength(16);
+    expect(menu.getAllByRole("link").filter((link) => !link.closest("li"))).toHaveLength(17);
     expect(menu.getByRole("link", { name: "이번 주 리뷰" })).toHaveAttribute("aria-current", "page");
     expect(menu.getByRole("button", { name: "로그아웃" })).toBeVisible();
     fireEvent.click(menu.getByRole("link", { name: "주간 리뷰" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("reveals career management in the growth menu and focuses its overview", () => {
+    route.pathname = "/career";
+    render(h(MobileNavigation));
+    fireEvent.click(screen.getByRole("button", { name: "더보기" }));
+    const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));
+    const children = within(menu.getByRole("list", { name: "커리어 하위 페이지" }));
+    expect(children.getAllByRole("link")).toHaveLength(5);
+    expect(children.getByRole("link", { name: "경력 자료" })).toHaveAttribute("href", "/career?tab=profile");
+    expect(children.getByRole("link", { name: "이력서" })).toHaveAttribute("href", "/career?tab=resumes");
+    expect(children.getByRole("link", { name: "포트폴리오" })).toHaveAttribute("href", "/career?tab=portfolio");
+    expect(children.getByRole("link", { name: "지원 현황" })).toHaveAttribute("href", "/career?tab=applications");
+    const overview = children.getByRole("link", { name: "개요" });
+    expect(menu.getAllByRole("link", { current: "page" })).toEqual([overview]);
+    expect(overview).toHaveFocus();
   });
 
   it("reveals the current learning section and closes the sheet after choosing a child", () => {

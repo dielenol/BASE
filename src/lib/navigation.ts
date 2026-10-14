@@ -137,6 +137,13 @@ const items = {
     { href: "/review#review-current", label: "이번 주 리뷰", icon: ClipboardCheck, default: true },
     { href: "/review#review-history-title", label: "최근 리뷰", icon: History },
   ] },
+  career: { href: "/career", label: "커리어", icon: Briefcase, children: [
+    { href: "/career", label: "개요", icon: LayoutDashboard, default: true },
+    { href: "/career?tab=profile", label: "경력 자료", icon: Briefcase },
+    { href: "/career?tab=resumes", label: "이력서", icon: FileText },
+    { href: "/career?tab=portfolio", label: "포트폴리오", icon: Code2 },
+    { href: "/career?tab=applications", label: "지원 현황", icon: ClipboardCheck },
+  ] },
   learning: { href: "/learning", label: "학습", icon: GraduationCap, children: learningNavigation },
   settings: { href: "/settings", label: "설정", icon: Settings, children: [
     { href: "/settings#settings-calendar", label: "Google Calendar", icon: CalendarDays, default: true },
@@ -156,7 +163,7 @@ export const navigationShortcuts = [items.today, items.inbox] as const;
 
 export const navigationGroups = [
   { id: "work", label: "일과 일정", items: [items.tasks, items.projects, items.calendar, items.planning, items.review] },
-  { id: "growth", label: "지식과 성장", items: [items.goals, items.habits, items.knowledge, items.learning] },
+  { id: "growth", label: "지식과 성장", items: [items.goals, items.habits, items.knowledge, items.learning, items.career] },
   { id: "life", label: "생활과 취미", items: [items.reports, items.ledger, items.games] },
 ] as const;
 

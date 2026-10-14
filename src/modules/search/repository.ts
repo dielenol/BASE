@@ -2,7 +2,7 @@ import "server-only";
 
 import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { collections, collectionRecords, documents, externalCalendars, externalEvents, games, goals, habits, ledgerEntries, projects, tasks, taskSeries } from "@/db/schema";
+import { careerProfiles, careerCases, careerResumes, careerResumeVersions, careerActivities, careerApplications, collections, collectionRecords, documents, externalCalendars, externalEvents, games, goals, habits, ledgerEntries, projects, tasks, taskSeries } from "@/db/schema";
 import { knowledgeDocumentHref } from "@/modules/knowledge/paths";
 import { GAME_KEYS } from "@/modules/game-hub/types";
 import { getGameProfile } from "@/modules/game-hub/catalog";
@@ -53,6 +53,29 @@ export async function searchWorkspacePage(userId: string, query: string, options
         or(ilike(collectionRecords.title, pattern), sql`exists (select 1 from jsonb_each_text(coalesce(${collectionRecords.values}->'fields', '{}'::jsonb)) field where field.value ilike ${pattern})`, sql`${collectionRecords.values}->>'notes' ilike ${pattern}`)))
       .orderBy(desc(collectionRecords.updatedAt), asc(collectionRecords.id)).limit(limit + 1).offset(offset)
       .then((rows) => rows.flatMap((row): SearchResult[] => { const profile = getGameProfile(row.gameKey); return profile ? [{ id: row.id, title: row.title, kind: "game", subtitle: profile.name, href: `/games/workspaces/${profile.key}?recordId=${row.id}` }] : []; })) : [],
+    wanted("career") ? db.select({ id: careerCases.id, title: sql<string>`${careerCases.content}->>'title'` }).from(careerCases)
+      .where(and(eq(careerCases.userId, userId), sql`${careerCases.content}::text ilike ${pattern}`))
+      .orderBy(desc(careerCases.updatedAt), asc(careerCases.id)).limit(limit + 1).offset(offset)
+      .then((rows) => rows.map((row): SearchResult => ({ ...row, kind: "career", subtitle: "프로젝트 사례", href: `/career?tab=portfolio&caseId=${row.id}` }))) : [],
+    wanted("career") ? db.select({ id: careerResumes.id, title: careerResumes.name }).from(careerResumes)
+      .where(and(eq(careerResumes.userId, userId), or(ilike(careerResumes.name, pattern), sql`${careerResumes.content}::text ilike ${pattern}`)))
+      .orderBy(desc(careerResumes.updatedAt), asc(careerResumes.id)).limit(limit + 1).offset(offset)
+      .then((rows) => rows.map((row): SearchResult => ({ ...row, kind: "career", subtitle: "이력서", href: `/career?tab=resumes&resumeId=${row.id}` }))) : [],
+    wanted("career") ? db.select({ id: careerApplications.id, title: sql<string>`${careerApplications.company} || ' · ' || ${careerApplications.role}` }).from(careerApplications)
+      .where(and(eq(careerApplications.userId, userId), or(ilike(careerApplications.company, pattern), ilike(careerApplications.role, pattern), ilike(careerApplications.jobDescription, pattern), ilike(careerApplications.notes, pattern))))
+      .orderBy(desc(careerApplications.updatedAt), asc(careerApplications.id)).limit(limit + 1).offset(offset)
+      .then((rows) => rows.map((row): SearchResult => ({ ...row, kind: "career", subtitle: "지원 현황", href: `/career?tab=applications&applicationId=${row.id}` }))) : [],
+    wanted("career") ? db.select({ id: careerResumeVersions.id, title: careerResumeVersions.name }).from(careerResumeVersions)
+      .where(and(eq(careerResumeVersions.userId, userId), or(ilike(careerResumeVersions.name, pattern), sql`${careerResumeVersions.content}::text ilike ${pattern}`)))
+      .orderBy(desc(careerResumeVersions.createdAt), asc(careerResumeVersions.id)).limit(limit + 1).offset(offset)
+      .then((rows) => rows.map((row): SearchResult => ({ ...row, kind: "career", subtitle: "확정 이력서", href: `/career/resumes/${row.id}/preview` }))) : [],
+    wanted("career") ? db.select({ id: careerActivities.id, title: careerActivities.title, applicationId: careerActivities.applicationId }).from(careerActivities)
+      .where(and(eq(careerActivities.userId, userId), or(ilike(careerActivities.title, pattern), ilike(careerActivities.notes, pattern))))
+      .orderBy(desc(careerActivities.updatedAt), asc(careerActivities.id)).limit(limit + 1).offset(offset)
+      .then((rows) => rows.map((row): SearchResult => ({ id: row.id, title: row.title, kind: "career", subtitle: "지원 활동", href: `/career?tab=applications&applicationId=${row.applicationId}` }))) : [],
+    wanted("career") ? db.select({ id: careerProfiles.id, title: sql<string>`${careerProfiles.content}->>'name'` }).from(careerProfiles)
+      .where(and(eq(careerProfiles.userId, userId), sql`${careerProfiles.content}::text ilike ${pattern}`)).limit(limit + 1).offset(offset)
+      .then((rows) => rows.map((row): SearchResult => ({ ...row, kind: "career", subtitle: "경력 자료", href: "/career?tab=profile" }))) : [],
     wanted("learning") ? learningSearchMetadata.filter((item) => `${item.title} ${item.summary} ${item.track}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).slice(offset, offset + limit + 1).map((item): SearchResult => ({ id: item.id, title: item.title, kind: "learning", subtitle: item.summary, href: `/learning/learn/${item.slug}` })) : [],
     wanted("goal") ? db.select({ id: goals.id, title: goals.title }).from(goals).where(and(eq(goals.userId, userId), isNull(goals.deletedAt), or(ilike(goals.title, pattern), ilike(goals.description, pattern))))
       .orderBy(desc(goals.updatedAt), asc(goals.id)).limit(limit + 1).offset(offset).then((rows) => rows.map((row): SearchResult => ({ ...row, kind: "goal", href: `/goals/${row.id}` }))) : [],

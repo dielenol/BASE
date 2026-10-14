@@ -10,7 +10,7 @@ export function PwaProvider() {
     // Re-register whatever push subscription this browser currently holds. Browsers rotate
     // endpoints on their own, and the server has no way to learn the new one: it keeps
     // sending to the dead endpoint, gets a 410, drops the subscription and cancels every
-    // scheduled job. Doing this on any page means the next app visit repairs it.
+    // scheduled job. Mounting within the authenticated app repairs it on the next app visit.
     void navigator.serviceWorker
       .register("/sw.js")
       .then((registration) => registration.pushManager.getSubscription())

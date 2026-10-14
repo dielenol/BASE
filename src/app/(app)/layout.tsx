@@ -1,6 +1,7 @@
 import { after, connection } from "next/server";
 
 import { AppShell } from "@/components/app-shell";
+import { PwaProvider } from "@/components/pwa-provider";
 import { requirePageUser } from "@/modules/auth/page";
 import { getCalendarRecoveryCount, processCalendarMutationQueue } from "@/modules/calendar/mutations";
 import { reconcileStaleCalendars } from "@/modules/calendar/sync";
@@ -24,5 +25,5 @@ export default async function ProtectedLayout({ children }: { children: React.Re
     }
   });
 
-  return <AppShell user={user} games={navigationGames} recoveryCount={recoveryCount}>{children}</AppShell>;
+  return <><PwaProvider /><AppShell user={user} games={navigationGames} recoveryCount={recoveryCount}>{children}</AppShell></>;
 }

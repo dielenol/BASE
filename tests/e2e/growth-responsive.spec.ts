@@ -72,9 +72,11 @@ for (const profile of foldProfiles) {
       await page.goto("/search?q=브라우저&type=learning");
       await expect(page.getByRole("heading", { name: "전체 검색", level: 1, exact: true })).toBeVisible();
       const kinds = page.getByRole("navigation", { name: "검색 종류", exact: true });
-      await expect(kinds.getByRole("link")).toHaveCount(10);
+      await expect(kinds.getByRole("link")).toHaveCount(11);
       await expect(kinds.getByRole("link", { name: "학습", exact: true })).toHaveAttribute("aria-current", "page");
       await expect(kinds.getByRole("link", { name: "습관", exact: true })).toBeVisible();
+      await expect(kinds.getByRole("link", { name: "커리어", exact: true })).toHaveAttribute("href", /type=career/);
+      await expect(kinds.getByRole("link", { name: "커리어", exact: true })).toBeVisible();
       await assertContained(kinds, page); await assertNoPageOverflow(page);
       await kinds.getByRole("link", { name: "가계", exact: true }).click();
       await expect(page).toHaveURL(/type=ledger/);

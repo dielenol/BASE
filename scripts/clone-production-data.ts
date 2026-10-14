@@ -340,6 +340,7 @@ function assertSelfReferences(
 }
 
 function sanitizeRows(table: CloneTable, rows: Row[]) {
+  if (table === "career_publications") return rows.map((row) => ({ ...row, active: false }));
   if (table !== "external_calendars") return rows;
   return rows.map((row) => ({ ...row, sync_token: null }));
 }

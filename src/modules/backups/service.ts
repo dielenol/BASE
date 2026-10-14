@@ -5,9 +5,11 @@ import { put } from "@vercel/blob";
 import { and, desc, eq, getTableColumns, getTableName, gt, inArray, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { validateCareerBackup } from "@/modules/backups/career";
 
 import { getDb } from "@/db/client";
 import {
+  careerProfiles, careerCases, careerResumes, careerResumeVersions, careerApplications, careerActivities, careerPublications, careerAssets,
   learningProfiles,
   learningDiagnosticAttempts,
   learningLessonProgress,
@@ -139,6 +141,17 @@ const backupEnvelopeSchema = z.object({
   data: z.record(z.string(), z.array(z.unknown())),
 });
 
+const careerDatasetNames = [
+  "careerProfiles",
+  "careerCases",
+  "careerResumes",
+  "careerResumeVersions",
+  "careerApplications",
+  "careerActivities",
+  "careerPublications",
+  "careerAssets",
+] as const;
+
 const learningDatasetNames = [
   "learningProfiles",
   "learningDiagnosticAttempts",
@@ -158,6 +171,7 @@ const learningDatasetNames = [
 
 const restoreDatasetNames = [
   ...learningDatasetNames,
+  ...careerDatasetNames,
   "areas",
   "projects",
   "tasks",
@@ -325,6 +339,14 @@ async function buildBackupSnapshot(db: BackupTransaction, userId: string, includ
     timeZone: user.timeZone,
     dayWindow: { dayStartTime: user.dayStartTime, dayEndTime: user.dayEndTime },
     data: {
+      careerProfiles: await db.select().from(careerProfiles).where(eq(careerProfiles.userId, userId)),
+      careerCases: await db.select().from(careerCases).where(eq(careerCases.userId, userId)),
+      careerResumes: await db.select().from(careerResumes).where(eq(careerResumes.userId, userId)),
+      careerResumeVersions: await db.select().from(careerResumeVersions).where(eq(careerResumeVersions.userId, userId)),
+      careerApplications: await db.select().from(careerApplications).where(eq(careerApplications.userId, userId)),
+      careerActivities: await db.select().from(careerActivities).where(eq(careerActivities.userId, userId)),
+      careerPublications: await db.select().from(careerPublications).where(eq(careerPublications.userId, userId)),
+      careerAssets: await db.select().from(careerAssets).where(eq(careerAssets.userId, userId)),
       learningProfiles: learningProfilesRows,
       learningDiagnosticAttempts: learningDiagnosticAttemptsRows,
       learningLessonProgress: learningLessonProgressRows,
@@ -473,7 +495,7 @@ function shouldPreserveCurrentDataset(
   name: RestoreDatasetName,
   envelope: BackupEnvelope,
 ) {
-  if (name.startsWith("learning") || name === "weeklyReviews") {
+  if (name.startsWith("learning") || name.startsWith("career") || name === "weeklyReviews") {
     return !Object.hasOwn(envelope.data, name);
   }
   return (
@@ -508,6 +530,7 @@ export async function restoreEncryptedBackup(
   );
   const restoresWeeklyReviews = Object.hasOwn(envelope.data, "weeklyReviews");
   const restoresLearning = Object.hasOwn(envelope.data, "learningProfiles");
+  const restoresCareer = Object.hasOwn(envelope.data, "careerProfiles");
   const restored = await getDb().transaction(async (tx) => {
     await tx.execute(sql`set local lock_timeout = '5s'`);
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ledger-recurring:${userId}`}, 0))`);
@@ -516,6 +539,7 @@ export async function restoreEncryptedBackup(
     // writer to opt into a new application lock. Reads remain available; writes
     // finish before this snapshot replacement or wait for its commit.
     const restoreTables = [
+      careerProfiles, careerCases, careerResumes, careerResumeVersions, careerApplications, careerActivities, careerPublications, careerAssets,
       users, areas, projects, taskSeries, tasks, weeklyReviews, tags, taskTags,
       taskCreationRequests, goals, goalProjects, habits, habitTargets, planningApplications,
       timeBlocks, externalCalendars, externalEvents, calendarMutationQueue,
@@ -556,6 +580,17 @@ export async function restoreEncryptedBackup(
     const knowledgeLinkRows = Object.hasOwn(envelope.data, "knowledgeLinks")
       ? restoreRows<typeof knowledgeLinks.$inferInsert>(envelope, "knowledgeLinks")
       : retainedKnowledgeRows(await tx.select().from(knowledgeLinks).where(eq(knowledgeLinks.userId, userId)), envelope);
+    const preservedCareerActivities = restoresCareer ? [] : await tx.select().from(careerActivities).where(eq(careerActivities.userId, userId));
+    if (restoresCareer) {
+      await tx.delete(careerAssets).where(eq(careerAssets.userId, userId));
+      await tx.delete(careerPublications).where(eq(careerPublications.userId, userId));
+      await tx.delete(careerActivities).where(eq(careerActivities.userId, userId));
+      await tx.delete(careerApplications).where(eq(careerApplications.userId, userId));
+      await tx.delete(careerResumeVersions).where(eq(careerResumeVersions.userId, userId));
+      await tx.delete(careerResumes).where(eq(careerResumes.userId, userId));
+      await tx.delete(careerCases).where(eq(careerCases.userId, userId));
+      await tx.delete(careerProfiles).where(eq(careerProfiles.userId, userId));
+    }
     await tx.delete(knowledgeLinks).where(eq(knowledgeLinks.userId, userId));
     await tx.delete(knowledgeFavorites).where(eq(knowledgeFavorites.userId, userId));
     if (restoresLearning) {
@@ -740,6 +775,26 @@ export async function restoreEncryptedBackup(
     await insertRowsInBatches(tx, blobAssets, assetRows);
     await insertRowsInBatches(tx, customEmojis, customEmojiRows);
     await insertRowsInBatches(tx, sideProjects, sideProjectRows);
+    if (restoresCareer) {
+      await insertRowsInBatches(tx, careerProfiles, restoreRows<typeof careerProfiles.$inferInsert>(envelope, "careerProfiles"));
+      await insertRowsInBatches(tx, careerCases, restoreRows<typeof careerCases.$inferInsert>(envelope, "careerCases"));
+      await insertRowsInBatches(tx, careerResumes, restoreRows<typeof careerResumes.$inferInsert>(envelope, "careerResumes"));
+      await insertRowsInBatches(tx, careerResumeVersions, restoreRows<typeof careerResumeVersions.$inferInsert>(envelope, "careerResumeVersions"));
+      await insertRowsInBatches(tx, careerApplications, restoreRows<typeof careerApplications.$inferInsert>(envelope, "careerApplications"));
+      await insertRowsInBatches(tx, careerActivities, restoreRows<typeof careerActivities.$inferInsert>(envelope, "careerActivities"));
+      await insertRowsInBatches(tx, careerPublications, restoreRows<typeof careerPublications.$inferInsert>(envelope, "careerPublications"));
+      await insertRowsInBatches(tx, careerAssets, restoreRows<typeof careerAssets.$inferInsert>(envelope, "careerAssets"));
+
+    } else {
+      const taskIds = new Set(taskRows.map((row) => row.id));
+      const eventIds = new Set(eventRows.map((row) => row.id));
+      for (const activity of preservedCareerActivities) {
+        await tx.update(careerActivities).set({
+          taskId: activity.taskId && taskIds.has(activity.taskId) ? activity.taskId : null,
+          eventId: activity.eventId && eventIds.has(activity.eventId) ? activity.eventId : null,
+        }).where(and(eq(careerActivities.id, activity.id), eq(careerActivities.userId, userId)));
+      }
+    }
     await tx
       .update(users)
       .set({ timeZone: envelope.timeZone, ...envelope.dayWindow, updatedAt: new Date() })
@@ -783,6 +838,13 @@ function parseBackupEnvelope(ciphertext: string, expectedUserId?: string) {
   } catch {
     throw new PublicHttpError(400, "INVALID_BACKUP_TIME_ZONE", "백업의 시간대가 유효하지 않습니다.");
   }
+  const careerKeys = careerDatasetNames.filter((name) => Object.hasOwn(envelope.data, name));
+  if (careerKeys.length !== 0 && careerKeys.length !== careerDatasetNames.length) {
+    throw new PublicHttpError(400, "INCOMPLETE_CAREER_BACKUP", "커리어 백업에는 모든 커리어 기록이 함께 있어야 합니다.");
+  }
+  if (envelope.data.careerPublications) {
+    envelope.data.careerPublications = envelope.data.careerPublications.map((value) => ({ ...asRecord(value, "careerPublications"), active: false }));
+  }
   const learningKeys = learningDatasetNames.filter((name) => Object.hasOwn(envelope.data, name));
   if (learningKeys.length !== 0 && learningKeys.length !== learningDatasetNames.length) {
     throw new PublicHttpError(400, "INCOMPLETE_LEARNING_BACKUP", "학습 백업에는 프로필과 모든 학습 기록 테이블이 함께 있어야 합니다.");
@@ -795,6 +857,7 @@ function parseBackupEnvelope(ciphertext: string, expectedUserId?: string) {
     if (envelope.data.calendarMutationQueue) envelope.data.calendarMutationQueue = envelope.data.calendarMutationQueue.map((row) => backupCalendarIntentSchema.parse(row));
   } catch { throw new PublicHttpError(400, "INVALID_BACKUP_CALENDAR_INTENT", "캘린더 변경 의도의 형식이 유효하지 않습니다."); }
   assertBackupOwnership(envelope);
+  validateCareerBackup(envelope.data);
   assertBackupRelations(envelope);
   return envelope;
 }
@@ -852,6 +915,20 @@ function assertBackupRelations(envelope: BackupEnvelope) {
     }
   };
 
+  for (const record of rows("careerProfiles")) {
+    for (const caseId of record.featuredCaseIds as string[]) reference("careerProfiles", { caseId }, "caseId", "careerCases");
+  }
+  for (const record of rows("careerResumeVersions")) reference("careerResumeVersions", record, "resumeId", "careerResumes");
+  for (const record of rows("careerActivities")) {
+    reference("careerActivities", record, "applicationId", "careerApplications");
+    reference("careerActivities", record, "taskId", "tasks");
+    reference("careerActivities", record, "eventId", "externalEvents");
+  }
+  for (const record of rows("careerAssets")) {
+    if (typeof record.pathname !== "string" || !new RegExp(`^career/${envelope.userId}/${record.id}\\.(png|jpg|gif|webp)$`).test(record.pathname)) {
+      throw new PublicHttpError(400, "INVALID_CAREER_ASSET", "커리어 이미지의 저장 경로가 소유자와 일치하지 않습니다.");
+    }
+  }
   for (const name of learningDatasetNames) {
     if (name === "learningProfiles") continue;
     for (const record of rows(name)) reference(name, record, "userId", "learningProfiles");

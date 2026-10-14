@@ -614,7 +614,7 @@ export async function createTaskIdempotently(
   });
 }
 
-async function createTaskInTransaction(
+export async function createTaskInTransaction(
   userId: string,
   input: CreateTaskInput,
   options: TaskWriteOptions,

@@ -6,6 +6,11 @@ const allItems = [...navigationShortcuts, ...getNavigationGroups([{ id: "game-id
 
 describe("navigation destinations", () => {
   it.each([
+    ["/career", "/career", "개요"],
+    ["/career", "/career?tab=profile", "경력 자료"],
+    ["/career", "/career?tab=resumes", "이력서"],
+    ["/career", "/career?tab=portfolio", "포트폴리오"],
+    ["/career", "/career?tab=applications", "지원 현황"],
     ["/tasks", "/tasks", "전체"],
     ["/tasks", "/tasks?view=today&tagId=tag", "오늘"],
     ["/tasks", "/tasks?view=routines&page=2", "루틴"],

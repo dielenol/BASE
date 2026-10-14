@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 
 import { MarkdownNoteEditor } from "@/components/markdown-note-editor";
@@ -10,6 +10,19 @@ import { MarkdownNoteEditor } from "@/components/markdown-note-editor";
 afterEach(cleanup);
 
 describe("MarkdownNoteEditor", () => {
+  it("reports edits and formatting to controlled career forms and accepts refreshed content", () => {
+    const onValueChange = vi.fn();
+    const props = { id: "case", name: "solution", defaultValue: "", value: "해결", onValueChange, maxLength: 20_000 };
+    const view = render(createElement(MarkdownNoteEditor, props));
+    const textarea = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: "바뀐 해결" } });
+    expect(onValueChange).toHaveBeenLastCalledWith("바뀐 해결");
+    view.rerender(createElement(MarkdownNoteEditor, { ...props, value: "갱신" }));
+    expect(textarea).toHaveValue("갱신");
+    textarea.setSelectionRange(0, 2);
+    fireEvent.click(screen.getByRole("button", { name: "굵게" }));
+    expect(onValueChange).toHaveBeenLastCalledWith("**갱신**");
+  });
   it("adds markdown emphasis around the selected text", () => {
     render(createElement(MarkdownNoteEditor, {
       id: "notes",

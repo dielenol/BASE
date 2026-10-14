@@ -101,9 +101,9 @@ test("persists sidebar groups and reveals the current destination", async ({ pag
   await expect(navigation.getByRole("group", { name: "바로가기" }).locator("a:not(li a)")).toHaveCount(2);
   await expect(navigation.getByRole("button", { expanded: true })).toHaveCount(4);
   await expect(navigation.getByRole("group", { name: "일과 일정" }).getByRole("link")).toHaveText(["할 일", "프로젝트", "캘린더", "계획 지원", "주간 리뷰"]);
-  await expect(navigation.getByRole("group", { name: "지식과 성장" }).getByRole("link")).toHaveText(["목표", "습관", "지식", "학습"]);
+  await expect(navigation.getByRole("group", { name: "지식과 성장" }).getByRole("link")).toHaveText(["목표", "습관", "지식", "학습", "커리어"]);
   await expect(navigation.getByRole("group", { name: "생활과 취미" }).getByRole("link")).toHaveText(["생활 리포트", "가계", "게임"]);
-  await expect(navigation.locator("a:not(li a)")).toHaveCount(16);
+  await expect(navigation.locator("a:not(li a)")).toHaveCount(17);
   await navigation.getByRole("link", { name: "게임", exact: true }).scrollIntoViewIfNeeded();
   await expect(navigation.getByRole("link", { name: "게임", exact: true })).toBeInViewport({ ratio: 1 });
   await page.locator("aside").screenshot({ path: testInfo.outputPath("sidebar-expanded.png") });
@@ -224,7 +224,7 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
 
       for (const [label, links] of [
         ["일과 일정", ["할 일", "프로젝트", "캘린더", "계획 지원", "주간 리뷰"]],
-        ["지식과 성장", ["목표", "습관", "지식", "학습"]],
+        ["지식과 성장", ["목표", "습관", "지식", "학습", "커리어"]],
         ["생활과 취미", ["생활 리포트", "가계", "게임"]],
       ] as const) {
         const region = menu.getByRole("region", { name: label });
@@ -244,7 +244,7 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
         expect(geometry.touchHeight).toBeGreaterThanOrEqual(44);
         expect(geometry.separated).toBe(true);
       }
-      await expect(menu.locator("a:not(li a)")).toHaveCount(16);
+      await expect(menu.locator("a:not(li a)")).toHaveCount(17);
       await expect(menu.getByRole("link", { name: "설정", exact: true })).toBeInViewport();
       await expect(menu.getByRole("button", { name: "로그아웃" })).toBeInViewport();
       expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
