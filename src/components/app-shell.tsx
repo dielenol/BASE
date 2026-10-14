@@ -14,7 +14,7 @@ import type { User } from "@/db/schema";
 import type { NavigationGame } from "@/lib/navigation";
 
 export function AppShell({ children, user, games, recoveryCount = 0 }: { children: React.ReactNode; user: User; games: NavigationGame[]; recoveryCount?: number }) {
-  const name = user.displayName?.trim() || "Life OS Owner";
+  const name = user.displayName?.trim() || "BASE Owner";
 
   return (
     <TaskHierarchyActionProvider>
@@ -25,8 +25,8 @@ export function AppShell({ children, user, games, recoveryCount = 0 }: { childre
             <div className="flex h-16 shrink-0 items-center gap-3 border-b px-5">
               <BrandMark className="size-8" />
               <div>
-                <div className="font-heading text-sm font-semibold tracking-tight">Life OS</div>
-                <div className="text-[11px] text-muted-foreground">나만의 운영체제</div>
+                <div className="font-heading text-sm font-semibold tracking-tight">BASE</div>
+                <div className="text-[11px] text-muted-foreground">내 일상과 기록</div>
               </div>
             </div>
             <AppNavigation games={games} />
@@ -50,11 +50,11 @@ export function AppShell({ children, user, games, recoveryCount = 0 }: { childre
               <div className="mx-auto flex h-full w-full max-w-[1500px] items-center gap-3 px-4 sm:px-6 lg:px-8">
                 <Link
                   href="/today"
-                  aria-label="Life OS 홈"
+                  aria-label="BASE 홈"
                   className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
                 >
                   <BrandMark className="size-7" />
-                  <span className="font-heading text-sm font-semibold tracking-tight">Life OS</span>
+                  <span className="font-heading text-sm font-semibold tracking-tight">BASE</span>
                 </Link>
                 <div className="ml-auto flex min-w-0 items-center lg:ml-0 lg:flex-1">
                   <GlobalSearch />

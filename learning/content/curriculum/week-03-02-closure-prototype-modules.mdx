@@ -136,7 +136,7 @@ console.log(Object.hasOwn(a, "toString"), typeof a.toString);
 
 ### 혼자 해 볼 범위와 완료 기준
 
-독립 실습은 학습 패키지 루트(`life-os/learning`)의 `learning-labs/week-03/transition.mjs`에 있는 `transition(progress, event)`를 사용합니다. Life OS 루트에 있다면 `cd learning`으로 이동합니다. `progress`는 `{ id: "a", status: "assigned" }` 같은 상태 객체, `event`는 `"start"` 같은 행동 이름입니다. 파일 위쪽의 `rules`는 상태별로 허용할 행동과 다음 상태를 담은 표입니다.
+독립 실습은 학습 패키지 루트(`life-os/learning`)의 `learning-labs/week-03/transition.mjs`에 있는 `transition(progress, event)`를 사용합니다. BASE 루트에 있다면 `cd learning`으로 이동합니다. `progress`는 `{ id: "a", status: "assigned" }` 같은 상태 객체, `event`는 `"start"` 같은 행동 이름입니다. 파일 위쪽의 `rules`는 상태별로 허용할 행동과 다음 상태를 담은 표입니다.
 
 1. `node --test learning-labs/week-03/transition.test.mjs`를 실행합니다. 다섯 허용 전이, 잘못된 전이 거부·입력 보존, 공개 함수 이름을 확인하는 **7개 테스트**가 통과해야 합니다.
 2. `transition.mjs`의 `assigned: { start: "in_progress" }` 한 줄만 잠시 `assigned: { start: "in_progress", verify: "verified" }`로 바꿉니다. 아직 제출하지 않았는데 검증 완료로 건너뛰는 결함입니다.

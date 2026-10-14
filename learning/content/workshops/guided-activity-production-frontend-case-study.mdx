@@ -15,7 +15,7 @@ Case study는 결과 화면 소개에 더해 어떤 문제를 어떤 제약에�
 
 ## 같은 통합 앱을 Preview로 옮기는 실제 준비
 
-Week12의 배포 예시는 Life OS 서비스 루트(`/learning`, `DATABASE_URL`, Auth.js/Google의 `ALLOWED_GOOGLE_EMAIL`, Drizzle migration)다. 여기서는 통합 실습이 만든 **독립 Next 앱**을 배포한다. 공개 경로는 `/`, 보호 경로는 `/dashboard`·`/learn/http`, API는 `/api/frontend-progress`이고 owner 변수는 `WORKSHOP_OWNER_USER_ID`다. 서비스 루트의 명령·변수를 이 앱에 그대로 섞지 않는다.
+Week12의 배포 예시는 BASE 서비스 루트(`/learning`, `DATABASE_URL`, Auth.js/Google의 `ALLOWED_GOOGLE_EMAIL`, Drizzle migration)다. 여기서는 통합 실습이 만든 **독립 Next 앱**을 배포한다. 공개 경로는 `/`, 보호 경로는 `/dashboard`·`/learn/http`, API는 `/api/frontend-progress`이고 owner 변수는 `WORKSHOP_OWNER_USER_ID`다. 서비스 루트의 명령·변수를 이 앱에 그대로 섞지 않는다.
 
 ### 1. 서버 인증과 DB adapter의 전환 지점
 

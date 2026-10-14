@@ -22,7 +22,7 @@ export const metadata = {
 
 ## 2. 준비물과 전체 시작 코드
 
-Week 0에서 설치한 Node.js·pnpm, 저장소 의존성, Chromium, 로컬 PostgreSQL을 사용합니다. 아래 블록의 설치·Chromium 명령은 **Life OS 루트**(`life-os`, 루트 `package.json`)에서, 교육용 메모리 랩 명령은 **학습 패키지 루트**(`life-os/learning`)에서 실행합니다. 5단계의 제품 Vitest·Playwright 명령은 다시 Life OS 루트에서 실행합니다.
+Week 0에서 설치한 Node.js·pnpm, 저장소 의존성, Chromium, 로컬 PostgreSQL을 사용합니다. 아래 블록의 설치·Chromium 명령은 **BASE 루트**(`life-os`, 루트 `package.json`)에서, 교육용 메모리 랩 명령은 **학습 패키지 루트**(`life-os/learning`)에서 실행합니다. 5단계의 제품 Vitest·Playwright 명령은 다시 BASE 루트에서 실행합니다.
 
 편집기에서 `life-os` 폴더를 열고 새 터미널을 시작합니다. `pwd`의 끝이 `life-os`인지 확인하세요. 다른 lab이나 임시 사본 폴더에 있다면 새 터미널로 돌아옵니다.
 
@@ -55,7 +55,7 @@ test("공백 10자는 제출 증거가 아니다", () => {
 3. `trim()`을 복구합니다. 다시 5개 통과를 확인합니다. assertion의 기대값을 true로 바꾸면 결함을 숨기므로 복구가 아닙니다.
 4. `node --test --test-name-pattern='공백 10자' learning-labs/week-11/checks.mjs`로 그 테스트 하나도 통과하는지 확인합니다.
 
-DB 실행 위치는 계속 `life-os/learning`입니다. Week 0의 Life OS DB(`55432` / `life_os`)와 별개인 `learning/docker-compose.yml`의 PostgreSQL을 먼저 시작합니다. 기본 DB는 `54329` / `ax_owner` / `ax_learning_os`입니다. 검사 스크립트는 이름이 `_test` 또는 `_e2e`로 끝나는 로컬 DB만 허용하므로 **전용 테스트 DB**를 하나 만듭니다. 실제 운영 주소로 바꾸지 마세요.
+DB 실행 위치는 계속 `life-os/learning`입니다. Week 0의 BASE DB(`55432` / `life_os`)와 별개인 `learning/docker-compose.yml`의 PostgreSQL을 먼저 시작합니다. 기본 DB는 `54329` / `ax_owner` / `ax_learning_os`입니다. 검사 스크립트는 이름이 `_test` 또는 `_e2e`로 끝나는 로컬 DB만 허용하므로 **전용 테스트 DB**를 하나 만듭니다. 실제 운영 주소로 바꾸지 마세요.
 
 ```bash
 docker compose up -d --wait --wait-timeout 120 postgres
@@ -79,7 +79,7 @@ node learning-labs/week-11/service.mjs
 2. 구현 요약에 `키보드와 복구 흐름을 검증했습니다`를 쓰고 `저장 실패 주입`을 켠 뒤 제출합니다. 503 안내와 같은 입력이 남아야 합니다.
 3. 실패 주입을 끄고 다시 제출합니다. 저장 완료와 제출 1건을 확인합니다. 임의 재시도는 중복 저장 위험이 있으므로 실제 제품 쓰기에는 Week 10의 요청 식별 키를 함께 사용합니다.
 4. `/?mode=failure&persistent=1`을 엽니다. 두 번 재시도 후 버튼이 비활성화되고 나중에 돌아오라는 안내가 나옵니다. 재시도 한도는 “계속 누르면 언젠가 된다”는 보장이 아닙니다. 권한 거부·잘못된 입력처럼 같은 요청으로 고쳐지지 않는 실패는 자동 재시도하지 않습니다.
-5. 편집기의 Life OS 루트에서 새 터미널을 열고 `cd learning` 후 `node learning-labs/week-11/browser-check.mjs`를 실행합니다. 부분 실패·범위가 제한된 재시도·입력 보존·재시도 한도를 실제 Chromium에서 확인하고 서버와 브라우저를 닫습니다. 수동 서버는 사용 후 Ctrl+C로 닫습니다.
+5. 편집기의 BASE 루트에서 새 터미널을 열고 `cd learning` 후 `node learning-labs/week-11/browser-check.mjs`를 실행합니다. 부분 실패·범위가 제한된 재시도·입력 보존·재시도 한도를 실제 Chromium에서 확인하고 서버와 브라우저를 닫습니다. 수동 서버는 사용 후 Ctrl+C로 닫습니다.
 
 자동 재시도를 쓰는 읽기에는 지수 백오프를 적용합니다. 첫 실패 뒤 100ms, 둘째 뒤 200ms처럼 대기 간격을 늘리는 방식입니다. `service.mjs`의 `retryRead`는 5xx 읽기만 최대 세 번 시도하고 4xx는 즉시 반환합니다. `checks.mjs`의 read retry 테스트는 호출 3회·대기 [100,200]과 403 요청 1회를 검사합니다. 네트워크 예외나 쓰기 작업을 무조건 재시도하는 함수가 아닙니다. 기본 wait는 실제 setTimeout이며 테스트는 기다리는 시간을 기록하는 함수로 바꿔 긴 대기를 피합니다. 화면의 수동 재시도 한도와 자동 백오프는 다른 정책입니다.
 
@@ -89,7 +89,7 @@ React의 `Suspense`는 대기 중인 영역의 fallback을, Next의 `error.tsx`�
 
 실제 구현·검증 시작점은 `learning/src/lib/domain/assignment-status.ts`, `learning/src/lib/actions/learning.ts`, `learning/src/lib/db/queries.ts`, `learning/src/app/app/error.tsx`, `learning/tests/e2e/learning-flow.spec.ts`, `learning/tests/components/error-recovery.test.tsx`입니다. 파일에서 아래 이름을 검색하면 이미 있는 전체 테스트를 읽고 한 계약씩 추가할 수 있습니다. 개인 운영 DB가 아닌 로컬 테스트 DB에서 진행합니다.
 
-여기서는 다시 **Life OS 루트**에서 실행합니다. 4단계의 수동 서버를 그 창에서 Ctrl+C로 닫고, `life-os/learning`에 있던 터미널에서 아래 `cd ..`로 이동합니다. 새 터미널을 이미 `life-os`에서 열었다면 `cd ..`는 건너뜁니다. 제품 E2E는 루트 Compose의 PostgreSQL(`55432`)과 새 `life_os_week11_test` DB를 사용합니다. 앞 단계의 `ax_learning_os_test`와 다른 DB입니다.
+여기서는 다시 **BASE 루트**에서 실행합니다. 4단계의 수동 서버를 그 창에서 Ctrl+C로 닫고, `life-os/learning`에 있던 터미널에서 아래 `cd ..`로 이동합니다. 새 터미널을 이미 `life-os`에서 열었다면 `cd ..`는 건너뜁니다. 제품 E2E는 루트 Compose의 PostgreSQL(`55432`)과 새 `life_os_week11_test` DB를 사용합니다. 앞 단계의 `ax_learning_os_test`와 다른 DB입니다.
 
 ```bash
 cd ..
@@ -116,10 +116,10 @@ pnpm exec tsx scripts/seed.ts
 이메일과 secret은 로컬 테스트 전용 예시입니다. `.env.local`의 개인 계정을 덮어쓰지 않도록 이 터미널에서만 설정합니다. `database already exists`이면 자신이 만든 전용 테스트 DB인지 확인하고 이어갑니다. migration은 테이블 구조를 만들고, seed는 이 테스트 이메일의 사용자와 기본 자료를 추가합니다. 정상 출력은 migration 성공과 `"seeded":true`입니다. 실패하면 다음 E2E로 넘어가지 않습니다. 같은 터미널에서 아래 명령을 실행하므로 테스트 DB와 신원이 전달됩니다. 검증이 끝나면 이 전용 터미널을 닫아 테스트용 환경변수도 종료합니다. `resetLearningTestProfile`은 이 이메일의 테스트 profile만 초기화합니다. 개인 기록이 있는 DB나 이메일은 넣지 않습니다.
 
 1. `learning/tests/e2e/learning-flow.spec.ts`의 `owner completes the evidence-driven assignment loop`를 읽습니다. 수업 열기 → 확인 문제 → 기본 과제 → 증거 입력 → 제출 → 사람의 검증이 어떤 `getByRole/getByLabel`과 연결되는지 옆에 적습니다. 이 테스트는 시작 시 `resetLearningTestProfile()`을 호출해 `AUTH_DEV_EMAIL`에 해당하는 테스트 DB profile만 비웁니다. 다른 사용자의 행을 지우거나 임의의 전역 초기화는 하지 않습니다. 로컬 `AUTH_DEV_BYPASS`는 실제 Auth.js/Google 로그인 성공의 증거가 아닙니다.
-2. Life OS 루트에서 `pnpm exec playwright test learning/tests/e2e/learning-flow.spec.ts --grep 'owner completes' --workers=1`로 현재 핵심 흐름을 실행합니다. 이 명령은 루트 `playwright.config.ts`를 읽고 테스트 서버를 시작하므로 다른 전체 E2E와 동시에 실행하지 않습니다.
+2. BASE 루트에서 `pnpm exec playwright test learning/tests/e2e/learning-flow.spec.ts --grep 'owner completes' --workers=1`로 현재 핵심 흐름을 실행합니다. 이 명령은 루트 `playwright.config.ts`를 읽고 테스트 서버를 시작하므로 다른 전체 E2E와 동시에 실행하지 않습니다.
 3. 빈 화면은 `learning/tests/e2e/curriculum-routes.spec.ts`와 `learning/tests/e2e/site-health.spec.ts`의 방문 경로, 실제 `learning/src/app/app/page.tsx`의 빈 상태 문구를 찾아 확인합니다. 별도 테스트 사용자가 필요하면 `AUTH_DEV_BYPASS=true`와 `AUTH_DEV_EMAIL=week11-empty@life-os.local`을 **전용 `_test` 또는 `_e2e` DB**의 별도 실행에 함께 설정합니다. `AUTH_BYPASS_USER_ID`는 현재 서비스가 읽지 않는 예전 변수입니다. 기존 사용자 데이터를 지워 빈 상태를 만들지 않습니다. `/learning`과 `/learning/assignments`의 안내, 기본 과제 시작 링크를 기록합니다.
-4. `learning/tests/components/error-recovery.test.tsx`를 실행하고 오류 컴포넌트가 복구 함수를 한 번 호출하는지 읽습니다. Life OS 루트에서 `pnpm --dir learning exec vitest run tests/components/error-recovery.test.tsx`를 사용합니다. 루트 기본 Vitest는 이 파일을 수집하지 않습니다. 실제 DB 실패와 복구 증거는 3단계, 화면의 입력 보존은 4단계 결과와 구분해 기록합니다. 실제 앱의 검증 실패 뒤 입력 보존 사례는 `learning/tests/e2e/learning-flow.spec.ts`에서 잘못된 GitHub URL을 넣는 부분입니다. DB 저장 실패는 아래 5-가 절차로 별도로 주입합니다.
-5. 아래 5-나의 없는 lesson 테스트를 새 파일에 추가하고 실행합니다. 정상 lesson 전체 경로의 렌더링 검사는 Life OS 루트에서 `pnpm exec playwright test learning/tests/e2e/curriculum-routes.spec.ts --workers=1`로 따로 실행합니다.
+4. `learning/tests/components/error-recovery.test.tsx`를 실행하고 오류 컴포넌트가 복구 함수를 한 번 호출하는지 읽습니다. BASE 루트에서 `pnpm --dir learning exec vitest run tests/components/error-recovery.test.tsx`를 사용합니다. 루트 기본 Vitest는 이 파일을 수집하지 않습니다. 실제 DB 실패와 복구 증거는 3단계, 화면의 입력 보존은 4단계 결과와 구분해 기록합니다. 실제 앱의 검증 실패 뒤 입력 보존 사례는 `learning/tests/e2e/learning-flow.spec.ts`에서 잘못된 GitHub URL을 넣는 부분입니다. DB 저장 실패는 아래 5-가 절차로 별도로 주입합니다.
+5. 아래 5-나의 없는 lesson 테스트를 새 파일에 추가하고 실행합니다. 정상 lesson 전체 경로의 렌더링 검사는 BASE 루트에서 `pnpm exec playwright test learning/tests/e2e/curriculum-routes.spec.ts --workers=1`로 따로 실행합니다.
 6. 실제 Auth.js/Google 로그인은 Week 12의 테스트 계정과 Preview 설정 뒤 로그인한 브라우저에서 동일 흐름을 한 번 수행합니다. 로컬 인증 우회 통과와 실제 로그인 결과를 각각 남깁니다.
 
 ### 5-가. 실제 앱의 DB 실패를 한 제출에만 주입하기
@@ -135,7 +135,7 @@ if (
 }
 ```
 
-위 테스트 환경을 설정한 Life OS 루트 터미널에서 `APP_URL=http://127.0.0.1:43119 AUTH_URL=http://127.0.0.1:43119 E2E_DIST_DIR=.next-e2e/week11-recovery pnpm exec next dev --hostname 127.0.0.1 --port 43119`를 실행하고 `http://127.0.0.1:43119/learning`을 엽니다. Week 0의 43117 서버와 별도의 포트·빌드 폴더를 사용합니다. 43119가 사용 중이면 다른 프로세스를 종료하지 말고 소유를 확인한 뒤 빈 포트와 두 URL을 함께 바꿉니다. 이 서버도 전용 테스트 DB·이메일을 사용합니다. 새 기본 과제를 시작하고 합격 기준을 체크합니다. 구현 요약은 `[DB_FAILURE] 데이터베이스 오류가 나도 작성한 증거를 보존합니다`, 테스트 증거는 `로컬 실패와 복구를 확인하는 실습입니다`, 회고는 `오류 메시지와 원문 입력 보존 여부를 다시 확인하겠습니다`로 입력합니다. 제출하면 사용자용 오류 안내가 보이고 입력이 유지되어야 합니다. DB의 원문 오류·연결 주소가 화면에 보이면 실패입니다. 접두사만 지우고 다시 제출하면 정상 저장됩니다. 같은 과제에 실패한 증거가 저장되지 않았는지도 화면의 제출 이력으로 확인합니다. 실습 후 위 분기만 제거하고 수동 서버를 Ctrl+C로 닫은 뒤 기존 테스트를 실행합니다. 이것은 실제 DB 오류를 읽기 요청으로 주입한 실험이며 DB 서버 전체 중단 실험은 아닙니다.
+위 테스트 환경을 설정한 BASE 루트 터미널에서 `APP_URL=http://127.0.0.1:43119 AUTH_URL=http://127.0.0.1:43119 E2E_DIST_DIR=.next-e2e/week11-recovery pnpm exec next dev --hostname 127.0.0.1 --port 43119`를 실행하고 `http://127.0.0.1:43119/learning`을 엽니다. Week 0의 43117 서버와 별도의 포트·빌드 폴더를 사용합니다. 43119가 사용 중이면 다른 프로세스를 종료하지 말고 소유를 확인한 뒤 빈 포트와 두 URL을 함께 바꿉니다. 이 서버도 전용 테스트 DB·이메일을 사용합니다. 새 기본 과제를 시작하고 합격 기준을 체크합니다. 구현 요약은 `[DB_FAILURE] 데이터베이스 오류가 나도 작성한 증거를 보존합니다`, 테스트 증거는 `로컬 실패와 복구를 확인하는 실습입니다`, 회고는 `오류 메시지와 원문 입력 보존 여부를 다시 확인하겠습니다`로 입력합니다. 제출하면 사용자용 오류 안내가 보이고 입력이 유지되어야 합니다. DB의 원문 오류·연결 주소가 화면에 보이면 실패입니다. 접두사만 지우고 다시 제출하면 정상 저장됩니다. 같은 과제에 실패한 증거가 저장되지 않았는지도 화면의 제출 이력으로 확인합니다. 실습 후 위 분기만 제거하고 수동 서버를 Ctrl+C로 닫은 뒤 기존 테스트를 실행합니다. 이것은 실제 DB 오류를 읽기 요청으로 주입한 실험이며 DB 서버 전체 중단 실험은 아닙니다.
 
 ### 5-나. 없는 수업의 공개 계약을 테스트로 추가하기
 
@@ -151,7 +151,7 @@ test("없는 lesson은 찾을 수 없음 화면을 보여준다", async ({ page 
 });
 ```
 
-Life OS 루트에서 `pnpm exec playwright test learning/tests/e2e/week11-missing-lesson.spec.ts --workers=1`을 실행합니다. App Router 스트리밍이 이미 시작된 경우 응답 HTTP 상태만으로 404 UI를 판정하지 않고 `not-found.tsx`의 안내를 함께 봅니다.
+BASE 루트에서 `pnpm exec playwright test learning/tests/e2e/week11-missing-lesson.spec.ts --workers=1`을 실행합니다. App Router 스트리밍이 이미 시작된 경우 응답 HTTP 상태만으로 404 UI를 판정하지 않고 `not-found.tsx`의 안내를 함께 봅니다.
 
 ## 과제 완료 기준과 제출할 결과
 

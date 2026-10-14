@@ -4,11 +4,12 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 test.skip(({ isMobile }) => Boolean(isMobile), "Dedicated Fold contexts cover mobile viewports");
 
 async function expectLandingContent(page: Page) {
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("흩어진 하루를,");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("하나의 흐름으로.");
-  await expect(page.getByRole("heading", { level: 2, name: "내 Life OS 열기" })).toBeVisible();
+  await expect(page).toHaveTitle("로그인 · BASE");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("오늘 할 일,");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("남겨 둔 기록.");
+  await expect(page.getByRole("heading", { level: 2, name: "BASE 열기" })).toBeVisible();
   await expect(page.getByTestId("life-orbit")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Life OS 알아보기" })).toHaveAttribute("href", "/about");
+  await expect(page.getByRole("link", { name: "BASE 사용 안내" })).toHaveAttribute("href", "/about");
   await expect(page.getByRole("link", { name: /개인정보/ })).toHaveAttribute("href", "/privacy");
   await expect(page.getByRole("link", { name: /약관/ })).toHaveAttribute("href", "/terms");
   // Audit the settled UI; entrance fades briefly blend text into the background.
@@ -29,6 +30,10 @@ test("renders the landing page and keeps the sign-in control keyboard accessible
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/sign-in");
   await expectLandingContent(page);
+  const manifest = await page.request.get("/manifest.webmanifest");
+  expect(manifest.status()).toBe(200);
+  expect(await manifest.json()).toMatchObject({ name: "BASE", short_name: "BASE", start_url: "/today" });
+  await expect(page.locator('meta[name="application-name"]')).toHaveAttribute("content", "BASE");
 
   const bypass = page.getByRole("link", { name: "개발 모드로 들어가기" });
   const google = page.getByRole("button", { name: "Google로 계속" });
@@ -133,7 +138,7 @@ test("settles the opening sequence instead of freezing it when paused mid-intro"
   await page.goto("/sign-in");
   // The local clock renders a <time> only after hydration, when the toggle can respond.
   await expect(page.locator("time")).toBeAttached();
-  const heading = page.getByRole("heading", { level: 2, name: "내 Life OS 열기" });
+  const heading = page.getByRole("heading", { level: 2, name: "BASE 열기" });
   const action = page.getByRole("link", { name: "개발 모드로 들어가기" })
     .or(page.getByRole("button", { name: "Google로 계속" }));
   expect(await settledState(heading)).not.toBe("settled");
@@ -189,7 +194,7 @@ test("fits Galaxy Z Fold cover and main screens", async ({ browser, page }, test
       const devicePage = await context.newPage();
       await devicePage.goto("/sign-in");
       await expectLandingContent(devicePage);
-      await expect(devicePage.getByRole("heading", { level: 2, name: "내 Life OS 열기" })).toBeInViewport();
+      await expect(devicePage.getByRole("heading", { level: 2, name: "BASE 열기" })).toBeInViewport();
       const action = devicePage.getByRole("link", { name: "개발 모드로 들어가기" })
         .or(devicePage.getByRole("button", { name: "Google로 계속" }));
       await expect(action).toBeInViewport();

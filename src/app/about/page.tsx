@@ -6,8 +6,8 @@ import { PublicSiteShell } from "@/components/public-site-shell";
 import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = {
-  title: "서비스 소개",
-  description: "할 일, 시간 블록, 가족 일정을 Google Calendar와 함께 관리하는 개인용 Life OS",
+  title: "사용 안내",
+  description: "BASE에 모아 두는 일정과 기록, Google Calendar 연동 안내.",
   robots: { index: true, follow: true },
 };
 
@@ -15,7 +15,7 @@ const features = [
   {
     icon: ListChecks,
     title: "할 일과 프로젝트",
-    description: "인박스에서 할 일을 정리하고 프로젝트와 오늘의 실행 계획으로 연결합니다.",
+    description: "생각난 일은 인박스에 적어 두고, 프로젝트별로 정리하거나 오늘 할 일로 꺼내 봅니다.",
   },
   {
     icon: CalendarDays,
@@ -24,8 +24,8 @@ const features = [
   },
   {
     icon: LockKeyhole,
-    title: "개인 계정 중심",
-    description: "허용된 Google 계정만 로그인할 수 있으며 OAuth 토큰은 서버에서 암호화해 저장합니다.",
+    title: "내 계정으로만",
+    description: "등록한 Google 계정 하나로 사용합니다. 별도의 회원가입이나 다른 사용자 초대는 없습니다.",
   },
 ];
 
@@ -35,18 +35,18 @@ export default function AboutPage() {
       <section className="mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:px-8 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:py-28">
         <div>
           <p className="font-mono text-xs font-medium uppercase tracking-[0.2em] text-muted-foreground">
-            Personal productivity system
+            BASE · 사용 안내
           </p>
           <h1 className="mt-4 max-w-3xl text-4xl font-semibold leading-[1.08] tracking-[-0.055em] sm:text-6xl">
-            하루의 일과 일정을<br />한곳에서 운영합니다.
+            내 일상과 기록을<br />모아 두는 곳.
           </h1>
           <p className="mt-6 max-w-2xl text-base leading-8 text-muted-foreground">
-            Life OS는 할 일, 프로젝트, 시간 블록, 가족 일정을 하나의 흐름으로 관리하는 개인용 웹 서비스입니다.
-            Google Calendar를 일정의 기준으로 사용해 앱에서 확인하고 변경한 내용을 동기화합니다.
+            BASE는 혼자 사용하는 일정·기록 공간입니다. 할 일과 가족 일정, 가계, 공부와 취미 기록을 모아 둡니다.
+            일정은 Google Calendar를 기준으로 관리하고, 여기서 변경한 내용도 함께 반영합니다.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button asChild size="lg">
-              <Link href="/sign-in">Life OS 로그인</Link>
+              <Link href="/sign-in">BASE 열기</Link>
             </Button>
             <Button asChild size="lg" variant="outline">
               <Link href="/privacy">Google 데이터 사용 확인</Link>
@@ -67,8 +67,8 @@ export default function AboutPage() {
       <section className="border-t bg-muted/35">
         <div className="mx-auto max-w-6xl px-5 py-14 sm:px-8 sm:py-20">
           <div className="max-w-2xl">
-            <p className="font-mono text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">Core workflow</p>
-            <h2 className="mt-3 text-3xl font-semibold tracking-[-0.04em]">계획부터 실행까지 같은 맥락으로</h2>
+            <p className="font-mono text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">사용 방법</p>
+            <h2 className="mt-3 text-3xl font-semibold tracking-[-0.04em]">할 일을 적고, 시간을 정하고.</h2>
           </div>
           <div className="mt-8 grid gap-4 md:grid-cols-3">
             {features.map(({ icon: Icon, title, description }) => (

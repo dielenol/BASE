@@ -11,11 +11,11 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "Life OS", template: "%s · Life OS" },
-  description: "작업, 가족 일정, 가계와 지식을 한곳에서 운영하는 개인 Life OS",
-  applicationName: "Life OS",
+  title: { default: "BASE", template: "%s · BASE" },
+  description: "할 일과 일정, 가계와 기록을 모아 두는 개인 공간",
+  applicationName: "BASE",
   robots: { index: false, follow: false },
-  appleWebApp: { capable: true, statusBarStyle: "default", title: "Life OS" },
+  appleWebApp: { capable: true, statusBarStyle: "default", title: "BASE" },
 };
 
 export const viewport: Viewport = {

@@ -93,7 +93,7 @@ test("loads original workspace logos and square navigation game icons in both th
     const mobile = testInfo.project.use.isMobile;
     if (mobile) await page.getByRole("navigation", { name: "모바일 주 내비게이션" }).getByRole("button", { name: "더보기" }).click();
     const navigation = mobile
-      ? page.getByRole("dialog", { name: "Life OS 메뉴" })
+      ? page.getByRole("dialog", { name: "BASE 메뉴" })
       : page.getByRole("navigation", { name: "주 내비게이션", exact: true });
     for (const profile of GAME_PROFILES) {
       const link = navigation.getByRole("link", { name: profile.name, exact: true });

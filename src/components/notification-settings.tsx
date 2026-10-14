@@ -294,7 +294,7 @@ export function NotificationSettings({ timeZone, initialSettings }: {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2"><BellRing className="size-4" /><p className="text-sm font-medium">시간 블록 리마인더</p></div>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">Life OS 시간 블록이 시작되기 전에 알려줍니다.</p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">BASE 시간 블록이 시작되기 전에 알려줍니다.</p>
               </div>
               <Select
                 value={String(settings.preferences.timeBlockReminder.leadMinutes)}

@@ -220,7 +220,7 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
       const mobile = devicePage.getByRole("navigation", { name: "모바일 주 내비게이션" });
       await expect(mobile.getByRole("link")).toHaveText(["Today", "인박스", "할 일", "캘린더"]);
       await mobile.getByRole("button", { name: "더보기" }).click();
-      const menu = devicePage.getByRole("dialog", { name: "Life OS 메뉴" });
+      const menu = devicePage.getByRole("dialog", { name: "BASE 메뉴" });
 
       for (const [label, links] of [
         ["일과 일정", ["할 일", "프로젝트", "캘린더", "계획 지원", "주간 리뷰"]],

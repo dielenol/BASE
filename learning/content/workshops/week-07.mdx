@@ -31,7 +31,7 @@ pnpm exec tsx learning-labs/week-07/init-db.ts
 pnpm exec tsx learning-labs/week-07/setup.ts 07
 ```
 
-`docker compose`는 지금 위치의 `learning/docker-compose.yml`을 읽습니다. 정상은 postgres의 `healthy`와 `ax_learning_os`의 `accepting connections`이며, 호스트 포트는 `54329`, 사용자 이름은 `ax_owner`입니다. Week 0의 Life OS DB(`55432` / `life_os`)와 별개입니다. Docker 연결 오류면 Docker Desktop을 켜고 같은 시작 명령을 다시 실행합니다. 포트 충돌이면 해당 프로세스의 소유를 확인하고 진행합니다. 다른 DB나 volume을 삭제하지 않습니다.
+`docker compose`는 지금 위치의 `learning/docker-compose.yml`을 읽습니다. 정상은 postgres의 `healthy`와 `ax_learning_os`의 `accepting connections`이며, 호스트 포트는 `54329`, 사용자 이름은 `ax_owner`입니다. Week 0의 BASE DB(`55432` / `life_os`)와 별개입니다. Docker 연결 오류면 Docker Desktop을 켜고 같은 시작 명령을 다시 실행합니다. 포트 충돌이면 해당 프로세스의 소유를 확인하고 진행합니다. 다른 DB나 volume을 삭제하지 않습니다.
 
 `database already exists`이면 앞서 만든 연습 DB를 그대로 사용하고 init-db 단계로 갑니다. 나머지 오류는 무시하지 않습니다. `init-db.ts`는 `init.sql`의 `workshop_progress` 한 표를 준비합니다. `user_id`와 `lesson_id`의 조합은 기본키라서 사용자 한 명의 레슨 진도는 한 행만 있습니다. `status`는 started/completed만 허용합니다. DB URL 검사기가 localhost의 `ax_learning_workshop` 계열 외 대상은 거부합니다.
 
@@ -88,7 +88,7 @@ button과 a 중 현재 행동에 맞는 태그를 고르세요.
 
 loading 파일 때문에 이미 응답 스트리밍이 시작된 뒤의 notFound는 HTTP 상태가 200일 수 있습니다. 이는 정상 화면과 부재를 섞어 보여 주라는 뜻이 아닙니다. 이 페이지는 notFound 전용 UI를 제공하고, 상태 코드 404가 반드시 필요한 외부 API는 Response의 status를 명시해야 합니다.
 
-오류 화면에서 `같은 요청 다시 시도`는 현재 URL을 그대로 재시도합니다. `scenario=db-error`가 남아 있으면 또 실패하는 것이 맞습니다. 원인을 제거한 URL로 이동해야 복구됩니다. 실제 서비스 DB를 멈추거나 지워 오류를 만들지 않습니다. 이 독립 템플릿은 Life OS 루트에 설치된 Next를 공유합니다. 앱 폴더에서 `pnpm exec next --version`으로 버전을 확인합니다. 현재 Next 16.3의 error 컴포넌트는 경계가 주는 `reset`과 `retry`를 받으며, 서버 payload(서버가 전달한 화면 데이터)를 다시 읽어야 하는 이 버튼은 `retry`를 사용합니다. `reset`만 호출하면 새 서버 요청 없이 경계 상태만 초기화하므로, 오래된 서버 오류를 복구하는 동작과 다릅니다.
+오류 화면에서 `같은 요청 다시 시도`는 현재 URL을 그대로 재시도합니다. `scenario=db-error`가 남아 있으면 또 실패하는 것이 맞습니다. 원인을 제거한 URL로 이동해야 복구됩니다. 실제 서비스 DB를 멈추거나 지워 오류를 만들지 않습니다. 이 독립 템플릿은 BASE 루트에 설치된 Next를 공유합니다. 앱 폴더에서 `pnpm exec next --version`으로 버전을 확인합니다. 현재 Next 16.3의 error 컴포넌트는 경계가 주는 `reset`과 `retry`를 받으며, 서버 payload(서버가 전달한 화면 데이터)를 다시 읽어야 하는 이 버튼은 `retry`를 사용합니다. `reset`만 호출하면 새 서버 요청 없이 경계 상태만 초기화하므로, 오래된 서버 오류를 복구하는 동작과 다릅니다.
 
 ## 6. 실패 시 확인과 과제 완료 기록
 

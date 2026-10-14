@@ -2,9 +2,9 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Life OS",
-    short_name: "Life OS",
-    description: "작업, 가족 일정, 가계와 지식을 한곳에서 운영하는 개인 Life OS",
+    name: "BASE",
+    short_name: "BASE",
+    description: "할 일과 일정, 가계와 기록을 모아 두는 개인 공간",
     start_url: "/today",
     display: "standalone",
     background_color: "#f7f7f5",

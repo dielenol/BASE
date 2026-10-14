@@ -12,10 +12,10 @@ export function PublicSiteShell({ children }: { children: ReactNode }) {
           <Link
             href="/about"
             className="flex items-center gap-3 rounded-lg font-semibold tracking-[-0.02em] outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-            aria-label="Life OS 소개"
+            aria-label="BASE 사용 안내"
           >
             <BrandMark className="size-9" />
-            Life OS
+            BASE
           </Link>
           <nav className="flex flex-wrap items-center justify-end gap-1" aria-label="공개 페이지">
             <Button asChild variant="ghost" size="sm">
@@ -33,9 +33,9 @@ export function PublicSiteShell({ children }: { children: ReactNode }) {
       <main>{children}</main>
       <footer className="border-t">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-8 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-8">
-          <p>Life OS · 개인용 일정 및 작업 관리 서비스</p>
+          <p>BASE · 개인 공간</p>
           <div className="flex flex-wrap gap-x-4 gap-y-2">
-            <Link className="underline-offset-4 hover:underline" href="/about">서비스 소개</Link>
+            <Link className="underline-offset-4 hover:underline" href="/about">사용 안내</Link>
             <Link className="underline-offset-4 hover:underline" href="/privacy">개인정보처리방침</Link>
             <Link className="underline-offset-4 hover:underline" href="/terms">서비스 약관</Link>
           </div>

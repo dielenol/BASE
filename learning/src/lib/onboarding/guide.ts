@@ -9,7 +9,7 @@ function inProjectRoot(command: string) {
   return String.raw`if ${projectRootCondition}; then
 ${command}
 else
-  printf '%s\n' 'Life OS 루트가 아닙니다. 첫 수업의 폴더 단계로 돌아가세요.' >&2
+  printf '%s\n' 'BASE 루트가 아닙니다. 첫 수업의 폴더 단계로 돌아가세요.' >&2
   false
 fi`;
 }
@@ -46,17 +46,17 @@ export const onboardingLessons: OnboardingLesson[] = [
       {
         term: "터미널과 프로젝트 루트",
         meaning:
-          "터미널은 글자로 컴퓨터에 명령하는 창입니다. 프로젝트 루트는 Life OS의 package.json, pnpm-workspace.yaml과 docker-compose.yml이 있는 최상위 폴더입니다. pnpm-workspace.yaml은 여러 패키지를 함께 관리하는 설정 파일입니다. 학습 콘텐츠·랩은 그 안의 learning/ 폴더에 있습니다. 같은 명령도 다른 폴더에서 실행하면 실패할 수 있습니다.",
+          "터미널은 글자로 컴퓨터에 명령하는 창입니다. 프로젝트 루트는 BASE의 package.json, pnpm-workspace.yaml과 docker-compose.yml이 있는 최상위 폴더입니다. pnpm-workspace.yaml은 여러 패키지를 함께 관리하는 설정 파일입니다. 학습 콘텐츠·랩은 그 안의 learning/ 폴더에 있습니다. 같은 명령도 다른 폴더에서 실행하면 실패할 수 있습니다.",
       },
       {
         term: "Node.js · pnpm · 의존성",
         meaning:
-          "Node.js는 JavaScript를 브라우저 밖에서 실행하는 프로그램입니다. pnpm은 Life OS와 학습 패키지가 사용하는 라이브러리(의존성)를 설치하고 package.json에 등록된 명령을 실행하는 도구입니다.",
+          "Node.js는 JavaScript를 브라우저 밖에서 실행하는 프로그램입니다. pnpm은 BASE와 학습 패키지가 사용하는 라이브러리(의존성)를 설치하고 package.json에 등록된 명령을 실행하는 도구입니다.",
       },
       {
         term: "환경변수와 .env.local",
         meaning:
-          "DB 연결 주소처럼 실행 환경에 따라 달라지는 설정입니다. .env.example은 빈칸을 채우는 견본이고 .env.local은 Life OS의 내 컴퓨터용 실제 설정입니다. 실제 비밀키가 든 파일은 제출하거나 Git에 올리지 않습니다.",
+          "DB 연결 주소처럼 실행 환경에 따라 달라지는 설정입니다. .env.example은 빈칸을 채우는 견본이고 .env.local은 BASE의 내 컴퓨터용 실제 설정입니다. 실제 비밀키가 든 파일은 제출하거나 Git에 올리지 않습니다.",
       },
     ],
     steps: [
@@ -66,7 +66,7 @@ export const onboardingLessons: OnboardingLesson[] = [
         where:
           "VS Code 등 편집기에서 이 저장소 폴더를 열고 메뉴 ‘터미널 → 새 터미널’",
         instruction:
-          "아래 명령은 macOS 터미널(zsh/bash)과 Linux bash 기준입니다. Windows는 WSL 터미널에서 진행하세요. pwd는 현재 폴더를 출력하고 ls는 파일이 있는지 확인합니다. 블록 전체를 복사해 실행하세요. if는 조건이 맞을 때만 안쪽 명령을 실행하고, &&는 앞 명령이 성공했을 때만 다음 명령을 실행합니다. 이후 블록도 Life OS 루트인지 먼저 확인합니다. 오류가 나오면 다음 단계로 넘어가지 말고 그 단계의 복구 안내를 따르세요. 이 창을 ‘프로젝트 터미널’이라고 부릅니다.",
+          "아래 명령은 macOS 터미널(zsh/bash)과 Linux bash 기준입니다. Windows는 WSL 터미널에서 진행하세요. pwd는 현재 폴더를 출력하고 ls는 파일이 있는지 확인합니다. 블록 전체를 복사해 실행하세요. if는 조건이 맞을 때만 안쪽 명령을 실행하고, &&는 앞 명령이 성공했을 때만 다음 명령을 실행합니다. 이후 블록도 BASE 루트인지 먼저 확인합니다. 오류가 나오면 다음 단계로 넘어가지 말고 그 단계의 복구 안내를 따르세요. 이 창을 ‘프로젝트 터미널’이라고 부릅니다.",
         command: inProjectRoot("pwd && ls package.json pnpm-workspace.yaml docker-compose.yml .env.example learning"),
         expected:
           "현재 경로가 life-os 저장소를 가리키고 package.json, pnpm-workspace.yaml, docker-compose.yml, .env.example, learning이 표시됩니다.",
@@ -78,7 +78,7 @@ export const onboardingLessons: OnboardingLesson[] = [
         title: "도구가 설치되어 있는지 확인하기",
         where: "프로젝트 터미널",
         instruction:
-          `--version은 설치된 버전을 출력합니다. Life OS의 CI·배포와 같은 Node.js 24.x와 pnpm ${pnpmVersion}을 사용합니다. Git은 2.28 이상이어야 아래의 switch와 --initial-branch 명령을 쓸 수 있습니다. Docker와 Compose v2 이상은 다음 DB 실습에 필요합니다. docker compose처럼 띄어 쓰는 명령을 사용합니다. Docker Desktop은 설치 후 실행까지 해 둡니다.`,
+          `--version은 설치된 버전을 출력합니다. BASE의 CI·배포와 같은 Node.js 24.x와 pnpm ${pnpmVersion}을 사용합니다. Git은 2.28 이상이어야 아래의 switch와 --initial-branch 명령을 쓸 수 있습니다. Docker와 Compose v2 이상은 다음 DB 실습에 필요합니다. docker compose처럼 띄어 쓰는 명령을 사용합니다. Docker Desktop은 설치 후 실행까지 해 둡니다.`,
         command:
           "node --version\npnpm --version\ngit --version\ndocker --version\ndocker compose version",
         expected:
@@ -167,9 +167,9 @@ export const onboardingLessons: OnboardingLesson[] = [
       {
         id: "sandbox",
         title: "앱과 분리된 연습 저장소 만들기",
-        where: "Life OS 루트에서 연 새 Git 연습 터미널 — 원래 프로젝트 터미널은 그대로 둡니다",
+        where: "BASE 루트에서 연 새 Git 연습 터미널 — 원래 프로젝트 터미널은 그대로 둡니다",
         instruction:
-          "먼저 현재 폴더가 Life OS 루트인지 확인하고 week0_project_dir에 그 경로를 저장합니다. 변수는 이름에 값을 잠시 담는 것으로 이 터미널에서만 쓸 수 있습니다. mktemp -d는 새로운 임시 폴더를 만들고 week0_git_dir에 그 경로를 담습니다. cd로 그 폴더로 이동한 뒤 Git 단계를 같은 창에서 이어갑니다. 이름과 이메일은 연습 저장소에만 적용되며 네트워크에 전송하지 않습니다.",
+          "먼저 현재 폴더가 BASE 루트인지 확인하고 week0_project_dir에 그 경로를 저장합니다. 변수는 이름에 값을 잠시 담는 것으로 이 터미널에서만 쓸 수 있습니다. mktemp -d는 새로운 임시 폴더를 만들고 week0_git_dir에 그 경로를 담습니다. cd로 그 폴더로 이동한 뒤 Git 단계를 같은 창에서 이어갑니다. 이름과 이메일은 연습 저장소에만 적용되며 네트워크에 전송하지 않습니다.",
         command: inProjectRoot(String.raw`week0_project_dir="$PWD" &&
 week0_git_dir=$(mktemp -d) &&
 cd "$week0_git_dir" &&
@@ -253,7 +253,7 @@ git log --oneline --graph --all`,
         title: "프로젝트 폴더로 돌아가기",
         where: "충돌 해결을 마친 같은 Git 연습 터미널",
         instruction:
-          "이 단계는 정상 진행에서도 꼭 실행합니다. 저장한 week0_project_dir로 돌아가고 Life OS 파일을 다시 확인합니다. Git 연습이 끝났어도 터미널의 현재 폴더는 저절로 바뀌지 않습니다. DB 실습은 복귀를 확인한 프로젝트 터미널에서 진행합니다.",
+          "이 단계는 정상 진행에서도 꼭 실행합니다. 저장한 week0_project_dir로 돌아가고 BASE 파일을 다시 확인합니다. Git 연습이 끝났어도 터미널의 현재 폴더는 저절로 바뀌지 않습니다. DB 실습은 복귀를 확인한 프로젝트 터미널에서 진행합니다.",
         command: `if [ -n "\${week0_project_dir:-}" ]; then
   cd "$week0_project_dir" &&
   ${inProjectRoot("pwd && ls package.json pnpm-workspace.yaml docker-compose.yml .env.example learning")}
@@ -262,9 +262,9 @@ else
   false
 fi`,
         expected:
-          "pwd가 처음 메모한 Life OS 경로를 출력하고 package.json, pnpm-workspace.yaml, docker-compose.yml, .env.example, learning이 표시됩니다. Git 실습용 임시 폴더에 남아 있지 않습니다.",
+          "pwd가 처음 메모한 BASE 경로를 출력하고 package.json, pnpm-workspace.yaml, docker-compose.yml, .env.example, learning이 표시됩니다. Git 실습용 임시 폴더에 남아 있지 않습니다.",
         recovery:
-          "변수가 없거나 cd가 실패하면 원래 프로젝트 터미널로 돌아갑니다. 그 창도 없다면 편집기에서 Life OS 저장소를 ‘폴더 열기’로 선택하고 새 터미널을 연 뒤 첫 수업의 폴더 블록을 실행하세요. 기록한 프로젝트 경로가 있으면 cd 뒤에 그 경로를 큰따옴표로 감싸 입력하고 같은 폴더 블록으로 확인해도 됩니다. 새 터미널은 앞 창의 변수를 기억하지 않습니다. 임시 폴더에서 cd ..나 Git 경로 찾기로 저장소를 추측하지 않습니다.",
+          "변수가 없거나 cd가 실패하면 원래 프로젝트 터미널로 돌아갑니다. 그 창도 없다면 편집기에서 BASE 저장소를 ‘폴더 열기’로 선택하고 새 터미널을 연 뒤 첫 수업의 폴더 블록을 실행하세요. 기록한 프로젝트 경로가 있으면 cd 뒤에 그 경로를 큰따옴표로 감싸 입력하고 같은 폴더 블록으로 확인해도 됩니다. 새 터미널은 앞 창의 변수를 기억하지 않습니다. 임시 폴더에서 cd ..나 Git 경로 찾기로 저장소를 추측하지 않습니다.",
       },
     ],
     evidence:
@@ -292,12 +292,12 @@ fi`,
       {
         term: "Docker · 컨테이너 · Compose",
         meaning:
-          "Docker는 PostgreSQL을 정해진 환경 묶음인 컨테이너로 실행합니다. Compose는 docker-compose.yml에 적힌 실행 설정을 읽습니다. 이 저장소의 DB 서비스 이름은 postgres입니다. Life OS 서비스 DB의 포트 55432는 내 컴퓨터에서 DB에 접속하는 번호입니다. learning/docker-compose.yml은 기존 학습 랩 전용 DB이므로 이 시작 준비 절차와 섞지 않습니다.",
+          "Docker는 PostgreSQL을 정해진 환경 묶음인 컨테이너로 실행합니다. Compose는 docker-compose.yml에 적힌 실행 설정을 읽습니다. 이 저장소의 DB 서비스 이름은 postgres입니다. BASE 서비스 DB의 포트 55432는 내 컴퓨터에서 DB에 접속하는 번호입니다. learning/docker-compose.yml은 기존 학습 랩 전용 DB이므로 이 시작 준비 절차와 섞지 않습니다.",
       },
       {
         term: "마이그레이션(migration)",
         meaning:
-          "앱에 필요한 표와 열의 변경 순서를 SQL 파일로 기록한 것입니다. Life OS의 drizzle 폴더에 이미 파일이 있습니다. pnpm db:migrate는 아직 적용하지 않은 파일을 DB에 적용합니다. 앱 실행, 데이터 백업, DB 초기화와는 각각 다른 작업입니다.",
+          "앱에 필요한 표와 열의 변경 순서를 SQL 파일로 기록한 것입니다. BASE의 drizzle 폴더에 이미 파일이 있습니다. pnpm db:migrate는 아직 적용하지 않은 파일을 DB에 적용합니다. 앱 실행, 데이터 백업, DB 초기화와는 각각 다른 작업입니다.",
       },
       {
         term: "트랜잭션 · COMMIT · ROLLBACK",
@@ -309,19 +309,19 @@ fi`,
       {
         id: "postgres",
         title: "PostgreSQL 실행 상태 확인하기",
-        where: "Life OS 루트로 복귀를 확인한 프로젝트 터미널",
+        where: "BASE 루트로 복귀를 확인한 프로젝트 터미널",
         instruction:
-          "Git 수업의 ‘프로젝트 폴더로 돌아가기’를 마치고 실행하세요. 아래 블록은 Life OS 루트인지 실제로 확인한 뒤에만 Docker를 실행합니다. up은 컨테이너를 만들거나 시작하고, -d는 터미널을 붙잡지 않고 실행하며, --wait는 DB가 준비될 때까지 기다립니다. ps는 현재 상태를 보여 줍니다. 처음에는 DB 이미지를 내려받느라 시간이 걸립니다.",
+          "Git 수업의 ‘프로젝트 폴더로 돌아가기’를 마치고 실행하세요. 아래 블록은 BASE 루트인지 실제로 확인한 뒤에만 Docker를 실행합니다. up은 컨테이너를 만들거나 시작하고, -d는 터미널을 붙잡지 않고 실행하며, --wait는 DB가 준비될 때까지 기다립니다. ps는 현재 상태를 보여 줍니다. 처음에는 DB 이미지를 내려받느라 시간이 걸립니다.",
         command: inProjectRoot("pwd &&\ndocker compose up -d --wait postgres &&\ndocker compose ps"),
         expected:
           "postgres 서비스에 Up과 healthy가 표시되고 55432 포트 연결이 보입니다.",
         recovery:
-          "no configuration file provided: not found이면 Git 임시 폴더 등 잘못된 위치에 있습니다. Git 수업의 복귀 블록을 같은 창에서 실행하세요. 변수가 없다면 편집기에서 Life OS 저장소를 열고 새 터미널에서 첫 수업의 폴더 블록을 실행한 뒤 이 DB 블록을 다시 실행합니다. learning/에 있는 docker-compose.yml을 대신 쓰지 않습니다. Cannot connect to the Docker daemon이면 Docker Desktop을 실행하세요. no such service: db이면 실제 서비스 이름 postgres를 사용하세요. 포트 충돌이면 다른 앱을 무작정 종료하지 말고 점유 프로그램을 확인합니다. unhealthy이면 docker compose logs postgres에서 첫 오류를 읽습니다.",
+          "no configuration file provided: not found이면 Git 임시 폴더 등 잘못된 위치에 있습니다. Git 수업의 복귀 블록을 같은 창에서 실행하세요. 변수가 없다면 편집기에서 BASE 저장소를 열고 새 터미널에서 첫 수업의 폴더 블록을 실행한 뒤 이 DB 블록을 다시 실행합니다. learning/에 있는 docker-compose.yml을 대신 쓰지 않습니다. Cannot connect to the Docker daemon이면 Docker Desktop을 실행하세요. no such service: db이면 실제 서비스 이름 postgres를 사용하세요. 포트 충돌이면 다른 앱을 무작정 종료하지 말고 점유 프로그램을 확인합니다. unhealthy이면 docker compose logs postgres에서 첫 오류를 읽습니다.",
       },
       {
         id: "migrate",
         title: "앱에 필요한 표 구조 적용하기",
-        where: "프로젝트 터미널과 Life OS의 drizzle 폴더",
+        where: "프로젝트 터미널과 BASE의 drizzle 폴더",
         instruction:
           "먼저 drizzle 폴더의 번호가 가장 작은 .sql 파일을 열고 CREATE TABLE(표 만들기) 문장을 하나 찾아보세요. 내용을 수정할 필요는 없습니다. .env.local의 DATABASE_URL이 1단계에서 준비한 로컬 DB인지 확인한 뒤 명령을 실행합니다. 두 번째 명령의 exec는 실행 중인 컨테이너 안에서 psql(SQL 실행 도구)을 실행합니다. -U는 DB 사용자, -d는 DB 이름, -c 뒤는 조회할 SQL입니다. learning/drizzle과 learning/docker-compose.yml은 레거시 학습 랩용이므로 이 명령에 쓰지 않습니다.",
         command: inProjectRoot(
@@ -415,24 +415,24 @@ SQL`),
         title: "앱을 켜고 학습 화면 열기",
         where: "프로젝트 터미널 A와 브라우저",
         instruction:
-          "DB가 켜진 상태에서 pnpm dev를 실행합니다. 이 명령은 계속 실행 중인 것이 정상입니다. 브라우저 주소창에 http://127.0.0.1:43117/learning/start를 입력하고, 왼쪽 ‘커리큘럼’ 메뉴에서 Week 1의 첫 학습 페이지를 엽니다. 이미 Life OS 서버가 켜져 있으면 새로 실행하지 말고 그 주소를 사용하세요. 검사용으로는 같은 Life OS 루트 폴더에 터미널 B를 새로 열고 첫 수업의 폴더 블록으로 위치를 확인합니다. A는 실행 중인 서버 창이므로 검사 명령을 입력하지 않습니다. B에서 Git 임시 폴더나 learning/을 사용하지 않습니다.",
+          "DB가 켜진 상태에서 pnpm dev를 실행합니다. 이 명령은 계속 실행 중인 것이 정상입니다. 브라우저 주소창에 http://127.0.0.1:43117/learning/start를 입력하고, 왼쪽 ‘커리큘럼’ 메뉴에서 Week 1의 첫 학습 페이지를 엽니다. 이미 BASE 서버가 켜져 있으면 새로 실행하지 말고 그 주소를 사용하세요. 검사용으로는 같은 BASE 루트 폴더에 터미널 B를 새로 열고 첫 수업의 폴더 블록으로 위치를 확인합니다. A는 실행 중인 서버 창이므로 검사 명령을 입력하지 않습니다. B에서 Git 임시 폴더나 learning/을 사용하지 않습니다.",
         command: inProjectRoot("pnpm dev"),
         expected:
           "터미널에 Ready가 나타나고 브라우저에 시작 준비와 Week 1 학습 본문이 표시됩니다. 페이지가 열리는지 직접 확인한 것이 이번 기본 작동 확인입니다.",
         recovery:
-          "EADDRINUSE이면 43117 포트에 이미 Life OS가 실행 중인지 확인합니다. 로그인 화면으로 가면 .env.local의 AUTH_DEV_BYPASS 개발용 설정을 확인하고 내가 실행한 서버를 Ctrl+C로 종료한 뒤 다시 켭니다. DB 오류면 앞 단계의 healthy와 마이그레이션 결과를 확인합니다.",
+          "EADDRINUSE이면 43117 포트에 이미 BASE가 실행 중인지 확인합니다. 로그인 화면으로 가면 .env.local의 AUTH_DEV_BYPASS 개발용 설정을 확인하고 내가 실행한 서버를 Ctrl+C로 종료한 뒤 다시 켭니다. DB 오류면 앞 단계의 healthy와 마이그레이션 결과를 확인합니다.",
       },
       {
         id: "content",
         title: "학습 콘텐츠 검사하기",
         where: "프로젝트 터미널 B",
         instruction:
-          "learning:validate는 learning/의 레슨 메타데이터, 연결된 레슨·과제와 콘텐츠 규칙을 검사합니다. pnpm 뒤의 이름은 Life OS package.json의 scripts에 등록된 이름과 정확히 같아야 합니다. 이 저장소에는 pnpm validate라는 명령이 없습니다.",
+          "learning:validate는 learning/의 레슨 메타데이터, 연결된 레슨·과제와 콘텐츠 규칙을 검사합니다. pnpm 뒤의 이름은 BASE package.json의 scripts에 등록된 이름과 정확히 같아야 합니다. 이 저장소에는 pnpm validate라는 명령이 없습니다.",
         command: inProjectRoot("pnpm learning:validate"),
         expected:
           "콘텐츠 검증 완료 메시지가 나오고 오류 없이 명령이 끝납니다. 사람이 설명을 이해했는지까지 자동으로 판단하는 검사는 아닙니다.",
         recovery:
-          "명령을 찾지 못하면 learning:validate의 콜론을 포함한 철자와 Life OS 루트 폴더를 확인하세요. 특정 레슨 오류가 나오면 그 파일 이름과 첫 메시지를 기록합니다. 검사 성공을 만들려고 내용을 임의로 지우지 않습니다.",
+          "명령을 찾지 못하면 learning:validate의 콜론을 포함한 철자와 BASE 루트 폴더를 확인하세요. 특정 레슨 오류가 나오면 그 파일 이름과 첫 메시지를 기록합니다. 검사 성공을 만들려고 내용을 임의로 지우지 않습니다.",
       },
       {
         id: "lint",
@@ -463,7 +463,7 @@ SQL`),
         title: "입력과 예상 결과를 자동으로 비교하기",
         where: "프로젝트 터미널 B",
         instruction:
-          "pnpm learning:test는 먼저 learning/의 TypeScript 검사를 하고, Vitest 단위 테스트(작은 함수), 컴포넌트 테스트(화면 조각)를 실행하고, 통과하면 학습용 Node 예제 검사(test:labs)를 이어 실행합니다. Vitest의 Test Files·Tests 요약과 Node의 tests·pass·fail·skipped 요약을 각각 읽습니다. 이 명령에는 Life OS DB 통합 테스트와 브라우저 검사가 포함되지 않습니다. DATABASE_URL을 설정해도 검사 범위가 늘어나지 않습니다. Week 0에서는 실행한 범위를 읽는 것이 목표이고 DB·브라우저 자동 검증은 Week 11에서 확장합니다.",
+          "pnpm learning:test는 먼저 learning/의 TypeScript 검사를 하고, Vitest 단위 테스트(작은 함수), 컴포넌트 테스트(화면 조각)를 실행하고, 통과하면 학습용 Node 예제 검사(test:labs)를 이어 실행합니다. Vitest의 Test Files·Tests 요약과 Node의 tests·pass·fail·skipped 요약을 각각 읽습니다. 이 명령에는 BASE DB 통합 테스트와 브라우저 검사가 포함되지 않습니다. DATABASE_URL을 설정해도 검사 범위가 늘어나지 않습니다. Week 0에서는 실행한 범위를 읽는 것이 목표이고 DB·브라우저 자동 검증은 Week 11에서 확장합니다.",
         command: inProjectRoot("pnpm learning:test"),
         expected:
           "실행된 테스트가 passed이며 failed가 없습니다. skipped가 있다면 건너뛴 검사도 함께 기록합니다. 이 명령의 통과를 ‘DB·브라우저 검사까지 전부 통과’라고 적지 않습니다.",
@@ -475,7 +475,7 @@ SQL`),
         title: "배포용 결과물을 만들 수 있는지 확인하기",
         where: "프로젝트 터미널 B",
         instruction:
-          "앞 단계의 pnpm learning:validate로 교육 콘텐츠를 먼저 확인한 뒤 pnpm build는 Life OS Next.js 앱의 배포용 빌드를 실행합니다. 잠시 시간이 걸립니다. 개발 서버는 그대로 두어도 됩니다. 지금은 pnpm start나 실제 배포까지 진행할 필요가 없습니다.",
+          "앞 단계의 pnpm learning:validate로 교육 콘텐츠를 먼저 확인한 뒤 pnpm build는 BASE Next.js 앱의 배포용 빌드를 실행합니다. 잠시 시간이 걸립니다. 개발 서버는 그대로 두어도 됩니다. 지금은 pnpm start나 실제 배포까지 진행할 필요가 없습니다.",
         command: inProjectRoot("pnpm build"),
         expected:
           "빌드 오류 없이 페이지·경로 목록이 표시되고 종료됩니다. 메모에 성공 여부를 남깁니다.",

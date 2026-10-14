@@ -4,7 +4,7 @@ import { PublicDocument } from "@/components/public-site-shell";
 
 export const metadata: Metadata = {
   title: "개인정보처리방침",
-  description: "Life OS의 Google 사용자 데이터 및 개인정보 처리 방식",
+  description: "BASE의 Google 사용자 데이터 및 개인정보 처리 방식",
   robots: { index: true, follow: true },
 };
 
@@ -13,7 +13,7 @@ export default function PrivacyPage() {
     <PublicDocument
       eyebrow="Privacy"
       title="개인정보처리방침"
-      summary="Life OS가 Google 계정 및 Calendar 데이터를 어떤 목적으로 사용하고 보호하는지 설명합니다."
+      summary="BASE가 Google 계정 및 Calendar 데이터를 어떤 목적으로 사용하고 보호하는지 설명합니다."
       effectiveDate="2026년 9월 2일"
     >
       <section>
@@ -30,7 +30,7 @@ export default function PrivacyPage() {
         <h2>2. 이용 목적</h2>
         <ul className="mt-4">
           <li>Google 로그인과 허용된 계정 확인</li>
-          <li>사용자가 선택한 캘린더와 일정을 Life OS에 표시하고 동기화</li>
+          <li>사용자가 선택한 캘린더와 일정을 BASE에 표시하고 동기화</li>
           <li>사용자가 요청한 일정 및 시간 블록의 생성, 수정, 삭제를 Google Calendar에 반영</li>
           <li>동기화 실패 복구, 서비스 보안 유지 및 장애 대응</li>
         </ul>
@@ -43,7 +43,7 @@ export default function PrivacyPage() {
           서비스 운영에 꼭 필요한 호스팅·데이터베이스 처리자를 제외한 제3자에게 제공하지 않습니다.
         </p>
         <p className="mt-3">
-          Life OS의 Google 사용자 데이터 사용 및 다른 앱으로의 전송은 Google API Services User Data Policy와
+          BASE의 Google 사용자 데이터 사용 및 다른 앱으로의 전송은 Google API Services User Data Policy와
           Limited Use 요구사항을 준수합니다. 자세한 기준은{
           " "
           }<a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noreferrer">Google API Services User Data Policy</a>에서 확인할 수 있습니다.
@@ -61,7 +61,7 @@ export default function PrivacyPage() {
       <section>
         <h2>5. 권한 철회와 삭제 요청</h2>
         <p className="mt-4">
-          사용자는 Google 계정의 보안 설정에서 언제든지 Life OS의 접근 권한을 철회할 수 있습니다. Life OS에 저장된
+          사용자는 Google 계정의 보안 설정에서 언제든지 연결된 앱의 접근 권한을 철회할 수 있습니다. BASE에 저장된
           계정 및 캘린더 데이터 삭제는 OAuth 동의 화면에 표시된 사용자 지원 이메일로 요청할 수 있으며, 요청자 확인 후 처리합니다.
         </p>
       </section>

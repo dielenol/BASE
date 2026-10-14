@@ -13,7 +13,7 @@ export const metadata = {
 
 ## 준비와 시작 위치
 
-[Week 12 보안](/learning/workshops/week-12)의 입력 경계와 [데이터 복구](/learning/workshops/guided-activity-data-reliability)의 백업 개념을 먼저 학습합니다. Node와 pnpm 설치 후 **Life OS 루트의 `learning/` 디렉터리**에서 시작합니다. 새 라이브러리 설치나 외부 키는 필요 없습니다.
+[Week 12 보안](/learning/workshops/week-12)의 입력 경계와 [데이터 복구](/learning/workshops/guided-activity-data-reliability)의 백업 개념을 먼저 학습합니다. Node와 pnpm 설치 후 **BASE 루트의 `learning/` 디렉터리**에서 시작합니다. 새 라이브러리 설치나 외부 키는 필요 없습니다.
 
 | 파일                                                         | 읽을 범위                                                                               |
 | ------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
@@ -57,7 +57,7 @@ node --test "$practice_dir/checks.mjs"
 
 ## 실제 프로젝트로 연결하는 의존성 점검
 
-여기만 **Life OS 루트** 또는 본인이 소유한 별도 연습 저장소에서 실행합니다. 읽기 전용 점검이며 자동 수정 명령은 아닙니다.
+여기만 **BASE 루트** 또는 본인이 소유한 별도 연습 저장소에서 실행합니다. 읽기 전용 점검이며 자동 수정 명령은 아닙니다.
 
 ```bash
 pnpm audit --json

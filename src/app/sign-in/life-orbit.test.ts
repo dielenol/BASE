@@ -36,7 +36,7 @@ describe("life orbit", () => {
       expect(Number(node.style.getPropertyValue("--ox"))).toBeGreaterThan(0);
       expect(["1", "5"]).toContain(node.style.getPropertyValue("--oz"));
     }
-    expect(screen.getByText("할 일, 시간, 일상. 나를 중심으로 연결되다.")).toBeVisible();
+    expect(screen.getByText("일정과 기록을 한곳에.")).toBeVisible();
   });
 
   it("server-renders the same starting positions every time so hydration matches", () => {

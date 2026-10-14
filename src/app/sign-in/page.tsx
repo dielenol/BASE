@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowUpRight, CalendarDays, ListChecks, LockKeyhole, NotebookPen } from "lucide-react";
+import { ArrowRight, ArrowUpRight, LockKeyhole } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { CSSProperties } from "react";
@@ -18,25 +18,10 @@ import { SignInButton } from "./sign-in-button";
 
 export const metadata: Metadata = {
   title: "로그인",
-  description: "할 일부터 가족 일정, 가계와 기록까지. 흩어진 하루를 하나의 흐름으로 연결하는 Life OS.",
+  description: "오늘 할 일과 일정, 남겨 둔 기록을 확인하는 개인 공간, BASE.",
 };
 
-const EYEBROW = "A LITTLE MORE LIFE, A LITTLE LESS NOISE";
-const features = [
-  { number: "01", icon: ListChecks, title: "생각을 실행으로", description: "할 일과 프로젝트를 오늘의 한 걸음으로." },
-  { number: "02", icon: CalendarDays, title: "시간을 여유롭게", description: "집중할 시간과 함께할 시간을 한눈에." },
-  { number: "03", icon: NotebookPen, title: "일상을 차곡차곡", description: "가계부터 지식까지, 나만의 기록으로." },
-];
-const domains = [
-  ["TASKS", "할 일"],
-  ["CALENDAR", "일정"],
-  ["FOCUS", "집중"],
-  ["LEDGER", "가계"],
-  ["KNOWLEDGE", "지식"],
-  ["LEARNING", "학습"],
-  ["WORKOUTS", "운동"],
-  ["REVIEW", "회고"],
-] as const;
+const EYEBROW = "MY BASE";
 
 export default async function SignInPage({
   searchParams,
@@ -53,13 +38,13 @@ export default async function SignInPage({
           <header className={styles.header}>
             <div className={styles.brand}>
               <BrandMark className="size-9" />
-              <span>Life OS<span className={styles.brandDot}>.</span></span>
+              <span>BASE</span>
             </div>
             <div className={styles.headerActions}>
               <MotionToggle />
               <Button asChild variant="ghost" className={styles.aboutLink}>
                 <Link href="/about">
-                  <span className={styles.aboutPrefix}>Life OS </span>알아보기 <ArrowUpRight aria-hidden="true" />
+                  <span className={styles.aboutPrefix}>BASE </span>사용 안내 <ArrowUpRight aria-hidden="true" />
                 </Link>
               </Button>
             </div>
@@ -76,13 +61,9 @@ export default async function SignInPage({
               </p>
               <KineticTitle id="landing-title" className={styles.title} />
               <p className={styles.description}>
-                <span>해야 할 일도, 하고 싶은 일도.</span>
-                <span style={{ "--line": 1 } as CSSProperties}>나를 둘러싼 모든 일상이 자연스럽게 연결되는 곳.</span>
+                <span>일정과 가계, 공부와 취미까지.</span>
+                <span style={{ "--line": 1 } as CSSProperties}>필요할 때 꺼내 볼 내 일상을 모아 둡니다.</span>
               </p>
-              <div className={styles.introNote}>
-                <span className={styles.syncGlyph} aria-hidden="true" />
-                <span>YOUR LIFE. IN SYNC.</span>
-              </div>
             </section>
 
             <div className={styles.accessShell}>
@@ -91,7 +72,7 @@ export default async function SignInPage({
                 <span className={styles.accessBeam} aria-hidden="true" />
                 <div className={styles.accessPanel}>
                   <div className={styles.accessTopline}>
-                    <span className={styles.accessIndex}>MY PERSONAL SPACE</span>
+                    <span className={styles.accessIndex}>내 공간</span>
                     <span className={styles.accessMeta} aria-hidden="true">
                       <LocalClock className={styles.accessClock} />
                       <span className={styles.accessSymbol}>✳</span>
@@ -99,10 +80,10 @@ export default async function SignInPage({
                   </div>
                   <div className={styles.accessBody}>
                     <p className={styles.welcome}><TimeGreeting /></p>
-                    <h2 id="sign-in-title">내 Life OS 열기</h2>
+                    <h2 id="sign-in-title">BASE 열기</h2>
                     <p className={styles.accessDescription}>
-                      머릿속은 조금 가볍게,<br />
-                      오늘은 조금 더 나답게 시작해요.
+                      오늘 일정을 확인하고,<br />
+                      하던 일을 이어가요.
                     </p>
                     {error && (
                       <div role="alert" className={styles.error}>
@@ -126,16 +107,12 @@ export default async function SignInPage({
                     )}
                     <div className={styles.privateNote}>
                       <LockKeyhole aria-hidden="true" />
-                      <span>오직 나를 위한 프라이빗 워크스페이스</span>
+                      <span>등록한 Google 계정으로만 들어올 수 있어요.</span>
                     </div>
                     <div className={styles.permissionNote}>
-                      <span className={styles.noteLabel}>작은 안내</span>
-                      <p>허용된 Google 계정 하나만 접근할 수 있습니다. Calendar 권한은 가족 일정과 시간 블록 동기화에만 사용합니다.</p>
+                      <span className={styles.noteLabel}>캘린더 연동</span>
+                      <p>선택한 캘린더의 일정과 작업 시간을 Google Calendar에 동기화합니다.</p>
                     </div>
-                  </div>
-                  <div className={styles.accessFooter}>
-                    <span className={styles.smallOrbit} aria-hidden="true" />
-                    <span>A space for everything that matters.</span>
                   </div>
                 </div>
               </section>
@@ -145,33 +122,9 @@ export default async function SignInPage({
         </div>
       </div>
 
-      <div className={styles.marquee} aria-hidden="true">
-        <div className={styles.marqueeTrack}>
-          {[0, 1].map((copy) => (
-            <div key={copy} className={styles.marqueeGroup}>
-              {domains.map(([english, korean]) => (
-                <span key={english} className={styles.marqueeItem}>
-                  {english}
-                  <strong>{korean}</strong>
-                </span>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
-
       <div className={styles.shell}>
-        <section className={styles.features} aria-label="Life OS로 연결되는 일상">
-          {features.map(({ number, icon: Icon, title, description }) => (
-            <div key={number} className={styles.feature}>
-              <div className={styles.featureNumber}>{number}<span /><Icon aria-hidden="true" /></div>
-              <h2>{title}</h2>
-              <p>{description}</p>
-            </div>
-          ))}
-        </section>
         <footer className={styles.footer}>
-          <p>조금 더 나다운 하루. <span>Life OS</span></p>
+          <p><span>BASE</span> · 개인 공간</p>
           <nav aria-label="서비스 정책">
             <Link href="/privacy">개인정보처리방침</Link>
             <Link href="/terms">서비스 약관</Link>

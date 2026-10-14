@@ -24,7 +24,7 @@ describe("MobileNavigation", () => {
     route.pathname = pathname;
     render(h(MobileNavigation, { games: [{ id: "notebook", name: "나의 노트북" }] }));
     fireEvent.click(screen.getByRole("button", { name: "더보기" }));
-    const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));
+    const menu = within(screen.getByRole("dialog", { name: "BASE 메뉴" }));
     const children = within(menu.getByRole("list", { name: "게임 하위 페이지" }));
     expect(children.getAllByRole("link")).toHaveLength(9);
     expect(children.getByRole("link", { name: "게임 허브" })).toHaveAttribute("href", "/games");
@@ -44,7 +44,7 @@ describe("MobileNavigation", () => {
     expect(more).not.toHaveClass("sm:h-8");
     fireEvent.click(more);
 
-    const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));
+    const menu = within(screen.getByRole("dialog", { name: "BASE 메뉴" }));
     for (const [label, links] of [
       ["바로가기", ["Today", "인박스"]],
       ["일과 일정", ["할 일", "프로젝트", "캘린더", "계획 지원", "주간 리뷰"]],
@@ -67,7 +67,7 @@ describe("MobileNavigation", () => {
     route.pathname = "/career";
     render(h(MobileNavigation));
     fireEvent.click(screen.getByRole("button", { name: "더보기" }));
-    const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));
+    const menu = within(screen.getByRole("dialog", { name: "BASE 메뉴" }));
     const children = within(menu.getByRole("list", { name: "커리어 하위 페이지" }));
     expect(children.getAllByRole("link")).toHaveLength(5);
     expect(children.getByRole("link", { name: "경력 자료" })).toHaveAttribute("href", "/career?tab=profile");
@@ -83,7 +83,7 @@ describe("MobileNavigation", () => {
     route.pathname = "/learning/assignments/assignment-1";
     render(h(MobileNavigation));
     fireEvent.click(screen.getByRole("button", { name: "더보기" }));
-    const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));
+    const menu = within(screen.getByRole("dialog", { name: "BASE 메뉴" }));
     expect(menu.getByRole("button", { name: "학습 하위 메뉴" })).toHaveAttribute("aria-expanded", "true");
     const children = within(menu.getByRole("list", { name: "학습 하위 페이지" }));
     expect(children.getAllByRole("link")).toHaveLength(10);
@@ -99,7 +99,7 @@ describe("MobileNavigation", () => {
     const more = screen.getByRole("button", { name: "더보기" });
     expect(more).toHaveAttribute("aria-current", "page");
     fireEvent.click(more);
-    const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));
+    const menu = within(screen.getByRole("dialog", { name: "BASE 메뉴" }));
     const children = within(menu.getByRole("list", { name: "설정 하위 페이지" }));
     expect(children.getAllByRole("link")).toHaveLength(9);
     const recovery = children.getByRole("link", { name: "복구함" });
@@ -113,7 +113,7 @@ describe("MobileNavigation", () => {
   it("offers task and calendar subpages from the more menu too", () => {
     render(h(MobileNavigation));
     fireEvent.click(screen.getByRole("button", { name: "더보기" }));
-    const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));
+    const menu = within(screen.getByRole("dialog", { name: "BASE 메뉴" }));
     fireEvent.click(menu.getByRole("button", { name: "할 일 하위 메뉴" }));
     expect(menu.getByRole("link", { name: "루틴" })).toHaveAttribute("href", "/tasks?view=routines");
     fireEvent.click(menu.getByRole("button", { name: "캘린더 하위 메뉴" }));
@@ -123,7 +123,7 @@ describe("MobileNavigation", () => {
   it("opens an inactive section without dismissing the menu or selecting its home", () => {
     render(h(MobileNavigation));
     fireEvent.click(screen.getByRole("button", { name: "더보기" }));
-    const menu = within(screen.getByRole("dialog", { name: "Life OS 메뉴" }));
+    const menu = within(screen.getByRole("dialog", { name: "BASE 메뉴" }));
     fireEvent.click(menu.getByRole("button", { name: "가계 하위 메뉴" }));
     expect(menu.getByRole("list", { name: "가계 하위 페이지" })).toBeVisible();
     expect(menu.getByRole("link", { name: "이번 주 리뷰" })).toHaveAttribute("aria-current", "page");

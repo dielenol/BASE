@@ -75,7 +75,7 @@ test("shows the right desktop guide and preserves existing header actions", asyn
 
   await page.goto("/calendar");
   await page.getByRole("main").locator("[data-page-guide-trigger]").click();
-  await expect(page.locator("[data-page-guide-dialog]").getByText("가족 일정과 Life OS 작업 블록을 한 시간축에서 계획하고 조정합니다.")).toBeVisible();
+  await expect(page.locator("[data-page-guide-dialog]").getByText("가족 일정과 BASE 작업 블록을 한 시간축에서 계획하고 조정합니다.")).toBeVisible();
   await page.keyboard.press("Escape");
 
   await page.goto("/ledger");

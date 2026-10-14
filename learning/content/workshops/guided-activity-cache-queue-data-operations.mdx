@@ -23,7 +23,7 @@ export const metadata = {
 
 편집기에서 `life-os` 폴더를 열고 **새 터미널**을 시작합니다. `pwd`의 끝이 `life-os`인지 확인하세요. 이전 실습의 임시 폴더나 다른 lab에 있다면 그 터미널을 재사용하지 말고 새 터미널을 엽니다. 아래 `cd learning` 뒤의 실행 위치는 **학습 패키지 루트**(`life-os/learning`)입니다.
 
-Node24/pnpm10, 실행 중인 Docker Desktop, Life OS 루트(`life-os`) `pnpm install`이 필요합니다. lab의 의존성은 서비스 package와 분리했습니다. 루트 workspace는 `apps/*`, `packages/*`, `learning`을 포함하지만, 이 중첩 lab은 workspace package에 포함하지 않습니다. lab 자체의 `package.json`과 lockfile로 의존성을 설치하므로 아래 `--ignore-workspace`가 필요합니다.
+Node24/pnpm10, 실행 중인 Docker Desktop, BASE 루트(`life-os`) `pnpm install`이 필요합니다. lab의 의존성은 서비스 package와 분리했습니다. 루트 workspace는 `apps/*`, `packages/*`, `learning`을 포함하지만, 이 중첩 lab은 workspace package에 포함하지 않습니다. lab 자체의 `package.json`과 lockfile로 의존성을 설치하므로 아래 `--ignore-workspace`가 필요합니다.
 
 ```sh
 cd learning

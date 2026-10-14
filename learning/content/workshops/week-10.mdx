@@ -30,7 +30,7 @@ docker compose exec -T postgres createdb -U ax_owner ax_learning_workshop_race
 pnpm exec tsx learning-labs/week-10/verify.ts
 ```
 
-`docker compose`는 지금 위치의 `learning/docker-compose.yml`을 읽습니다. 정상은 postgres의 `healthy`와 `ax_learning_os`의 `accepting connections`이며, 호스트 포트는 `54329`, 사용자 이름은 `ax_owner`입니다. Week 0의 Life OS DB(`55432` / `life_os`)와 별개입니다. Docker 연결 오류면 Docker Desktop을 켜고 같은 시작 명령을 다시 실행합니다. 포트 충돌이면 해당 프로세스의 소유를 확인하고 진행합니다. 다른 DB나 volume을 삭제하지 않습니다.
+`docker compose`는 지금 위치의 `learning/docker-compose.yml`을 읽습니다. 정상은 postgres의 `healthy`와 `ax_learning_os`의 `accepting connections`이며, 호스트 포트는 `54329`, 사용자 이름은 `ax_owner`입니다. Week 0의 BASE DB(`55432` / `life_os`)와 별개입니다. Docker 연결 오류면 Docker Desktop을 켜고 같은 시작 명령을 다시 실행합니다. 포트 충돌이면 해당 프로세스의 소유를 확인하고 진행합니다. 다른 DB나 volume을 삭제하지 않습니다.
 
 이미 존재하는 DB라는 오류만 나오면 다음 verify로 진행합니다. verify는 매번 `w10_...` 이름의 자기 schema와 3개 표만 만든 뒤 finally에서 그 schema를 정리합니다. 서비스 DB를 대상으로 한 DROP이 아닙니다. URL 검사기가 localhost의 `ax_learning_workshop` 계열만 허용합니다.
 

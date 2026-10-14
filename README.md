@@ -1,6 +1,6 @@
-# Life OS
+# BASE
 
-개인 작업, 가족 일정, 시간 블록, 가계 현황, 게임 지식, 학습과 로컬 도구를 한곳에서 운영하는 단일 사용자용 웹/PWA입니다. 일정의 공식 원본은 Google Calendar이며 TimeTree 연동은 제공하지 않습니다.
+개인 작업, 가족 일정, 시간 블록, 가계 현황, 게임 지식, 학습과 로컬 도구를 한곳에서 운영하는 단일 사용자용 웹/PWA입니다. 저장소·패키지 이름은 `life-os`를 유지하고, 기존 연동 식별자도 그대로 사용합니다. 일정의 공식 원본은 Google Calendar이며 TimeTree 연동은 제공하지 않습니다.
 
 ## 기술 구성
 
@@ -45,7 +45,7 @@ pnpm db:clone:production -- --apply
 1. Google Calendar UI에서 `가족` 캘린더를 만들고 배우자에게 수정 권한을 부여합니다.
 2. Google Cloud OAuth 동의 화면과 Web application client를 만들고 callback에 `/api/auth/callback/google`을 등록합니다.
 3. Calendar API를 활성화합니다. 앱은 calendar list 읽기, event 편집, 앱 전용 캘린더 생성 범위만 요청합니다.
-4. Settings에서 `가족`, `Life OS`, 표시할 개인/업무 캘린더를 선택하고 최초 동기화를 실행합니다.
+4. Settings에서 `가족`, 작업용 캘린더(기본 이름 `Life OS`), 표시할 개인/업무 캘린더를 선택하고 최초 동기화를 실행합니다.
 5. 개발 테스트 후 OAuth 프로젝트를 production 상태로 전환합니다. 테스트 상태의 refresh token은 Calendar scope 사용 시 7일 만료될 수 있습니다.
 
 ## 기존 가계부 이전
@@ -61,7 +61,7 @@ pnpm ledger:verify -- --source ../household-ledger/data/ledger.sqlite
 
 ## 학습 통합
 
-AX Learning OS의 수업, 주차별 실습, 코딩 테스트, 과제와 회고는 `/learning`에서 실행합니다. Life OS의 로그인·화면·DB를 공유하며, 수업에서 학습 계획을 할 일에 추가하고 오늘/주간 회고에서 학습 시간을 확인합니다.
+AX Learning OS의 수업, 주차별 실습, 코딩 테스트, 과제와 회고는 `/learning`에서 실행합니다. BASE의 로그인·화면·DB를 공유하며, 수업에서 학습 계획을 할 일에 추가하고 오늘/주간 회고에서 학습 시간을 확인합니다.
 
 학습 콘텐츠와 독립 실습은 `learning/` 패키지에 있습니다. 앱 실행·DB migration은 이 저장소 루트에서 진행합니다. 기존 학습 기록 이전과 복구는 [학습 통합 운영 안내](docs/learning-integration.md)를 따르세요.
 

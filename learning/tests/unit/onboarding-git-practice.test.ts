@@ -135,7 +135,7 @@ for (const shell of ["bash", "zsh"]) {
         for (const cwd of [input.sandbox, input.legacy]) {
           const result = run(shell, item.command!, input, cwd);
           expect(result.status).not.toBe(0);
-          expect(result.stderr).toContain("Life OS 루트가 아닙니다");
+          expect(result.stderr).toContain("BASE 루트가 아닙니다");
           expect(readFileSync(input.log, "utf8")).toBe("");
         }
       } finally {
@@ -193,7 +193,7 @@ for (const shell of ["bash", "zsh"]) {
       try {
         const result = run(shell, `${step("git", "sandbox").command}\nprintf 'CWD=%s\\n' "$PWD"`, input, input.sandbox);
         expect(result.status).toBe(0);
-        expect(result.stderr).toContain("Life OS 루트가 아닙니다");
+        expect(result.stderr).toContain("BASE 루트가 아닙니다");
         expect(result.stdout).toContain(`CWD=${input.sandbox}\n`);
         expect(result.stdout).not.toContain("Initialized empty Git repository");
       } finally {

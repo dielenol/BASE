@@ -35,7 +35,7 @@ async function getOfflineDb() {
     },
     blocked() {
       blocked = true;
-      rejectBlocked(new Error("이전 버전의 Life OS 탭을 닫은 뒤 저장소를 다시 확인하세요."));
+      rejectBlocked(new Error("이전 버전의 BASE 탭을 닫은 뒤 저장소를 다시 확인하세요."));
     },
   });
   // The browser may finish opening after the blocking tab closes. Close that late connection.

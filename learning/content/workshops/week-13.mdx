@@ -74,7 +74,7 @@ curl -i http://127.0.0.1:3313/assignments -H 'Content-Type: application/json' --
 
 실제 Next Route Handler의 전체 코드는 `learning/src/app/api/ai/assignments/route.ts`입니다. Week 8에서 배운 `POST(request: Request)`와 `Response.json`에 방금 구현한 생성 경계를 연결합니다. 다음 순서로 파일을 읽고 각 분기 옆에 자신의 검증 사례를 적습니다.
 
-1. `requireOwnerResource`가 먼저 실행됩니다. 유효한 Life OS 세션이 없는 요청은 401입니다. 허용하지 않은 Google 계정은 로그인 단계에서 거부됩니다. 클라이언트가 보낸 userId를 사용하지 않습니다.
+1. `requireOwnerResource`가 먼저 실행됩니다. 유효한 BASE 세션이 없는 요청은 401입니다. 허용하지 않은 Google 계정은 로그인 단계에서 거부됩니다. 클라이언트가 보낸 userId를 사용하지 않습니다.
 2. `requestSchema`가 lessonSlug/difficulty/recentMistakes를 검사하고 registry에서 실제 lesson을 찾습니다. 없는 lesson은 404입니다. 기존 레슨 slug는 `structured-output-and-evals`입니다.
 3. 키·모델이 없으면 `fallbackSpec` → `createAssignment`로 기본 MDX 과제를 생성합니다. AI 상태는 fallback으로 기록되며 검증 완료 상태를 바꾸지 않습니다.
 4. 한도가 있으면 `reserveAiRun`으로 원자적으로 사용량을 예약합니다. 동시에 들어온 요청도 한도를 넘지 않게 하는 구현은 Week 10의 원자성 경계와 같습니다. `getServerAiLimit`과 사용자 설정 중 작은 값을 적용합니다.
@@ -98,7 +98,7 @@ await fetch("/api/learning/ai/assignments", {
 
 ## 6. 실제 모델 연결과 반복 평가
 
-실제 모델을 평가할 때만 Vercel AI Gateway에서 키와 현재 사용 가능한 model ID를 발급·선택합니다. 이 명령의 시작 위치인 `life-os/learning`의 개인 파일 `learning/.env.local`(Life OS 루트 기준)에 AI_MODEL과 AI_GATEWAY_API_KEY를 저장하고 로컬 개인 파일이 Git에 포함되지 않는지 확인합니다. 과금·요청 한도를 정한 후 아래 **명시적 live 명령**을 실행합니다. 기본 demo는 외부 호출하지 않습니다.
+실제 모델을 평가할 때만 Vercel AI Gateway에서 키와 현재 사용 가능한 model ID를 발급·선택합니다. 이 명령의 시작 위치인 `life-os/learning`의 개인 파일 `learning/.env.local`(BASE 루트 기준)에 AI_MODEL과 AI_GATEWAY_API_KEY를 저장하고 로컬 개인 파일이 Git에 포함되지 않는지 확인합니다. 과금·요청 한도를 정한 후 아래 **명시적 live 명령**을 실행합니다. 기본 demo는 외부 호출하지 않습니다.
 
 ```bash
 pnpm exec tsx --env-file=.env.local learning-labs/week-13/demo.mjs --live

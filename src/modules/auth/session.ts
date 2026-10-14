@@ -23,7 +23,7 @@ export const requireUser = cache(async () => {
 
     return existingUser ?? ensureUser({
       email,
-      displayName: "Life OS Owner",
+      displayName: "BASE Owner",
     });
   }
 

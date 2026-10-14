@@ -49,12 +49,12 @@ export default async function SettingsPage() {
         <div className="space-y-4">
           <SystemCard
             icon={ShieldCheck}
-            title="Life OS 로그인"
+            title="BASE 로그인"
             status={localAuthBypass ? "로컬 개발" : "Google 세션"}
             copy={
               localAuthBypass
-                ? "로컬 개발용 AUTH_DEV_BYPASS를 사용 중입니다. 운영 환경에서는 Life OS의 Google 로그인이 필요합니다."
-                : "Life OS의 Auth.js Google 로그인을 함께 사용합니다. 학습 공간의 별도 계정 설정은 필요하지 않습니다."
+                ? "로컬 개발용 AUTH_DEV_BYPASS를 사용 중입니다. 운영 환경에서는 BASE의 Google 로그인이 필요합니다."
+                : "BASE의 Auth.js Google 로그인을 함께 사용합니다. 학습 공간의 별도 계정 설정은 필요하지 않습니다."
             }
           />
           <SystemCard
@@ -77,7 +77,7 @@ export default async function SettingsPage() {
           <p>
             <span className="text-foreground">운영 안전 원칙 · </span>
             production에서는 AUTH_DEV_BYPASS가 무시됩니다. 서버는 데이터 접근
-            직전에 현재 Life OS 사용자를 확인하고, 그 사용자의 학습 기록만
+            직전에 현재 BASE 사용자를 확인하고, 그 사용자의 학습 기록만
             조회하거나 변경합니다.
           </p>
         </CardContent>

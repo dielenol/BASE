@@ -68,8 +68,8 @@ export function MobileNavigation({ games = [] }: { games?: readonly NavigationGa
           }}
         >
           <SheetHeader className="shrink-0">
-            <SheetTitle>Life OS 메뉴</SheetTitle>
-            <SheetDescription>일과 일정, 지식과 성장, 생활과 취미를 한곳에서.</SheetDescription>
+            <SheetTitle>BASE 메뉴</SheetTitle>
+            <SheetDescription>이동할 메뉴를 선택하세요.</SheetDescription>
           </SheetHeader>
           <div className="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-4 pb-4">
             {moreGroups.map((group) => (

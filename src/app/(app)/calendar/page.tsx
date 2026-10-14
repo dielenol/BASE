@@ -68,7 +68,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       <PageHeader
         eyebrow="Google Calendar"
         title={title}
-        description="가족 일정은 분홍색, Life OS 시간 블록은 보라색입니다. 작업을 눌러 시간을 고르거나 30분 단위 시간축으로 끌어 놓으세요."
+        description="가족 일정은 분홍색, BASE 시간 블록은 보라색입니다. 작업을 눌러 시간을 고르거나 30분 단위 시간축으로 끌어 놓으세요."
         guide={pageGuides.calendar}
         actions={(
           <>

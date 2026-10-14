@@ -133,7 +133,7 @@ export function CalendarSettings({
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs leading-5 text-muted-foreground">
-          가족은 공유 일정, 시간 블록은 Life OS 작업 일정입니다.
+          가족은 공유 일정, 시간 블록은 BASE 작업 일정입니다.
         </p>
         <div className="flex flex-wrap gap-2">
           {googleConnected && !needsReauthorization && connectionAction}

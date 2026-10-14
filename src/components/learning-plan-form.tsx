@@ -23,14 +23,14 @@ export function LearningPlanForm({ lessonSlug, today }: { lessonSlug: string; to
       const body = await response.json();
       if (!response.ok) throw new Error("학습 계획을 저장하지 못했습니다. 날짜와 시간을 확인하고 다시 시도하세요.");
       if (typeof body.taskId !== "string") throw new Error("학습 계획 결과를 확인하지 못했습니다. 다시 시도하세요.");
-      setResult({ ok: true, taskId: body.taskId, message: body.reused ? "이 수업의 같은 날짜 계획이 이미 있습니다. 할 일에서 시간을 조정할 수 있습니다." : "Life OS 할 일에 학습 계획을 추가했습니다." });
+      setResult({ ok: true, taskId: body.taskId, message: body.reused ? "이 수업의 같은 날짜 계획이 이미 있습니다. 할 일에서 시간을 조정할 수 있습니다." : "BASE 할 일에 학습 계획을 추가했습니다." });
     } catch (error) {
       setResult({ ok: false, message: error instanceof Error ? error.message : "연결을 확인하고 다시 시도하세요." });
     } finally { setPending(false); }
   }
   return (
     <Card className="mt-8" aria-label="학습 시간 계획">
-      <CardHeader><CardTitle className="text-base">이 수업을 Life OS에 계획하기</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="text-base">이 수업을 BASE에 계획하기</CardTitle></CardHeader>
       <CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">할 일에 공부할 날짜와 예상 시간을 넣습니다. 추가한 할 일은 Today나 캘린더에서 시간 블록으로 배치할 수 있습니다. 실제 학습 시간과 과제 완료는 위 학습 화면에서 따로 기록하세요.</p>
         <form onSubmit={submit} className="flex flex-wrap items-end gap-3">

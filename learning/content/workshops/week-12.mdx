@@ -21,7 +21,7 @@ Origin은 scheme·host·port의 조합입니다. `http://127.0.0.1:3312`와 다�
 
 ## 2. 전체 시작 코드와 공격/복구 실험
 
-Life OS 루트에서 `learning/learning-labs/week-12/security.mjs`, `checks.mjs`, `xss-check.mjs`를 여세요. `sessionFor`는 테스트 세션을 만드는 내부 함수이며 공개 로그인 API가 아닙니다. 실제 앱 인증은 `learning/src/lib/auth/owner.ts` → `src/modules/auth/session.ts`의 Life OS Auth.js/Google 세션에서 사용자 ID를 얻습니다. 이 랩의 cookie 문자열을 실제 서비스 요청에 복사하지 않습니다.
+BASE 루트에서 `learning/learning-labs/week-12/security.mjs`, `checks.mjs`, `xss-check.mjs`를 여세요. `sessionFor`는 테스트 세션을 만드는 내부 함수이며 공개 로그인 API가 아닙니다. 실제 앱 인증은 `learning/src/lib/auth/owner.ts` → `src/modules/auth/session.ts`의 BASE Auth.js/Google 세션에서 사용자 ID를 얻습니다. 이 랩의 cookie 문자열을 실제 서비스 요청에 복사하지 않습니다.
 
 ```bash
 node --test learning/learning-labs/week-12/checks.mjs
@@ -40,7 +40,7 @@ node learning/learning-labs/week-12/xss-check.mjs
 
 ## 3. 공개 빌드와 로그에서 비밀 찾기
 
-`NEXT_PUBLIC_` 접두사 값은 브라우저에 보내도 되는 값입니다. Life OS의 Google OAuth 비밀값인 `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`와 `DATABASE_URL`, `AI_GATEWAY_API_KEY`에는 이 접두사를 붙이지 않습니다. `.env.local`이 Git에 포함되지 않는 것만으로 충분하지 않습니다. Client Component에 값을 넣으면 빌드 산출물에 포함될 수 있습니다.
+`NEXT_PUBLIC_` 접두사 값은 브라우저에 보내도 되는 값입니다. BASE의 Google OAuth 비밀값인 `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`와 `DATABASE_URL`, `AI_GATEWAY_API_KEY`에는 이 접두사를 붙이지 않습니다. `.env.local`이 Git에 포함되지 않는 것만으로 충분하지 않습니다. Client Component에 값을 넣으면 빌드 산출물에 포함될 수 있습니다.
 
 연습에는 `DUMMY_SECRET_WEEK12`라는 가짜 값만 씁니다. 실제 키를 검색 결과·스크린샷에 노출시키지 않습니다.
 
@@ -66,7 +66,7 @@ pnpm learning:validate
 pnpm check
 ```
 
-YAML을 위에서 읽으면 checkout → pnpm/Node 설치 → lockfile 고정 설치 → CI 전용 PostgreSQL 준비·migration → `pnpm check`(공유 검사, Life OS lint·typecheck·테스트, learning validate·test, build) → seed → Chromium·학습 브라우저 검사·E2E 순서입니다. `services.postgres`의 health check가 접속 준비를 기다립니다. 여기의 DATABASE_URL과 TEST_DATABASE_URL은 매 job 새로 생기는 **일회성 `life_os_e2e` DB**입니다. 운영 DB migration을 PR마다 자동 실행하지 않습니다. 실제 YAML 형식은 [GitHub PostgreSQL service 예제](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers)와 대조합니다.
+YAML을 위에서 읽으면 checkout → pnpm/Node 설치 → lockfile 고정 설치 → CI 전용 PostgreSQL 준비·migration → `pnpm check`(공유 검사, BASE lint·typecheck·테스트, learning validate·test, build) → seed → Chromium·학습 브라우저 검사·E2E 순서입니다. `services.postgres`의 health check가 접속 준비를 기다립니다. 여기의 DATABASE_URL과 TEST_DATABASE_URL은 매 job 새로 생기는 **일회성 `life_os_e2e` DB**입니다. 운영 DB migration을 PR마다 자동 실행하지 않습니다. 실제 YAML 형식은 [GitHub PostgreSQL service 예제](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers)와 대조합니다.
 
 학습 저장소에서 작업 branch를 push하고 PR을 만듭니다. PR의 Checks에서 `CI / quality` job을 열어 각 step을 확인합니다. 새 branch에서 단위 테스트 기대값 하나를 일부러 틀리게 해 push합니다. `Run shared quality gate` (`pnpm check`) step이 빨간색이어야 합니다. 이 명령 안의 뒤쪽 빌드는 실행되지 않고, 이후 seed·브라우저 step은 skipped여야 합니다. 원래 기대값을 복구한 commit을 push하여 녹색으로 바뀐 실행 링크를 남깁니다. 저장소 Settings의 branch protection/ruleset에서 이 check를 필수로 지정해야 실패 PR의 merge를 막습니다. 이 설정 권한이 없으면 관리자에게 check 이름과 실패 링크를 전달하고 아직 강제되지 않는다고 기록합니다.
 
@@ -75,7 +75,7 @@ YAML을 위에서 읽으면 checkout → pnpm/Node 설치 → lockfile 고정 �
 외부 설정을 시작하기 전 로컬 CI 명령이 통과하고, 공개 저장소에 secret이 없으며, 서비스를 만들 계정과 요금 조건을 확인해야 합니다. 다음은 학습자가 실제 배포를 수행하는 절차입니다.
 
 1. Neon Console에서 프로젝트 이름·리전·PostgreSQL 버전을 선택합니다. Vercel 함수 리전과 가까운 리전을 고릅니다. 운영과 Preview를 다른 DB branch로 구분합니다. Connect 창에서 branch·role·database를 선택한 뒤 direct URL과 pooled URL을 각각 개인 비밀 저장소에 보관합니다. URL의 host만으로 어느 branch인지 추측하지 않습니다. branch 이름·용도를 별도 표에 적습니다. [Neon의 Vercel 연결 절차](https://neon.com/docs/guides/vercel-manual), [connection pooling](https://neon.com/docs/connect/connection-pooling)
-2. Google Cloud Console에서 Life OS Preview와 Production URL을 각각 OAuth redirect URI로 등록합니다. 이 앱의 Auth.js callback은 `https://각-배포-도메인/api/auth/callback/google`입니다. `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`은 해당 OAuth client 값이고, `ALLOWED_GOOGLE_EMAIL`에는 접근을 허용할 본인 Google 이메일 하나를 넣습니다. 실제 user ID를 브라우저나 환경변수에서 owner 판정값으로 쓰지 않습니다. 로그인 뒤 Auth.js가 이메일을 확인해 Life OS user ID를 만듭니다.
+2. Google Cloud Console에서 BASE Preview와 Production URL을 각각 OAuth redirect URI로 등록합니다. 이 앱의 Auth.js callback은 `https://각-배포-도메인/api/auth/callback/google`입니다. `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`은 해당 OAuth client 값이고, `ALLOWED_GOOGLE_EMAIL`에는 접근을 허용할 본인 Google 이메일 하나를 넣습니다. 실제 user ID를 브라우저나 환경변수에서 owner 판정값으로 쓰지 않습니다. 로그인 뒤 Auth.js가 이메일을 확인해 BASE user ID를 만듭니다.
 3. Vercel에서 저장소를 Import합니다. Framework Next.js, 루트 `.`, Node 버전은 CI와 같은 24, Install은 `pnpm install --frozen-lockfile`, Build는 저장소 `vercel.json`의 `pnpm run db:migrate:vercel && pnpm run build`가 적용되는지 확인합니다. 이 명령은 Production에서만 DB migration을 먼저 적용하고 빌드합니다. Preview의 DB는 6단계에서 따로 준비합니다. 아래 환경변수를 Preview와 Production 각각 맞는 값으로 설정합니다. Production에 로컬 `AUTH_DEV_BYPASS=true`를 넣지 않습니다.
 4. 초기 Vercel 프로젝트의 **첫 배포는 Production 배포**라는 점을 확인합니다. 첫 배포 전에 보호 경로와 환경 설정을 끝내고 공개되는 landing을 검토하세요. 기존 운영 DB를 연결한다면 6단계의 백업·복구 확인도 먼저 끝냅니다. 빌드 시작 시 migration이 실행되므로 Ready를 기다린 뒤 백업하면 늦습니다. 그 이후 비운영 branch push가 Preview를 만듭니다. [Vercel 환경과 첫 배포 규칙](https://vercel.com/docs/deployments/environments)
 
@@ -92,7 +92,7 @@ YAML을 위에서 읽으면 checkout → pnpm/Node 설치 → lockfile 고정 �
 | AI_MODEL / AI_GATEWAY_API_KEY     | 처음엔 비워 기본 과제 확인 | AI 활성화 때 해당 모델/키 | 키는 비밀           |
 | AI_DAILY_REQUEST_LIMIT            | 예: 2                      | 운영자가 정한 한도        | 서버 설정           |
 
-`TOKEN_ENCRYPTION_KEY`는 Google 토큰을 암호화하는 키입니다. 새 환경의 키는 로컬 터미널에서 `openssl rand -base64 32`로 만들고 출력은 비밀 저장소에 보관합니다. 기존 DB를 연결할 때는 그 DB에 쓰던 키를 유지해야 저장된 토큰을 복호화할 수 있습니다. 전체 설정 견본은 Life OS 루트 `.env.example`과 대조합니다.
+`TOKEN_ENCRYPTION_KEY`는 Google 토큰을 암호화하는 키입니다. 새 환경의 키는 로컬 터미널에서 `openssl rand -base64 32`로 만들고 출력은 비밀 저장소에 보관합니다. 기존 DB를 연결할 때는 그 DB에 쓰던 키를 유지해야 저장된 토큰을 복호화할 수 있습니다. 전체 설정 견본은 BASE 루트 `.env.example`과 대조합니다.
 
 환경변수 변경은 이미 만들어진 배포를 자동 수정하지 않습니다. 새 배포를 만든 뒤 그 배포의 설정·URL을 검사합니다. 실패 로그에 전체 연결 URL을 출력해서 확인하지 말고 branch, 변수 존재 여부, 오류 코드로 찾습니다.
 

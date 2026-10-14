@@ -89,7 +89,7 @@ export function CareerPreparationPlan({ now }: { now: Date }) {
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-xs leading-5 text-muted-foreground">일반 학습일: 복습 10분 → 핵심 작업 90분 → 설명·기록 20분. 수업의 ‘이 수업을 Life OS에 계획하기’에서 날짜·예상 시간을 넣고 캘린더에 배치하세요. 수업 외 활동은 할 일에서 직접 계획합니다.</p>
+            <p className="mt-3 text-xs leading-5 text-muted-foreground">일반 학습일: 복습 10분 → 핵심 작업 90분 → 설명·기록 20분. 수업의 ‘이 수업을 BASE에 계획하기’에서 날짜·예상 시간을 넣고 캘린더에 배치하세요. 수업 외 활동은 할 일에서 직접 계획합니다.</p>
             <Button asChild variant="link" className="h-auto whitespace-normal px-0">
               <Link href="/learning/settings">학습 기록의 주간 목표 확인·조정</Link>
             </Button>

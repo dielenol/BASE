@@ -15,21 +15,21 @@ describe("local time", () => {
   });
 
   it("greets by the local time of day", () => {
-    expect(greetingFor(5)).toBe("좋은 아침이에요. 다시 만나 반가워요.");
-    expect(greetingFor(10)).toBe("좋은 아침이에요. 다시 만나 반가워요.");
-    expect(greetingFor(11)).toBe("좋은 오후예요. 다시 만나 반가워요.");
-    expect(greetingFor(16)).toBe("좋은 오후예요. 다시 만나 반가워요.");
-    expect(greetingFor(17)).toBe("편안한 저녁이에요. 다시 만나 반가워요.");
-    expect(greetingFor(21)).toBe("편안한 저녁이에요. 다시 만나 반가워요.");
-    expect(greetingFor(22)).toBe("고요한 밤이에요. 다시 만나 반가워요.");
-    expect(greetingFor(4)).toBe("고요한 밤이에요. 다시 만나 반가워요.");
+    expect(greetingFor(5)).toBe("좋은 아침이에요.");
+    expect(greetingFor(10)).toBe("좋은 아침이에요.");
+    expect(greetingFor(11)).toBe("좋은 오후예요.");
+    expect(greetingFor(16)).toBe("좋은 오후예요.");
+    expect(greetingFor(17)).toBe("편안한 저녁이에요.");
+    expect(greetingFor(21)).toBe("편안한 저녁이에요.");
+    expect(greetingFor(22)).toBe("고요한 밤이에요.");
+    expect(greetingFor(4)).toBe("고요한 밤이에요.");
   });
 
   it("follows the device clock and flips right at the minute boundary", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 8, 28, 10, 59, 30));
     render(createElement("div", null, createElement(TimeGreeting), createElement(LocalClock)));
-    expect(screen.getByText("좋은 아침이에요. 다시 만나 반가워요.")).toBeInTheDocument();
+    expect(screen.getByText("좋은 아침이에요.")).toBeInTheDocument();
     expect(screen.getByText("10:59").tagName).toBe("TIME");
 
     act(() => {
@@ -40,7 +40,7 @@ describe("local time", () => {
     act(() => {
       vi.advanceTimersByTime(1_100);
     });
-    expect(screen.getByText("좋은 오후예요. 다시 만나 반가워요.")).toBeInTheDocument();
+    expect(screen.getByText("좋은 오후예요.")).toBeInTheDocument();
     expect(screen.getByText("11:00")).toHaveAttribute("datetime", new Date(2026, 8, 28, 11, 0).toISOString());
 
     act(() => {
@@ -76,7 +76,7 @@ describe("local time", () => {
   });
 
   it("renders neutral placeholders on the server so hydration cannot disagree", () => {
-    expect(renderToString(createElement(TimeGreeting))).toBe("반가워요, 다시 여기서.");
+    expect(renderToString(createElement(TimeGreeting))).toBe("다시 왔네요.");
     expect(renderToString(createElement(LocalClock))).toContain("--:--");
   });
 });

@@ -21,7 +21,7 @@ describe("workshop instructions inside Life OS", () => {
       "learning/content/curriculum/week-12-02-cicd-observability.mdx",
     ]) {
       const content = read(filename);
-      expect(content, filename).toContain("Life OS 루트");
+      expect(content, filename).toContain("BASE 루트");
       const blocks = [...content.matchAll(/```bash\n([\s\S]*?)```/g)]
         .map((match) => match[1]).join("\n");
       const fileCommands = [...blocks.matchAll(/^(?:node (?:--test )?|cat )([^\s]+)$/gm)];

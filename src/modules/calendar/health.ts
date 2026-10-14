@@ -99,7 +99,7 @@ export function buildCalendarHealth(input: CalendarHealthInput): CalendarHealth 
       canReadEvents: true,
       canScheduleTasks: false,
       title: "작업 배치 캘린더를 선택해주세요",
-      message: "일정은 확인할 수 있지만 작업 배치에는 쓰기 가능한 Life OS 캘린더가 필요합니다.",
+      message: "일정은 확인할 수 있지만 작업 배치에는 쓰기 가능한 작업용 캘린더가 필요합니다.",
       lastSyncedAt,
     };
   }

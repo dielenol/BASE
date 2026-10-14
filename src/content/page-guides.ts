@@ -265,7 +265,7 @@ export const pageGuides = {
     note: "프로젝트를 삭제해도 작업은 유지되며 프로젝트 연결만 해제됩니다.",
   },
   calendar: {
-    summary: "가족 일정과 Life OS 작업 블록을 한 시간축에서 계획하고 조정합니다.",
+    summary: "가족 일정과 BASE 작업 블록을 한 시간축에서 계획하고 조정합니다.",
     steps: [
       {
         title: "보기와 필터 선택",
@@ -280,7 +280,7 @@ export const pageGuides = {
         description: "일정과 시간 블록을 이동·수정하고, 필요하면 작업의 시간 블록을 해제하세요.",
       },
     ],
-    note: "가족 일정은 분홍색, Life OS 블록은 보라색이며 변경 내용은 Google에 동기화됩니다.",
+    note: "가족 일정은 분홍색, BASE 블록은 보라색이며 변경 내용은 Google에 동기화됩니다.",
   },
   ledger: {
     summary: "거래를 정리하고 기간별 추이와 예산을 함께 확인합니다.",

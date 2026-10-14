@@ -25,7 +25,7 @@ const ORBIT_NODES = [
   { label: "지식", icon: BookOpenText, ring: 1, phase: 2.11 },
   { label: "운동", icon: Dumbbell, ring: 1, phase: 4.21 },
 ] as const;
-/** The Life OS mark as one continuous stroke, drawn from the open tail into the center. */
+/** The BASE mark as one continuous stroke, drawn from the open tail into the center. */
 const SPIRAL_PATH =
   "M33.1 77.2Q24.4 74.2 24.4 64.6V34.3A12 12 0 0 1 36.4 22.2H63.8A12 12 0 0 1 75.8 34.2V61.6A11.7 11.7 0 0 1 64.1 73.3H51A11.6 11.6 0 0 1 39.4 61.7V44.1A5.1 5.1 0 0 1 44.5 39H56.2A4.5 4.5 0 0 1 60.7 43.5V56.3A3.6 3.6 0 0 1 57.1 59.9H54.7";
 const SPIRAL_TIP_PATH = "M60.7 53.4V56.3A3.6 3.6 0 0 1 57.1 59.9H54.7";
@@ -102,8 +102,8 @@ export function LifeOrbit() {
             <path className={styles.markTip} d={SPIRAL_TIP_PATH} pathLength={1} />
             <path className={styles.markFlow} d={SPIRAL_PATH} pathLength={1} />
           </svg>
-          <span className={styles.coreTitle}>Life<span>OS</span></span>
-          <span className={styles.coreCaption}>ALL IN YOUR ORBIT</span>
+          <span className={styles.coreTitle}>BASE</span>
+          <span className={styles.coreCaption}>내 일상의 거점</span>
         </div>
 
         {ORBIT_NODES.map(({ label, icon: Icon, ring, phase }, index) => (
@@ -123,8 +123,8 @@ export function LifeOrbit() {
         ))}
 
         <div className={`${styles.floatingCard} ${styles.taskCard}`}>
-          <div className={styles.cardEyebrow}><span className={styles.cardDot} /> MAKE IT HAPPEN <ArrowUpRight /></div>
-          <p>하나씩, 가볍게.</p>
+          <div className={styles.cardEyebrow}><span className={styles.cardDot} /> 할 일 <ArrowUpRight /></div>
+          <p>오늘의 메모</p>
           <div className={styles.sampleTask}>
             <span className={styles.taskCheck}><Check /></span>
             <span className={styles.taskText}>오늘의 가장 중요한 일</span>
@@ -136,7 +136,7 @@ export function LifeOrbit() {
           <div className={styles.taskProgress}><span /></div>
         </div>
         <div className={`${styles.floatingCard} ${styles.calendarCard}`}>
-          <div className={styles.cardEyebrow}><CalendarDays /> ROOM FOR LIFE</div>
+          <div className={styles.cardEyebrow}><CalendarDays /> 일정</div>
           <p>함께하는 저녁</p>
           <div className={styles.calendarTime}>18:30 <span>—</span> 20:00</div>
           <div className={styles.calendarBars}>
@@ -150,14 +150,14 @@ export function LifeOrbit() {
             <circle cx="10" cy="10" r="8" />
             <circle className={styles.focusProgress} cx="10" cy="10" r="8" pathLength={1} />
           </svg>
-          나에게 집중하는 시간 <span className={styles.focusTime}>25:00</span>
+          집중 시간 <span className={styles.focusTime}>25:00</span>
         </div>
-        <span className={styles.sceneLabel}>LESS FRICTION. MORE FLOW.</span>
+        <span className={styles.sceneLabel}>MY DAILY NOTES</span>
         <span className={styles.orbitStar}>+</span>
       </div>
       <p className={styles.orbitCaption}>
         <span className={styles.liveDot} aria-hidden="true" />
-        할 일, 시간, 일상. 나를 중심으로 연결되다.
+        일정과 기록을 한곳에.
       </p>
     </div>
   );

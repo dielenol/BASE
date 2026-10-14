@@ -108,7 +108,7 @@ async function sendDueNotificationsWithLegacyOwnership() {
     for (const task of dueTasks) {
       results.push(
         await deliverOnce(user.id, `task:${task.id}:${today}`, "task_due", {
-          title: "오늘의 Life OS",
+          title: "오늘의 BASE",
           body: task.title,
           url: "/today",
           tag: `task-${task.id}`,

@@ -31,7 +31,7 @@ export async function prepareNotification(
       ? {
           status: "ready",
           message: {
-            title: "Life OS 알림 테스트",
+            title: "BASE 알림 테스트",
             body: "알림이 정상적으로 연결되었습니다.",
             url: "/today",
             tag: `test-${job.id}`,
@@ -188,7 +188,7 @@ export async function prepareNotification(
   return {
     status: "ready",
     message: {
-      title: "오늘의 Life OS",
+      title: "오늘의 BASE",
       body,
       url: `/today?notificationJobId=${encodeURIComponent(job.id)}`,
       tag: `today-digest-${context.scheduleId}-${localDate}`,

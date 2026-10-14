@@ -75,7 +75,7 @@ export function PushSettings({ onSubscriptionChange }: { onSubscriptionChange?: 
         }
         setSubscribed(false);
         onSubscriptionChange?.();
-        toast.success("Life OS 알림을 껐습니다.");
+        toast.success("BASE 알림을 껐습니다.");
       } catch (error) {
         toast.error(getClientRequestMessage(error, "알림을 끄지 못했습니다."));
       }

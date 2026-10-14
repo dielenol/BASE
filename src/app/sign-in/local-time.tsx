@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-const DEFAULT_GREETING = "반가워요, 다시 여기서.";
+const DEFAULT_GREETING = "다시 왔네요.";
 const MINUTE_MS = 60_000;
 /** Wake just past each minute boundary so the clock never flips late. */
 const MINUTE_SETTLE_MS = 20;
@@ -25,10 +25,10 @@ export function LocalClock({ className }: { className?: string }) {
 }
 
 export function greetingFor(hour: number) {
-  if (hour >= 5 && hour < 11) return "좋은 아침이에요. 다시 만나 반가워요.";
-  if (hour >= 11 && hour < 17) return "좋은 오후예요. 다시 만나 반가워요.";
-  if (hour >= 17 && hour < 22) return "편안한 저녁이에요. 다시 만나 반가워요.";
-  return "고요한 밤이에요. 다시 만나 반가워요.";
+  if (hour >= 5 && hour < 11) return "좋은 아침이에요.";
+  if (hour >= 11 && hour < 17) return "좋은 오후예요.";
+  if (hour >= 17 && hour < 22) return "편안한 저녁이에요.";
+  return "고요한 밤이에요.";
 }
 
 function useLocalMinute() {

@@ -103,14 +103,14 @@ steps:
       version: 10.13.1 # 버전을 고정해 실행 환경 차이를 줄인다
   - run: pnpm install --frozen-lockfile # lockfile을 신뢰하고 변경하지 않는다
   - run: pnpm drizzle-kit migrate # 이 job의 일회성 테스트 DB만 준비한다
-  - run: pnpm check # learning 검사와 Life OS 품질·build를 묶은 실제 gate
+  - run: pnpm check # learning 검사와 BASE 품질·build를 묶은 실제 gate
   - run: pnpm tsx scripts/seed.ts
   - run: pnpm exec playwright install --with-deps chromium
   - run: pnpm learning:test:browser
   - run: pnpm test:e2e # 가장 비싼 증거는 마지막에
 ```
 
-순서 자체가 계약입니다. 실패를 **가장 싸게 발견할 수 있는 단계에 먼저 배치**했기 때문에, 콘텐츠 metadata 오타 때문에 긴 E2E까지 기다리는 일이 없습니다. `--frozen-lockfile`은 CI가 조용히 다른 버전을 설치해 로컬과 다른 결과를 내는 상황을 막고, 여기 `drizzle-kit migrate`는 CI 전용 테스트 DB의 준비입니다. `pnpm check`는 공유 패키지·워커 검사, Life OS lint·typecheck·단위/DB 통합 테스트, learning의 validate·test와 Life OS 빌드를 묶은 루트 검사 명령입니다. 운영 migration은 PR 검증과 분리하고 검증된 commit·백업·이전 앱과의 호환성을 확인한 뒤 배포 전에 실행합니다. 전체 job과 운영 절차는 필수 워크숍에 있습니다.
+순서 자체가 계약입니다. 실패를 **가장 싸게 발견할 수 있는 단계에 먼저 배치**했기 때문에, 콘텐츠 metadata 오타 때문에 긴 E2E까지 기다리는 일이 없습니다. `--frozen-lockfile`은 CI가 조용히 다른 버전을 설치해 로컬과 다른 결과를 내는 상황을 막고, 여기 `drizzle-kit migrate`는 CI 전용 테스트 DB의 준비입니다. `pnpm check`는 공유 패키지·워커 검사, BASE lint·typecheck·단위/DB 통합 테스트, learning의 validate·test와 BASE 빌드를 묶은 루트 검사 명령입니다. 운영 migration은 PR 검증과 분리하고 검증된 commit·백업·이전 앱과의 호환성을 확인한 뒤 배포 전에 실행합니다. 전체 job과 운영 절차는 필수 워크숍에 있습니다.
 
 관측 신호도 같은 방식으로 설계합니다. 무엇을 남길지가 아니라 **어떤 질문에 답할 것인지**를 먼저 적으세요.
 
@@ -137,7 +137,7 @@ await recordAiRun({
 
 ## 직접 실행할 준비와 첫 실험
 
-Life OS 루트(`life-os`)에서 learning/learning-labs/week-12/를 엽니다. 전체 CI YAML, GitHub 학습 저장소 권한, Week12 워크숍의 환경표와 외부 계정 준비물. 전체 코드는 저장소에 포함되어 있습니다. 파일을 찾을 수 없으면 현재 checkout과 루트 위치를 먼저 확인합니다.
+BASE 루트(`life-os`)에서 learning/learning-labs/week-12/를 엽니다. 전체 CI YAML, GitHub 학습 저장소 권한, Week12 워크숍의 환경표와 외부 계정 준비물. 전체 코드는 저장소에 포함되어 있습니다. 파일을 찾을 수 없으면 현재 checkout과 루트 위치를 먼저 확인합니다.
 
 [Week 12 필수 구현 워크숍](/learning/workshops/week-12)의 4~7단계에는 수정할 정확한 줄/조건, 전체 입력, 실행 순서, 예상 결과와 실패 복구가 있습니다. 먼저 명령만 복사하지 말고 해당 단계의 개념과 준비물을 읽으세요.
 
@@ -159,7 +159,7 @@ pnpm check
     description:
       "워크숍 4단계에서 실제 workflow와 예제를 비교하고 PR의 job/step 실행을 확인합니다. 5~7단계에서 Neon·Google OAuth·Vercel 설정, migration·배포·익명 거부와 복구를 이어갑니다.",
     preparation:
-      "Life OS 루트(`life-os`)에서 learning/learning-labs/week-12/를 엽니다. 전체 CI YAML, GitHub 학습 저장소 권한, Week12 워크숍의 환경표와 외부 계정 준비물",
+      "BASE 루트(`life-os`)에서 learning/learning-labs/week-12/를 엽니다. 전체 CI YAML, GitHub 학습 저장소 권한, Week12 워크숍의 환경표와 외부 계정 준비물",
     deliverable: "입력·명령·관찰값을 연결한 기록",
     steps: [
       "Week 12 필수 구현 워크숍(/learning/workshops/week-12)의 4~7단계를 열고 준비물을 확인합니다.",
@@ -208,7 +208,7 @@ pnpm check
     description:
       "운영과 Preview 환경표, 빈 DB migration·별도 DB restore 결과, 익명 API 401과 owner 흐름을 워크숍 순서로 기록합니다.",
     preparation:
-      "Life OS 루트(`life-os`)에서 learning/learning-labs/week-12/를 엽니다. 전체 CI YAML, GitHub 학습 저장소 권한, Week12 워크숍의 환경표와 외부 계정 준비물",
+      "BASE 루트(`life-os`)에서 learning/learning-labs/week-12/를 엽니다. 전체 CI YAML, GitHub 학습 저장소 권한, Week12 워크숍의 환경표와 외부 계정 준비물",
     deliverable: "자신이 추가한 입력/검사와 과제 기준별 증거",
     goal: "실패한 검증이 뒤 단계를 차단하는 실제 CI를 확인했다.",
     steps: [

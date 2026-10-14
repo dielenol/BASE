@@ -20,7 +20,7 @@ test("exposes OAuth disclosure pages without authentication", async ({ page }) =
     expect((await page.request.get("/api/v1/tasks")).status()).toBe(401);
   }
   const publicPages = [
-    { path: "/about", heading: "하루의 일과 일정을 한곳에서 운영합니다." },
+    { path: "/about", heading: "내 일상과 기록을 모아 두는 곳." },
     { path: "/privacy", heading: "개인정보처리방침" },
     { path: "/terms", heading: "서비스 약관" },
   ];
@@ -29,6 +29,7 @@ test("exposes OAuth disclosure pages without authentication", async ({ page }) =
     const response = await page.goto(path);
     expect(response?.status()).toBe(200);
     await expect(page).toHaveURL(new RegExp(`${path}$`));
+    await expect(page).toHaveTitle(/ · BASE$/);
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }

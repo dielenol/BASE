@@ -51,7 +51,7 @@ test("Week 0 connects the table of contents to explained, runnable practice", as
   await database.getByRole("button", { name: "3-1 명령 복사" }).click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toContain("Life OS 루트가 아닙니다");
+    .toContain("BASE 루트가 아닙니다");
   await expect(database.getByText(/rolled_back이 t\(true\)/)).toBeVisible();
   await expect(
     database.getByText(/이 프로젝트에는 db:rollback 명령이 없습니다/),

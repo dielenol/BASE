@@ -194,7 +194,7 @@ export function CalendarEventDialog({
           <form onSubmit={submit} className="min-w-0 space-y-5">
             <DialogHeader>
               <div className="flex items-center gap-2"><DialogTitle>{event ? "일정 상세" : "새 일정"}</DialogTitle>{event && <Badge variant="outline">{event.calendarName}</Badge>}</div>
-              <DialogDescription>{event?.timeBlockId ? "Life OS 작업 시간 블록입니다. 시간 변경과 해제가 Google에 함께 반영됩니다." : event ? "권한이 있는 일정만 수정하거나 삭제할 수 있습니다." : "대상 Google 캘린더를 명시해 저장합니다."}</DialogDescription>
+              <DialogDescription>{event?.timeBlockId ? "BASE 작업 시간 블록입니다. 시간 변경과 해제가 Google에 함께 반영됩니다." : event ? "권한이 있는 일정만 수정하거나 삭제할 수 있습니다." : "대상 Google 캘린더를 명시해 저장합니다."}</DialogDescription>
             </DialogHeader>
             {event && event.syncState !== "synced" && <div className="rounded-lg bg-muted p-3 text-xs">동기화 상태: <b>{event.syncState}</b>{event.timeBlockSyncError ? ` · ${event.timeBlockSyncError}` : ""}</div>}
             {event && <EventAttendanceDetails event={event} hangoutLink={hangoutLink} />}

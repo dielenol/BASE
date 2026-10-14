@@ -2,8 +2,8 @@ import { Fragment, type CSSProperties } from "react";
 
 import styles from "./landing.module.css";
 
-const SCATTERED_LINE = "흩어진 하루를,";
-const FLOW_LINE = "하나의 흐름으로.";
+const SCATTERED_LINE = "오늘 할 일,";
+const FLOW_LINE = "남겨 둔 기록.";
 /** Art-directed start offsets (em, em, deg) so each glyph flies in from a different fragment. */
 const SCATTER_OFFSETS = [
   [-0.74, -0.52, -26],

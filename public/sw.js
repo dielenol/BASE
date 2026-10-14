@@ -76,7 +76,7 @@ self.addEventListener("fetch", (event) => {
 self.addEventListener("push", (event) => {
   const data = event.data?.json() || {};
   event.waitUntil(
-    self.registration.showNotification(data.title || "Life OS", {
+    self.registration.showNotification(data.title || "BASE", {
       body: data.body || "확인할 항목이 있습니다.",
       icon: "/icon.png",
       badge: "/icon.png",
