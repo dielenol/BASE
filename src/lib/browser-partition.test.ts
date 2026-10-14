@@ -10,7 +10,7 @@ test.each([
   { label: "both scopes pass", learningStatus: 0, appStatus: 0, elapsed: 120, expectedStatus: 0 },
   { label: "learning fails but app still runs", learningStatus: 7, appStatus: 0, elapsed: 120, expectedStatus: 1 },
   { label: "app fails", learningStatus: 0, appStatus: 9, elapsed: 120, expectedStatus: 1 },
-  { label: "learning exhausts the shared budget", learningStatus: 0, appStatus: 0, elapsed: 1500, expectedStatus: 1 },
+  { label: "learning exhausts the shared budget", learningStatus: 0, appStatus: 0, elapsed: 1800, expectedStatus: 1 },
 ])("the CI browser partition preserves execution and failure handling when $label", async (scenario) => {
   const workflow = await readFile(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
   const body = workflow.match(/id: browser\n        run: \|\n((?:          .*\n)+)/)?.[1];
@@ -33,7 +33,7 @@ test.each([
     const result = await new Promise<{ code: number; stdout: string; stderr: string }>((resolve, reject) => {
       const child = spawn("bash", ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", `
         # Unsetting removes Bash's clock behavior; this deterministic fixture
-        # advances the ordinary variable without waiting 25 real minutes.
+        # advances the ordinary variable without waiting 30 real minutes.
         unset SECONDS
         SECONDS=0
         node() {
@@ -76,10 +76,10 @@ test.each([
     });
     expect(result.code, result.stderr).toBe(scenario.expectedStatus);
     const calls = result.stdout.split("\n").filter((line) => line.startsWith("CALL|"));
-    const expectedCalls = ["CALL|learning|test:e2e|--global-timeout=1500000"];
-    if (scenario.elapsed < 1500) expectedCalls.push("CALL|app|test:e2e|--global-timeout=1380000");
+    const expectedCalls = ["CALL|learning|test:e2e|--global-timeout=1800000"];
+    if (scenario.elapsed < 1800) expectedCalls.push("CALL|app|test:e2e|--global-timeout=1680000");
     expect(calls).toEqual(expectedCalls);
-    if (scenario.elapsed === 1500) {
+    if (scenario.elapsed === 1800) {
       expect(result.stdout).toContain("Browser time budget exhausted before the app scope");
     }
     expect(await readFile(join(directory, "browser-resources.jsonl"), "utf8"))
