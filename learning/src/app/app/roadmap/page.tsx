@@ -176,7 +176,7 @@ export default async function RoadmapPage({
   return (
     <div className="space-y-10">
       <PageHeading
-        eyebrow="Shared evidence · two routes"
+        eyebrow="공통 학습 기록"
         title="하나의 학습 원장, 두 개의 커리큘럼"
         description="같은 lesson·코딩 풀이·경력 카드·역량 증거를 단기 이직과 장기 Fullstack + AX가 함께 사용합니다. 미리 보는 루트와 대시보드 추천에 쓰는 주력 루트는 명시적으로 구분됩니다."
         action={

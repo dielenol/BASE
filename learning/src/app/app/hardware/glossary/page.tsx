@@ -37,7 +37,7 @@ export default async function HardwareGlossaryPage() {
           <ArrowLeft className="size-4" /> 컴퓨터 하드웨어
         </Link>
         <PageHeading
-          eyebrow="Hardware glossary"
+          eyebrow="하드웨어 · 용어"
           title={`하드웨어 용어 ${hardwareGlossaryEntries.length}개`}
           description="정의만 모아 둔 사전이 아닙니다. 각 항목은 '왜 중요한가'로 흔한 오해를 교정하고, '직접 확인할 때'로 그 값을 실제 어디서 보는지 알려 줍니다. 용어를 누르면 상세가 펼쳐지고, 단원 본문에서 밑줄 친 용어를 눌러도 같은 내용이 열립니다."
         />

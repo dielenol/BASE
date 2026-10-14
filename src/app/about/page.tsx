@@ -24,25 +24,25 @@ const features = [
   },
   {
     icon: LockKeyhole,
-    title: "내 계정으로만",
-    description: "등록한 Google 계정 하나로 사용합니다. 별도의 회원가입이나 다른 사용자 초대는 없습니다.",
+    title: "로그인 계정",
+    description: "등록한 Google 계정으로 사용합니다. 회원가입이나 다른 사용자 초대 기능은 없습니다.",
   },
 ];
 
 export default function AboutPage() {
   return (
     <PublicSiteShell>
-      <section className="mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:px-8 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:py-28">
+      <section className="mx-auto grid max-w-6xl gap-10 break-keep px-5 py-14 sm:px-8 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:py-28">
         <div>
           <p className="font-mono text-xs font-medium uppercase tracking-[0.2em] text-muted-foreground">
-            BASE · 사용 안내
+            내 공간
           </p>
           <h1 className="mt-4 max-w-3xl text-4xl font-semibold leading-[1.08] tracking-[-0.055em] sm:text-6xl">
-            내 일상과 기록을<br />모아 두는 곳.
+            BASE 사용 안내
           </h1>
           <p className="mt-6 max-w-2xl text-base leading-8 text-muted-foreground">
-            BASE는 혼자 사용하는 일정·기록 공간입니다. 할 일과 가족 일정, 가계, 공부와 취미 기록을 모아 둡니다.
-            일정은 Google Calendar를 기준으로 관리하고, 여기서 변경한 내용도 함께 반영합니다.
+            할 일과 일정, 가계, 공부와 취미 기록을 모아 두는 개인 공간입니다.
+            연동한 Google Calendar의 일정을 확인하고 변경 내용을 동기화합니다.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button asChild size="lg">
@@ -55,7 +55,7 @@ export default function AboutPage() {
         </div>
         <div className="rounded-3xl border bg-card p-6 shadow-sm sm:p-8">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Google 연동 범위</p>
-          <h2 className="mt-3 text-2xl font-semibold tracking-[-0.035em]">일정 관리에 필요한 권한만 요청합니다.</h2>
+          <h2 className="mt-3 text-2xl font-semibold tracking-[-0.035em]">로그인과 일정 연동에 필요한 정보</h2>
           <ul className="mt-6 space-y-4 text-sm leading-6 text-muted-foreground">
             <li className="rounded-xl bg-muted/70 p-4"><strong className="text-foreground">계정 정보</strong><br />로그인과 허용 계정 확인에 사용합니다.</li>
             <li className="rounded-xl bg-muted/70 p-4"><strong className="text-foreground">캘린더 목록</strong><br />사용자가 표시할 캘린더를 선택하는 데 사용합니다.</li>
@@ -64,11 +64,11 @@ export default function AboutPage() {
         </div>
       </section>
 
-      <section className="border-t bg-muted/35">
+      <section className="break-keep border-t bg-muted/35">
         <div className="mx-auto max-w-6xl px-5 py-14 sm:px-8 sm:py-20">
           <div className="max-w-2xl">
             <p className="font-mono text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">사용 방법</p>
-            <h2 className="mt-3 text-3xl font-semibold tracking-[-0.04em]">할 일을 적고, 시간을 정하고.</h2>
+            <h2 className="mt-3 text-3xl font-semibold tracking-[-0.04em]">기록과 일정 관리</h2>
           </div>
           <div className="mt-8 grid gap-4 md:grid-cols-3">
             {features.map(({ icon: Icon, title, description }) => (

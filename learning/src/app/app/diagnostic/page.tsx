@@ -20,7 +20,7 @@ export default async function DiagnosticPage({
   return (
     <div className="mx-auto max-w-4xl space-y-8">
       <PageHeading
-        eyebrow="5-minute diagnostic"
+        eyebrow="5분 기초 진단"
         title="출발점을 찾는 기초 진단"
         description="점수 경쟁이 아닙니다. 잘 모르겠다면 그대로 답하세요. 결과는 공통 약점 신호로 저장되고 주력 커리큘럼 안에서 다음 행동을 고를 때 사용됩니다."
       />

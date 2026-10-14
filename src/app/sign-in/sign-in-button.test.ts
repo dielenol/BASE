@@ -20,7 +20,7 @@ describe("sign-in button", () => {
 
   it("allows Google sign-in while the form is idle", () => {
     render(createElement(SignInButton));
-    const button = screen.getByRole("button", { name: "Google로 계속" });
+    const button = screen.getByRole("button", { name: "Google로 로그인" });
     expect(button).not.toBeDisabled();
     expect(button).toHaveAttribute("type", "submit");
     expect(button).toHaveAttribute("aria-busy", "false");
@@ -29,9 +29,9 @@ describe("sign-in button", () => {
   it("disables duplicate submission and announces progress while pending", () => {
     useFormStatus.mockReturnValue({ pending: true });
     render(createElement(SignInButton));
-    const button = screen.getByRole("button", { name: "Google로 연결 중…" });
+    const button = screen.getByRole("button", { name: "Google 로그인 중…" });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("aria-busy", "true");
-    expect(screen.getByRole("status")).toHaveTextContent("Google로 연결 중…");
+    expect(screen.getByRole("status")).toHaveTextContent("Google 로그인 중…");
   });
 });

@@ -218,7 +218,7 @@ export function LedgerDashboard({
     <>
       {linkedEntryId && (linkedEntry ? <LinkedLedgerEntry key={linkedEntryId} entry={linkedEntry} creditCards={state.creditCards} /> : <p role="status" className="mb-4 text-sm text-muted-foreground">선택한 가계 항목을 찾을 수 없습니다.</p>)}
       <PageHeader
-        eyebrow="Household ledger"
+        eyebrow="수입과 지출"
         title="가계"
         description="전월 14일~당월 13일 회계월 기준으로 거래를 검토하고 예산·현금흐름을 관리합니다."
         guide={pageGuides.ledger}

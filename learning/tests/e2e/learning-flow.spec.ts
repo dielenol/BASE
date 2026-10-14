@@ -18,7 +18,7 @@ async function expectNoCriticalAccessibilityViolations(
 test("Life OS opens its native learning workspace", async ({ page }) => {
   await page.goto("/learning");
   await expect(page.getByRole("navigation", { name: "학습 메뉴" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /오늘도 작은 증거/, level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /학습 현황/, level: 1 })).toBeVisible();
   await expect(page.locator("main")).toHaveCount(1);
   await expectNoCriticalAccessibilityViolations(page);
 });

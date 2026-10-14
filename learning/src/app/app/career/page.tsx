@@ -52,7 +52,7 @@ export default async function CareerPage() {
   return (
     <div className="space-y-10">
       <PageHeading
-        eyebrow="Career execution"
+        eyebrow="이직 준비"
         title="실무와 학습 기록을 이직 증거로"
         description="Frontend Career 커리큘럼의 실행 허브입니다. 실제 경력의 비식별 증거를 우선하고, 제출·회고·풀이 기록을 면접에서 꺼내 쓸 수 있는 형태로 바꿉니다. 읽는 것만으로는 완료되지 않으며 커리큘럼의 mock·과제·지원 증거와 연결됩니다."
       />

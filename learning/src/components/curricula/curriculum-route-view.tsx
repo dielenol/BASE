@@ -468,7 +468,7 @@ function LaneActionState({
         <LockKeyhole className="size-3.5 shrink-0" aria-hidden="true" />
         선수 항목 대기
       </p>
-      <p>선수 증거를 충족하면 다음 행동 CTA가 열립니다.</p>
+      <p>선수 증거를 충족하면 다음 행동 버튼을 사용할 수 있습니다.</p>
     </div>
   );
 }
@@ -618,7 +618,7 @@ function RequirementCard({
         ) : null}
 
         <div className="space-y-2">
-          <p className="text-xs font-medium">학습 source</p>
+          <p className="text-xs font-medium">연결된 학습 자료</p>
           <div className="flex flex-wrap gap-2">
             {sources.map((source, index) => (
               <SourceActionLink

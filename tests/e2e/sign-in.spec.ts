@@ -36,7 +36,7 @@ test("renders the landing page and keeps the sign-in control keyboard accessible
   await expect(page.locator('meta[name="application-name"]')).toHaveAttribute("content", "BASE");
 
   const bypass = page.getByRole("link", { name: "개발 모드로 들어가기" });
-  const google = page.getByRole("button", { name: "Google로 계속" });
+  const google = page.getByRole("button", { name: "Google로 로그인" });
   if (await bypass.count()) {
     await expect(bypass).toHaveAttribute("href", "/today");
     await expect(google).toHaveCount(0);
@@ -140,7 +140,7 @@ test("settles the opening sequence instead of freezing it when paused mid-intro"
   await expect(page.locator("time")).toBeAttached();
   const heading = page.getByRole("heading", { level: 2, name: "BASE 열기" });
   const action = page.getByRole("link", { name: "개발 모드로 들어가기" })
-    .or(page.getByRole("button", { name: "Google로 계속" }));
+    .or(page.getByRole("button", { name: "Google로 로그인" }));
   expect(await settledState(heading)).not.toBe("settled");
 
   // The header is still gliding in at this speed, so skip the stable-element wait.
@@ -196,7 +196,7 @@ test("fits Galaxy Z Fold cover and main screens", async ({ browser, page }, test
       await expectLandingContent(devicePage);
       await expect(devicePage.getByRole("heading", { level: 2, name: "BASE 열기" })).toBeInViewport();
       const action = devicePage.getByRole("link", { name: "개발 모드로 들어가기" })
-        .or(devicePage.getByRole("button", { name: "Google로 계속" }));
+        .or(devicePage.getByRole("button", { name: "Google로 로그인" }));
       await expect(action).toBeInViewport();
       const accessibility = await new AxeBuilder({ page: devicePage }).include("main").analyze();
       expect(accessibility.violations.filter((violation) =>

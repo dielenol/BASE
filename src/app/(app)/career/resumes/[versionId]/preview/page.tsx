@@ -12,5 +12,5 @@ export default async function ResumePreviewPage({ params }: { params: Promise<{ 
   const data = await getCareerWorkspace(user.id);
   const version = data.versions.find((row) => row.id === versionId);
   if (!version) notFound();
-  return <><div data-resume-print-hide><PageHeader title={version.name} eyebrow="Career · Resume" description="저장 당시 내용입니다. 인쇄 대화상자에서 PDF로 저장할 수 있습니다." /></div><ResumeDocument content={version.content} printButton /></>;
+  return <><div data-resume-print-hide><PageHeader title={version.name} eyebrow="커리어 · 이력서" description="저장 당시 내용입니다. 인쇄 대화상자에서 PDF로 저장할 수 있습니다." /></div><ResumeDocument content={version.content} printButton /></>;
 }

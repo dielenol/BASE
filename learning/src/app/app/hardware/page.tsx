@@ -47,7 +47,7 @@ export default async function HardwarePage() {
   return (
     <div className="space-y-10">
       <PageHeading
-        eyebrow="Bonus track"
+        eyebrow="번외 학습"
         title="컴퓨터를 부품이 아니라 경계로 읽기"
         description="공통 커리큘럼과 별개로 진행하는 번외 트랙입니다. 본체 안의 연산·기억·전원·열, 모니터의 패널과 신호, 음향의 변환과 공간을 각각 '무엇이 무엇을 결정하는가'로 정리합니다. 사양표의 숫자를 외우는 대신, 느린 이유와 이상한 화면과 이상한 소리를 계층 이름으로 지목하는 것이 목표입니다."
       />

@@ -44,9 +44,9 @@ export default async function ReviewPage({ searchParams }: PageProps<"/review">)
   return (
     <>
       <PageHeader
-        eyebrow="Weekly reset"
+        eyebrow="주간 점검"
         title="주간 리뷰"
-        description="시스템을 정리한 뒤 이번 주 기록과 다음 주 집중 과제를 변경 불가능한 지표와 함께 남깁니다."
+        description="인박스와 작업을 점검하고 이번 주 회고와 다음 주 집중 과제를 기록합니다. 완료 시점의 지표는 고정되어 보관됩니다."
         guide={pageGuides.review}
       />
       <div className="mb-6">

@@ -91,7 +91,7 @@ export function LedgerFixedManager({ state, today }: { state: LedgerState; today
   return (
     <>
       <PageHeader
-        eyebrow="Fixed income & expenses"
+        eyebrow="가계 · 고정 수입과 지출"
         title="고정 항목"
         description="매월 반복되는 수입·지출의 발생일과 현금·카드 반영 방식을 관리합니다."
         guide={pageGuides.ledgerRecurring}
@@ -244,7 +244,7 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
   return (
     <>
       <PageHeader
-        eyebrow="Loans"
+        eyebrow="가계 · 대출"
         title="대출"
         description="대출별 납입 일정과 원금·이자, 상환 진행률을 별도로 관리합니다."
         guide={pageGuides.ledgerLoans}

@@ -19,5 +19,5 @@ export default async function PortfolioPreviewPage({ searchParams }: { searchPar
   const selected = selectSavedCareerCases(data.cases, ids);
   if (!selected) notFound();
   const snapshot: PublicPortfolio = { kind: "portfolio", profile: publicProfile(data.profile.content), cases: selected.map((entry) => projectPublicCase(entry.content)) };
-  return <><PageHeader eyebrow="Career · Preview" title="포트폴리오 미리보기" description="현재 저장된 소개와 선택한 사례를 확인합니다. 본인만 볼 수 있으며 공개 발행은 수행하지 않습니다. 저장하지 않은 수정은 포함되지 않습니다." /><div className="mx-auto max-w-5xl space-y-12"><PublicPortfolioView snapshot={snapshot} imageAccess="private" /><div className="space-y-14 border-t pt-12">{snapshot.cases.map((content) => <PublicCareerCaseView key={content.slug} content={content} imageAccess="private" />)}</div></div></>;
+  return <><PageHeader eyebrow="커리어 · 미리보기" title="포트폴리오 미리보기" description="현재 저장된 소개와 선택한 사례를 확인합니다. 본인만 볼 수 있으며 공개 발행은 수행하지 않습니다. 저장하지 않은 수정은 포함되지 않습니다." /><div className="mx-auto max-w-5xl space-y-12"><PublicPortfolioView snapshot={snapshot} imageAccess="private" /><div className="space-y-14 border-t pt-12">{snapshot.cases.map((content) => <PublicCareerCaseView key={content.slug} content={content} imageAccess="private" />)}</div></div></>;
 }

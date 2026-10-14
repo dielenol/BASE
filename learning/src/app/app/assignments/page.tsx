@@ -25,7 +25,7 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
   return (
     <div className="space-y-8">
       <PageHeading
-        eyebrow="Evidence workflow"
+        eyebrow="과제 진행과 검증"
         title="과제와 제출 증거"
         description="assigned → in progress → submitted → needs revision 또는 verified의 제한된 상태 흐름입니다."
       />

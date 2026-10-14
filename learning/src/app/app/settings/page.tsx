@@ -27,9 +27,9 @@ export default async function SettingsPage() {
   return (
     <div className="space-y-8">
       <PageHeading
-        eyebrow="Workspace settings"
+        eyebrow="학습 설정"
         title="학습 목표와 안전 한도"
-        description="환경의 비밀값은 서버에서만 관리합니다. 여기서는 제품 수준의 개인 설정만 변경합니다."
+        description="학습 목표, AI 일일 사용 한도와 주력 커리큘럼을 설정합니다. 비밀키 등 환경 설정은 서버에서 관리합니다."
       />
       <div className="grid gap-6 lg:grid-cols-[1fr_.8fr]">
         <Card className="bg-card/60">
@@ -59,13 +59,13 @@ export default async function SettingsPage() {
           />
           <SystemCard
             icon={Database}
-            title="PostgreSQL persistence"
-            status="server only"
-            copy="진도, 과제, 제출, 학습 시간과 회고는 관계형 제약과 함께 저장됩니다."
+            title="학습 기록 저장"
+            status="서버에 저장"
+            copy="진도, 과제, 제출, 학습 시간과 회고를 저장합니다."
           />
           <SystemCard
             icon={Bot}
-            title="AI trust boundary"
+            title="AI 제안과 직접 검증"
             status={process.env.AI_MODEL ?? "fallback mode"}
             copy="AI는 과제와 피드백을 제안하지만 verified 상태를 변경할 권한은 없습니다."
           />

@@ -141,7 +141,7 @@ export function ProjectDetail({ project, areas, timeZone, sort = "priority" }: {
   return (
     <>
       <PageHeader
-        eyebrow={project.areaName ?? "Project"}
+        eyebrow={project.areaName ?? "프로젝트"}
         title={project.name}
         description={project.description ?? "완료 기준을 설정해 프로젝트의 끝을 명확히 하세요."}
         leading={<ProjectIcon icon={icon} color={color} size="lg" />}

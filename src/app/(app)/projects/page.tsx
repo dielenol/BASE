@@ -115,7 +115,7 @@ export default async function ProjectsPage({ searchParams }: PageProps<"/project
 
   return (
     <>
-      <PageHeader eyebrow="Outcomes" title="프로젝트" description="완료 가능한 결과물과 다음 행동을 영역별로 관리합니다." guide={pageGuides.projects} actions={<><AreaManagerDialog areas={areaRows} /><CreateProjectDialog areas={areaRows} /></>} />
+      <PageHeader eyebrow="작업과 프로젝트" title="프로젝트" description="완료 가능한 결과물과 다음 행동을 영역별로 관리합니다." guide={pageGuides.projects} actions={<><AreaManagerDialog areas={areaRows} /><CreateProjectDialog areas={areaRows} /></>} />
       <FilterPanel key={JSON.stringify([query, areaId, attention])} className="mb-5">
         <FilterField label="프로젝트 검색" htmlFor="project-search" className="min-w-56 flex-[2]"><Input id="project-search" name="q" defaultValue={query} placeholder="이름과 완료 기준 검색" /></FilterField>
         <FilterField label="영역" htmlFor="project-area-filter"><SearchableSelect id="project-area-filter" name="areaId" defaultValue={areaId} options={[{ value: "", label: "전체 영역" }, { value: "none", label: "영역 없음" }, ...areaRows.map((area) => ({ value: area.id, label: area.name }))]} /></FilterField>

@@ -41,11 +41,11 @@ export default async function KnowledgePage({ searchParams }: PageProps<"/knowle
   return (
     <>
       <PageHeader
-        eyebrow="Document hub"
+        eyebrow="문서와 메모"
         title={trash ? "지식 휴지통" : "지식"}
         description={trash
           ? "삭제한 일반 메모와 게임 문서를 다시 복원할 수 있습니다."
-          : "일반 메모와 모든 게임 페이지를 한 번에 만들고 검색하는 문서 허브입니다."}
+          : "일반 메모와 게임 문서를 작성하고 검색합니다."}
         guide={pageGuides.knowledge}
         actions={<KnowledgeHubActions trash={trash} />}
       />
@@ -67,8 +67,8 @@ export default async function KnowledgePage({ searchParams }: PageProps<"/knowle
         <div className="mt-4">
           <EmptyState
             icon={trash ? Trash2 : query ? Search : FileText}
-            title={trash ? "휴지통이 비어 있습니다" : query ? "일치하는 문서가 없습니다" : "첫 페이지를 만들어보세요"}
-            description={trash ? "삭제한 문서가 여기에 표시됩니다." : query ? "검색어나 필터를 바꿔보세요." : "새 페이지 버튼으로 일반 메모를 바로 시작할 수 있습니다."}
+            title={trash ? "휴지통이 비어 있습니다" : query ? "일치하는 문서가 없습니다" : "문서가 없습니다"}
+            description={trash ? "삭제한 문서가 여기에 표시됩니다." : query ? "검색어나 필터를 바꿔보세요." : "새 페이지 버튼으로 일반 메모를 작성할 수 있습니다."}
           />
         </div>
       ) : (

@@ -48,7 +48,7 @@ export default async function GlossaryReviewPage() {
     <GlossaryProvider>
       <div className="space-y-10">
         <PageHeading
-          eyebrow="Glossary recall"
+          eyebrow="용어 복습"
           title="정의를 보기 전에 먼저 설명하기"
           description="용어집을 검색해서 읽는 것과 아무것도 보지 않고 설명하는 것은 다른 능력입니다. 이 큐는 후자를 연습하고, 설명하지 못한 용어를 3·7·14·30일 간격으로 다시 가져옵니다."
         />

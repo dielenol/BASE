@@ -93,7 +93,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   return (
     <div className="space-y-8">
       <PageHeading
-        eyebrow="Weekly review"
+        eyebrow="학습 점검"
         title="속도보다 학습의 방향을 조정합니다"
         description="선택한 주의 시간 배분과 누적 오답을 먼저 보여 줍니다. 성과는 남긴 증거로, 장애물은 재현 가능한 상황으로 기록하고 지난 회고도 다시 확인하세요."
       />

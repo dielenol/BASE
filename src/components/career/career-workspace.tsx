@@ -41,7 +41,7 @@ export function CareerWorkspace({ initialData }: { initialData: Workspace }) {
   }, []);
   useEffect(() => { void requestJson<{ publications: PublicationRow[] }>("/api/v1/career/publications").then((result) => setPublications(result.publications)).catch((e) => setRefreshError(getClientRequestMessage(e, "공개 상태를 불러오지 못했습니다."))); }, []);
   function changeTab(value: string) { const next = value as CareerTab; const url = new URL(window.location.href); if (next === "overview") url.searchParams.delete("tab"); else url.searchParams.set("tab", next); window.history.replaceState(null, "", url); }
-  return <><PageHeader eyebrow="Growth · Career" title="커리어" description="경력의 근거를 정리하고, 지원마다 이력서와 다음 행동을 준비합니다." guide={pageGuides.career} />
+  return <><PageHeader eyebrow="지식과 성장 · 커리어" title="커리어" description="경력의 근거를 정리하고, 지원마다 이력서와 다음 행동을 준비합니다." guide={pageGuides.career} />
     {refreshError && <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 p-3 text-sm"><span>{refreshError}</span><Button size="sm" variant="outline" onClick={reload}>다시 불러오기</Button></div>}
     <Tabs value={tab} onValueChange={changeTab} className="min-w-0 gap-5"><div className="min-w-0 overflow-x-auto pb-1"><TabsList aria-label="커리어 관리" className="min-w-max">{careerTabs.map((key) => <TabsTrigger key={key} value={key} className="px-3">{tabLabels[key]}</TabsTrigger>)}</TabsList></div>
       <TabsContent value="overview" forceMount hidden={tab !== "overview"}><CareerOverview data={data} publications={publications} onTab={changeTab} /></TabsContent>

@@ -19,23 +19,23 @@ export default async function GamesPage() {
   const counts = await listGameRecordCounts(user.id);
   return (
     <>
-      <PageHeader eyebrow="Game spaces" title="게임 허브" description="사냥 준비부터 정착지 운영까지, 내 플레이에 맞춘 여섯 개의 공간." guide={pageGuides.games} actions={<Button variant="outline" asChild><Link href="/games/notebooks"><BookOpen />게임 노트북</Link></Button>} />
-      <section className="relative mb-8 overflow-hidden rounded-2xl bg-foreground px-5 py-7 text-background sm:px-8 sm:py-9" aria-label="게임 공간 소개">
+      <PageHeader eyebrow="게임 기록" title="게임 허브" description="게임별 장비, 편성, 진행 상황과 메모를 관리합니다." guide={pageGuides.games} actions={<Button variant="outline" asChild><Link href="/games/notebooks"><BookOpen />게임 노트북</Link></Button>} />
+      <section className="relative mb-8 overflow-hidden rounded-2xl bg-foreground px-5 py-7 text-background sm:px-8 sm:py-9" aria-label="플레이 기록 안내">
         <Gamepad2 className="pointer-events-none absolute -right-8 -top-8 size-64 -rotate-12 opacity-[0.06]" aria-hidden="true" />
         <div className="relative grid gap-7 lg:grid-cols-[1.4fr_1fr] lg:items-end">
           <div>
-            <p className="mb-4 font-mono text-[10px] uppercase tracking-[0.2em] opacity-60">Your next session, ready.</p>
-            <h2 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">다음 플레이를<br />더 가볍게 시작하세요.</h2>
-            <p className="mt-3 max-w-lg text-sm leading-6 opacity-70">맞춰둔 장비, 성공한 편성, 이어갈 이야기.<br className="hidden sm:block" /> 게임마다 필요한 방식으로 기록하고 다시 꺼내보세요.</p>
+            <p className="mb-4 font-mono text-[10px] uppercase tracking-[0.2em] opacity-60">플레이 기록</p>
+            <h2 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">다음 플레이에 필요한<br />장비와 메모</h2>
+            <p className="mt-3 max-w-lg break-keep text-sm leading-6 opacity-70">장비 세팅, 편성, 진행 상황을 게임별로 저장합니다.<br className="hidden sm:block" /> 이어서 플레이할 때 이전 기록을 확인할 수 있습니다.</p>
           </div>
           <Link href="/games/workspaces/monster-hunter" className="group flex items-center gap-4 rounded-xl border border-background/20 bg-background/5 p-4 transition-colors hover:bg-background/10 focus-visible:outline-2 focus-visible:outline-offset-4">
             <GameLogo gameKey="monster-hunter" framed className="h-14 w-20" sizes="80px" />
-            <div className="min-w-0 flex-1"><p className="text-xs opacity-60">바로 살펴보기 · 와일즈</p><p className="mt-1 font-medium">건랜스 · 한손검 · 쌍검</p><p className="mt-1 text-xs leading-5 opacity-60">장비 세팅과 키마 운용 가이드 3종</p></div>
+            <div className="min-w-0 flex-1 break-keep"><p className="text-xs opacity-60">몬스터 헌터 와일즈</p><p className="mt-1 font-medium">건랜스 · 한손검 · 쌍검</p><p className="mt-1 text-xs leading-5 opacity-60">장비 세팅과 키마 운용 가이드 3종</p></div>
             <ArrowRight className="size-5 shrink-0 transition-transform group-hover:translate-x-1" />
           </Link>
         </div>
       </section>
-      <div className="mb-4 flex items-end justify-between gap-3"><h2 className="text-lg font-semibold tracking-tight">내 게임 공간</h2><span className="font-mono text-xs text-muted-foreground">06 SPACES</span></div>
+      <div className="mb-4 flex items-end justify-between gap-3"><h2 className="text-lg font-semibold tracking-tight">내 게임 공간</h2><span className="font-mono text-xs text-muted-foreground">게임 6개</span></div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {GAME_PROFILES.map((game, index) => {
           return (
@@ -53,7 +53,7 @@ export default async function GamesPage() {
           );
         })}
       </div>
-      <div className="mt-7 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-5 py-4 text-sm"><div className="flex items-center gap-3"><BookOpen className="size-5 text-muted-foreground" /><p>자유로운 메모와 공략 문서는 <strong className="font-medium">게임 노트북</strong>에 모아두세요.</p></div><Button variant="ghost" asChild><Link href="/games/notebooks">노트북 열기<ArrowRight /></Link></Button></div>
+      <div className="mt-7 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-5 py-4 text-sm"><div className="flex items-center gap-3"><BookOpen className="size-5 text-muted-foreground" /><p>메모와 공략 문서는 <strong className="font-medium">게임 노트북</strong>에서 작성합니다.</p></div><Button variant="ghost" asChild><Link href="/games/notebooks">노트북 열기<ArrowRight /></Link></Button></div>
     </>
   );
 }

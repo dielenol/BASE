@@ -29,9 +29,9 @@ export default async function GameNotebooksPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Game notebooks"
+        eyebrow="게임 기록"
         title="게임 노트북"
-        description="게임마다 메인 페이지와 하위 페이지를 갖는 나만의 게임 노트북입니다."
+        description="게임별로 메인 페이지와 하위 페이지를 만들어 메모와 공략을 기록합니다."
         guide={pageGuides.gameNotebooks}
         actions={(
           <>
@@ -43,8 +43,8 @@ export default async function GameNotebooksPage() {
       {games.length === 0 ? (
         <EmptyState
           icon={Gamepad2}
-          title="첫 게임 노트북을 만들어보세요"
-          description="게임을 추가하면 바로 메모를 시작할 수 있는 메인 페이지가 함께 생깁니다."
+          title="게임 노트북이 없습니다"
+          description="게임 추가 버튼으로 노트북과 메인 페이지를 만들 수 있습니다."
         />
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
@@ -84,7 +84,7 @@ export default async function GameNotebooksPage() {
                     <Badge variant="outline"><BookOpenText /> {game.pageCount}페이지</Badge>
                   </div>
                   <CardTitle className="pt-2">{game.name}</CardTitle>
-                  <CardDescription className="line-clamp-2 min-h-10">{game.description || "게임 플레이와 공략, 서버 메모를 자유롭게 기록하세요."}</CardDescription>
+                  <CardDescription className="line-clamp-2 min-h-10">{game.description || "게임 플레이, 공략과 서버 메모를 기록하는 노트북입니다."}</CardDescription>
                 </CardHeader>
                 <CardContent className="mt-auto flex items-center justify-between pb-5 text-xs text-muted-foreground">
                   <span>최근 수정 {dateFormatter.format(game.lastModifiedAt)}</span>

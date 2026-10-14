@@ -11,5 +11,5 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const mode = params.period === "monthly" ? "monthly" : "weekly";
   const user = await requirePageUser();
   const report = await getProgressReport(user.id, user.timeZone, mode);
-  return <><PageHeader eyebrow="Growth" title="통합 리포트" description="작업, 프로젝트, 학습, 습관과 가계 흐름을 같은 기간으로 확인합니다." actions={<div className="flex flex-wrap gap-2"><Button asChild variant={mode === "weekly" ? "default" : "outline"}><Link href="/reports?period=weekly" aria-current={mode === "weekly" ? "page" : undefined}>주간</Link></Button><Button asChild variant={mode === "monthly" ? "default" : "outline"}><Link href="/reports?period=monthly" aria-current={mode === "monthly" ? "page" : undefined}>월간</Link></Button></div>} /><ReportView report={report} /></>;
+  return <><PageHeader eyebrow="지식과 성장" title="통합 리포트" description="작업, 프로젝트, 학습, 습관과 가계 흐름을 같은 기간으로 확인합니다." actions={<div className="flex flex-wrap gap-2"><Button asChild variant={mode === "weekly" ? "default" : "outline"}><Link href="/reports?period=weekly" aria-current={mode === "weekly" ? "page" : undefined}>주간</Link></Button><Button asChild variant={mode === "monthly" ? "default" : "outline"}><Link href="/reports?period=monthly" aria-current={mode === "monthly" ? "page" : undefined}>월간</Link></Button></div>} /><ReportView report={report} /></>;
 }

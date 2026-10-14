@@ -36,7 +36,7 @@ export function LedgerCreditCardManager({
   return (
     <>
       <PageHeader
-        eyebrow="Credit cards"
+        eyebrow="가계 · 신용카드"
         title="신용카드"
         description="원장·고정 지출을 카드별로 연결하고 월 사용액과 결제 주기를 관리합니다."
         guide={pageGuides.ledgerCards}

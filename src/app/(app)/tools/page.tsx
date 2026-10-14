@@ -19,7 +19,7 @@ export default async function ToolsPage() {
   const catalogProjects = projects.filter((project) => project.slug !== "toolbox");
   return (
     <>
-      <PageHeader eyebrow="Local companion" title="도구" description="로컬 도구와 사이드 프로젝트를 한곳에서 엽니다." guide={pageGuides.tools} />
+      <PageHeader eyebrow="로컬 도구" title="도구" description="로컬 도구와 사이드 프로젝트를 한곳에서 엽니다." guide={pageGuides.tools} />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div id="tools-image" className="grid min-w-0 scroll-mt-6">
           <ToolboxImageTool toolboxUrl={toolboxUrl} />

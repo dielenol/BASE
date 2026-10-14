@@ -195,7 +195,7 @@ export function LedgerCashflowPlanner({
   return (
     <>
       <PageHeader
-        eyebrow="Available cash"
+        eyebrow="가계 · 현금흐름"
         title="가용현금"
         description="현금성 항목은 발생일에, 카드 항목은 결제일에 반영해 날짜별 보유현금과 가용현금을 계산합니다."
         guide={pageGuides.ledgerCashflow}

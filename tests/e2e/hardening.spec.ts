@@ -20,7 +20,7 @@ test("exposes OAuth disclosure pages without authentication", async ({ page }) =
     expect((await page.request.get("/api/v1/tasks")).status()).toBe(401);
   }
   const publicPages = [
-    { path: "/about", heading: "내 일상과 기록을 모아 두는 곳." },
+    { path: "/about", heading: "BASE 사용 안내" },
     { path: "/privacy", heading: "개인정보처리방침" },
     { path: "/terms", heading: "서비스 약관" },
   ];

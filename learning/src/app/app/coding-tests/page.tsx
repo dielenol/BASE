@@ -77,7 +77,7 @@ export default async function CodingTestsPage() {
   return (
     <div className="space-y-8">
       <PageHeading
-        eyebrow="Algorithm companion track"
+        eyebrow="알고리즘 학습"
         title="개념을 풀이 증거로 바꾸는 코딩 테스트"
         description="두 커리큘럼이 공유하는 관련 lesson과 함께 진행합니다. 정답 개수보다 전략을 설명하고 경계값을 테스트한 기록을 남기는 것이 완료 기준입니다. Frontend Career에서는 core 학습·이직 실행과 병렬로 진행합니다."
         action={

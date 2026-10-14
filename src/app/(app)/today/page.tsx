@@ -92,7 +92,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/today">) {
       <PageHeader
         eyebrow={dayLabel}
         title={`${greeting}, ${user.displayName?.split(" ")[0] ?? "오늘"}`}
-        description="할 일, 가족 일정, 시간 블록과 가계 흐름을 한 화면에서 계획하고 마무리하세요."
+        description="오늘의 할 일, 가족 일정, 시간 블록과 가계 흐름을 확인합니다."
         guide={pageGuides.today}
         actions={(
           <>

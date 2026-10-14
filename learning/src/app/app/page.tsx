@@ -220,9 +220,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   return (
     <div className="space-y-8">
       <PageHeading
-        eyebrow="Learning cockpit"
-        title={`${user?.displayName ?? "Developer"}님, 오늘도 작은 증거를 남겨볼까요?`}
-        description="읽은 시간보다 직접 설명하고 테스트한 결과를 기록하세요. 오늘의 한 사이클이면 충분합니다."
+        eyebrow="학습 현황"
+        title={`${user?.displayName ?? "Developer"}님의 학습 현황`}
+        description="현재 진도와 다음 학습 항목을 확인하고, 직접 설명하거나 테스트한 결과를 기록합니다."
         action={
           <Button asChild variant="outline">
             <Link href="/learning/roadmap">

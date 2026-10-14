@@ -79,7 +79,7 @@ export default async function SettingsPage() {
               : "Worker 확인";
   return (
     <>
-      <PageHeader eyebrow="Control center" title="설정" description="캘린더·알림·시간대·화면·이모지·백업의 연결 상태와 설정을 관리합니다." guide={pageGuides.settings} />
+      <PageHeader eyebrow="연결과 개인 설정" title="설정" description="캘린더·알림·시간대·화면·이모지·백업의 연결 상태와 설정을 관리합니다." guide={pageGuides.settings} />
       <div className="space-y-4">
         <Button asChild variant="outline"><Link href="/settings/recovery">복구함{diagnostics.failedCalendarMutations > 0 ? ` · 조치 필요 ${diagnostics.failedCalendarMutations}개` : ""}</Link></Button>
         <div className="grid gap-3 md:grid-cols-3">

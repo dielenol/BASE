@@ -16,7 +16,7 @@ export default async function GoalsPage() {
   const user = await requirePageUser();
   const [goals, areas, projects] = await Promise.all([listGoals(user.id), listAreas(user.id), listProjectOptions(user.id)]);
   return <>
-    <PageHeader eyebrow="Growth" title="목표" description="여러 프로젝트와 습관을 한 방향으로 연결하고, 진행률을 직접 기록합니다." actions={<GoalEditor areas={areas} projects={projects} />} />
+    <PageHeader eyebrow="지식과 성장" title="목표" description="여러 프로젝트와 습관을 한 방향으로 연결하고, 진행률을 직접 기록합니다." actions={<GoalEditor areas={areas} projects={projects} />} />
     {goals.length ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{goals.map((goal) => <Link key={goal.id} href={`/goals/${goal.id}`} className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <Card className="h-full transition hover:shadow-md" data-goal-id={goal.id}>
         <CardHeader><div className="flex flex-wrap items-start justify-between gap-2"><CardTitle className="min-w-0 break-words text-base">{goal.title}</CardTitle><Badge variant="outline">{goalStatusLabels[goal.status]}</Badge></div></CardHeader>
