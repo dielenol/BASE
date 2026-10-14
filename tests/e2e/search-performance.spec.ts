@@ -22,8 +22,21 @@ test("game summary refresh is one list read and URL selection follows external c
   const second = (await secondResponse.json()).record;
   try {
     await page.goto(`/games/workspaces/${profile.key}?recordId=${first.id}`);
-    const detail = page.getByRole("region", { name: "선택한 기록" });
+    const workspace = page.getByRole("main").locator("[data-game-workspace]");
+    const detail = workspace.getByRole("region", { name: "선택한 기록" });
     await expect(detail.getByRole("heading", { name: first.title, exact: true })).toBeVisible();
+    const search = workspace.getByLabel("기록 검색", { exact: true });
+    const secondRecord = workspace.getByRole("button").filter({ hasText: second.title });
+    await expect(secondRecord).toBeVisible();
+    // initialDetail also renders on the server. Prove client state responds before
+    // calling native history, whose Next router subscription is installed during hydration.
+    await expect.poll(async () => {
+      await search.fill("");
+      await search.fill(first.title);
+      return secondRecord.count();
+    }).toBe(0);
+    await search.fill("");
+    await expect(secondRecord).toBeVisible();
     await page.evaluate((id) => { const url = new URL(window.location.href); url.searchParams.set("recordId", id); window.history.replaceState(null, "", url); }, second.id);
     await expect(detail.getByRole("heading", { name: second.title, exact: true })).toBeVisible();
     const listReads: string[] = [];
