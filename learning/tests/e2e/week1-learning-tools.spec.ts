@@ -122,11 +122,13 @@ test("Week 1 semantic fixture exposes a reproducible accessibility target", asyn
   ).toBeVisible();
   await expect(page.getByRole("link", { name: "학습 개요" })).toBeVisible();
 
-  const criteria = page.getByText("검증 기준 보기", { exact: true });
+  // Scope text queries to the visible landmarks, excluding streamed hidden copies.
+  const structure = page.getByRole("region", { name: "관찰할 문서 구조", exact: true });
+  const criteria = structure.getByText("검증 기준 보기", { exact: true });
   await expect(criteria).toBeVisible();
   await criteria.click();
   await expect(
-    page.getByText("Tab 순서가 시각적 읽기 순서와 일치합니다."),
+    structure.getByText("Tab 순서가 시각적 읽기 순서와 일치합니다."),
   ).toBeVisible();
 
   const email = page.getByRole("textbox", { name: "관찰자 이메일" });
@@ -134,7 +136,8 @@ test("Week 1 semantic fixture exposes a reproducible accessibility target", asyn
   await expect(email).toBeVisible();
   await expect(submit).toBeVisible();
 
-  await page.getByText("관찰자 이메일", { exact: true }).click();
+  await page.getByRole("region", { name: "관찰 양식", exact: true })
+    .getByText("관찰자 이메일", { exact: true }).click();
   await expect(email).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(submit).toBeFocused();

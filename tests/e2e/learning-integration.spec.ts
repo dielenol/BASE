@@ -76,7 +76,7 @@ test("records a past study date and corrects or removes it through the history l
 test("opens, saves, and reloads a selected past learning review", async ({ page }) => {
   const wins = "지난 학습 주의 기록과 테스트 결과를 읽고 누락된 증거를 다시 보완했습니다.";
   await page.goto("/learning/review?week=2025-01-08");
-  await expect(page.getByText("2025-01-06 ~ 2025-01-12", { exact: false })).toBeVisible();
+  await expect(page.getByRole("main").getByText("2025-01-06 ~ 2025-01-12", { exact: false })).toBeVisible();
   // Confirm a client state change before replacing a server-rendered, nonempty
   // textarea: hydration can otherwise reset fill()'s selection before insertion.
   const energyGroup = page.getByRole("radiogroup", { name: "선택한 주 에너지", exact: true });
