@@ -15,7 +15,7 @@ test("Week 0 connects the table of contents to explained, runnable practice", as
   );
   const contents = page.getByRole("navigation", { name: "Week 0 수업 목차" });
   await contents.getByRole("link", { name: /2\.Git/ }).click();
-  const git = page.locator("#week0-git");
+  const git = page.locator("#app-main #week0-git");
   await expect(git).toBeVisible();
   await expect(
     git.getByRole("heading", { name: /먼저 이해할 말/ }),
@@ -36,7 +36,7 @@ test("Week 0 connects the table of contents to explained, runnable practice", as
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toContain('cd "$week0_git_dir"');
 
-  const returnStep = page.locator("#week0-git-return-project");
+  const returnStep = page.locator("#app-main #week0-git-return-project");
   await expect(returnStep.getByRole("heading", { name: /프로젝트 폴더로 돌아가기/ })).toBeVisible();
   await returnStep.getByRole("button", { name: "2-6 명령 복사" }).click();
   await expect
@@ -45,7 +45,7 @@ test("Week 0 connects the table of contents to explained, runnable practice", as
   await expect(returnStep.getByText(/새 터미널은 앞 창의 변수를 기억하지 않습니다/)).toBeVisible();
 
   await git.getByRole("link", { name: "다음 단계로 이동" }).click();
-  const database = page.locator("#week0-database");
+  const database = page.locator("#app-main #week0-database");
   await expect(database).toBeVisible();
   await expect(database.getByText(/no configuration file provided: not found/)).toBeVisible();
   await database.getByRole("button", { name: "3-1 명령 복사" }).click();
@@ -58,7 +58,7 @@ test("Week 0 connects the table of contents to explained, runnable practice", as
   ).toBeVisible();
 
   await contents.getByRole("link", { name: /4\.앱/ }).click();
-  const quality = page.locator("#week0-quality");
+  const quality = page.locator("#app-main #week0-quality");
   await expect(quality).toBeVisible();
   await expect(
     quality.getByText("기본 작동 확인(smoke test)", { exact: true }),
@@ -68,7 +68,7 @@ test("Week 0 connects the table of contents to explained, runnable practice", as
   ).toBeVisible();
 
   await quality.getByRole("link", { name: "다음 단계로 이동" }).click();
-  const requirements = page.locator("#week0-requirements");
+  const requirements = page.locator("#app-main #week0-requirements");
   await expect(requirements).toBeVisible();
   await expect(
     requirements.getByRole("heading", { name: /완성 예시를 먼저 읽기/ }),
@@ -79,7 +79,7 @@ test("Week 0 connects the table of contents to explained, runnable practice", as
   await requirements
     .getByRole("link", { name: "실습 후 자가 확인으로 이동" })
     .click();
-  await expect(page.locator("#week0-checklist")).toBeVisible();
+  await expect(page.locator("#app-main #week0-checklist")).toBeVisible();
   await expect(
     page.getByText(/제출 전 체크는 새로고침하면 초기화됩니다/),
   ).toBeVisible();
@@ -103,7 +103,7 @@ test("Week 0 command examples fit a narrow screen and remain keyboard reachable"
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/learning/start#week0-database");
-  const database = page.locator("#week0-database");
+  const database = page.locator("#app-main #week0-database");
   await expect(database).toBeVisible();
   const code = database.getByLabel("3-3 명령", { exact: true });
   await expect(code).toHaveAttribute("tabindex", "0");

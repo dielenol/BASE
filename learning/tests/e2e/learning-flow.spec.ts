@@ -162,6 +162,7 @@ test("owner completes the evidence-driven assignment loop", async ({
 test("owner links coding-test concepts, practice evidence, and review", async ({
   page,
 }) => {
+  const main = page.locator("#app-main");
   await page.goto("/learning/coding-tests");
   await expect(
     page.getByRole("heading", {
@@ -192,18 +193,18 @@ test("owner links coding-test concepts, practice evidence, and review", async ({
   await page.getByRole("option", { name: "해결함", exact: true }).click();
   await page.getByRole("combobox", { name: "언어" }).click();
   await page.getByRole("option", { name: "TypeScript", exact: true }).click();
-  await page.getByLabel("풀이 시간(분)").fill("35");
-  await page
+  await main.getByLabel("풀이 시간(분)").fill("35");
+  await main
     .getByLabel("풀이 또는 제출 URL (선택)")
     .fill("https://github.com/example/ax-learning-os/tree/main/coding-tests");
-  await page
+  await main
     .getByLabel("풀이 전략")
     .fill(
       "배열을 한 번 순회하며 현재 최선의 절댓값 거리와 값을 함께 관리하고 동률이면 큰 값을 선택합니다.",
     );
-  await page.getByLabel("시간 복잡도").fill("linear");
-  await page.getByLabel("공간 복잡도").fill("O(1)");
-  await page
+  await main.getByLabel("시간 복잡도").fill("linear");
+  await main.getByLabel("공간 복잡도").fill("O(1)");
+  await main
     .getByLabel("테스트 증거")
     .fill(
       "빈 배열, 0 포함, 양수와 음수의 절댓값 동률 입력을 Vitest로 실행해 모두 통과했습니다.",
@@ -219,16 +220,16 @@ test("owner links coding-test concepts, practice evidence, and review", async ({
     page.getByRole("region", { name: "풀이 증거 저장" }).getByRole("alert"),
   ).toContainText("입력한 내용을 다시 확인해 주세요.");
   await expect(page.getByRole("combobox", { name: "풀이 결과" })).toContainText("해결함");
-  await expect(page.getByLabel("풀이 시간(분)")).toHaveValue("35");
-  await expect(page.getByLabel("풀이 전략")).toHaveValue(
+  await expect(main.getByLabel("풀이 시간(분)")).toHaveValue("35");
+  await expect(main.getByLabel("풀이 전략")).toHaveValue(
     "배열을 한 번 순회하며 현재 최선의 절댓값 거리와 값을 함께 관리하고 동률이면 큰 값을 선택합니다.",
   );
-  await expect(page.getByLabel("시간 복잡도")).toHaveValue("linear");
-  await expect(page.getByLabel("시간 복잡도")).toHaveAttribute(
+  await expect(main.getByLabel("시간 복잡도")).toHaveValue("linear");
+  await expect(main.getByLabel("시간 복잡도")).toHaveAttribute(
     "aria-invalid",
     "true",
   );
-  await page.getByLabel("시간 복잡도").fill("O(n)");
+  await main.getByLabel("시간 복잡도").fill("O(n)");
   await page.getByRole("button", { name: "풀이 증거 저장" }).click();
 
   await expect(page.getByText(/풀이 증거를 저장했습니다/)).toBeVisible();
@@ -237,8 +238,8 @@ test("owner links coding-test concepts, practice evidence, and review", async ({
 
   await page.reload();
   await expect(page.getByRole("combobox", { name: "풀이 결과" })).toContainText("해결함");
-  await expect(page.getByLabel("시간 복잡도")).toHaveValue("O(n)");
-  await expect(page.getByLabel("풀이 시간(분)")).toHaveValue("35");
+  await expect(main.getByLabel("시간 복잡도")).toHaveValue("O(n)");
+  await expect(main.getByLabel("풀이 시간(분)")).toHaveValue("35");
 
   await page.goto("/learning");
   await expect(page.getByRole("main").getByText(/해결 1 \/ 20/)).toBeVisible();
