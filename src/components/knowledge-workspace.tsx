@@ -1,4 +1,4 @@
-import { ChevronRight, Gamepad2, Library } from "lucide-react";
+import { ArrowLeft, ChevronRight, Gamepad2, Library } from "lucide-react";
 import Link from "next/link";
 
 import { KnowledgeEditorLoader } from "@/components/knowledge-editor-loader";
@@ -6,6 +6,8 @@ import { KnowledgeIcon } from "@/components/knowledge-icon";
 import { KnowledgePageTree } from "@/components/knowledge-page-tree";
 import { KnowledgeQuickSwitcher } from "@/components/knowledge-quick-switcher";
 import { RelatedKnowledge } from "@/components/related-knowledge";
+import { Button } from "@/components/ui/button";
+import { getGameProfile } from "@/modules/game-hub/catalog";
 import type { KnowledgePageBodyV1 } from "@/modules/knowledge/domain";
 import { knowledgeDocumentHref } from "@/modules/knowledge/paths";
 
@@ -45,7 +47,7 @@ export function KnowledgeWorkspace({
   customEmojis,
 }: {
   document: WorkspaceDocument;
-  game: { id: string; name: string; icon: string | null; iconAssetId: string | null } | null;
+  game: { id: string; name: string; icon: string | null; iconAssetId: string | null; metadata?: Record<string, unknown> } | null;
   tree: TreeDocument[];
   breadcrumbs: Array<{
     id: string;
@@ -56,11 +58,19 @@ export function KnowledgeWorkspace({
   customEmojis: Array<{ id: string; name: string; assetId: string }>;
 }) {
   const label = game?.name ?? "일반 문서";
+  const workspaceKey = game?.metadata?.gameWorkspaceKey;
+  const workspaceProfile = typeof workspaceKey === "string" ? getGameProfile(workspaceKey) : undefined;
   const serializedTree = tree.map((item) => ({
     ...item,
     updatedAt: item.updatedAt.toISOString(),
   }));
   return (
+    <>
+      {workspaceProfile && (
+        <Button asChild variant="outline" size="sm" className="mb-4">
+          <Link href={`/games/workspaces/${workspaceProfile.key}`}><ArrowLeft />{workspaceProfile.name} 전용 페이지</Link>
+        </Button>
+      )}
     <div className="lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-6">
       <div className="lg:sticky lg:top-8 lg:h-[calc(100dvh-4rem)]">
         <KnowledgePageTree
@@ -132,5 +142,6 @@ export function KnowledgeWorkspace({
         </div>
       </main>
     </div>
+    </>
   );
 }

@@ -477,6 +477,7 @@ function SortablePage({
   onDelete: () => void;
   onNavigate?: () => void;
 }) {
+  const focusActiveTitleAfterMenuClose = useRef(false);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: document.id,
     disabled: pending || document.isHome,
@@ -562,11 +563,21 @@ function SortablePage({
             <MoreHorizontal />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent
+          align="end"
+          onCloseAutoFocus={(event) => {
+            if (!focusActiveTitleAfterMenuClose.current) return;
+            event.preventDefault();
+            focusActiveTitleAfterMenuClose.current = false;
+          }}
+        >
           <DropdownMenuItem disabled={pending || document.depth >= 7} onSelect={onCreateChild}>
             <Plus /> 하위 페이지 추가
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={pending} onSelect={onRename}>
+          <DropdownMenuItem disabled={pending} onSelect={() => {
+            focusActiveTitleAfterMenuClose.current = active;
+            onRename();
+          }}>
             <Pencil /> 이름 변경
           </DropdownMenuItem>
           {!document.isHome && (

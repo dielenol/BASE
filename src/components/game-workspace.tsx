@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { GameLogo, gameAccents } from "@/components/game-workspace-visuals";
+import { GameNotebookButton } from "@/components/game-notebook-button";
 import { PageHeader } from "@/components/page-header";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -137,7 +138,7 @@ export function GameWorkspace({ profile, initialRecords, initialDetail, referenc
   return (
     <div data-game-workspace={profile.key}>
       <Link href="/games" className="mb-5 inline-flex min-h-9 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" />게임 허브</Link>
-      <PageHeader eyebrow={profile.englishName} title={profile.name} description={profile.description} leading={<GameLogo gameKey={profile.key} framed className="h-16 w-20 sm:w-28" sizes="(min-width: 640px) 112px, 80px" />} actions={<Button onClick={create} disabled={pending}><Plus />새 {profile.recordLabel}</Button>} />
+      <PageHeader eyebrow={profile.englishName} title={profile.name} description={profile.description} leading={<GameLogo gameKey={profile.key} framed className="h-16 w-20 sm:w-28" sizes="(min-width: 640px) 112px, 80px" />} actions={<><GameNotebookButton gameKey={profile.key} disabled={pending} /><Button onClick={create} disabled={pending}><Plus />새 {profile.recordLabel}</Button></>} />
       <div className="mb-6 grid grid-cols-3 gap-2 sm:gap-4">
         <Metric label={profile.recordPlural} value={String(records.length)} detail="저장한 기록" />
         <Metric label="사용 중" value={String(active.length)} detail="현재 플레이" />
