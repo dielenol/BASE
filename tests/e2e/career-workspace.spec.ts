@@ -3,7 +3,16 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { Client } from "pg";
 import type { CareerWorkspace } from "../../src/modules/career/repository";
 
-async function choose(page: Page, field: Locator, label: string) { await field.click(); await page.getByRole("option", { name: label, exact: true }).click(); }
+async function choose(page: Page, field: Locator, label: string) {
+  await field.click();
+  const option = page.getByRole("option", { name: label, exact: true });
+  await option.click();
+  await expect(field).toHaveText(label);
+  await expect(field).toHaveAttribute("aria-expanded", "false");
+  // Closing animation and focus restoration can still move a mobile viewport.
+  await expect(option).toBeHidden();
+  await expect(field).toBeFocused();
+}
 async function noOverflow(page: Page) { expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); }
 
 test("authors career evidence, freezes a resume submission, and links the next task from the UI", async ({ page }, testInfo) => {

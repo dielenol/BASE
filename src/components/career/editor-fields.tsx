@@ -37,6 +37,6 @@ export function Choice({ label, value, onChange, options, disabled = false }: { 
   return <div className="min-w-0 space-y-1.5"><Label htmlFor={id}>{label}</Label><SearchableSelect id={id} className="w-full" value={value} onValueChange={onChange} options={options} disabled={disabled} /></div>;
 }
 export function Section({ title, description, children, actions }: { title: string; description?: string; children: ReactNode; actions?: ReactNode }) {
-  return <section className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h2 className="font-heading text-lg font-medium tracking-tight">{title}</h2>{description && <p className="mt-1 text-sm leading-6 text-muted-foreground">{description}</p>}</div>{actions}</div>{children}</section>;
+  return <section className="min-w-0 space-y-4 rounded-xl border bg-card p-4 [overflow-wrap:anywhere] sm:p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h2 className="font-heading text-lg font-medium tracking-tight">{title}</h2>{description && <p className="mt-1 text-sm leading-6 text-muted-foreground">{description}</p>}</div>{actions}</div>{children}</section>;
 }
 export function SaveButton({ pending, children = "저장" }: { pending: boolean; children?: ReactNode }) { return <Button type="submit" disabled={pending}>{pending ? "저장 중…" : children}</Button>; }
