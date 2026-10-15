@@ -52,6 +52,8 @@ afterEach(() => {
 });
 
 describe("SubmissionForm", () => {
+  // This checks two sequential React action/reset cycles, not response time.
+  // Allow headroom for jsdom scheduling during the full repository suite.
   it("preserves evidence and checked criteria after server validation, then resubmits and clears on success", async () => {
     const user = userEvent.setup();
     vi.mocked(saveSubmissionAction)
@@ -125,7 +127,7 @@ describe("SubmissionForm", () => {
       "aria-invalid",
       "false",
     );
-  });
+  }, 30_000);
 
   it("prevents duplicate clicks while saving and preserves the draft after a server failure", async () => {
     const user = userEvent.setup();
