@@ -85,7 +85,7 @@ test("registers automatic principal payments across the ledger and edits to a ma
     expect(state.state.entries.find((row) => row.id === id)?.loan?.repaymentMethod).toBe("equal-principal");
     expect(state.analytics.monthlyOccurrences.find((row) => row.sourceId === id)?.amount).toBe(111_000);
     await page.goto(`/ledger?month=${nextMonth}`);
-    await page.getByPlaceholder("항목·계좌·메모 검색").fill(title);
+    await page.getByPlaceholder("항목·계좌·메모 검색").filter({ visible: true }).fill(title);
     await expect(page.locator("[data-ledger-row]").filter({ has: page.getByRole("button", { name: `${title} 수정 화면 열기`, exact: true }) })).toContainText("₩111,000");
     await page.goto("/ledger/cashflow");
     await expect(page.getByRole("row").filter({ hasText: title }).first()).toContainText("112,000");

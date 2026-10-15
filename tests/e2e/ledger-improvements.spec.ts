@@ -149,7 +149,7 @@ test("copies the previous month budget into the selected month without saving im
   for (const viewport of [{ width: 344, height: 882 }, { width: 768, height: 884 }]) {
     await page.setViewportSize(viewport);
     await expect(dialog.getByRole("button", { name: "지난달 예산 복사" })).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`ledger-monthly-budget-${viewport.width}.png`), fullPage: true });
   }
   await dialog.getByRole("button", { name: "Close" }).click();

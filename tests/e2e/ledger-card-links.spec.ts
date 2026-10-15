@@ -69,7 +69,7 @@ test("connects Hyundai imports and fixed expenses to cards and preserves monthly
     });
 
     await page.goto("/ledger/cards");
-    const accountSelect = page.getByLabel(importAccount, { exact: true });
+    const accountSelect = page.getByRole("combobox", { name: importAccount, exact: true });
     const mappingSave = page.getByRole("button", { name: `${importAccount} 연결 저장`, exact: true });
     for (const viewport of foldViewports) {
       await page.setViewportSize(viewport);
@@ -89,7 +89,7 @@ test("connects Hyundai imports and fixed expenses to cards and preserves monthly
     expect(savedMapping.status()).toBe(200);
     expect(await savedMapping.json()).toMatchObject({ updatedCount: 2, skippedCount: 1 });
     await page.reload();
-    await expect(page.getByLabel(importAccount, { exact: true })).toHaveText(cardA.name);
+    await expect(accountSelect).toHaveText(cardA.name);
     const mapped = await readLedger(page, month);
     expect(mapped.state.creditCards.find((card) => card.id === cardA.id)?.importAccounts).toContain(importAccount);
     expect(mapped.state.entries.filter((entry) => [actual.id, variable.id].includes(entry.id)))
