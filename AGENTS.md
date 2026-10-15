@@ -34,6 +34,20 @@ Apply this gate to every UI implementation or UI fix before writing feature JSX.
 4. Replace equivalent in-scope raw implementations with the shared component so the new abstraction has real consumers; do not leave parallel one-off variants without a documented reason.
 5. Add a focused shared-component test, update affected consumer tests, and use `rg` to confirm obsolete raw variants are gone from the relevant scope.
 6. For grouped controls, verify visible labels, disabled and focus behavior, responsive wrapping, and horizontal or vertical alignment in the relevant Playwright viewport.
+7. Inspect the shared component's default and responsive variants together with consumer overrides. A base `h-auto` does not override a breakpoint-specific fixed height; prefer an existing content-sized variant when appropriate.
+
+### UI Acceptance Evidence
+
+Apply this gate to UI changes and visual regressions. Keep code review, interaction tests, and visual acceptance as separate results; passing tests or a clean code review do not establish visual acceptance.
+
+- Before verification, select the affected **screen/tab × state × actual viewport** combinations. Include the reported reproduction size and both sides of any implicated breakpoint on the same screen/state. For new multi-tab flows, inspect each tab; choose empty, populated, long-content, and editing states where relevant. Keep the matrix proportional rather than requiring every possible combination.
+- Measure the browser's actual viewport after applying an override. Device labels and successful resize calls do not prove the requested size was used. Keep desktop split-window checks separate from Galaxy Fold cover/main emulation; neither proves physical-device testing.
+- Open and inspect the rendered images for the selected combinations. Check content containment, overlap, clipping, wrapping, readable labels, control alignment, and fixed navigation/popover obstruction. Screenshot creation/attachment and page-level horizontal overflow checks alone are insufficient.
+- For a layout regression, add a focused assertion that fails on the original defect where feasible (for example, label/value containment and non-overlap). Test the visible behavior rather than reproducing the CSS implementation. Direct image inspection remains required.
+- Record each required combination's revision/diff, environment, actual viewport, state, evidence path, observation, and `PASS / FAIL / unverified` in task context or existing artifacts. A separate report file is optional. Mark captured-but-uninspected images as unverified. Do not combine narrow-screen overview evidence with wide-screen form evidence into a claim that both screens passed at both sizes.
+- The main agent or a validator inspects the UI evidence; the single code reviewer checks the diff and test blind spots. Do not create another code reviewer merely for visual QA. Reuse valid evidence and rerun only combinations invalidated by a relevant change.
+- For an authorized deployment, verify the reported UI condition on the deployed revision after required deployment checks pass. If authenticated production UI cannot be inspected, report that exact gap; local tests or HTTP status checks do not establish production visual acceptance.
+- Fix required failures before claiming completion. Report inaccessible/inconclusive combinations, skips, and retries separately. Final QA claims must not exceed the screens, states, sizes, and environment actually inspected.
 
 ### Simple Tasks
 
