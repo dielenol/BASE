@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, BookOpen, CheckCheck, Copy, Loader2, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, BookOpen, CheckCheck, Copy, Loader2, Pencil, Plus, RefreshCw, Search, Trash2, Wrench } from "lucide-react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -23,6 +23,7 @@ import { RECORD_STATUSES, RECORD_STATUS_LABELS, summarizeGameRecord, type GameRe
 
 const GameRecordDetails = dynamic(() => import("@/components/game-record-details").then((module) => module.GameRecordDetails), { loading: () => <p role="status">상세 불러오는 중…</p> });
 const GameRecordEditor = dynamic(() => import("@/components/game-record-editor").then((module) => module.GameRecordEditor), { loading: () => <p role="status">편집기 불러오는 중…</p> });
+const GameUtilitiesDialog = dynamic(() => import("@/components/game-utilities-dialog").then((module) => module.GameUtilitiesDialog), { loading: () => <p role="status">유틸 불러오는 중…</p> });
 
 type EditorState = { initialValue: GameRecordInput; existing?: GameRecord };
 
@@ -47,6 +48,7 @@ export function GameWorkspace({ profile, initialRecords, initialDetail, referenc
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<GameRecordStatus | "all">("all");
   const [editor, setEditor] = useState<EditorState>();
+  const [utilitiesOpen, setUtilitiesOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<GameRecord>();
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
@@ -138,7 +140,7 @@ export function GameWorkspace({ profile, initialRecords, initialDetail, referenc
   return (
     <div data-game-workspace={profile.key}>
       <Link href="/games" className="mb-5 inline-flex min-h-9 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" />게임 허브</Link>
-      <PageHeader eyebrow={profile.englishName} title={profile.name} description={profile.description} leading={<GameLogo gameKey={profile.key} framed className="h-16 w-20 sm:w-28" sizes="(min-width: 640px) 112px, 80px" />} actions={<><GameNotebookButton gameKey={profile.key} disabled={pending} /><Button onClick={create} disabled={pending}><Plus />새 {profile.recordLabel}</Button></>} />
+      <PageHeader eyebrow={profile.englishName} title={profile.name} description={profile.description} leading={<GameLogo gameKey={profile.key} framed className="h-16 w-20 sm:w-28" sizes="(min-width: 640px) 112px, 80px" />} actions={<><GameNotebookButton gameKey={profile.key} disabled={pending} /><Button variant="outline" onClick={() => setUtilitiesOpen(true)} disabled={pending}><Wrench />전용 유틸</Button><Button onClick={create} disabled={pending}><Plus />새 {profile.recordLabel}</Button></>} />
       <div className="mb-6 grid grid-cols-3 gap-2 sm:gap-4">
         <Metric label={profile.recordPlural} value={String(records.length)} detail="저장한 기록" />
         <Metric label="사용 중" value={String(active.length)} detail="현재 플레이" />
@@ -173,6 +175,7 @@ export function GameWorkspace({ profile, initialRecords, initialDetail, referenc
         </section>
       </div>
       {editor && <GameRecordEditor profile={profile} initialValue={editor.initialValue} editing={!!editor.existing} onSave={save} onClose={() => setEditor(undefined)} />}
+      {utilitiesOpen && <GameUtilitiesDialog profile={profile} initialRecordId={selectedRecord?.id} onSaved={receive} onClose={() => setUtilitiesOpen(false)} />}
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!open && !pending) setDeleteTarget(undefined); }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>이 기록을 삭제할까요?</AlertDialogTitle><AlertDialogDescription>‘{deleteTarget?.title}’ 기록을 삭제합니다. 계속 보관하려면 수정 화면에서 상태를 보관으로 바꿀 수 있습니다.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={pending}>취소</AlertDialogCancel><AlertDialogAction variant="destructive" disabled={pending} onClick={(event) => { event.preventDefault(); void remove(); }}>{pending ? <Loader2 className="animate-spin" /> : <Trash2 />}{pending ? "삭제 중" : "삭제"}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
     </div>
   );

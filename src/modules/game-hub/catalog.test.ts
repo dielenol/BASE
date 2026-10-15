@@ -18,15 +18,16 @@ describe("specialized game profiles", () => {
     }
   });
 
-  it.each(GAME_PROFILES)("creates independent, unfilled native rows for $key", (profile) => {
+  it.each(GAME_PROFILES)("creates independent native rows and declared utility defaults for $key", (profile) => {
     const input = createEmptyGameRecord(profile);
     expect(input).toMatchObject({ title: "", status: "planned", notes: "" });
     expect(Object.keys(input.fields)).toEqual(profile.fields.map((field) => field.key));
-    expect(Object.values(input.fields).every((value) => value === "")).toBe(true);
+    expect(input.fields).toEqual(Object.fromEntries(profile.fields.map((field) => [field.key, field.initialValue ?? ""])));
     for (const table of profile.tables) {
       expect(input.tables[table.key]).toHaveLength(table.initialRows?.length ?? 0);
-      for (const row of input.tables[table.key]) {
+      for (const [index, row] of input.tables[table.key].entries()) {
         expect(Object.keys(row)).toEqual(table.columns.map((column) => column.key));
+        expect(row).toEqual(Object.fromEntries(table.columns.map((column) => [column.key, table.initialRows?.[index]?.[column.key] ?? column.initialValue ?? ""])));
       }
     }
 
@@ -41,19 +42,20 @@ describe("specialized game profiles", () => {
 
   it("has game-specific management fields, tables and required resource goals", () => {
     const expected = {
-      "monster-hunter": { fields: ["weapon", "charm", "augments", "skills", "setEffects"], tables: ["equipment", "combos", "goals"] },
-      arknights: { fields: ["stage", "server", "objective"], tables: ["squad", "deployment", "goals"] },
-      "fate-grand-order": { fields: ["quest", "mode", "mysticCode"], tables: ["party", "turns", "goals"] },
-      "limbus-company": { fields: ["keyword", "content", "constraints"], tables: ["team", "tactics", "goals"] },
-      "wuthering-waves": { fields: ["resonator", "chain", "team", "stats"], tables: ["echoes", "rotation", "goals"] },
-      rimworld: { fields: ["dlc", "seed", "difficulty", "storyteller"], tables: ["mods", "journal", "colonists", "goals"] },
+      "monster-hunter": { fields: ["version", "weapon", "playstyle", "charm", "augments", "skills", "setEffects"], tables: ["equipment", "combos", "goals", "skillLevels", "decorations", "materials"] },
+      arknights: { fields: ["stage", "server", "objective", "constraints", "version"], tables: ["squad", "deployment", "goals", "roster", "alternatives"] },
+      "fate-grand-order": { fields: ["quest", "server", "mode", "mysticCode", "enemy"], tables: ["party", "turns", "goals", "npActors", "npActions", "npConditions"] },
+      "limbus-company": { fields: ["keyword", "content", "version", "objective", "constraints", "shareCode", "favorite"], tables: ["team", "tactics", "goals", "gifts", "alternates"] },
+      "wuthering-waves": { fields: ["resonator", "weapon", "chain", "version", "role", "team", "stats", "weight_critRate", "weight_critDamage", "weight_atkPercent", "weight_flatAtk", "weight_efficiency", "weight_basic", "weight_heavy", "weight_skill", "weight_liberation"], tables: ["echoes", "rotation", "goals", "echoCandidates", "statTargets"] },
+      rimworld: { fields: ["version", "dlc", "seed", "difficulty", "storyteller"], tables: ["mods", "journal", "colonists", "goals"] },
     };
     for (const profile of GAME_PROFILES) {
-      expect(profile.fields.map((field) => field.key)).toEqual(expect.arrayContaining(expected[profile.key].fields));
+      expect(profile.fields.map((field) => field.key)).toEqual(expected[profile.key].fields);
       expect(profile.tables.map((table) => table.key)).toEqual(expected[profile.key].tables);
       expect(profile.fields.length).toBeGreaterThanOrEqual(4);
-      expect(profile.fields.length).toBeLessThanOrEqual(7);
       expect(new Set(profile.fields.map((field) => field.key)).size).toBe(profile.fields.length);
+      expect(new Set(profile.tables.map((table) => table.key)).size).toBe(profile.tables.length);
+      for (const table of profile.tables) expect(new Set(table.columns.map((column) => column.key)).size).toBe(table.columns.length);
       expect(profile.tables.some((table) => table.key === profile.primaryTable)).toBe(true);
       expect(profile.tables.some((table) => table.key === profile.secondaryTable)).toBe(true);
       expect(profile.primaryTable).not.toBe(profile.secondaryTable);
@@ -69,6 +71,10 @@ describe("specialized game profiles", () => {
     expect(fgo.tables.party).toHaveLength(6);
     expect(fgo.tables.party.every((row) => row.servant === "" && row.essence === "")).toBe(true);
     expect(createEmptyGameRecord(getGameProfile("wuthering-waves")!).tables.echoes).toHaveLength(5);
+    expect(getGameProfile("arknights")!.tables.find((table) => table.key === "squad")!.columns.map((column) => column.key))
+      .toEqual(["operator", "skill", "mastery", "module", "requiredElite", "requiredLevel", "requiredMastery", "requiredModule"]);
+    expect(getGameProfile("rimworld")!.tables.find((table) => table.key === "mods")!.columns.map((column) => column.key))
+      .toEqual(["name", "version", "order", "notes", "packageId"]);
   });
 });
 
@@ -88,7 +94,8 @@ describe("imported Monster Hunter reference preservation", () => {
     const saved = createGameRecordSchema(profile).parse(entry.record);
     expect(saved).toEqual(entry.record);
     expect(Object.keys(saved.fields)).toEqual(profile.fields.map((field) => field.key));
-    expect(Object.keys(saved.tables)).toEqual(profile.tables.map((table) => table.key));
+    expect(Object.keys(saved.tables)).toEqual(["equipment", "combos", "goals"]);
+    expect(saved.tables.skillLevels).toBeUndefined();
     expect(saved.tables.equipment.map((row) => row.slot)).toEqual(["무기", "머리", "몸통", "팔", "허리", "다리", "호석"]);
     expect(saved.tables.equipment.every((row) => row.item && row.decorations)).toBe(true);
     expect(saved.status).toBe("planned");

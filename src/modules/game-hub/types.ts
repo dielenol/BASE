@@ -12,6 +12,11 @@ export type GameField = {
   placeholder?: string;
   options?: readonly string[];
   multiline?: boolean;
+  inputType?: "number";
+  min?: number;
+  max?: number;
+  step?: number | "any";
+  initialValue?: string;
 };
 
 export type GameTable = {
@@ -21,6 +26,7 @@ export type GameTable = {
   rowLabel: string;
   columns: readonly GameField[];
   initialRows?: ReadonlyArray<Readonly<Record<string, string>>>;
+  maxRows?: number;
 };
 
 export type GameProfile = {

@@ -27,8 +27,8 @@ afterAll(async () => {
 function input(profile: GameProfile, title = "저장한 게임 기록"): GameRecordInput {
   return {
     ...createEmptyGameRecord(profile), title, status: "active",
-    fields: Object.fromEntries(profile.fields.map((field) => [field.key, field.options?.[0] ?? `${field.label} 조건`])),
-    tables: Object.fromEntries(profile.tables.map((table) => [table.key, [Object.fromEntries(table.columns.map((column) => [column.key, column.options?.[0] ?? `${column.label} 기록`]))]])),
+    fields: Object.fromEntries(profile.fields.map((field) => [field.key, field.initialValue ?? (field.inputType === "number" ? String(field.min ?? 0) : field.options?.[0] ?? `${field.label} 조건`)])),
+    tables: Object.fromEntries(profile.tables.map((table) => [table.key, [Object.fromEntries(table.columns.map((column) => [column.key, column.initialValue ?? (column.inputType === "number" ? String(column.min ?? 0) : column.options?.[0] ?? `${column.label} 기록`)]))]])),
     notes: "게임별 표와 옵션을 다시 불러옵니다.",
   };
 }

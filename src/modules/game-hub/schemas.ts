@@ -7,7 +7,16 @@ export const expectedUpdatedAtSchema = z.iso.datetime();
 export const deleteGameRecordSchema = z.object({ expectedUpdatedAt: expectedUpdatedAtSchema }).strict();
 
 function fieldSchema(field: GameField) {
-  const text = z.string().max(4_000);
+  const text = z.string().max(4_000).refine((value) => {
+    if (field.inputType !== "number" || value.trim() === "") return true;
+    if (!/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim())) return false;
+    const number = Number(value);
+    if (!Number.isFinite(number) || number < (field.min ?? 0) || number > (field.max ?? 1_000_000_000)) return false;
+    if (field.step === "any") return true;
+    const step = field.step ?? 1;
+    const quotient = (number - (field.min ?? 0)) / step;
+    return step > 0 && Math.abs(quotient - Math.round(quotient)) < 1e-8;
+  }, "숫자 범위와 단위를 확인하세요.");
   return (field.options
     ? text.refine((value) => value === "" || field.options!.includes(value), "목록에 있는 값을 선택하세요.")
     : text).optional();
@@ -25,7 +34,7 @@ function recordShape(profile: GameProfile) {
     fields: fieldsSchema(profile.fields),
     tables: z.object(Object.fromEntries(profile.tables.map((table) => [
       table.key,
-      z.array(fieldsSchema(table.columns)).max(40).optional(),
+      z.array(fieldsSchema(table.columns)).max(table.maxRows ?? 40).optional(),
     ]))).strict().transform((input) => Object.fromEntries(Object.entries(input).filter((entry): entry is [string, Array<Record<string, string>>] => Array.isArray(entry[1])))),
     notes: z.string().max(20_000),
   };

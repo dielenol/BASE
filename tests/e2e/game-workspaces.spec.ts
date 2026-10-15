@@ -55,8 +55,8 @@ function populatedFixture(profile: GameProfile, title: string): GameRecordInput 
   const input = createEmptyGameRecord(profile);
   input.title = title;
   input.status = "active";
-  input.fields = Object.fromEntries(profile.fields.map((field) => [field.key, field.options?.[0] ?? `${title} ${field.label}`]));
-  input.tables = Object.fromEntries(profile.tables.map((table) => [table.key, [Object.fromEntries(table.columns.map((column) => [column.key, column.options?.[0] ?? `${title} ${table.key} ${column.label}`]))]]));
+  input.fields = Object.fromEntries(profile.fields.map((field) => [field.key, field.initialValue ?? (field.inputType === "number" ? String(field.min ?? 0) : field.options?.[0] ?? `${title} ${field.label}`)]));
+  input.tables = Object.fromEntries(profile.tables.map((table) => [table.key, [Object.fromEntries(table.columns.map((column) => [column.key, column.initialValue ?? (column.inputType === "number" ? String(column.min ?? 0) : column.options?.[0] ?? `${title} ${table.key} ${column.label}`)]))]]));
   input.notes = `${title} 실전 확인 메모`;
   return input;
 }

@@ -1,4 +1,5 @@
 import { GAME_KEYS, type GameKey, type GameProfile, type GameRecordInput, type GameTable } from "@/modules/game-hub/types";
+import { withGameUtilities } from "@/modules/game-hub/utilities/catalog";
 
 function goals(description: string): GameTable {
   return {
@@ -13,7 +14,7 @@ function goals(description: string): GameTable {
   };
 }
 
-export const GAME_PROFILES: readonly GameProfile[] = [
+const BASE_GAME_PROFILES: readonly GameProfile[] = [
   {
     key: "monster-hunter",
     name: "몬스터 헌터",
@@ -249,6 +250,8 @@ export const GAME_PROFILES: readonly GameProfile[] = [
   },
 ];
 
+export const GAME_PROFILES: readonly GameProfile[] = BASE_GAME_PROFILES.map(withGameUtilities);
+
 export function isGameKey(value: string): value is GameKey {
   return GAME_KEYS.some((key) => key === value);
 }
@@ -261,10 +264,10 @@ export function createEmptyGameRecord(profile: GameProfile): GameRecordInput {
   return {
     title: "",
     status: "planned",
-    fields: Object.fromEntries(profile.fields.map((field) => [field.key, ""])),
+    fields: Object.fromEntries(profile.fields.map((field) => [field.key, field.initialValue ?? ""])),
     tables: Object.fromEntries(profile.tables.map((table) => [
       table.key,
-      (table.initialRows ?? []).map((row) => Object.fromEntries(table.columns.map((column) => [column.key, row[column.key] ?? ""]))),
+      (table.initialRows ?? []).map((row) => Object.fromEntries(table.columns.map((column) => [column.key, row[column.key] ?? column.initialValue ?? ""]))),
     ])),
     notes: "",
   };
