@@ -9,7 +9,8 @@ import { ensureRecurringTasksPrepared } from "@/modules/tasks/read-preparation";
 import { buildPlanningProposals, eligiblePlanningTasks, getPlanningPeriod, planningUtcRange } from "./domain";
 import { planningFingerprint, signPlanningToken, verifyPlanningToken } from "./token";
 import type { PlanningApplyInput } from "./schemas";
-import type { PlanningApplication, PlanningMode, PlanningPreview } from "./types";
+import type { PlanningApplication, PlanningMode, PlanningPreview, PlanningProposal } from "./types";
+export type ReadOnlyPlanningPreview = Omit<PlanningPreview, "proposals"> & { proposals: Array<PlanningProposal & { beforePlannedOn: string | null }> };
 type Database = ReturnType<typeof getDb>;
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 const stale = () => new PublicHttpError(409, "PLANNING_PREVIEW_STALE", "작업, 일정 또는 설정이 바뀌었습니다. 미리보기를 다시 만들어주세요.");
@@ -42,10 +43,18 @@ function assertScheduling(state: Awaited<ReturnType<typeof readPlanningState>>) 
 }
 export async function previewPlanning(userId: string, mode: PlanningMode, now = new Date()): Promise<PlanningPreview> {
   await ensureRecurringTasksPrepared(userId, now);
-  const [user] = await getDb().select({ timeZone: users.timeZone }).from(users).where(eq(users.id, userId));
+  const preview = await buildPlanningPreview(getDb(), userId, mode, now);
+  return { ...preview, proposals: preview.proposals.map(({ beforePlannedOn, ...proposal }) => { void beforePlannedOn; return proposal; }) };
+}
+/** Snapshot-only preview for agents; the read-only transaction forbids hidden preparation writes. */
+export async function previewPlanningReadOnly(userId: string, mode: PlanningMode, now = new Date()): Promise<ReadOnlyPlanningPreview> {
+  return getDb().transaction((tx) => buildPlanningPreview(tx, userId, mode, now), { isolationLevel: "repeatable read", accessMode: "read only" });
+}
+async function buildPlanningPreview(database: Database | Transaction, userId: string, mode: PlanningMode, now: Date): Promise<ReadOnlyPlanningPreview> {
+  const [user] = await database.select({ timeZone: users.timeZone }).from(users).where(eq(users.id, userId));
   if (!user) throw new PublicHttpError(404, "USER_NOT_FOUND", "사용자를 찾을 수 없습니다.");
   const period = getPlanningPeriod(mode, now, user.timeZone);
-  const state = await readPlanningState(getDb(), userId, period, now);
+  const state = await readPlanningState(database, userId, period, now);
   assertScheduling(state);
   const parents = new Map(state.taskRows.map((task) => [task.id, task.parentTaskId]));
   const result = buildPlanningProposals({ tasks: state.eligibleTaskRows, parents, blockedTaskIds: new Set(state.blocks.map((block) => block.taskId)),
@@ -54,7 +63,8 @@ export async function previewPlanning(userId: string, mode: PlanningMode, now = 
   const expiresAt = new Date(now.getTime() + 10 * 60_000).toISOString();
   const token = signPlanningToken({ version: 1, userId, calendarId: state.calendar!.id, fingerprint: state.fingerprint, mode,
     issuedAt: now.toISOString(), expiresAt, timeZone: state.user.timeZone, period, proposals: result.proposals });
-  return { token, expiresAt, period, timeZone: state.user.timeZone, ...result };
+  const plannedOn = new Map(state.taskRows.map((task) => [task.id, task.plannedOn]));
+  return { token, expiresAt, period, timeZone: state.user.timeZone, ...result, proposals: result.proposals.map((proposal) => ({ ...proposal, beforePlannedOn: plannedOn.get(proposal.taskId) ?? null })) };
 }
 export async function applyPlanning(userId: string, input: PlanningApplyInput, now = new Date()): Promise<PlanningApplication> {
   const preview = verifyPlanningToken(input.token, userId);

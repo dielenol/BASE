@@ -27,6 +27,15 @@ const serverEnvSchema = z.object({
     (value) => value === "" ? undefined : value,
     z.string().min(32).optional(),
   ),
+  LIFE_OS_AGENT_WORKER_SECRET: z.preprocess(
+    (value) => value === "" ? undefined : value,
+    z.string().min(32).optional(),
+  ),
+  LIFE_OS_AGENT_OWNER_ID: z.preprocess(
+    (value) => value === "" ? undefined : value,
+    z.uuid().optional(),
+  ),
+  LIFE_OS_AGENT_WORKER_ID: z.string().min(1).max(100).default("base-agent-1"),
   BLOB_READ_WRITE_TOKEN: z.string().optional(),
   BACKUP_ENCRYPTION_KEY: z.string().optional(),
   // Vercel injects this as a host name (without a URL scheme).

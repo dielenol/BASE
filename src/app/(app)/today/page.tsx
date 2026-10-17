@@ -20,6 +20,7 @@ import { PageHeader } from "@/components/page-header";
 import { TaskList } from "@/components/task-list";
 import { TodayCheckIn } from "@/components/today-check-in";
 import { TodayHabits } from "@/components/habits/today-habits";
+import { TodayAgent } from "@/components/agent/today-agent";
 import { TodayPlanner } from "@/components/today-planner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -135,6 +136,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/today">) {
         </div>
 
         <div className="order-3 grid gap-4">
+          <TodayAgent />
           <Suspense fallback={<TodaySideCardSkeleton rows={2} />}>
             <TodayHabits userId={user.id} timeZone={user.timeZone} now={now} />
           </Suspense>

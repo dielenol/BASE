@@ -1,0 +1,72 @@
+# BASE agent-worker 운영
+
+`apps/life-os-agent-worker`는 알림 worker와 별도로 배포하는 개인 단일 사용자 전용 Node 24 서비스다. `@openai/codex-sdk`와 그 하위 Codex CLI는 `0.163.0`으로 고정한다. worker에는 DB 접근 권한이 없다. 웹 서버의 제어 API에서 실행을 확보하고, 읽기 전용 MCP 도구로 오늘 정리 결과를 만든다. 도메인 변경이나 계획 승인은 수행하지 않는다.
+
+## 실행과 환경
+
+웹 서버에는 `LIFE_OS_AGENT_OWNER_ID`(기존 BASE 사용자의 UUID), `LIFE_OS_AGENT_WORKER_ID`, `LIFE_OS_AGENT_WORKER_SECRET`, 기존 `AUTH_SECRET`과 공개 `APP_URL`을 설정한다. 설정한 사용자만 웹에서 오늘 정리를 실행할 수 있다. UUID는 사용자 레코드의 `id`이며 이메일이나 Google 토큰을 넣지 않는다. 실행 연결이 없는 환경에서도 설정의 읽기 전용 MCP 연결은 사용할 수 있다.
+
+먼저 웹의 DB migration을 적용하고 웹을 배포한 다음 worker를 연결한다. 루트 `pnpm check`에는 agent-worker의 타입·프로세스 검사와 빌드가 포함된다. 다음은 실제 배포 승인을 대신하지 않는 운영 절차다.
+
+저장소 루트에서 `pnpm --filter @life-os/agent-worker check`로 타입, 단위/프로세스 테스트와 빌드를 검사한다. 빌드 후 `pnpm --filter @life-os/agent-worker start`로 시작한다. `.env.local`은 자동으로 읽지 않는다. 배포 서비스 환경에 필요한 값만 설정한다.
+
+- `LIFE_OS_AGENT_BASE_URL`: Life OS 서버 origin. HTTPS 필수이며 개발용 `http://localhost`, `http://127.0.0.1`, `http://[::1]`만 예외다. 경로, 사용자 정보, query, fragment는 허용하지 않는다.
+- `LIFE_OS_AGENT_WORKER_SECRET`: 웹 서버와 공유하는 최소 32자 난수. worker 제어 인증 전용이며 모델 자식에는 전달하지 않는다.
+- `LIFE_OS_AGENT_WORKER_ID`: 고정 실행기 ID. 기본 `base-agent-1`. 여러 복제본은 각각 다른 ID가 필요하다. 첫 배포는 복제본 하나로 제한한다.
+- `CODEX_API_KEY` 또는 `OPENAI_API_KEY`: 별도 OpenAI 프로젝트의 모델 인증. 둘 다 있으면 `CODEX_API_KEY`를 사용한다. 키가 없으면 시작하지 않는다. 값은 로그에 출력하지 않는다.
+- `LIFE_OS_AGENT_MODEL`: 선택적 모델 ID. 생략하면 고정 SDK/CLI가 선택하는 기본값을 사용한다. 배포 계정의 모델 접근과 비용 한도는 운영자가 별도로 확인한다.
+- `LIFE_OS_AGENT_WORKER_PORT`: health 포트. 기본 `3003`.
+
+Google 토큰, DB URL, Auth.js 비밀값 등 웹 앱 환경을 worker에 복사하지 않는다. 기존 알림 worker의 자격증명과 포트, 큐를 공유하지 않는다.
+
+## 현재 Codex에서 BASE 연결
+
+BASE의 설정 → Codex 연결에서 읽기 전용 토큰을 발급한다. 연결 주소는 `/api/agent/mcp`다. 발급한 원문은 한 번만 표시되며 서버에는 해시만 저장된다. 기본 유효기간은 30일이고 설정에서 즉시 폐기할 수 있다. 이 토큰에는 계획 승인 권한이 없다.
+
+CLI에서 토큰을 안전하게 `BASE_MCP_TOKEN` 환경변수로 설정한 뒤 다음 형식으로 등록한다. 실제 토큰을 명령문, 저장소나 이 문서에 넣지 않는다.
+
+```sh
+codex mcp add base --url https://YOUR_BASE_HOST/api/agent/mcp --bearer-token-env-var BASE_MCP_TOKEN
+```
+
+`YOUR_BASE_HOST`는 설정에 표시된 실제 주소로 바꾼다. Codex 프로세스가 해당 환경변수를 읽을 수 있어야 한다. 웹의 오늘 정리 버튼은 이 개인 토큰을 재사용하지 않고 작업별 짧은 실행 토큰을 사용한다. CLI/MCP 사용만으로 별도 agent-worker를 시작할 필요는 없다.
+
+## 제어와 실행 수명
+
+제어 요청은 `POST /api/internal/agent-worker`로 보낸다. JSON body의 `action`은 `claim`, `heartbeat`, `complete`, `fail`이며 모든 요청에 고정 `workerId`를 포함한다. 확보 후 요청에는 `id`, `generation`을 포함하고 완료는 `result`, 실패는 허용된 `errorCode`만 보낸다.
+
+각 요청마다 새 UUID를 만들고 다음 헤더로 인증한다.
+
+- `x-agent-timestamp`: epoch milliseconds 문자열.
+- `x-agent-request-id`: 새 UUID.
+- `x-agent-signature`: `HMAC_SHA256(secret, timestamp + "\n" + requestId + "\n" + rawBody)`의 hex.
+
+HTTP redirect는 거부하고 TLS 검증을 유지한다. 제어 요청 전체는 5초로 제한하며 응답은 256KiB를 넘기지 않는다. 인증/재전송/잘못된 응답은 실패로 처리한다. 확보 응답의 `mcpUrl`은 같은 서버 origin의 `/api/agent/mcp`여야 한다.
+
+동시 실행은 프로세스당 하나, 조회 간격은 5초다. 실행은 서버 deadline과 180초 중 먼저 도달하는 시간까지 허용한다. 10초마다 heartbeat를 보내며 서버 임대의 기본 30초보다 짧게 유지한다. heartbeat가 실패하거나 `continue:false`이면 자식을 중단한다. 빠른 실행도 완료 제출 직전에 heartbeat로 소유권을 확인한다. 완료 저장과 취소/generation의 최종 판정은 서버가 담당한다.
+
+SIGTERM/SIGINT는 신규 확보를 중단하고 실행 중 자식 그룹에 SIGTERM을 보낸다. 자식이 10초 안에 종료하지 않으면 그룹 전체에 SIGKILL을 보낸다. 정상 또는 비정상 자식 종료 뒤 남은 하위 프로세스도 종료한다. 제어 요청의 최대 대기까지 고려해 배포 stop grace period는 최소 30초로 둔다. 서버에서 임대가 만료된 실행을 복구하므로 강제 종료 직전 실패 제출의 성공을 전제하지 않는다.
+
+`GET /healthz`는 supervisor 생존을 확인하며 종료 중에는 503이다. `GET /readyz`는 설정 검증과 제어 API 확보 요청이 성공한 이후에만 200이다. 제어 요청 오류 또는 종료 중에는 503이다. readiness는 모델 키 유효성, 모델 접근 권한이나 전체 MCP 실행 성공을 보장하지 않는다. health 응답과 로그에는 개인 데이터나 원문 오류를 포함하지 않는다.
+
+## 모델 프로세스 경계
+
+supervisor가 직접 SDK를 실행하지 않고 별도 Node 자식을 새로운 프로세스 그룹으로 실행한다. 작업 정보는 stdin으로 전달하고 실행 토큰은 `BASE_AGENT_TOOL_TOKEN` 환경변수로 전달한다. 자식 환경은 모델 키, 이 토큰, 앱 소유 `HOME`/`CODEX_HOME`/`TMPDIR`, 고정 `PATH`/locale/runtime 값만 허용한다. 상위 환경, worker 비밀값, DB URL, `NODE_OPTIONS`, proxy나 개인 Codex 설정을 상속하지 않는다. SDK가 시작하는 CLI에도 같은 명시적 환경 목록을 다시 적용한다.
+
+작업마다 새 임시 HOME과 빈 작업 디렉터리를 만들고 종료 후 삭제한다. Codex는 read-only sandbox, `approvalPolicy:never`, shell tool 및 web search 비활성화를 사용한다. 개인 AGENTS/skills/plugin 설정을 복제하지 않는다. MCP는 `required:true`와 `enabled_tools`로 다음 도구만 노출한다.
+
+`get_today_context`, `propose_plan` 두 개다. 실행 토큰은 고정된 run snapshot만 읽으며, `list_tasks`, `list_goals`, `search_workspace` 상세 탐색은 개인 연동 토큰을 쓰는 외부 CLI/MCP 경로에 남긴다.
+
+성공에는 SDK `turn.completed`, `get_today_context`와 `propose_plan`의 성공, schema에 맞는 최종 JSON이 모두 필요하다. 도구 실패, 미허용 도구/서버, command/file/web 이벤트, 20회 초과 도구 호출, 비정상 프로세스 종료와 잘못된 JSON은 실패로 처리한다. 추천은 최대 세 개이고 task ID 중복을 거부한다. 서버가 소유권, snapshot 소속, 최신성과 결과 내용을 다시 검증한다. 모델 입력의 제목/메모/설명은 명시적으로 신뢰하지 않는 데이터로 다룬다.
+
+자식 stdout에는 검증한 최종 JSON만 출력한다. stderr는 폐기하고 raw stdout, reasoning, 도구 응답, provider 오류를 서버에 전송하지 않는다. supervisor는 크기를 제한하고 알려진 모델 키/제어 비밀값/도구 토큰이 결과 문자열에 포함되면 제출하지 않는다. 실패는 정해진 코드만 전송한다. 테스트 fixture는 코드에서만 주입하며 환경변수로 가짜 모델을 활성화하는 운영 경로는 없다.
+
+이 구조는 강한 보안 격리가 아니다. 같은 UID 프로세스/`/proc` 접근, 커널과 파일시스템 경계, 자원 고갈을 환경 필터만으로 차단할 수 없다. 신뢰된 개인 단일 사용자 컨테이너에서만 운영하며 Docker socket, 호스트 폴더와 다른 서비스 자격증명을 마운트하지 않는다. 다중 사용자나 신뢰할 수 없는 코드 실행 전에는 job별 컨테이너/사용자 격리가 필요하다.
+
+## Dokploy
+
+빌드 context는 저장소 루트, Dockerfile은 `apps/life-os-agent-worker/Dockerfile`, 내부 포트는 `3003`이다. 모델 실행 서비스 하나를 별도로 만들고 위 환경만 주입한다. 비루트 `node` 사용자와 `dumb-init`으로 실행한다. 컨테이너 메모리/CPU/PID 제한 및 네트워크 egress 정책을 설정한다. MCP 서버와 OpenAI 모델 endpoint 접근이 필요하며 범용 인터넷 차단은 배포 네트워크 계층에서 적용한다. 이미지/임시 경로에 개인 설정이나 영속 credentials 볼륨을 연결하지 않는다.
+
+macOS 로컬 검사에서는 HMAC/URL/환경 계약, SDK 옵션과 이벤트 검증, 실제 Node 자식 및 손자 프로세스의 취소/timeout/종료를 모델 호출 없이 검증한다. 고정 CLI의 설정 파싱과 shell 비활성화도 별도 빈 HOME에서 확인한다. Docker 빌드, 실제 Linux 컨테이너 sandbox/파일/셸/네트워크 접근과 SIGTERM, 유효한 모델 키의 실제 SDK→MCP 실행은 이 검사만으로 검증되지 않는다. 배포 전 별도 Linux 환경에서 확인해야 한다. app-server 대화 어댑터는 이 서비스에 포함하지 않으며 설계의 4단계 실험으로 남긴다.
+
+공식 근거: [Codex SDK](https://learn.chatgpt.com/docs/codex-sdk), [Codex configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference). 실제 지원 옵션은 설치된 SDK `0.163.0` 선언과 CLI 설정 파싱으로 대조한다.

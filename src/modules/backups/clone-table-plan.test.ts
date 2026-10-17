@@ -15,6 +15,15 @@ describe("database clone table plan", () => {
     expect(planned.toSorted()).toEqual([...allTables].sort());
   });
 
+  it("clears agent credentials, signed proposals and runtime snapshots instead of cloning them", () => {
+    const runtimeTables = tables.filter((table) => getTableName(table).startsWith("agent_"));
+    expect(runtimeTables).toHaveLength(5);
+    for (const table of runtimeTables) {
+      expect(excludedTables).toContain(getTableName(table));
+      expect(cloneTables).not.toContain(getTableName(table));
+    }
+  });
+
   it("copies all 14 learning tables and places their parents before children", () => {
     const learningTables = tables.filter((table) => getTableName(table).startsWith("learning_"));
     expect(learningTables).toHaveLength(14);

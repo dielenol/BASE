@@ -1,0 +1,79 @@
+import { createHmac, randomUUID } from "node:crypto";
+import type { WorkerConfig } from "./config.js";
+import { parseJob, WorkerError, type AgentJob, type AgentResult, type ErrorCode } from "./contracts.js";
+
+type ServerFailureCode = "runtime_failed" | "runtime_timeout" | "invalid_result" | "worker_shutdown";
+
+// Keep internal lifecycle errors separate from the server's public failure contract.
+const SERVER_FAILURE_CODES: Record<ErrorCode, ServerFailureCode> = {
+  RUNTIME_FAILED: "runtime_failed",
+  INVALID_RESULT: "invalid_result",
+  DEADLINE_EXCEEDED: "runtime_timeout",
+  WORKER_SHUTDOWN: "worker_shutdown",
+  LEASE_LOST: "runtime_failed",
+};
+
+export function signedHeaders(rawBody: string, secret: string, timestamp = String(Date.now()), requestId = randomUUID()) {
+  return {
+    "content-type": "application/json",
+    "x-agent-timestamp": timestamp,
+    "x-agent-request-id": requestId,
+    "x-agent-signature": createHmac("sha256", secret).update(`${timestamp}\n${requestId}\n${rawBody}`).digest("hex"),
+  };
+}
+
+export async function boundedJson(response: Response, maxBytes = 256 * 1024): Promise<unknown> {
+  if (!response.ok || !response.body) throw new WorkerError("RUNTIME_FAILED");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > maxBytes) throw new WorkerError("RUNTIME_FAILED");
+      chunks.push(value);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+export interface ControlClient {
+  claim(): Promise<AgentJob | null>;
+  heartbeat(job: AgentJob): Promise<boolean>;
+  complete(job: AgentJob, result: AgentResult): Promise<void>;
+  fail(job: AgentJob, errorCode: ErrorCode): Promise<void>;
+}
+
+export function createControlClient(config: WorkerConfig, fetcher: typeof fetch = fetch): ControlClient {
+  const request = async (body: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const rawBody = JSON.stringify({ ...body, workerId: config.workerId });
+    try {
+      const response = await fetcher(`${config.baseUrl}/api/internal/agent-worker`, {
+        method: "POST", headers: signedHeaders(rawBody, config.secret), body: rawBody,
+        redirect: "error", signal: AbortSignal.timeout(5000),
+      });
+      const parsed = await boundedJson(response);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new WorkerError("RUNTIME_FAILED");
+      return parsed as Record<string, unknown>;
+    } catch { throw new WorkerError("RUNTIME_FAILED"); }
+  };
+  const identity = (job: AgentJob) => ({ id: job.id, generation: job.generation });
+  return {
+    async claim() {
+      const response = await request({ action: "claim" });
+      return response.job === null ? null : parseJob(response.job, config.baseUrl);
+    },
+    async heartbeat(job) {
+      const response = await request({ action: "heartbeat", ...identity(job) });
+      if (typeof response.continue !== "boolean") throw new WorkerError("RUNTIME_FAILED");
+      return response.continue;
+    },
+    async complete(job, result) { await request({ action: "complete", ...identity(job), result }); },
+    async fail(job, errorCode) { await request({ action: "fail", ...identity(job), errorCode: SERVER_FAILURE_CODES[errorCode] }); },
+  };
+}

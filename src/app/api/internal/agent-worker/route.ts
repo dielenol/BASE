@@ -1,0 +1,36 @@
+import { z } from "zod";
+import { getServerEnv } from "@/lib/env";
+import { jsonError, PublicHttpError } from "@/lib/http";
+import { readAgentBody } from "@/modules/agent-auth/http";
+import { signAgentRunToken } from "@/modules/agent-auth/run-token";
+import { authenticateAgentWorker } from "@/modules/agent-auth/worker";
+import { claimAgentRun, completeAgentRun, failAgentRun, getAgentRun, heartbeatAgentRun } from "@/modules/agent-runs/repository";
+import { agentFailureCodeSchema, agentRunResultSchema } from "@/modules/agent-runs/schemas";
+
+export const runtime = "nodejs";
+const workerId = z.string().min(1).max(100);
+const lease = { workerId, id: z.uuid(), generation: z.number().int().positive() };
+const requestSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("claim"), workerId }).strict(),
+  z.object({ action: z.literal("heartbeat"), ...lease }).strict(),
+  z.object({ action: z.literal("complete"), ...lease, result: agentRunResultSchema }).strict(),
+  z.object({ action: z.literal("fail"), ...lease, errorCode: agentFailureCodeSchema }).strict(),
+]);
+export async function POST(request: Request) {
+  try {
+    const raw = await readAgentBody(request, 70_000);
+    const principal = await authenticateAgentWorker(request, raw);
+    const input = requestSchema.parse(JSON.parse(raw));
+    if (input.workerId !== principal.workerId) throw new PublicHttpError(403, "AGENT_WORKER_FORBIDDEN", "등록된 실행기만 사용할 수 있습니다.");
+    if (input.action === "claim") {
+      const run = await claimAgentRun(principal.workerId, principal.userId);
+      return Response.json({ job: run ? { ...run, toolToken: signAgentRunToken(run, principal.workerId), mcpUrl: new URL("/api/agent/mcp", getServerEnv().APP_URL).href } : null }, { headers: { "cache-control": "no-store" } });
+    }
+    await getAgentRun(principal.userId, input.id);
+    if (input.action === "heartbeat") return Response.json({ continue: await heartbeatAgentRun(principal.workerId, input.id, input.generation) });
+    const run = input.action === "complete"
+      ? await completeAgentRun(principal.workerId, input.id, input.generation, input.result)
+      : await failAgentRun(principal.workerId, input.id, input.generation, input.errorCode);
+    return Response.json({ run }, { headers: { "cache-control": "no-store" } });
+  } catch (error) { return jsonError(error); }
+}

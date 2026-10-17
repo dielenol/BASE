@@ -197,6 +197,20 @@
       "when": 1791944778564,
       "tag": "0027_career_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1792136855119,
+      "tag": "0028_codex_agents",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1792137085369,
+      "tag": "0029_agent_tool_limits",
+      "breakpoints": true
     }
   ]
 }

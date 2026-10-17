@@ -11,6 +11,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { signIn } from "@/auth";
+import { IntegrationSettings } from "@/components/agent/integration-settings";
 import { BackupSettings } from "@/components/backup-settings";
 import { CalendarSettings } from "@/components/calendar-settings";
 import { CustomEmojiSettings } from "@/components/custom-emoji-settings";
@@ -134,6 +135,7 @@ export default async function SettingsPage() {
           <div className="grid gap-4">
             <SettingsCard id="settings-notifications" icon={Bell} title="알림" description="Today 요약과 시간 블록 리마인더를 BASE Web Push로 보냅니다."><NotificationSettings timeZone={user.timeZone} initialSettings={initialNotifications} /></SettingsCard>
             <SettingsCard id="settings-backup" icon={DatabaseBackup} title="백업" description="AES-256-GCM 백업 이력, 수동 실행과 preview 기반 복원을 관리합니다."><BackupSettings backups={backups} timeZone={user.timeZone} /></SettingsCard>
+            <SettingsCard id="settings-agent" icon={ShieldCheck} title="Codex 연결" description="읽기 전용 연결 토큰과 오늘 정리 실행을 관리합니다."><IntegrationSettings /></SettingsCard>
             <SettingsCard id="settings-security" icon={ShieldCheck} title="보안" description="운영 로그에는 제목, 설명, 금액이나 메모를 기록하지 않습니다."><p className="text-xs leading-5 text-muted-foreground">OAuth 토큰은 서버에서 암호화해 저장하고, API마다 사용자 소유권을 다시 확인합니다. 다른 Google 계정은 allowlist에서 거부됩니다.</p></SettingsCard>
           </div>
         </div>

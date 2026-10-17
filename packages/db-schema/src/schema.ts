@@ -1,4 +1,5 @@
 import { relations, sql } from "drizzle-orm";
+import type { AgentRunStatus, AgentRunResult, AgentEventCode, AgentIntegrationScope, AgentProposalStatus } from "./agent-types.js";
 import type { CareerProfileContent, CareerCaseContent, CareerSource, ResumeContent, CareerSubmission, CareerPublicationContent, CareerApplicationStage, CareerApplicationOutcome } from "./career-types.js";
 import type { LearningAssignmentSpec, LearningCompetencyAssessment, LearningFeedbackReport } from "./learning-types.js";
 import {
@@ -1881,3 +1882,84 @@ export const careerAssets = pgTable("career_assets", {
   originalName: text("original_name").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [uniqueIndex("career_assets_pathname_unique").on(table.pathname), index("career_assets_user_idx").on(table.userId)]);
+
+// Agent persistence deliberately contains no runtime SDK objects or raw model logs.
+export type * from "./agent-types.js";
+export const agentRuns = pgTable("agent_runs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  requestId: uuid("request_id").notNull(),
+  kind: text("kind").default("today_digest").notNull(),
+  runtime: text("runtime").default("sdk").notNull(),
+  runtimeVersion: text("runtime_version").default("1").notNull(),
+  status: text("status").$type<AgentRunStatus>().default("queued").notNull(),
+  context: jsonb("context").$type<Record<string, unknown>>().notNull(),
+  result: jsonb("result").$type<AgentRunResult>(),
+  generation: integer("generation").default(0).notNull(),
+  attempts: integer("attempts").default(0).notNull(),
+  toolCalls: integer("tool_calls").default(0).notNull(),
+  workerId: text("worker_id"),
+  leaseUntil: timestamp("lease_until", { withTimezone: true }),
+  deadlineAt: timestamp("deadline_at", { withTimezone: true }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  errorCode: text("error_code"),
+  eventSequence: integer("event_sequence").default(0).notNull(),
+  ...timestamps,
+}, (table) => [
+  uniqueIndex("agent_runs_user_request_unique").on(table.userId, table.requestId),
+  uniqueIndex("agent_runs_id_user_unique").on(table.id, table.userId),
+  index("agent_runs_queue_idx").on(table.status, table.createdAt),
+  index("agent_runs_user_created_idx").on(table.userId, table.createdAt),
+  check("agent_runs_status_check", sql`${table.status} in ('queued','running','succeeded','failed','cancelled','interrupted')`),
+  check("agent_runs_attempt_check", sql`${table.attempts} between 0 and 2 and ${table.generation} >= 0`),
+  check("agent_runs_tool_calls_check", sql`${table.toolCalls} between 0 and 20`),
+  check("agent_runs_result_check", sql`(${table.status} = 'succeeded' and ${table.result} is not null) or (${table.status} <> 'succeeded' and ${table.result} is null)`),
+]);
+export const agentEvents = pgTable("agent_events", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  runId: uuid("run_id").notNull().references(() => agentRuns.id, { onDelete: "cascade" }),
+  sequence: integer("sequence").notNull(),
+  generation: integer("generation").notNull(),
+  code: text("code").$type<AgentEventCode>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [uniqueIndex("agent_events_run_sequence_unique").on(table.runId, table.sequence), check("agent_events_code_check", sql`${table.code} in ('queued','claimed','retrying','succeeded','failed','cancelled','interrupted')`)]);
+export const agentIntegrations = pgTable("agent_integrations", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  scopes: jsonb("scopes").$type<AgentIntegrationScope[]>().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [uniqueIndex("agent_integrations_token_hash_unique").on(table.tokenHash), index("agent_integrations_user_idx").on(table.userId)]);
+export const agentProposals = pgTable("agent_proposals", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  runId: uuid("run_id"),
+  plannerToken: text("planner_token").notNull(),
+  plannerPreview: jsonb("planner_preview").$type<Record<string, unknown>>().notNull(),
+  payloadHash: text("payload_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  status: text("status").$type<AgentProposalStatus>().default("pending").notNull(),
+  selectedTaskIds: jsonb("selected_task_ids").$type<string[]>(),
+  selectionHash: text("selection_hash"),
+  executionRequestId: uuid("execution_request_id"),
+  applicationResult: jsonb("application_result").$type<{ timeBlockIds: string[]; queued: true; replayed: boolean }>(),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  ...timestamps,
+}, (table) => [
+  foreignKey({ columns: [table.runId, table.userId], foreignColumns: [agentRuns.id, agentRuns.userId], name: "agent_proposals_run_owner_fk" }).onDelete("cascade"),
+  index("agent_proposals_user_created_idx").on(table.userId, table.createdAt),
+  uniqueIndex("agent_proposals_execution_unique").on(table.executionRequestId),
+  check("agent_proposals_status_check", sql`${table.status} in ('pending','approved','rejected','applied')`),
+  check("agent_proposals_selection_check", sql`(${table.selectionHash} is null and ${table.selectedTaskIds} is null and ${table.executionRequestId} is null) or (${table.selectionHash} is not null and ${table.selectedTaskIds} is not null and ${table.executionRequestId} is not null)`),
+]);
+export const agentWorkerNonces = pgTable("agent_worker_nonces", {
+  requestId: uuid("request_id").primaryKey(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}, (table) => [index("agent_worker_nonces_expires_idx").on(table.expiresAt)]);

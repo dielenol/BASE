@@ -1,0 +1,2 @@
+ALTER TABLE "agent_runs" ADD COLUMN "tool_calls" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "agent_runs" ADD CONSTRAINT "agent_runs_tool_calls_check" CHECK ("agent_runs"."tool_calls" between 0 and 20);
