@@ -18,7 +18,7 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     # The combined app runs the learning labs and the full browser suite too.
-    timeout-minutes: 50
+    timeout-minutes: 65
     env:
       DATABASE_URL: postgresql://life_os:life_os@127.0.0.1:5432/life_os_e2e
       TEST_DATABASE_URL: postgresql://life_os:life_os@127.0.0.1:5432/life_os_e2e
@@ -73,8 +73,9 @@ jobs:
           trap 'kill "$resource_monitor_pid" 2>/dev/null || true; wait "$resource_monitor_pid" 2>/dev/null || true' EXIT
           # Reuse the production build and release each scope's server memory.
           # Keep both complete scopes serial; the expanded suite needs a shared
-          # 30-minute budget on the single-worker GitHub runner.
-          browser_deadline=$((SECONDS + 30 * 60))
+          # 40-minute budget on the single-worker GitHub runner. The complete
+          # learning and app scopes take about 33 minutes together.
+          browser_deadline=$((SECONDS + 40 * 60))
           browser_status=0
           for scope in learning app; do
             remaining_seconds=$((browser_deadline - SECONDS))
@@ -90,7 +91,7 @@ jobs:
           done
           exit "$browser_status"
         # Leave time to upload traces before the outer job deadline.
-        timeout-minutes: 35
+        timeout-minutes: 45
       - name: Preserve browser evidence
         # A step timeout is cancellation, not failure; retain flaky-run evidence too.
         if: ${{ always() && steps.browser.outcome != 'skipped' && steps.browser.outcome != '' }}

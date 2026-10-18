@@ -37,8 +37,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
-  // Finish reporting and close browser contexts before CI's 30-minute hard stop.
-  globalTimeout: process.env.CI ? 25 * 60_000 : undefined,
+  // Bound a complete standalone CI run too; the workflow shares this budget across scopes.
+  globalTimeout: process.env.CI ? 40 * 60_000 : undefined,
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: {
     baseURL,
