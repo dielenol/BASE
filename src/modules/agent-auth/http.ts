@@ -1,6 +1,5 @@
 import "server-only";
 
-import { getServerEnv } from "@/lib/env";
 import { PublicHttpError } from "@/lib/errors";
 import { assertSameOrigin } from "@/lib/http";
 import { requireUser } from "@/modules/auth/session";
@@ -15,10 +14,7 @@ export async function requireAgentBrowser(request: Request, mutation = false) {
   return requireUser();
 }
 
-export function agentExecutionEnabled(userId: string) {
-  const env = getServerEnv();
-  return Boolean(env.LIFE_OS_AGENT_WORKER_SECRET && env.LIFE_OS_AGENT_OWNER_ID === userId && env.AUTH_SECRET);
-}
+export { agentExecutionEnabled, agentChatEnabled, assertAgentChatEnabled } from "./capabilities";
 
 export async function readAgentBody(request: Request, limit = 65_536): Promise<string> {
   const declared = Number(request.headers.get("content-length"));

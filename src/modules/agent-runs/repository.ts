@@ -1,18 +1,19 @@
-import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { agentEvents, agentRuns, tasks, type AgentEventCode, type AgentRunResult } from "@/db/schema";
+import { agentConversations, agentEvents, agentRuns, tasks, type AgentEventCode, type AgentRunResult, type AgentRuntimeBinding } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
 import { getTodayContext } from "@/modules/agent-tools/service";
 import type { TodayContext } from "@/modules/agent-tools/types";
-import { agentFailureCodeSchema, agentRunResultSchema, createAgentRunSchema } from "./schemas";
+import { agentChatEnabled, assertAgentChatEnabled } from "@/modules/agent-auth/capabilities";
+import { agentFailureCodeSchema, agentRuntimeBindingSchema, agentRunResultSchema, createAgentRunSchema, createAgentChatTurnSchema } from "./schemas";
 
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 type Run = typeof agentRuns.$inferSelect;
 export const AGENT_LIMITS = { dailyRuns: 10, attempts: 2, attemptMs: 180_000, leaseMs: 30_000, ttlMs: 600_000, resultBytes: 65_536 } as const;
 export type AgentRunDto = ReturnType<typeof dto>;
-export type ClaimedAgentRun = { id: string; userId: string; generation: number; deadlineAt: string; context: TodayContext };
+export type ClaimedAgentRun = { id: string; userId: string; generation: number; deadlineAt: string; context: TodayContext; kind: Run["kind"]; conversationId: string | null; prompt: string | null; runtimeHostId: string | null; runtimeThreadId: string | null; lastCommittedTurnId: string | null };
 function dto(run: Run) {
-  return { id: run.id, status: run.status, generation: run.generation, attempts: run.attempts, result: run.status === "succeeded" ? run.result : null, errorCode: run.errorCode, createdAt: run.createdAt.toISOString(), updatedAt: run.updatedAt.toISOString(), finishedAt: run.finishedAt?.toISOString() ?? null, expiresAt: run.expiresAt.toISOString(), context: run.context as TodayContext };
+  return { id: run.id, kind: run.kind, conversationId: run.conversationId, prompt: run.prompt, status: run.status, generation: run.generation, attempts: run.attempts, result: run.status === "succeeded" ? run.result : null, errorCode: run.errorCode, createdAt: run.createdAt.toISOString(), updatedAt: run.updatedAt.toISOString(), finishedAt: run.finishedAt?.toISOString() ?? null, expiresAt: run.expiresAt.toISOString(), context: run.context as TodayContext };
 }
 function conflict() { return new PublicHttpError(409, "AGENT_LEASE_LOST", "실행 소유권 또는 유효기간이 변경되었습니다."); }
 async function locked<T>(work: (tx: Transaction) => Promise<T>) {
@@ -34,15 +35,17 @@ async function owned(tx: Transaction, userId: string, id: string) {
   return run;
 }
 function validLease(run: Run, workerId: string, generation: number, now: Date) {
-  return run.status === "running" && run.workerId === workerId && run.generation === generation && !run.cancelRequestedAt && !!run.leaseUntil && run.leaseUntil > now && !!run.deadlineAt && run.deadlineAt > now && run.expiresAt > now;
+  return (run.kind !== "chat_turn" || agentChatEnabled(run.userId)) && run.status === "running" && run.workerId === workerId && run.generation === generation && !run.cancelRequestedAt && !!run.leaseUntil && run.leaseUntil > now && !!run.deadlineAt && run.deadlineAt > now && run.expiresAt > now;
 }
 async function lease(tx: Transaction, workerId: string, id: string, generation: number, now: Date) {
   const [run] = await tx.select().from(agentRuns).where(eq(agentRuns.id, id));
   if (!run || !validLease(run, workerId, generation, now)) throw conflict();
   return run;
 }
-function claimDto(run: Run): ClaimedAgentRun {
-  return { id: run.id, userId: run.userId, generation: run.generation, deadlineAt: run.deadlineAt!.toISOString(), context: run.context as TodayContext };
+async function claimDto(tx: Transaction, run: Run): Promise<ClaimedAgentRun> {
+  const [conversation] = run.conversationId ? await tx.select().from(agentConversations).where(and(eq(agentConversations.id, run.conversationId), eq(agentConversations.userId, run.userId))) : [];
+  if (run.kind === "chat_turn" && (!conversation || (conversation.runtimeHostId && conversation.runtimeHostId !== run.workerId))) throw new PublicHttpError(409, "AGENT_RUNTIME_HOST_MISMATCH", "이 대화의 실행기와 영구 저장소 연결을 확인해주세요.");
+  return { id: run.id, userId: run.userId, generation: run.generation, deadlineAt: (run.deadlineAt ?? run.expiresAt).toISOString(), context: run.context as TodayContext, kind: run.kind, conversationId: run.conversationId, prompt: run.prompt, runtimeHostId: conversation?.runtimeHostId ?? null, runtimeThreadId: conversation?.runtimeThreadId ?? null, lastCommittedTurnId: conversation?.lastCommittedTurnId ?? null };
 }
 async function recover(tx: Transaction, now: Date) {
   const runs = await tx.select().from(agentRuns).where(inArray(agentRuns.status, ["queued", "running"]));
@@ -55,19 +58,38 @@ async function recover(tx: Transaction, now: Date) {
     await event(tx, updated, retry ? "retrying" : "interrupted", now);
   }
 }
+type NewRunInput = { requestId: string; kind: "today_digest"; conversationId: null; prompt: null } | { requestId: string; kind: "chat_turn"; conversationId: string; prompt: string };
+function replayDto(run: Run, input: NewRunInput) {
+  if (run.kind !== input.kind || run.conversationId !== input.conversationId || run.prompt !== input.prompt) throw new PublicHttpError(409, "AGENT_REQUEST_REUSED", "다른 대화나 입력에 같은 요청 번호를 사용할 수 없습니다.");
+  return dto(run);
+}
 export async function createAgentRun(userId: string, input: { requestId: string }, now = new Date()) {
-  const { requestId } = createAgentRunSchema.parse(input);
-  const [existing] = await getDb().select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.requestId, requestId)));
-  if (existing) return dto(existing);
+  return createRun(userId, { ...createAgentRunSchema.parse(input), kind: "today_digest", conversationId: null, prompt: null }, now);
+}
+export async function createAgentChatTurn(userId: string, conversationId: string, input: { requestId: string; prompt: string }, now = new Date()) {
+  assertAgentChatEnabled(userId);
+  return createRun(userId, { ...createAgentChatTurnSchema.parse(input), kind: "chat_turn", conversationId }, now);
+}
+async function createRun(userId: string, input: NewRunInput, now: Date) {
+  const [existing] = await getDb().select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.requestId, input.requestId)));
+  if (existing) return replayDto(existing, input);
   const context = await getTodayContext(userId, now);
   if (!context.freshness.complete) throw new PublicHttpError(409, "AGENT_CONTEXT_INCOMPLETE", "최신 데이터를 확인한 뒤 다시 실행해 주세요.", { warnings: context.freshness.warnings });
   return locked(async (tx) => {
-    const [replay] = await tx.select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.requestId, requestId)));
-    if (replay) return dto(replay);
-    // A rolling 24-hour limit is conservative across user timezone/DST changes.
+    await recover(tx, now);
+    const [replay] = await tx.select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.requestId, input.requestId)));
+    if (replay) return replayDto(replay, input);
+    if (input.kind === "chat_turn") {
+      const [conversation] = await tx.select().from(agentConversations).where(and(eq(agentConversations.id, input.conversationId), eq(agentConversations.userId, userId))).for("update");
+      if (!conversation) throw new PublicHttpError(404, "AGENT_CONVERSATION_NOT_FOUND", "대화를 찾을 수 없습니다.");
+      const turns = await tx.select({ status: agentRuns.status }).from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.conversationId, input.conversationId)));
+      if (turns.some((turn) => turn.status === "queued" || turn.status === "running")) throw new PublicHttpError(409, "AGENT_CONVERSATION_BUSY", "현재 답변이 끝난 뒤 다음 메시지를 보내주세요.");
+      if (turns.length >= 20) throw new PublicHttpError(429, "AGENT_CONVERSATION_LIMIT", "이 대화의 20회 한도에 도달했습니다. 새 대화를 만들어주세요.");
+      await tx.update(agentConversations).set({ updatedAt: now, ...(turns.length === 0 && conversation.title === "새 대화" ? { title: input.prompt.slice(0, 50) } : {}) }).where(eq(agentConversations.id, conversation.id));
+    }
     const recent = await tx.select({ id: agentRuns.id }).from(agentRuns).where(and(eq(agentRuns.userId, userId), gte(agentRuns.createdAt, new Date(now.getTime() - 86_400_000))));
     if (recent.length >= AGENT_LIMITS.dailyRuns) throw new PublicHttpError(429, "AGENT_DAILY_LIMIT", "하루 실행 한도에 도달했습니다.");
-    const [run] = await tx.insert(agentRuns).values({ userId, requestId, context, expiresAt: new Date(now.getTime() + AGENT_LIMITS.ttlMs), createdAt: now, updatedAt: now }).returning();
+    const [run] = await tx.insert(agentRuns).values({ userId, ...input, context, expiresAt: new Date(now.getTime() + AGENT_LIMITS.ttlMs), createdAt: now, updatedAt: now }).returning();
     await event(tx, run, "queued", now);
     return dto(run);
   });
@@ -75,13 +97,21 @@ export async function createAgentRun(userId: string, input: { requestId: string 
 export async function listAgentRuns(userId: string, now = new Date()) {
   return locked(async (tx) => {
     await recover(tx, now);
-    return (await tx.select().from(agentRuns).where(eq(agentRuns.userId, userId)).orderBy(desc(agentRuns.createdAt), desc(agentRuns.id)).limit(10)).map(dto);
+    return (await tx.select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.kind, "today_digest"))).orderBy(desc(agentRuns.createdAt), desc(agentRuns.id)).limit(10)).map(dto);
   });
 }
 export async function getAgentRun(userId: string, id: string, now = new Date()) {
   return locked(async (tx) => {
     await recover(tx, now);
     return dto(await owned(tx, userId, id));
+  });
+}
+export async function listAgentConversationRuns(userId: string, conversationId: string, now = new Date()) {
+  return locked(async (tx) => {
+    const [conversation] = await tx.select({ id: agentConversations.id }).from(agentConversations).where(and(eq(agentConversations.userId, userId), eq(agentConversations.id, conversationId)));
+    if (!conversation) throw new PublicHttpError(404, "AGENT_CONVERSATION_NOT_FOUND", "대화를 찾을 수 없습니다.");
+    await recover(tx, now);
+    return (await tx.select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.conversationId, conversationId), eq(agentRuns.kind, "chat_turn"))).orderBy(asc(agentRuns.createdAt), asc(agentRuns.id)).limit(20)).map(dto);
   });
 }
 export async function getAgentEvents(userId: string, id: string, after = 0) {
@@ -93,6 +123,7 @@ export async function getAgentEvents(userId: string, id: string, after = 0) {
 export async function cancelAgentRun(userId: string, id: string, now = new Date()) {
   return locked(async (tx) => {
     const run = await owned(tx, userId, id);
+    if (run.kind === "chat_turn") assertAgentChatEnabled(userId);
     if (run.status !== "queued" && run.status !== "running") return dto(run);
     const [updated] = await tx.update(agentRuns).set({ status: "cancelled", cancelRequestedAt: now, finishedAt: now, leaseUntil: null, updatedAt: now }).where(eq(agentRuns.id, id)).returning();
     await event(tx, updated, "cancelled", now);
@@ -103,14 +134,26 @@ export async function claimAgentRun(workerId: string, userId: string, now = new 
   return locked(async (tx) => {
     await recover(tx, now);
     if ((await tx.select({ id: agentRuns.id }).from(agentRuns).where(eq(agentRuns.status, "running")).limit(1)).length) return null;
-    const [run] = await tx.select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.status, "queued"), lt(agentRuns.attempts, AGENT_LIMITS.attempts))).orderBy(asc(agentRuns.createdAt), asc(agentRuns.id)).limit(1);
-    if (!run) return null;
-    const [updated] = await tx.update(agentRuns).set({ status: "running", generation: run.generation + 1, attempts: run.attempts + 1, toolCalls: 0, workerId, leaseUntil: new Date(Math.min(now.getTime() + AGENT_LIMITS.leaseMs, run.expiresAt.getTime())), deadlineAt: new Date(Math.min(now.getTime() + AGENT_LIMITS.attemptMs, run.expiresAt.getTime())), updatedAt: now }).where(eq(agentRuns.id, run.id)).returning();
-    await event(tx, updated, "claimed", now);
-    return claimDto(updated);
+    for (;;) {
+      const [run] = await tx.select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.status, "queued"), or(eq(agentRuns.kind, "today_digest"), agentChatEnabled(userId) ? eq(agentRuns.kind, "chat_turn") : undefined), lt(agentRuns.attempts, AGENT_LIMITS.attempts))).orderBy(asc(agentRuns.createdAt), asc(agentRuns.id)).limit(1);
+      if (!run) return null;
+      try {
+        await claimDto(tx, { ...run, workerId });
+      } catch (error) {
+        if (!(error instanceof PublicHttpError) || error.code !== "AGENT_RUNTIME_HOST_MISMATCH") throw error;
+        // A changed runtime host cannot resume this conversation. End only that
+        // turn so unrelated queued work can proceed without weakening the fence.
+        const [failed] = await tx.update(agentRuns).set({ status: "failed", errorCode: "runtime_host_mismatch", workerId: null, leaseUntil: null, deadlineAt: null, finishedAt: now, updatedAt: now }).where(eq(agentRuns.id, run.id)).returning();
+        await event(tx, failed, "failed", now);
+        continue;
+      }
+      const [updated] = await tx.update(agentRuns).set({ status: "running", generation: run.generation + 1, attempts: run.attempts + 1, toolCalls: 0, workerId, leaseUntil: new Date(Math.min(now.getTime() + AGENT_LIMITS.leaseMs, run.expiresAt.getTime())), deadlineAt: new Date(Math.min(now.getTime() + AGENT_LIMITS.attemptMs, run.expiresAt.getTime())), updatedAt: now }).where(eq(agentRuns.id, run.id)).returning();
+      await event(tx, updated, "claimed", now);
+      return claimDto(tx, updated);
+    }
   });
 }
-export async function assertAgentRunLease(workerId: string, id: string, generation: number, now = new Date()) { return locked(async (tx) => claimDto(await lease(tx, workerId, id, generation, now))); }
+export async function assertAgentRunLease(workerId: string, id: string, generation: number, now = new Date()) { return locked(async (tx) => claimDto(tx, await lease(tx, workerId, id, generation, now))); }
 export async function heartbeatAgentRun(workerId: string, id: string, generation: number, now = new Date()) {
   return locked(async (tx) => {
     const [run] = await tx.select().from(agentRuns).where(eq(agentRuns.id, id));
@@ -119,7 +162,8 @@ export async function heartbeatAgentRun(workerId: string, id: string, generation
     return true;
   });
 }
-export async function completeAgentRun(workerId: string, id: string, generation: number, input: unknown, now = new Date()) {
+export async function completeAgentRun(workerId: string, id: string, generation: number, input: unknown, now = new Date(), runtimeBinding?: AgentRuntimeBinding) {
+  const binding = runtimeBinding === undefined ? null : agentRuntimeBindingSchema.parse(runtimeBinding);
   // Validate size before parsing to bound persisted/returned output independently of SDK behavior.
   let encoded: string;
   try { encoded = JSON.stringify(input); } catch { throw new PublicHttpError(400, "AGENT_INVALID_RESULT", "결과 형식이 올바르지 않습니다."); }
@@ -129,15 +173,20 @@ export async function completeAgentRun(workerId: string, id: string, generation:
   const result: AgentRunResult = parsed.data;
   return locked(async (tx) => {
     const [previous] = await tx.select().from(agentRuns).where(eq(agentRuns.id, id));
-    if (previous?.status === "succeeded" && previous.workerId === workerId && previous.generation === generation && JSON.stringify(agentRunResultSchema.parse(previous.result)) === JSON.stringify(result)) return dto(previous);
+    if (previous?.status === "succeeded" && previous.workerId === workerId && previous.generation === generation && JSON.stringify(agentRunResultSchema.parse(previous.result)) === JSON.stringify(result) && JSON.stringify(previous.runtimeBinding ? agentRuntimeBindingSchema.parse(previous.runtimeBinding) : null) === JSON.stringify(binding)) return dto(previous);
     const run = await lease(tx, workerId, id, generation, now);
+    if ((run.kind === "chat_turn") !== (binding !== null)) throw new PublicHttpError(400, "AGENT_INVALID_RUNTIME_BINDING", "대화 실행의 완료 정보를 확인해주세요.");
+    if (run.kind === "chat_turn") {
+      await claimDto(tx, run);
+      await tx.update(agentConversations).set({ runtimeHostId: workerId, runtimeThreadId: binding!.threadId, lastCommittedTurnId: binding!.turnId, updatedAt: now }).where(and(eq(agentConversations.id, run.conversationId!), eq(agentConversations.userId, run.userId)));
+    }
     const context = run.context as TodayContext;
     if (!context.freshness.complete || result.recommendations.some((item) => !context.tasks.some((task) => task.id === item.taskId))) throw new PublicHttpError(400, "AGENT_INVALID_RESULT", "조회한 작업만 추천할 수 있습니다.");
     if (result.recommendations.length) {
       const current = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.userId, run.userId), inArray(tasks.id, result.recommendations.map((item) => item.taskId))));
       if (current.length !== result.recommendations.length) throw new PublicHttpError(400, "AGENT_INVALID_RESULT", "소유한 작업만 추천할 수 있습니다.");
     }
-    const [updated] = await tx.update(agentRuns).set({ status: "succeeded", result, finishedAt: now, leaseUntil: null, updatedAt: now }).where(eq(agentRuns.id, id)).returning();
+    const [updated] = await tx.update(agentRuns).set({ status: "succeeded", result, runtimeBinding: binding, finishedAt: now, leaseUntil: null, updatedAt: now }).where(eq(agentRuns.id, id)).returning();
     await event(tx, updated, "succeeded", now);
     return dto(updated);
   });

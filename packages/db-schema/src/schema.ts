@@ -1,5 +1,5 @@
 import { relations, sql } from "drizzle-orm";
-import type { AgentRunStatus, AgentRunResult, AgentEventCode, AgentIntegrationScope, AgentProposalStatus } from "./agent-types.js";
+import type { AgentRunStatus, AgentRunResult, AgentEventCode, AgentIntegrationScope, AgentProposalStatus, AgentRunKind, AgentRuntimeBinding } from "./agent-types.js";
 import type { CareerProfileContent, CareerCaseContent, CareerSource, ResumeContent, CareerSubmission, CareerPublicationContent, CareerApplicationStage, CareerApplicationOutcome } from "./career-types.js";
 import type { LearningAssignmentSpec, LearningCompetencyAssessment, LearningFeedbackReport } from "./learning-types.js";
 import {
@@ -1885,11 +1885,27 @@ export const careerAssets = pgTable("career_assets", {
 
 // Agent persistence deliberately contains no runtime SDK objects or raw model logs.
 export type * from "./agent-types.js";
+export const agentConversations = pgTable("agent_conversations", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  runtimeHostId: text("runtime_host_id"),
+  runtimeThreadId: text("runtime_thread_id"),
+  lastCommittedTurnId: text("last_committed_turn_id"),
+  ...timestamps,
+}, (table) => [
+  uniqueIndex("agent_conversations_id_user_unique").on(table.id, table.userId),
+  index("agent_conversations_user_updated_idx").on(table.userId, table.updatedAt),
+  check("agent_conversations_anchor_check", sql`(${table.runtimeHostId} is null and ${table.runtimeThreadId} is null and ${table.lastCommittedTurnId} is null) or (${table.runtimeHostId} is not null and ${table.runtimeThreadId} is not null and ${table.lastCommittedTurnId} is not null)`),
+]);
 export const agentRuns = pgTable("agent_runs", {
   id: uuid("id").defaultRandom().primaryKey(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   requestId: uuid("request_id").notNull(),
-  kind: text("kind").default("today_digest").notNull(),
+  kind: text("kind").$type<AgentRunKind>().default("today_digest").notNull(),
+  conversationId: uuid("conversation_id"),
+  prompt: text("prompt"),
+  runtimeBinding: jsonb("runtime_binding").$type<AgentRuntimeBinding>(),
   runtime: text("runtime").default("sdk").notNull(),
   runtimeVersion: text("runtime_version").default("1").notNull(),
   status: text("status").$type<AgentRunStatus>().default("queued").notNull(),
@@ -1910,11 +1926,15 @@ export const agentRuns = pgTable("agent_runs", {
 }, (table) => [
   uniqueIndex("agent_runs_user_request_unique").on(table.userId, table.requestId),
   uniqueIndex("agent_runs_id_user_unique").on(table.id, table.userId),
+  foreignKey({ columns: [table.conversationId, table.userId], foreignColumns: [agentConversations.id, agentConversations.userId], name: "agent_runs_conversation_owner_fk" }).onDelete("cascade"),
+  index("agent_runs_conversation_created_idx").on(table.conversationId, table.createdAt),
+  uniqueIndex("agent_runs_conversation_active_unique").on(table.conversationId).where(sql`${table.kind} = 'chat_turn' and ${table.status} in ('queued','running')`),
   index("agent_runs_queue_idx").on(table.status, table.createdAt),
   index("agent_runs_user_created_idx").on(table.userId, table.createdAt),
   check("agent_runs_status_check", sql`${table.status} in ('queued','running','succeeded','failed','cancelled','interrupted')`),
   check("agent_runs_attempt_check", sql`${table.attempts} between 0 and 2 and ${table.generation} >= 0`),
   check("agent_runs_tool_calls_check", sql`${table.toolCalls} between 0 and 20`),
+  check("agent_runs_kind_check", sql`(${table.kind} = 'today_digest' and ${table.conversationId} is null and ${table.prompt} is null and ${table.runtimeBinding} is null) or (${table.kind} = 'chat_turn' and ${table.conversationId} is not null and ${table.prompt} is not null and length(${table.prompt}) between 1 and 4000 and ((${table.status} = 'succeeded' and ${table.runtimeBinding} is not null) or (${table.status} <> 'succeeded' and ${table.runtimeBinding} is null)))`),
   check("agent_runs_result_check", sql`(${table.status} = 'succeeded' and ${table.result} is not null) or (${table.status} <> 'succeeded' and ${table.result} is null)`),
 ]);
 export const agentEvents = pgTable("agent_events", {

@@ -15,8 +15,15 @@ async function* events(items: ThreadEvent[]) { yield* items; }
 const good = () => [tool("get_today_context"), tool("propose_plan"), final, complete];
 
 describe("Codex SDK adapter", () => {
+  it("uses app-owned ChatGPT login without adopting a parent API key", () => {
+    const options = sdkOptions({ authMode: "chatgpt", context: {}, mcpUrl: "https://base.example/api/agent/mcp" }, { CODEX_HOME: "/app/codex", BASE_AGENT_TOOL_TOKEN: "run-token", CODEX_API_KEY: "parent-api-key", OPENAI_API_KEY: "parent-api-key" });
+    expect(options.codex.apiKey).toBeUndefined();
+    expect(options.codex.env).not.toHaveProperty("CODEX_API_KEY");
+    expect(options.codex.env).not.toHaveProperty("OPENAI_API_KEY");
+    expect(options.codex.config).toMatchObject({ forced_login_method: "chatgpt", cli_auth_credentials_store: "file" });
+  });
   it("sets read-only sandbox, never approval, disabled shell/search and required allowlisted MCP", () => {
-    const options = sdkOptions({ context: {}, mcpUrl: "https://base.example/api/agent/mcp" }, {
+    const options = sdkOptions({ authMode: "api-key", context: {}, mcpUrl: "https://base.example/api/agent/mcp" }, {
       CODEX_API_KEY: "model", BASE_AGENT_TOOL_TOKEN: "token", CODEX_HOME: "/tmp/app/codex", HOME: "/tmp/app",
       DATABASE_URL: "must-not-inherit", LIFE_OS_AGENT_WORKER_SECRET: "must-not-inherit", NODE_OPTIONS: "must-not-inherit", HTTPS_PROXY: "must-not-inherit",
     });

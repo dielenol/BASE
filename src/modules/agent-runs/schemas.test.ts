@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { agentFailureCodeSchema, agentRunResultSchema } from "./schemas";
+import { agentFailureCodeSchema, agentRuntimeBindingSchema, agentRunResultSchema, createAgentChatTurnSchema } from "./schemas";
 
 describe("agent output boundary", () => {
   it("accepts only bounded structured results with unique evidence", () => {
@@ -12,5 +12,14 @@ describe("agent output boundary", () => {
     expect(agentRunResultSchema.safeParse({ ...result, recommendations: Array.from({ length: 4 }, () => ({ ...recommendation, taskId: randomUUID() })) }).success).toBe(false);
     expect(agentRunResultSchema.safeParse({ ...result, summary: " " }).success).toBe(false);
     expect(agentFailureCodeSchema.safeParse("Authorization: secret").success).toBe(false);
+  });
+  it("bounds chat input and prevents host/native IDs from browser-controlled fields", () => {
+    const input = { requestId: randomUUID(), prompt: "질문" };
+    expect(createAgentChatTurnSchema.safeParse(input).success).toBe(true);
+    expect(createAgentChatTurnSchema.safeParse({ ...input, prompt: " ".repeat(10) }).success).toBe(false);
+    expect(createAgentChatTurnSchema.safeParse({ ...input, prompt: "가".repeat(4001) }).success).toBe(false);
+    expect(createAgentChatTurnSchema.safeParse({ ...input, runtimeThreadId: "forged" }).success).toBe(false);
+    expect(agentRuntimeBindingSchema.safeParse({ threadId: "thread", turnId: "turn" }).success).toBe(true);
+    expect(agentRuntimeBindingSchema.safeParse({ threadId: "thread", turnId: "turn", hostId: "forged" }).success).toBe(false);
   });
 });

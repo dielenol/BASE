@@ -1,0 +1,174 @@
+import { createHmac, randomUUID } from "node:crypto";
+import { and, eq, inArray } from "drizzle-orm";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { getDb, getPool } from "@/db/client";
+import { agentConversations, agentRuns, agentWorkerNonces, externalCalendars, googleConnections, tasks, users } from "@/db/schema";
+import { GET as listRoute, POST as createRoute } from "@/app/api/v1/agent/conversations/route";
+import { GET as detailRoute } from "@/app/api/v1/agent/conversations/[id]/route";
+import { POST as turnsRoute } from "@/app/api/v1/agent/conversations/[id]/turns/route";
+import { POST as workerRoute } from "@/app/api/internal/agent-worker/route";
+import { createAgentConversation, createAgentConversationTurn, getAgentConversation, listAgentConversations } from "@/modules/agent-conversations/repository";
+import { AGENT_LIMITS, cancelAgentRun, claimAgentRun, completeAgentRun, createAgentRun, failAgentRun, getAgentEvents, listAgentRuns } from "@/modules/agent-runs/repository";
+
+const browser = vi.hoisted(() => ({ userId: "" }));
+vi.mock("@/modules/auth/session", () => ({ AuthenticationError: class extends Error {}, requireUser: vi.fn(async () => ({ id: browser.userId })) }));
+// Preserve real validation/secrets while allowing each isolated fixture and the
+// disabled-flag test to represent a separately configured server process.
+vi.mock("@/lib/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/env")>();
+  return { ...actual, getServerEnv: () => ({ ...actual.getServerEnv(), LIFE_OS_AGENT_OWNER_ID: process.env.LIFE_OS_AGENT_OWNER_ID, LIFE_OS_AGENT_WORKER_SECRET: process.env.LIFE_OS_AGENT_WORKER_SECRET, LIFE_OS_AGENT_WORKER_ID: process.env.LIFE_OS_AGENT_WORKER_ID ?? "base-agent-1", LIFE_OS_AGENT_CHAT_ENABLED: process.env.LIFE_OS_AGENT_CHAT_ENABLED ?? "false" }) };
+});
+const ids: string[] = [];
+const nonces: string[] = [];
+const secret = "agent-conversation-worker-secret-32-characters";
+const workerId = "conversation-worker";
+afterEach(async () => {
+  if (nonces.length) await getDb().delete(agentWorkerNonces).where(inArray(agentWorkerNonces.requestId, nonces.splice(0)));
+  if (ids.length) await getDb().delete(users).where(inArray(users.id, ids.splice(0)));
+  vi.unstubAllEnvs();
+});
+afterAll(async () => { await getPool().end(); });
+async function fixture() {
+  const now = new Date();
+  const [user, stranger] = await getDb().insert(users).values([{ email: `agent-chat-${randomUUID()}@life-os.local` }, { email: `agent-chat-stranger-${randomUUID()}@life-os.local` }]).returning();
+  ids.push(user.id, stranger.id);
+  vi.stubEnv("LIFE_OS_AGENT_OWNER_ID", user.id);
+  vi.stubEnv("LIFE_OS_AGENT_WORKER_SECRET", secret);
+  vi.stubEnv("LIFE_OS_AGENT_WORKER_ID", workerId);
+  vi.stubEnv("LIFE_OS_AGENT_CHAT_ENABLED", "true");
+  browser.userId = user.id;
+  await getDb().insert(googleConnections).values({ userId: user.id, accessTokenEncrypted: "fake-no-http", expiresAt: new Date("2099-01-01"), scope: "calendar" });
+  await getDb().insert(externalCalendars).values({ userId: user.id, googleCalendarId: randomUUID(), name: "대화 검증", kind: "life_os", accessRole: "owner", isSelected: true, syncState: "synced", lastSyncedAt: now });
+  const [task] = await getDb().insert(tasks).values({ userId: user.id, title: "대화의 근거", status: "active" }).returning();
+  const conversation = await createAgentConversation(user.id, { title: "오늘 이어서" }, now);
+  return { user, stranger, task, now, conversation };
+}
+const output = (taskId: string) => ({ summary: "대화 답변", recommendations: [{ taskId, reason: "조회한 근거" }], safetyWarnings: [] });
+const request = (path: string, body?: object, headers: Record<string, string> = {}) => new Request(`https://life-os.test${path}`, { method: body ? "POST" : "GET", headers: { ...(body ? { origin: "https://life-os.test", "content-type": "application/json" } : {}), ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) });
+async function control(body: object) {
+  const raw = JSON.stringify(body);
+  const timestamp = String(Date.now());
+  const requestId = randomUUID(); nonces.push(requestId);
+  const signature = createHmac("sha256", secret).update(`${timestamp}\n${requestId}\n${raw}`).digest("hex");
+  return workerRoute(new Request("https://life-os.test/api/internal/agent-worker", { method: "POST", headers: { "x-agent-timestamp": timestamp, "x-agent-request-id": requestId, "x-agent-signature": signature }, body: raw }));
+}
+async function anchor(id: string) { return (await getDb().select().from(agentConversations).where(eq(agentConversations.id, id)))[0]; }
+
+describe("durable scoped conversations and committed runtime anchors", () => {
+  it("keeps conversations older than the twentieth entry accessible within the bounded archive", async () => {
+    const { user, conversation, now } = await fixture();
+    for (let index = 1; index <= 20; index++) await createAgentConversation(user.id, { title: `새 대화 ${index}` }, new Date(now.getTime() + index));
+    const conversations = await listAgentConversations(user.id);
+    expect(conversations).toHaveLength(21);
+    expect(conversations.at(-1)?.id).toBe(conversation.id);
+  });
+  it("deduplicates matching turns, rejects reused input and allows one active turn per conversation", async () => {
+    const { user, conversation, now } = await fixture();
+    const input = { requestId: randomUUID(), prompt: "오늘 무엇부터 할까요?" };
+    const [first, retry] = await Promise.all([createAgentConversationTurn(user.id, conversation.id, input, now), createAgentConversationTurn(user.id, conversation.id, input, now)]);
+    expect(first.id).toBe(retry.id);
+    await expect(createAgentConversationTurn(user.id, conversation.id, { ...input, prompt: "다른 입력" }, now)).rejects.toMatchObject({ code: "AGENT_REQUEST_REUSED" });
+    const other = await createAgentConversation(user.id, {}, now);
+    await expect(createAgentConversationTurn(user.id, other.id, input, now)).rejects.toMatchObject({ code: "AGENT_REQUEST_REUSED" });
+    await expect(createAgentRun(user.id, { requestId: input.requestId }, now)).rejects.toMatchObject({ code: "AGENT_REQUEST_REUSED" });
+    await expect(createAgentConversationTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "다음 질문" }, now)).rejects.toMatchObject({ code: "AGENT_CONVERSATION_BUSY" });
+    expect(await listAgentRuns(user.id, now)).toEqual([]);
+    expect((await getAgentConversation(user.id, conversation.id, now)).runs).toHaveLength(1);
+  });
+  it("atomically commits validated output and anchors, replays exact completion and claims the committed fork base", async () => {
+    const { user, conversation, task, now } = await fixture();
+    const first = await createAgentConversationTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "첫 질문" }, now);
+    const claimed = (await claimAgentRun(workerId, user.id, now))!;
+    expect(claimed).toMatchObject({ id: first.id, kind: "chat_turn", prompt: "첫 질문", conversationId: conversation.id, runtimeThreadId: null, lastCommittedTurnId: null });
+    await expect(completeAgentRun(workerId, first.id, claimed.generation, output(task.id), now)).rejects.toMatchObject({ code: "AGENT_INVALID_RUNTIME_BINDING" });
+    await expect(completeAgentRun(workerId, first.id, claimed.generation, output(randomUUID()), now, { threadId: "bad-thread", turnId: "bad-turn" })).rejects.toMatchObject({ code: "AGENT_INVALID_RESULT" });
+    expect((await anchor(conversation.id)).runtimeThreadId).toBeNull();
+    const binding = { threadId: "thread-committed", turnId: "turn-committed" };
+    const completed = await completeAgentRun(workerId, first.id, claimed.generation, output(task.id), now, binding);
+    expect(completed.status).toBe("succeeded");
+    expect(JSON.stringify(completed)).not.toContain("thread-committed");
+    expect(await anchor(conversation.id)).toMatchObject({ runtimeHostId: workerId, runtimeThreadId: binding.threadId, lastCommittedTurnId: binding.turnId });
+    expect((await completeAgentRun(workerId, first.id, claimed.generation, output(task.id), now, binding)).id).toBe(first.id);
+    await expect(completeAgentRun(workerId, first.id, claimed.generation, output(task.id), now, { ...binding, turnId: "different" })).rejects.toMatchObject({ code: "AGENT_LEASE_LOST" });
+    await createAgentConversationTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "두 번째 질문" }, new Date(now.getTime() + 1));
+    expect(await claimAgentRun(workerId, user.id, new Date(now.getTime() + 1))).toMatchObject({ runtimeHostId: workerId, runtimeThreadId: binding.threadId, lastCommittedTurnId: binding.turnId });
+    expect(JSON.stringify(await getAgentConversation(user.id, conversation.id, now))).not.toContain("thread-committed");
+  });
+  it("fences cancellation and expired generations without advancing the conversation anchor", async () => {
+    const { user, conversation, task, now } = await fixture();
+    await getDb().update(agentConversations).set({ runtimeHostId: workerId, runtimeThreadId: "base-thread", lastCommittedTurnId: "base-turn" }).where(eq(agentConversations.id, conversation.id));
+    const run = await createAgentConversationTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "취소할 질문" }, now);
+    const first = (await claimAgentRun(workerId, user.id, now))!;
+    const later = new Date(now.getTime() + AGENT_LIMITS.leaseMs + 1);
+    const second = (await claimAgentRun(workerId, user.id, later))!;
+    expect(second.generation).toBe(first.generation + 1);
+    expect(second.runtimeThreadId).toBe("base-thread");
+    await expect(completeAgentRun(workerId, run.id, first.generation, output(task.id), later, { threadId: "stale", turnId: "stale" })).rejects.toMatchObject({ code: "AGENT_LEASE_LOST" });
+    await cancelAgentRun(user.id, run.id, later);
+    await expect(completeAgentRun(workerId, run.id, second.generation, output(task.id), later, { threadId: "cancelled", turnId: "cancelled" })).rejects.toMatchObject({ code: "AGENT_LEASE_LOST" });
+    expect(await anchor(conversation.id)).toMatchObject({ runtimeThreadId: "base-thread", lastCommittedTurnId: "base-turn" });
+    const next = await createAgentConversationTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "실패할 질문" }, later);
+    const nextClaim = (await claimAgentRun(workerId, user.id, later))!;
+    await failAgentRun(workerId, next.id, nextClaim.generation, "invalid_result", later);
+    expect(await anchor(conversation.id)).toMatchObject({ runtimeThreadId: "base-thread", lastCommittedTurnId: "base-turn" });
+  });
+  it("fails an incompatible runtime host without blocking later today work or changing its anchor", async () => {
+    const { user, conversation, task, now } = await fixture();
+    await getDb().update(agentConversations).set({ runtimeHostId: "other-host", runtimeThreadId: "thread", lastCommittedTurnId: "turn" }).where(eq(agentConversations.id, conversation.id));
+    const run = await createAgentConversationTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "이전 대화" }, now);
+    const later = new Date(now.getTime() + 1);
+    const today = await createAgentRun(user.id, { requestId: randomUUID() }, later);
+    const claimed = (await claimAgentRun(workerId, user.id, later))!;
+    expect(claimed.id).toBe(today.id);
+    expect((await getDb().select().from(agentRuns).where(eq(agentRuns.id, run.id)))[0]).toMatchObject({ status: "failed", errorCode: "runtime_host_mismatch", attempts: 0 });
+    expect((await getAgentEvents(user.id, run.id)).map((event) => event.code)).toEqual(["queued", "failed"]);
+    expect(await anchor(conversation.id)).toMatchObject({ runtimeHostId: "other-host", runtimeThreadId: "thread", lastCommittedTurnId: "turn" });
+    await expect(completeAgentRun(workerId, today.id, claimed.generation, output(task.id), later, { threadId: "invalid", turnId: "invalid" })).rejects.toMatchObject({ code: "AGENT_INVALID_RUNTIME_BINDING" });
+  });
+  it("enforces browser ownership, same-origin, bearer separation and disabled mutation boundaries", async () => {
+    const { user, stranger, conversation, now } = await fixture();
+    browser.userId = stranger.id;
+    const params = { params: Promise.resolve({ id: conversation.id }) };
+    expect((await detailRoute(request(`/api/v1/agent/conversations/${conversation.id}`), params)).status).toBe(404);
+    expect((await createRoute(request("/api/v1/agent/conversations", {}))).status).toBe(503);
+    browser.userId = user.id;
+    expect((await createRoute(request("/api/v1/agent/conversations", {}, { origin: "https://foreign.test" }))).status).toBe(401);
+    expect((await listRoute(request("/api/v1/agent/conversations", undefined, { authorization: "Bearer integration-token" }))).status).toBe(403);
+    expect((await turnsRoute(request(`/api/v1/agent/conversations/${conversation.id}/turns`, { requestId: randomUUID(), prompt: "질문", runtimeThreadId: "injected" }), params)).status).toBe(400);
+    vi.stubEnv("LIFE_OS_AGENT_CHAT_ENABLED", "false");
+    expect(await (await listRoute(request("/api/v1/agent/conversations"))).json()).toEqual({ enabled: false, conversations: [] });
+    expect((await createRoute(request("/api/v1/agent/conversations", {}))).status).toBe(503);
+    expect((await turnsRoute(request(`/api/v1/agent/conversations/${conversation.id}/turns`, { requestId: randomUUID(), prompt: "질문" }), params)).status).toBe(503);
+    expect((await getAgentConversation(user.id, conversation.id, now)).runs).toEqual([]);
+    expect((await detailRoute(request(`/api/v1/agent/conversations/${conversation.id}`), params)).status).toBe(200);
+  });
+  it("accepts only authenticated runtime bindings on the real worker control route", async () => {
+    const { user, conversation, task } = await fixture();
+    const run = await createAgentConversationTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "경계 확인" });
+    const response = await control({ action: "claim", workerId });
+    const { job } = await response.json();
+    expect(job.id).toBe(run.id);
+    const completion = { action: "complete", workerId, id: run.id, generation: job.generation, result: output(task.id), runtimeBinding: { threadId: "native-thread", turnId: "native-turn" } };
+    expect((await control({ ...completion, runtimeBinding: { ...completion.runtimeBinding, hostId: "forged" } })).status).toBe(400);
+    expect((await control(completion)).status).toBe(200);
+    expect((await control(completion)).status).toBe(200);
+    expect(await anchor(conversation.id)).toMatchObject({ runtimeHostId: workerId, runtimeThreadId: "native-thread", lastCommittedTurnId: "native-turn" });
+  });
+  it("shares the daily budget and bounds a conversation to twenty complete visible turns", async () => {
+    const { user, conversation, now } = await fixture();
+    const old = new Date(now.getTime() - 2 * 86_400_000);
+    await getDb().insert(agentRuns).values(Array.from({ length: 20 }, (_, index) => ({ userId: user.id, requestId: randomUUID(), kind: "chat_turn" as const, conversationId: conversation.id, prompt: `지난 메시지 ${index}`, status: "succeeded" as const, result: { summary: "지난 답변", recommendations: [], safetyWarnings: [] }, runtimeBinding: { threadId: "old", turnId: `turn-${index}` }, context: {}, expiresAt: old, createdAt: new Date(old.getTime() + index), updatedAt: old, finishedAt: old })));
+    expect((await getAgentConversation(user.id, conversation.id, now)).runs).toHaveLength(20);
+    await expect(createAgentConversationTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "한도 초과" }, now)).rejects.toMatchObject({ code: "AGENT_CONVERSATION_LIMIT" });
+    const other = await createAgentConversation(user.id, {}, now);
+    for (let i = 0; i < AGENT_LIMITS.dailyRuns; i++) await createAgentRun(user.id, { requestId: randomUUID() }, now);
+    await expect(createAgentConversationTurn(user.id, other.id, { requestId: randomUUID(), prompt: "공통 한도" }, now)).rejects.toMatchObject({ code: "AGENT_DAILY_LIMIT" });
+    expect(await getDb().select().from(agentRuns).where(and(eq(agentRuns.userId, user.id), eq(agentRuns.conversationId, other.id)))).toHaveLength(0);
+  });
+  it("enforces the conversation owner reference at the database boundary", async () => {
+    const { user, stranger, conversation, now } = await fixture();
+    await expect(getDb().insert(agentRuns).values({ userId: stranger.id, requestId: randomUUID(), kind: "chat_turn", conversationId: conversation.id, prompt: "다른 소유자", context: {}, expiresAt: now })).rejects.toThrow();
+    expect(await getDb().select().from(agentRuns).where(eq(agentRuns.userId, stranger.id))).toEqual([]);
+    await expect(createAgentConversationTurn(user.id, randomUUID(), { requestId: randomUUID(), prompt: "없는 대화" }, now)).rejects.toMatchObject({ status: 404 });
+  });
+});

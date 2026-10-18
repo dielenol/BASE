@@ -1,5 +1,6 @@
 // Explicit copy order preserves FK dependencies; runtime delivery state is excluded.
 export const allTables = [
+  "agent_conversations",
   "agent_events",
   "agent_integrations",
   "agent_proposals",
@@ -144,6 +145,7 @@ export const cloneTables = [
 export const excludedTables = [
   // Runtime authorization, signed proposals and execution snapshots must never
   // cross environments with production data clones.
+  "agent_conversations",
   "agent_events",
   "agent_integrations",
   "agent_proposals",

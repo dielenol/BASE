@@ -1,3 +1,4 @@
+import { runAppServer } from "./app-server-runtime.js";
 import { runSdk, type RuntimeInput } from "./sdk-runtime.js";
 
 async function main() {
@@ -11,7 +12,7 @@ async function main() {
   const stop = new AbortController();
   process.once("SIGTERM", () => stop.abort());
   process.once("SIGINT", () => stop.abort());
-  const result = await runSdk(parsed, stop.signal);
+  const result = parsed.kind === "chat_turn" ? await runAppServer(parsed, stop.signal) : await runSdk(parsed, stop.signal);
   process.stdout.write(JSON.stringify(result));
 }
 

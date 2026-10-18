@@ -4,13 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { WorkerConfig } from "./config.js";
-import { parseResult, WorkerError, type AgentJob, type AgentResult } from "./contracts.js";
+import { ensureAppCodexHome } from "./codex-home.js";
+import { authEnvironment } from "./codex-cli.js";
+import { parseRuntimeResult, WorkerError, type AgentJob, type RuntimeResult } from "./contracts.js";
 
 export function childEnvironment(config: WorkerConfig, job: AgentJob, home: string): NodeJS.ProcessEnv {
   return {
-    PATH: "/usr/local/bin:/usr/bin:/bin", HOME: home, CODEX_HOME: join(home, "codex"),
-    TMPDIR: join(home, "tmp"), LANG: "C.UTF-8", NODE_ENV: "production",
-    CODEX_API_KEY: config.apiKey, BASE_AGENT_TOOL_TOKEN: job.toolToken,
+    ...authEnvironment(home, config.codexHome),
+    ...(config.authMode === "api-key" && config.apiKey ? { CODEX_API_KEY: config.apiKey } : {}),
+    BASE_AGENT_TOOL_TOKEN: job.toolToken,
   };
 }
 
@@ -22,12 +24,13 @@ export interface ProcessOptions {
   onSpawn?: (pid: number) => void;
 }
 
-export async function runIsolatedProcess(config: WorkerConfig, job: AgentJob, signal: AbortSignal, options: ProcessOptions = {}): Promise<AgentResult> {
+export async function runIsolatedProcess(config: WorkerConfig, job: AgentJob, signal: AbortSignal, options: ProcessOptions = {}): Promise<RuntimeResult> {
+  await ensureAppCodexHome(config.codexHome);
   const home = await mkdtemp(join(tmpdir(), "life-os-agent-"));
   try {
     await Promise.all([mkdir(join(home, "codex")), mkdir(join(home, "tmp")), mkdir(join(home, "work"))]);
     if (signal.aborted) throw signal.reason;
-    return await new Promise<AgentResult>((resolve, reject) => {
+    return await new Promise<RuntimeResult>((resolve, reject) => {
       const child = spawn(options.command ?? process.execPath, options.args ?? [fileURLToPath(new URL("./runtime-entry.js", import.meta.url))], {
         cwd: join(home, "work"), env: childEnvironment(config, job, home), detached: true, stdio: ["pipe", "pipe", "ignore"],
       });
@@ -63,11 +66,11 @@ export async function runIsolatedProcess(config: WorkerConfig, job: AgentJob, si
         killGroup("SIGKILL");
         if (failure) { reject(failure); return; }
         if (code !== 0) { reject(new WorkerError("RUNTIME_FAILED")); return; }
-        try { resolve(parseResult(JSON.parse(Buffer.concat(output).toString("utf8")) as unknown)); }
+        try { resolve(parseRuntimeResult(JSON.parse(Buffer.concat(output).toString("utf8")) as unknown)); }
         catch { reject(new WorkerError("INVALID_RESULT")); }
       });
       if (child.pid) options.onSpawn?.(child.pid);
-      child.stdin.end(JSON.stringify({ context: job.context, mcpUrl: job.mcpUrl, ...(config.model ? { model: config.model } : {}) }));
+      child.stdin.end(JSON.stringify({ authMode: config.authMode, workerId: config.workerId, context: job.context, mcpUrl: job.mcpUrl, kind: job.kind ?? "today_digest", prompt: job.prompt, conversationId: job.conversationId, runtimeThreadId: job.runtimeThreadId, lastCommittedTurnId: job.lastCommittedTurnId, runtimeHostId: job.runtimeHostId, ...(config.model ? { model: config.model } : {}) }));
       if (signal.aborted) abort();
     });
   } finally {

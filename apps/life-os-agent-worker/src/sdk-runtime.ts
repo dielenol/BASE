@@ -1,8 +1,9 @@
 import { Codex, type CodexOptions, type ThreadEvent, type ThreadOptions } from "@openai/codex-sdk";
+import type { AuthMode } from "./config.js";
 import { parseResult, WorkerError, type AgentResult } from "./contracts.js";
 
 export const ALLOWED_TOOLS = ["get_today_context", "propose_plan"] as const;
-export interface RuntimeInput { context: unknown; mcpUrl: string; model?: string }
+export interface RuntimeInput { authMode?: AuthMode; workerId?: string; kind?: "today_digest" | "chat_turn"; prompt?: string | null; conversationId?: string | null; runtimeThreadId?: string | null; lastCommittedTurnId?: string | null; runtimeHostId?: string | null; context: unknown; mcpUrl: string; model?: string }
 export const OUTPUT_SCHEMA = {
   type: "object", additionalProperties: false, required: ["summary", "recommendations", "safetyWarnings"],
   properties: {
@@ -19,11 +20,15 @@ export function sdkOptions(input: RuntimeInput, env: NodeJS.ProcessEnv): { codex
   const names = ["PATH", "HOME", "CODEX_HOME", "TMPDIR", "LANG", "NODE_ENV", "CODEX_API_KEY", "BASE_AGENT_TOOL_TOKEN"];
   const childEnv: Record<string, string> = {};
   for (const name of names) if (env[name]) childEnv[name] = env[name];
-  if (!childEnv.CODEX_API_KEY || !childEnv.BASE_AGENT_TOOL_TOKEN || !childEnv.CODEX_HOME) throw new WorkerError("RUNTIME_FAILED");
+  const authMode = input.authMode || "chatgpt";
+  if (authMode === "chatgpt") delete childEnv.CODEX_API_KEY;
+  if ((authMode === "api-key" && !childEnv.CODEX_API_KEY) || !childEnv.BASE_AGENT_TOOL_TOKEN || !childEnv.CODEX_HOME) throw new WorkerError("RUNTIME_FAILED");
   return {
     codex: {
-      apiKey: childEnv.CODEX_API_KEY, env: childEnv,
+      ...(authMode === "api-key" ? { apiKey: childEnv.CODEX_API_KEY! } : {}), env: childEnv,
       config: {
+        cli_auth_credentials_store: "file",
+        ...(authMode === "chatgpt" ? { forced_login_method: "chatgpt" } : {}),
         features: { shell_tool: false, shell_snapshot: false },
         project_doc_max_bytes: 0,
         mcp_servers: { base: {

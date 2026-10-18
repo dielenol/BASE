@@ -5,7 +5,7 @@ import { readAgentBody } from "@/modules/agent-auth/http";
 import { signAgentRunToken } from "@/modules/agent-auth/run-token";
 import { authenticateAgentWorker } from "@/modules/agent-auth/worker";
 import { claimAgentRun, completeAgentRun, failAgentRun, getAgentRun, heartbeatAgentRun } from "@/modules/agent-runs/repository";
-import { agentFailureCodeSchema, agentRunResultSchema } from "@/modules/agent-runs/schemas";
+import { agentFailureCodeSchema, agentRunResultSchema, agentRuntimeBindingSchema } from "@/modules/agent-runs/schemas";
 
 export const runtime = "nodejs";
 const workerId = z.string().min(1).max(100);
@@ -13,7 +13,7 @@ const lease = { workerId, id: z.uuid(), generation: z.number().int().positive() 
 const requestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("claim"), workerId }).strict(),
   z.object({ action: z.literal("heartbeat"), ...lease }).strict(),
-  z.object({ action: z.literal("complete"), ...lease, result: agentRunResultSchema }).strict(),
+  z.object({ action: z.literal("complete"), ...lease, result: agentRunResultSchema, runtimeBinding: agentRuntimeBindingSchema.optional() }).strict(),
   z.object({ action: z.literal("fail"), ...lease, errorCode: agentFailureCodeSchema }).strict(),
 ]);
 export async function POST(request: Request) {
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     await getAgentRun(principal.userId, input.id);
     if (input.action === "heartbeat") return Response.json({ continue: await heartbeatAgentRun(principal.workerId, input.id, input.generation) });
     const run = input.action === "complete"
-      ? await completeAgentRun(principal.workerId, input.id, input.generation, input.result)
+      ? await completeAgentRun(principal.workerId, input.id, input.generation, input.result, new Date(), input.runtimeBinding)
       : await failAgentRun(principal.workerId, input.id, input.generation, input.errorCode);
     return Response.json({ run }, { headers: { "cache-control": "no-store" } });
   } catch (error) { return jsonError(error); }

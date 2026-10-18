@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from "node:crypto";
 import type { WorkerConfig } from "./config.js";
-import { parseJob, WorkerError, type AgentJob, type AgentResult, type ErrorCode } from "./contracts.js";
+import { parseJob, WorkerError, type AgentJob, type AgentResult, type ErrorCode, type RuntimeBinding } from "./contracts.js";
 
 type ServerFailureCode = "runtime_failed" | "runtime_timeout" | "invalid_result" | "worker_shutdown";
 
@@ -45,7 +45,7 @@ export async function boundedJson(response: Response, maxBytes = 256 * 1024): Pr
 export interface ControlClient {
   claim(): Promise<AgentJob | null>;
   heartbeat(job: AgentJob): Promise<boolean>;
-  complete(job: AgentJob, result: AgentResult): Promise<void>;
+  complete(job: AgentJob, result: AgentResult, runtimeBinding?: RuntimeBinding): Promise<void>;
   fail(job: AgentJob, errorCode: ErrorCode): Promise<void>;
 }
 
@@ -73,7 +73,7 @@ export function createControlClient(config: WorkerConfig, fetcher: typeof fetch 
       if (typeof response.continue !== "boolean") throw new WorkerError("RUNTIME_FAILED");
       return response.continue;
     },
-    async complete(job, result) { await request({ action: "complete", ...identity(job), result }); },
+    async complete(job, result, runtimeBinding) { await request({ action: "complete", ...identity(job), result, ...(runtimeBinding ? { runtimeBinding } : {}) }); },
     async fail(job, errorCode) { await request({ action: "fail", ...identity(job), errorCode: SERVER_FAILURE_CODES[errorCode] }); },
   };
 }

@@ -1,10 +1,11 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { WorkerConfig } from "./config.js";
+import { isAuthReady } from "./auth-status.js";
 import type { ControlClient } from "./control-client.js";
-import { WorkerError, type AgentJob, type AgentResult } from "./contracts.js";
+import { WorkerError, type AgentJob, type RuntimeResult } from "./contracts.js";
 import { runIsolatedProcess } from "./process-runner.js";
 
-export type Runtime = (config: WorkerConfig, job: AgentJob, signal: AbortSignal) => Promise<AgentResult>;
+export type Runtime = (config: WorkerConfig, job: AgentJob, signal: AbortSignal) => Promise<RuntimeResult>;
 export interface SupervisorState { stopping: boolean; controlHealthy: boolean; active: boolean }
 
 export async function executeJob(config: WorkerConfig, client: ControlClient, job: AgentJob, shutdown: AbortSignal,
@@ -28,18 +29,21 @@ export async function executeJob(config: WorkerConfig, client: ControlClient, jo
   })();
   try {
     if (abort.signal.aborted) throw abort.signal.reason;
-    const result = await runtime(config, job, abort.signal);
+    const output = await runtime(config, job, abort.signal);
+    const { result, runtimeBinding } = "result" in output ? output : { result: output, runtimeBinding: undefined };
+    if ((job.kind === "chat_turn") !== Boolean(runtimeBinding)) throw new WorkerError("INVALID_RESULT");
     heartbeatStop.abort();
     await heartbeats;
     if (abort.signal.aborted) throw abort.signal.reason;
-    const serialized = JSON.stringify(result);
-    if ([config.apiKey, config.secret, job.toolToken].some((secret) => serialized.includes(secret))) throw new WorkerError("INVALID_RESULT");
+    const serialized = JSON.stringify(output);
+    if ([config.apiKey, config.secret, job.toolToken].some((secret) => typeof secret === "string" && secret.length > 0 && serialized.includes(secret))) throw new WorkerError("INVALID_RESULT");
     // Renew/check ownership before submission, also for a sub-10-second run.
     try {
       if (!await client.heartbeat(job)) throw new WorkerError("LEASE_LOST");
     } catch { throw new WorkerError("LEASE_LOST"); }
     if (abort.signal.aborted) throw abort.signal.reason;
-    await client.complete(job, result);
+    if (runtimeBinding) await client.complete(job, result, runtimeBinding);
+    else await client.complete(job, result);
   } catch (error) {
     const code = error instanceof WorkerError ? error.code : "RUNTIME_FAILED";
     await client.fail(job, code).catch(() => {});
@@ -52,9 +56,15 @@ export async function executeJob(config: WorkerConfig, client: ControlClient, jo
 }
 
 export async function runSupervisor(config: WorkerConfig, client: ControlClient, shutdown: AbortSignal,
-  state: SupervisorState, runtime: Runtime = runIsolatedProcess): Promise<void> {
+  state: SupervisorState, runtime: Runtime = runIsolatedProcess, authReady: (config: WorkerConfig) => Promise<boolean> = isAuthReady): Promise<void> {
   while (!shutdown.aborted) {
     try {
+      if (!await authReady(config)) {
+        state.controlHealthy = false;
+        await sleep(5000, undefined, { signal: shutdown }).catch(() => {});
+        continue;
+      }
+      if (shutdown.aborted) break;
       const job = await client.claim();
       state.controlHealthy = true;
       if (job) {

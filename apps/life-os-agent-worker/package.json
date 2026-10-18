@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "main": "./dist/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -11,9 +13,14 @@
     "test": "vitest run --config vitest.config.ts",
     "check": "pnpm typecheck && pnpm test && pnpm build",
     "start": "node dist/index.js",
-    "dev": "tsx watch src/index.ts"
+    "dev": "tsx watch src/index.ts",
+    "login": "node dist/auth-entry.js login",
+    "login-status": "node dist/auth-entry.js status",
+    "logout": "node dist/auth-entry.js logout"
   },
-  "dependencies": { "@openai/codex-sdk": "0.163.0" },
+  "dependencies": {
+    "@openai/codex-sdk": "0.163.0"
+  },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "tsx": "^4.23.1",

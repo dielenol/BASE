@@ -167,7 +167,7 @@ describe("actual worker route → MCP → durable completion", () => {
 
   it("maps the real control client's failure codes to retryable and terminal server states", async () => {
     const { user } = await fixture();
-    const control = createControlClient({ baseUrl: "https://life-os.test", secret, workerId, apiKey: "unused-no-model-inference", port: 3003 }, async (url, init) => {
+    const control = createControlClient({ baseUrl: "https://life-os.test", secret, workerId, authMode: "chatgpt", codexHome: "/tmp/life-os-control-test-home", port: 3003 }, async (url, init) => {
       const request = new Request(String(url), init);
       nonces.push(request.headers.get("x-agent-request-id")!);
       return workerPost(request);

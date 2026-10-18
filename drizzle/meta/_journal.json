@@ -211,6 +211,13 @@
       "when": 1792137085369,
       "tag": "0029_agent_tool_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1792295438512,
+      "tag": "0030_agent_conversations",
+      "breakpoints": true
     }
   ]
 }

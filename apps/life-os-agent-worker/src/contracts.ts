@@ -6,12 +6,34 @@ export interface AgentJob {
   context: unknown;
   toolToken: string;
   mcpUrl: string;
+  kind?: "today_digest" | "chat_turn";
+  conversationId?: string | null;
+  prompt?: string | null;
+  runtimeThreadId?: string | null;
+  lastCommittedTurnId?: string | null;
+  runtimeHostId?: string | null;
 }
 
 export interface AgentResult {
   summary: string;
   recommendations: { taskId: string; reason: string }[];
   safetyWarnings: string[];
+}
+
+export interface RuntimeBinding { threadId: string; turnId: string }
+export interface ChatRuntimeResult { result: AgentResult; runtimeBinding: RuntimeBinding }
+export type RuntimeResult = AgentResult | ChatRuntimeResult;
+
+export function parseRuntimeResult(value: unknown): RuntimeResult {
+  if (value && typeof value === "object" && "result" in value) {
+    if (Object.keys(value).some((key) => !["result", "runtimeBinding"].includes(key)) || !("runtimeBinding" in value)) throw new WorkerError("INVALID_RESULT");
+    const binding = value.runtimeBinding;
+    if (!binding || typeof binding !== "object" || Array.isArray(binding) || Object.keys(binding).some((key) => !["threadId", "turnId"].includes(key)) ||
+      !("threadId" in binding) || typeof binding.threadId !== "string" || !binding.threadId || binding.threadId.length > 200 ||
+      !("turnId" in binding) || typeof binding.turnId !== "string" || !binding.turnId || binding.turnId.length > 200) throw new WorkerError("INVALID_RESULT");
+    return { result: parseResult(value.result), runtimeBinding: { threadId: binding.threadId, turnId: binding.turnId } };
+  }
+  return parseResult(value);
 }
 
 export type ErrorCode = "RUNTIME_FAILED" | "INVALID_RESULT" | "DEADLINE_EXCEEDED" | "LEASE_LOST" | "WORKER_SHUTDOWN";
@@ -47,6 +69,13 @@ export function parseJob(value: unknown, baseUrl: string): AgentJob {
     typeof job.toolToken !== "string" || !job.toolToken || !Object.hasOwn(job, "context") ||
     mcp.origin !== new URL(baseUrl).origin || mcp.pathname !== "/api/agent/mcp" || mcp.search || mcp.hash || mcp.username || mcp.password) {
     throw new WorkerError("RUNTIME_FAILED");
+  }
+  if (job.kind !== undefined && job.kind !== "today_digest" && job.kind !== "chat_turn") throw new WorkerError("RUNTIME_FAILED");
+  if (job.kind === "chat_turn") {
+    const anchor = [job.runtimeThreadId, job.lastCommittedTurnId, job.runtimeHostId];
+    if (typeof job.prompt !== "string" || !job.prompt.trim() || job.prompt.length > 4000 || typeof job.conversationId !== "string" || !job.conversationId ||
+      anchor.some((entry) => entry != null && (typeof entry !== "string" || !entry || entry.length > 200)) ||
+      anchor.some((entry) => entry != null) && !anchor.every((entry) => entry != null)) throw new WorkerError("RUNTIME_FAILED");
   }
   return job;
 }
