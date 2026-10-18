@@ -3,6 +3,25 @@ import { devices, expect, test } from "@playwright/test";
 
 const learningLabels = ["학습 홈", "시작 준비", "커리큘럼", "코딩 테스트", "용어 회상", "과제", "이직 준비", "컴퓨터 하드웨어", "주간 회고", "학습 설정"];
 
+test("keeps the security deep link visible while connection reads are delayed", async ({ page }) => {
+  let releaseRead!: () => void;
+  const ready = new Promise<void>((resolve) => { releaseRead = resolve; });
+  await page.route("**/api/v1/agent/integrations", async (route) => {
+    await ready;
+    await route.continue();
+  });
+  try {
+    await page.goto("/settings#settings-security");
+    await expect(page.locator("#settings-agent").getByLabel("연결 이름")).toBeVisible();
+    await expect(page.locator("#settings-security")).toBeInViewport();
+    releaseRead();
+    await expect(page.locator("#settings-security")).toBeInViewport();
+  } finally {
+    releaseRead();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
+
 test("navigates query-based subpages and restores their selection with browser history", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Desktop sidebar interaction");
   test.setTimeout(90_000);
@@ -204,7 +223,7 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
     const preferencesReady = new Promise<void>((resolve) => { releasePreferences = resolve; });
     try {
       // Keep the first hash jump separate from a late client-side settings load.
-      await context.route("**/api/v1/notifications/preferences", async (route) => {
+      for (const endpoint of ["notifications/preferences", "agent/integrations"]) await context.route(`**/api/v1/${endpoint}`, async (route) => {
         if (route.request().method() !== "GET") {
           await route.continue();
           return;
@@ -294,6 +313,7 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
       await expect(menu).toHaveCount(0);
       const security = devicePage.locator("#app-main #settings-security");
       await expect(security).toBeInViewport();
+      await expect(devicePage.locator("#settings-agent").getByLabel("연결 이름")).toBeVisible();
       releasePreferences();
       await expect(devicePage.getByRole("switch", { name: "Today 요약 사용" })).toBeVisible();
       await expect(security).toBeInViewport();

@@ -152,6 +152,20 @@ test("draws one frame per level instead of boxes inside cards", async ({ page },
     if (route === "/tools") {
       await expect(main.getByRole("alert")).toContainText("로컬 Toolbox에 연결하지 못했습니다");
     }
+    if (route === "/settings") {
+      // Cover both a populated connection row and the one-time token panel
+      // without issuing or recording a real credential in this layout check.
+      await page.route("**/api/v1/agent/integrations", async (request) => {
+        if (request.request().method() !== "POST") { await request.continue(); return; }
+        await request.fulfill({ status: 201, json: {
+          integration: { id: "layout-integration", name: "레이아웃 검증 연결", scopes: ["read"], createdAt: "2026-10-18T00:00:00.000Z", expiresAt: "2099-01-01T00:00:00.000Z", revokedAt: null, lastUsedAt: null },
+          token: "display-only-layout-not-a-credential",
+        } });
+      });
+      await main.locator("#settings-agent").getByRole("button", { name: "읽기 전용 토큰 발급" }).click();
+      await expect(main.locator("#settings-agent code")).toHaveText("display-only-layout-not-a-credential");
+      await expect(main.getByRole("button", { name: "레이아웃 검증 연결 토큰 폐기" })).toBeVisible();
+    }
     // Client-loaded sections (the notification settings, streamed Today cards) must be on screen before the scan.
     await expect(main.locator(".animate-spin, [data-slot=skeleton]")).toHaveCount(0);
     const { frames, nested } = await findNestedFrames(page);

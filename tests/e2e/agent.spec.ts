@@ -123,6 +123,15 @@ test.describe("one-time token lifecycle", () => {
   const id = payload.integration.id as string;
   try {
     await expect(card.locator("code")).toHaveText("display-only-e2e-not-a-credential");
+    for (const viewport of evidenceViewports) {
+      await page.setViewportSize(viewport);
+      expect(await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual({ width: viewport.width, height: viewport.height });
+      await card.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath(`settings-visible-token-${viewport.name}.png`), fullPage: true });
+      await centerForEvidence(card.getByRole("button", { name: "토큰 복사" }).locator(".."));
+      await assertSafeAndUnobstructed(card.locator("code"));
+      await page.screenshot({ path: testInfo.outputPath(`settings-visible-token-controls-${viewport.name}.png`), fullPage: false });
+    }
     await card.getByRole("button", { name: "토큰 숨기기" }).click();
     await expect(card.locator("code")).toHaveCount(0);
     await page.reload();
