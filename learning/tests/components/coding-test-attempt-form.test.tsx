@@ -223,9 +223,9 @@ describe("CodingTestAttemptForm", () => {
       />,
     );
     expect(screen.getByLabelText("풀이 전략")).toHaveValue("");
-    expect(
-      screen.getByRole("combobox", { name: "언어" }),
-    ).toHaveTextContent("TypeScript");
+    expect(screen.getByRole("combobox", { name: "언어" })).toHaveTextContent(
+      "TypeScript",
+    );
     expect(
       new FormData(container.querySelector("form")!).get("problemId"),
     ).toBe("coding-problem-other");
@@ -240,16 +240,27 @@ describe("CodingTestAttemptForm", () => {
           resolveAction = resolve;
         }),
     );
-    const { container } = render(<CodingTestAttemptForm {...props} />);
+    const { container } = render(
+      <CodingTestAttemptForm
+        {...props}
+        practiceEvidence={{
+          language: "javascript",
+          testEvidence: "브라우저 전체 테스트 3/3 통과 결과를 확인했습니다.",
+        }}
+      />,
+    );
     await fillDraft(user, container);
     await user.click(screen.getByRole("button", { name: "풀이 증거 저장" }));
-    expect(screen.getByRole("button")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "풀이 저장 중" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "최근 채점 결과 가져오기" }),
+    ).toBeDisabled();
     for (const field of screen.getAllByRole("textbox"))
       expect(field).toHaveAttribute("readonly");
     expect(screen.getByRole("spinbutton")).toHaveAttribute("readonly");
     for (const field of screen.getAllByRole("combobox"))
       expect(field).toBeDisabled();
-    await user.click(screen.getByRole("button"));
+    await user.click(screen.getByRole("button", { name: "풀이 저장 중" }));
     expect(saveCodingTestAttemptAction).toHaveBeenCalledTimes(1);
     const submitted = vi.mocked(saveCodingTestAttemptAction).mock.calls[0][1];
     expect(submitted.get("result")).toBe(draft.result);
@@ -260,10 +271,37 @@ describe("CodingTestAttemptForm", () => {
     );
     await screen.findByText("다시 시도하세요.");
     expectDraft(container);
-    expect(screen.getByRole("button")).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "풀이 증거 저장" }),
+    ).toBeEnabled();
     for (const field of screen.getAllByRole("textbox"))
       expect(field).not.toHaveAttribute("readonly");
     for (const field of screen.getAllByRole("combobox"))
       expect(field).toBeEnabled();
+  });
+  it("imports only language and test evidence on an explicit click and disables stale evidence", async () => {
+    const user = userEvent.setup();
+    const practiceEvidence = {
+      language: "javascript" as const,
+      testEvidence:
+        "전체 테스트 3/3 통과: 정상 입력과 경계값의 실제 결과를 확인했습니다.",
+    };
+    const { container, rerender } = render(
+      <CodingTestAttemptForm
+        {...props}
+        previousAttempt={draft}
+        practiceEvidence={practiceEvidence}
+      />,
+    );
+    expectDraft(container);
+    await user.click(
+      screen.getByRole("button", { name: "최근 채점 결과 가져오기" }),
+    );
+    expectDraft(container, { ...draft, ...practiceEvidence });
+    rerender(<CodingTestAttemptForm {...props} previousAttempt={draft} />);
+    expect(
+      screen.getByRole("button", { name: "최근 채점 결과 가져오기" }),
+    ).toBeDisabled();
+    expectDraft(container, { ...draft, ...practiceEvidence });
   });
 });

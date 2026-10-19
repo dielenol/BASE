@@ -191,7 +191,7 @@ test("owner links coding-test concepts, practice evidence, and review", async ({
   await expectNoCriticalAccessibilityViolations(page);
   await page.getByRole("combobox", { name: "풀이 결과" }).click();
   await page.getByRole("option", { name: "해결함", exact: true }).click();
-  await page.getByRole("combobox", { name: "언어" }).click();
+  await page.getByRole("combobox", { name: "언어", exact: true }).click();
   await page.getByRole("option", { name: "TypeScript", exact: true }).click();
   await main.getByLabel("풀이 시간(분)").fill("35");
   await main

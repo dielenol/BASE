@@ -13,7 +13,7 @@ import {
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { CodingTestAttemptForm } from "@learning/components/forms/coding-test-attempt-form";
+import { CodingPracticeWorkspace } from "@learning/components/coding-tests/coding-practice-workspace";
 import { StatusBadge } from "@learning/components/shared/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,6 +24,7 @@ import {
 } from "@learning/lib/coding-tests/registry";
 import { getCodingTestAttemptHistory } from "@learning/lib/db/queries";
 import { getLearningCalendar } from "@learning/lib/db/history";
+import { getPracticeProblem } from "@learning/lib/coding-tests/practice-catalog";
 
 type CodingTestProblemPageProps = {
   params: Promise<{ unitSlug: string; problemSlug: string }>;
@@ -52,7 +53,8 @@ export default async function CodingTestProblemPage({
   const { unitSlug, problemSlug } = await params;
   const unit = getCodingTestUnitBySlug(unitSlug);
   const problem = getCodingTestProblem(unitSlug, problemSlug);
-  if (!unit || !problem) notFound();
+  const practice = problem && getPracticeProblem(problem.id);
+  if (!unit || !problem || !practice) notFound();
 
   const [history, calendar] = await Promise.all([
     getCodingTestAttemptHistory(userId, problem.id, 5),
@@ -163,46 +165,27 @@ export default async function CodingTestProblemPage({
             </CardContent>
           </Card>
 
-          <section aria-labelledby="attempt-form-heading">
-            <div className="mb-5">
-              <p className="font-mono text-xs uppercase tracking-[0.16em] text-primary">
-                Evidence
-              </p>
-              <h2
-                id="attempt-form-heading"
-                className="mt-2 text-2xl font-semibold"
-              >
-                풀이 증거 저장
-              </h2>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                정답 여부만 기록하지 않고 전략, 복잡도, 테스트와 회고를 함께
-                남깁니다. 저장한 시간은 이번 주 실습 시간에도 반영됩니다.
-              </p>
-            </div>
-            <Card className="bg-card/60">
-              <CardContent className="p-5 sm:p-7">
-                <CodingTestAttemptForm
-                  problemId={problem.id}
-                  idempotencyKey={crypto.randomUUID()}
-                  previousAttempt={
-                    latestAttempt
-                      ? {
-                          result: latestAttempt.result,
-                          language: latestAttempt.language,
-                          durationMinutes: latestAttempt.durationMinutes,
-                          solutionUrl: latestAttempt.solutionUrl,
-                          approach: latestAttempt.approach,
-                          timeComplexity: latestAttempt.timeComplexity,
-                          spaceComplexity: latestAttempt.spaceComplexity,
-                          testEvidence: latestAttempt.testEvidence,
-                          reflection: latestAttempt.reflection,
-                        }
-                      : undefined
+          <CodingPracticeWorkspace
+            key={`${userId}:${problem.id}`}
+            problem={practice}
+            userId={userId}
+            idempotencyKey={crypto.randomUUID()}
+            previousAttempt={
+              latestAttempt
+                ? {
+                    result: latestAttempt.result,
+                    language: latestAttempt.language,
+                    durationMinutes: latestAttempt.durationMinutes,
+                    solutionUrl: latestAttempt.solutionUrl,
+                    approach: latestAttempt.approach,
+                    timeComplexity: latestAttempt.timeComplexity,
+                    spaceComplexity: latestAttempt.spaceComplexity,
+                    testEvidence: latestAttempt.testEvidence,
+                    reflection: latestAttempt.reflection,
                   }
-                />
-              </CardContent>
-            </Card>
-          </section>
+                : undefined
+            }
+          />
         </div>
 
         <aside className="space-y-4 xl:sticky xl:top-8 xl:self-start">
@@ -284,8 +267,8 @@ export default async function CodingTestProblemPage({
             <CardContent className="flex gap-3 p-5 text-xs leading-5 text-muted-foreground">
               <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
               <p>
-                이 앱은 코드를 실행하거나 자동 판정하지 않습니다. 로컬 테스트와
-                문제 플랫폼 결과를 사람이 확인하고 증거로 남깁니다.
+                JS/TS 코드는 이 브라우저에서 실행합니다. 채점은 준비된 예제와
+                경계값에 대한 확인이며, 복잡도와 풀이 설명은 직접 검토해 기록하세요.
               </p>
             </CardContent>
           </Card>

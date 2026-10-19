@@ -13,6 +13,7 @@ import { useActionState, useId, useState, type ChangeEvent } from "react";
 import { ActionMessage } from "@learning/components/forms/action-message";
 import { SubmitButton } from "@learning/components/forms/submit-button";
 import { usePreservedForm } from "@learning/components/forms/use-preserved-form";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -23,7 +24,7 @@ import {
 } from "@learning/lib/actions/action-state";
 import type { CodingTestResult } from "@learning/lib/coding-tests/schemas";
 
-type PreviousAttempt = {
+export type PreviousAttempt = {
   result: CodingTestResult;
   language: string;
   durationMinutes: number;
@@ -51,14 +52,21 @@ function createDraft(
   };
 }
 
+export type PracticeEvidence = {
+  language: "javascript" | "typescript";
+  testEvidence: string;
+};
+
 export function CodingTestAttemptForm({
   problemId,
   idempotencyKey,
   previousAttempt,
+  practiceEvidence,
 }: {
   problemId: string;
   idempotencyKey: string;
   previousAttempt?: PreviousAttempt;
+  practiceEvidence?: PracticeEvidence;
 }) {
   const formRef = usePreservedForm();
   const [state, action, pending] = useActionState(
@@ -73,6 +81,7 @@ export function CodingTestAttemptForm({
       <CodingTestAttemptFields
         key={JSON.stringify([problemId, createDraft(previousAttempt)])}
         previousAttempt={previousAttempt}
+        practiceEvidence={practiceEvidence}
         state={state}
         pending={pending}
       />
@@ -84,12 +93,14 @@ export function CodingTestAttemptForm({
 
 function CodingTestAttemptFields({
   previousAttempt,
+  practiceEvidence,
   state,
   pending,
 }: {
   previousAttempt?: PreviousAttempt;
   state: ActionState;
   pending: boolean;
+  practiceEvidence?: PracticeEvidence;
 }) {
   const id = useId();
   const [draft, setDraft] = useState(() => createDraft(previousAttempt));
@@ -213,8 +224,7 @@ function CodingTestAttemptFields({
         />
         {fieldErrors("solutionUrl")}
         <p className="text-xs text-muted-foreground">
-          브라우저에서 코드를 실행하지 않습니다. 로컬 저장소나 외부 플랫폼의
-          HTTPS 링크만 기록합니다.
+          로컬 저장소나 외부 플랫폼에 풀이를 보관했다면 HTTPS 링크를 기록하세요.
         </p>
       </div>
 
@@ -256,6 +266,25 @@ function CodingTestAttemptFields({
       </div>
 
       <div className="space-y-2">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={pending || !practiceEvidence}
+          onClick={() => {
+            if (practiceEvidence)
+              setDraft((current) => ({
+                ...current,
+                language: practiceEvidence.language,
+                testEvidence: practiceEvidence.testEvidence,
+              }));
+          }}
+        >
+          최근 채점 결과 가져오기
+        </Button>
+        <p className="text-xs text-muted-foreground">
+          현재 코드의 전체 테스트가 모두 통과하면 언어와 테스트 증거를 가져올 수
+          있습니다. 풀이 결과·전략·복잡도·회고는 직접 작성하세요.
+        </p>
         <Label htmlFor={`${id}-testEvidence`}>테스트 증거</Label>
         <Textarea
           {...fieldProps("testEvidence")}

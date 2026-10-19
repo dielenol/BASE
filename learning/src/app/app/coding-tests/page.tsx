@@ -46,7 +46,7 @@ const learningLoop = [
   },
   {
     title: "독립 풀이",
-    description: "로컬 IDE 또는 문제 플랫폼에서 구현하고 테스트합니다.",
+    description: "문제 화면에서 JS/TS로 구현하고 예제·전체 테스트를 실행합니다.",
   },
   {
     title: "증거와 복습",
