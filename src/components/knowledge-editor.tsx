@@ -59,6 +59,7 @@ import {
   requestJson,
 } from "@/lib/client-request";
 import { LatestSaveQueue } from "@/lib/latest-save-queue";
+import { pasteKnowledgeContent } from "@/lib/knowledge-clipboard";
 import type { KnowledgePageBodyV1 } from "@/modules/knowledge/domain";
 import { knowledgeDocumentHref } from "@/modules/knowledge/paths";
 
@@ -186,6 +187,7 @@ export function KnowledgeEditor({
       },
     },
     uploadFile,
+    pasteHandler: pasteKnowledgeContent,
     links: { HTMLAttributes: { rel: "noopener noreferrer" } },
   });
   const getEmojiPickerItems = useCallback(async (query: string) => {
