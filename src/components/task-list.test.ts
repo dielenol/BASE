@@ -382,6 +382,78 @@ describe("TaskList row actions", () => {
     });
   });
 
+  it.each([true, false])("confirms recurring bulk trash scope with stopRecurring=%s", async (stopRecurring) => {
+    const recurringTask = { ...task, seriesId: "series-1" };
+    const fetchMock = vi.fn().mockImplementation(async () => Response.json({ deletedCount: 1 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(TaskList, { tasks: [recurringTask], selectable: true }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "일괄 작업 전체 선택" }));
+    const trash = screen.getByRole("button", { name: "선택한 1개 작업을 휴지통으로 이동" });
+    fireEvent.click(trash);
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("같은 제목의 다음 반복 작업이 목록에 다시 나타납니다.");
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "취소" }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("checkbox", { name: "일괄 작업 전체 선택" })).toBeChecked();
+
+    fireEvent.click(trash);
+    expect(screen.getByRole("radio", { name: "반복도 중지하고 삭제" })).toBeChecked();
+    if (!stopRecurring) fireEvent.click(screen.getByRole("radio", { name: "이번 회차만 삭제" }));
+    fireEvent.click(screen.getByRole("button", {
+      name: stopRecurring ? "반복 중지하고 이동" : "이번 회차만 이동",
+    }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/tasks/bulk", expect.objectContaining({
+      method: "DELETE",
+      body: JSON.stringify({ ids: [task.id], ...(stopRecurring ? { stopRecurring: true } : {}) }),
+    }));
+    expect(toast.success).toHaveBeenCalledWith(stopRecurring
+      ? "1개 작업을 휴지통으로 이동하고 반복을 중지했습니다."
+      : "1개 작업을 휴지통으로 이동했습니다.");
+  });
+
+  it("preserves the recurrence choice through descendant confirmation and keeps selection after failure", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({
+        error: HIERARCHY_CONFIRMATION_ERROR_CODE,
+        details: { kind: HIERARCHY_CONFIRMATION_KIND, action: "trash", subjectTitle: task.title, descendantCount: 1 },
+      }, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({}, { status: 500 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(TaskHierarchyActionProvider, null,
+      createElement(TaskList, { tasks: [{ ...task, seriesId: "series-1" }], selectable: true }),
+    ));
+    fireEvent.click(screen.getByRole("checkbox", { name: "일괄 작업 전체 선택" }));
+    fireEvent.click(screen.getByRole("button", { name: "선택한 1개 작업을 휴지통으로 이동" }));
+    fireEvent.click(screen.getByRole("button", { name: "반복 중지하고 이동" }));
+    fireEvent.click(await screen.findByRole("button", { name: "모두 휴지통으로" }));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith("작업을 휴지통으로 이동하지 못했습니다.");
+      expect(screen.getByRole("button", { name: "선택한 1개 작업을 휴지통으로 이동" })).toBeEnabled();
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/tasks/bulk", expect.objectContaining({
+      method: "DELETE",
+      body: JSON.stringify({ ids: [task.id], stopRecurring: true, cascade: true }),
+    }));
+    expect(screen.getByRole("checkbox", { name: "일괄 작업 전체 선택" })).toBeChecked();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("does not offer to stop a series when only its subtask is selected", async () => {
+    const child = { ...task, seriesId: "series-1", parentTaskId: "parent-1" };
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ deletedCount: 1 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(createElement(TaskList, { tasks: [child], selectable: true }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "일괄 작업 전체 선택" }));
+    fireEvent.click(screen.getByRole("button", { name: "선택한 1개 작업을 휴지통으로 이동" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/tasks/bulk", expect.objectContaining({
+      body: JSON.stringify({ ids: [task.id] }),
+    }));
+  });
+
   it("asks before cascading an action to descendants and retries only after approval", async () => {
     const confirmationResponse = () => Response.json({
       error: HIERARCHY_CONFIRMATION_ERROR_CODE,

@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
-import { tags, taskTags, tasks, users } from "@/db/schema";
+import { tags, taskSeries, taskTags, tasks, users } from "@/db/schema";
 import {
   createArea,
   createProject,
@@ -27,6 +27,7 @@ import {
 import {
   createRecurringSeries,
   deactivateRecurringSeries,
+  rolloverRecurringTasks,
 } from "@/modules/tasks/recurrence";
 import { updateProjectSchema } from "@/modules/tasks/schemas";
 
@@ -519,6 +520,133 @@ describe("task and project persistence", () => {
       .resolves.toMatchObject({ id: first.id, deletedAt: expect.any(Date) });
     await expect(getTaskDetail(ownerId, second.id))
       .resolves.toMatchObject({ id: second.id, deletedAt: expect.any(Date) });
+  });
+
+  it("keeps trashed recurring roots from reappearing when bulk deletion stops their series", async () => {
+    const project = await createProject(ownerId, {
+      name: `반복 일괄 삭제-${randomUUID()}`,
+      color: "#2563eb",
+      reviewIntervalDays: 7,
+    });
+    const root = await createTask(ownerId, {
+      title: "반복 루트",
+      status: "active",
+      priority: 0,
+      projectId: project.id,
+      tagIds: [],
+    });
+    const child = await createTask(ownerId, {
+      title: "반복 하위 작업",
+      status: "active",
+      priority: 0,
+      parentTaskId: root.id,
+      tagIds: [],
+    });
+    await createRecurringSeries(ownerId, {
+      sourceTaskId: root.id,
+      frequency: "daily",
+      startsOn: "2026-10-19",
+      timeZone: "Asia/Seoul",
+    }, "Asia/Seoul");
+
+    await expect(softDeleteTasksBulk(ownerId, [root.id], {
+      hierarchyConfirmed: false,
+      stopRecurring: true,
+    })).rejects.toMatchObject({ code: "HIERARCHY_CONFIRMATION_REQUIRED" });
+    await expect(softDeleteTasksBulk(ownerId, [root.id, randomUUID()], {
+      hierarchyConfirmed: true,
+      stopRecurring: true,
+    })).rejects.toMatchObject({ status: 404 });
+    expect(await getTaskDetail(ownerId, root.id)).toMatchObject({
+      deletedAt: null,
+      series: { isActive: true },
+    });
+
+    expect(new Set(await softDeleteTasksBulk(ownerId, [root.id, child.id], {
+      hierarchyConfirmed: true,
+      stopRecurring: true,
+    }))).toEqual(new Set([root.id, child.id]));
+    const generation = await rolloverRecurringTasks(ownerId, new Date("2026-10-19T12:00:00+09:00"));
+    expect(generation.created).toBe(0);
+    expect((await getProjectDetail(ownerId, project.id)).tasks).toEqual([]);
+    expect(await getTaskDetail(ownerId, root.id)).toMatchObject({
+      deletedAt: expect.any(Date),
+      series: { isActive: false, nextOccurrenceAt: null },
+    });
+    await updateTask(ownerId, root.id, { restore: true }, { hierarchyConfirmed: true });
+    expect(await getTaskDetail(ownerId, root.id)).toMatchObject({ deletedAt: null, series: { isActive: false } });
+    expect(await getTaskDetail(ownerId, child.id)).toMatchObject({ deletedAt: null });
+  });
+
+  it("preserves recurrence for unselected roots, subtask-only deletion, and occurrence-only deletion", async () => {
+    const root = await createTask(ownerId, { title: "유지할 반복", status: "active", priority: 0, tagIds: [] });
+    const child = await createTask(ownerId, { title: "삭제할 하위 작업", status: "active", priority: 0, parentTaskId: root.id, tagIds: [] });
+    const { series } = await createRecurringSeries(ownerId, {
+      sourceTaskId: root.id, frequency: "daily", startsOn: "2026-10-19", timeZone: "Asia/Seoul",
+    }, "Asia/Seoul");
+    await expect(softDeleteTasksBulk(strangerId, [root.id], {
+      stopRecurring: true,
+    })).rejects.toMatchObject({ status: 404 });
+    await softDeleteTasksBulk(ownerId, [child.id], { stopRecurring: true });
+    expect(await getTaskDetail(ownerId, root.id)).toMatchObject({ deletedAt: null, series: { isActive: true } });
+
+    await softDeleteTasksBulk(ownerId, [root.id]);
+    const generation = await rolloverRecurringTasks(ownerId, new Date("2026-10-19T12:00:00+09:00"), series.id);
+    expect(generation.created).toBe(1);
+    expect(await getTaskDetail(ownerId, root.id)).toMatchObject({ deletedAt: expect.any(Date), series: { isActive: true } });
+  });
+
+  it("serializes bulk recurrence stopping against rollover and preserves an unselected series", async () => {
+    const fixtures = [];
+    const now = new Date("2026-10-19T12:00:00+09:00");
+    for (let index = 0; index < 3; index += 1) {
+      const root = await createTask(ownerId, { title: `동시 삭제 ${index}`, status: "active", priority: 0, tagIds: [] });
+      const { series } = await createRecurringSeries(ownerId, {
+        sourceTaskId: root.id, frequency: "daily", startsOn: "2026-10-19", timeZone: "Asia/Seoul",
+      }, "Asia/Seoul");
+      // Force rollover to enter its locked repair path even with an open root.
+      await getDb().update(taskSeries).set({ generatedThrough: now }).where(eq(taskSeries.id, series.id));
+      fixtures.push({ root, series });
+    }
+    const holder = await getPool().connect();
+    let work: Promise<unknown> | undefined;
+    let transactionOpen = false;
+    try {
+      await holder.query("begin");
+      transactionOpen = true;
+      const lockedSeriesId = fixtures.slice(0, 2).map(({ series }) => series.id).sort()[0];
+      await holder.query("select pg_advisory_xact_lock(hashtext($1))", [lockedSeriesId]);
+      const { rows: [{ pid }] } = await holder.query<{ pid: number }>("select pg_backend_pid() as pid");
+      work = Promise.all([
+        ...fixtures.map(({ series }) => rolloverRecurringTasks(ownerId, now, series.id)),
+        softDeleteTasksBulk(ownerId, [fixtures[1].root.id, fixtures[0].root.id], { stopRecurring: true }),
+      ]);
+      await vi.waitFor(async () => {
+        const { rows: [{ blocked }] } = await getPool().query<{ blocked: number }>(
+          "select count(*)::int as blocked from pg_stat_activity where $1 = any(pg_blocking_pids(pid))",
+          [pid],
+        );
+        expect(blocked).toBeGreaterThanOrEqual(2);
+      });
+      for (const { root } of fixtures) {
+        expect(await getTaskDetail(ownerId, root.id)).toMatchObject({ deletedAt: null, series: { isActive: true } });
+      }
+      await holder.query("commit");
+      transactionOpen = false;
+      await work;
+    } finally {
+      if (transactionOpen) await holder.query("rollback");
+      holder.release();
+      await work?.catch(() => undefined);
+    }
+
+    for (const [index, { root, series }] of fixtures.entries()) {
+      expect(await getTaskDetail(ownerId, root.id)).toMatchObject({
+        deletedAt: index < 2 ? expect.any(Date) : null,
+        series: { isActive: index === 2 },
+      });
+      expect((await rolloverRecurringTasks(ownerId, now, series.id)).created).toBe(0);
+    }
   });
 
   it("requires confirmation, supports reopening only the parent, and cascades destructive actions", async () => {

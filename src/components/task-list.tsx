@@ -37,6 +37,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
@@ -91,6 +93,8 @@ export function TaskList({
   const [bulkProjectId, setBulkProjectId] = useState("keep");
   const [bulkPlannedOn, setBulkPlannedOn] = useState("");
   const [bulkAction, setBulkAction] = useState<"apply" | "trash" | null>(null);
+  const [recurringTrashOpen, setRecurringTrashOpen] = useState(false);
+  const [stopRecurring, setStopRecurring] = useState(true);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
     () => new Set(defaultCollapsedGroups),
   );
@@ -129,6 +133,9 @@ export function TaskList({
   const selectableIdSet = new Set(selectableIds);
   const selectedTaskIds = selectedIds.filter((id) => selectableIdSet.has(id));
   const selectedIdSet = new Set(selectedTaskIds);
+  const hasSelectedRecurringRoot = tasks.some((task) =>
+    selectedIdSet.has(task.id) && task.seriesId && !task.parentTaskId,
+  );
   const bulkBusy = pending || bulkAction !== null;
 
   if (selectedTaskIds.length !== selectedIds.length) {
@@ -188,7 +195,7 @@ export function TaskList({
     });
   }
 
-  function moveSelectedToTrash() {
+  function moveSelectedToTrash(stopRecurring = false) {
     if (selectedTaskIds.length === 0) return;
     const selectedCount = selectedTaskIds.length;
     setBulkAction("trash");
@@ -200,12 +207,16 @@ export function TaskList({
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
               ids: selectedTaskIds,
+              ...(stopRecurring ? { stopRecurring: true } : {}),
               ...(cascade ? { cascade: true } : {}),
             }),
           }, "작업을 휴지통으로 이동하지 못했습니다."),
         );
         if (!result.confirmed) return;
-        toast.success(`${result.value.deletedCount || selectedCount}개 작업을 휴지통으로 이동했습니다.`);
+        const count = result.value.deletedCount || selectedCount;
+        toast.success(stopRecurring
+          ? `${count}개 작업을 휴지통으로 이동하고 반복을 중지했습니다.`
+          : `${count}개 작업을 휴지통으로 이동했습니다.`);
         resetBulkControls();
         router.refresh();
       } catch (error) {
@@ -271,7 +282,14 @@ export function TaskList({
                   size="sm"
                   variant="destructive"
                   aria-label={`선택한 ${selectedTaskIds.length}개 작업을 휴지통으로 이동`}
-                  onClick={moveSelectedToTrash}
+                  onClick={() => {
+                    if (hasSelectedRecurringRoot) {
+                      setStopRecurring(true);
+                      setRecurringTrashOpen(true);
+                    } else {
+                      moveSelectedToTrash();
+                    }
+                  }}
                   disabled={bulkBusy}
                 >
                   {bulkAction === "trash" ? <Loader2 className="animate-spin" /> : <Trash2 />}휴지통
@@ -281,6 +299,40 @@ export function TaskList({
           )}
         </div>
       )}
+      <AlertDialog open={recurringTrashOpen} onOpenChange={setRecurringTrashOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>반복 작업을 어떻게 삭제할까요?</AlertDialogTitle>
+            <AlertDialogDescription>
+              이번 회차만 삭제하면 같은 제목의 다음 반복 작업이 목록에 다시 나타납니다.
+              반복도 중지하면 새 작업이 만들어지지 않습니다. 삭제한 작업은 휴지통에서 복원할 수 있습니다.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <RadioGroup
+            aria-label="반복 작업 삭제 범위"
+            value={stopRecurring ? "stop" : "occurrence"}
+            onValueChange={(value) => setStopRecurring(value === "stop")}
+            disabled={bulkBusy}
+          >
+            <Label className="gap-3 leading-5">
+              <RadioGroupItem value="stop" />반복도 중지하고 삭제
+            </Label>
+            <Label className="gap-3 leading-5">
+              <RadioGroupItem value="occurrence" />이번 회차만 삭제
+            </Label>
+          </RadioGroup>
+          <AlertDialogFooter>
+            <AlertDialogCancel>취소</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={bulkBusy || selectedTaskIds.length === 0}
+              onClick={() => moveSelectedToTrash(stopRecurring)}
+            >
+              {stopRecurring ? "반복 중지하고 이동" : "이번 회차만 이동"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {groupedTasks.map(([group, groupRows], groupIndex) => {
         const collapsed = groupsAreCollapsible && collapsedGroups.has(group);
         const groupContentId = `${groupContentIdPrefix}-group-${groupIndex}`;

@@ -24,6 +24,7 @@ import { canTransitionTask, getDateKey, getUpcomingDateKey, taskCompletionPatch 
 import {
   advanceRecurringSeries,
   prepareRecurringOccurrenceReopen,
+  stopRecurringSeriesInTransaction,
 } from "@/modules/tasks/recurrence";
 import { ensureRecurringTasksPrepared } from "@/modules/tasks/read-preparation";
 import {
@@ -1071,12 +1072,12 @@ export async function softDeleteTask(
 export async function softDeleteTasksBulk(
   userId: string,
   taskIds: string[],
-  options: Pick<TaskWriteOptions, "hierarchyConfirmed"> = {},
+  options: Pick<TaskWriteOptions, "hierarchyConfirmed"> & { stopRecurring?: boolean } = {},
 ) {
   const uniqueIds = [...new Set(taskIds)];
   return withWorkReminderTransaction(userId, async (tx, syncWorkReminders) => {
     const ownedTasks = await tx
-      .select({ id: tasks.id })
+      .select({ id: tasks.id, seriesId: tasks.seriesId, parentTaskId: tasks.parentTaskId })
       .from(tasks)
       .where(
         and(
@@ -1109,6 +1110,11 @@ export async function softDeleteTasksBulk(
 
     const targetIds = [...new Set([...uniqueIds, ...descendantIds])];
     const now = new Date();
+    if (options.stopRecurring) {
+      await stopRecurringSeriesInTransaction(tx, userId, ownedTasks.flatMap((task) =>
+        task.seriesId && !task.parentTaskId ? [task.seriesId] : [],
+      ), now);
+    }
     const deleted = await tx
       .update(tasks)
       .set({ deletedAt: now, updatedAt: now })

@@ -393,6 +393,25 @@ export async function deactivateRecurringSeries(
   return updateRecurringSeries(userId, seriesId, { isActive: false });
 }
 
+export async function stopRecurringSeriesInTransaction(
+  tx: Transaction,
+  userId: string,
+  seriesIds: string[],
+  now: Date,
+) {
+  const uniqueIds = [...new Set(seriesIds)].sort();
+  if (uniqueIds.length === 0) return;
+  // Share rollover's locks, in a stable order, so it cannot generate a new
+  // occurrence between stopping the series and trashing its current root.
+  for (const seriesId of uniqueIds) await lockSeries(tx, seriesId);
+  await tx.update(taskSeries).set({
+    isActive: false,
+    nextOccurrenceAt: null,
+    generatedThrough: null,
+    updatedAt: now,
+  }).where(and(eq(taskSeries.userId, userId), inArray(taskSeries.id, uniqueIds)));
+}
+
 export async function advanceRecurringSeries(
   userId: string,
   seriesId: string,

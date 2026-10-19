@@ -91,4 +91,13 @@ describe("task bulk delete schema", () => {
     expect(taskBulkDeleteSchema.parse({ ids: [sourceTaskId], cascade: true }))
       .toEqual({ ids: [sourceTaskId], cascade: true });
   });
+
+  it("only stops recurrence when bulk deletion explicitly requests it", () => {
+    expect(taskBulkDeleteSchema.parse({ ids: [sourceTaskId], stopRecurring: true }))
+      .toEqual({ ids: [sourceTaskId], stopRecurring: true });
+    expect(taskBulkDeleteSchema.parse({ ids: [sourceTaskId], stopRecurring: false }))
+      .toEqual({ ids: [sourceTaskId], stopRecurring: false });
+    expect(taskBulkDeleteSchema.safeParse({ ids: [sourceTaskId], stopRecurring: "true" }).success)
+      .toBe(false);
+  });
 });

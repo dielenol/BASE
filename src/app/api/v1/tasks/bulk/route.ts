@@ -32,6 +32,7 @@ export async function DELETE(request: Request) {
     const input = taskBulkDeleteSchema.parse(await request.json());
     const deletedIds = await softDeleteTasksBulk(user.id, input.ids, {
       hierarchyConfirmed: input.cascade === true,
+      stopRecurring: input.stopRecurring === true,
     });
     return Response.json({ deletedIds, deletedCount: deletedIds.length });
   } catch (error) {
