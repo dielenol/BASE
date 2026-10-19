@@ -685,9 +685,21 @@ export function KnowledgeEditor({
       );
       try {
         await waitForLatestLocalDraftPersistence();
-        await deleteKnowledgeDraft(document.id);
+        if (snapshot.revision === revisionRef.current) {
+          const savedDraft = await getKnowledgeDraft(document.id);
+          if (savedDraft && knowledgeDraftMatchesDocument(savedDraft, { ...document, ...snapshot })) {
+            // Only remove the content included in this copy. Another tab or an
+            // edit made during cleanup may have already persisted a newer draft.
+            await deleteKnowledgeDraft(document.id, savedDraft);
+          }
+        }
       } catch {
         toast.warning("사본은 만들었지만 기존 로컬 초안을 정리하지 못했습니다.");
+      }
+      if (snapshot.revision !== revisionRef.current) {
+        setCopyingConflict(false);
+        toast.warning("사본 생성 중 추가한 내용은 현재 페이지에 남겨 두었습니다.");
+        return;
       }
       toast.success("내 변경 내용을 새 페이지로 보존했습니다.");
       router.push(knowledgeDocumentHref(result.document));
