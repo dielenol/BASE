@@ -8,11 +8,17 @@ import { SettingsHashScroll } from "@/components/settings-hash-scroll";
 
 let frame: FrameRequestCallback | undefined;
 const cancelFrame = vi.fn();
+const getNavigationEntries = vi.fn<Performance["getEntriesByType"]>();
+const navigationEntriesDescriptor = Object.getOwnPropertyDescriptor(performance, "getEntriesByType");
 
 beforeEach(() => {
   frame = undefined;
   window.history.replaceState(null, "", "/settings#settings-security");
   vi.stubGlobal("scrollY", 0);
+  Object.defineProperty(performance, "getEntriesByType", {
+    configurable: true,
+    value: getNavigationEntries.mockReturnValue([]),
+  });
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
     frame = callback;
     return 1;
@@ -25,6 +31,9 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   cancelFrame.mockClear();
+  if (navigationEntriesDescriptor) Object.defineProperty(performance, "getEntriesByType", navigationEntriesDescriptor);
+  else Reflect.deleteProperty(performance, "getEntriesByType");
+  getNavigationEntries.mockReset();
 });
 
 function renderPage(top = 1200, height = 120) {
@@ -50,9 +59,17 @@ describe("SettingsHashScroll", () => {
     expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: "start", behavior: "instant" });
   });
 
-  it("preserves scroll restored or changed before the next frame", () => {
+  it("recovers a fragment after reload restoration was clamped to a nonzero position", () => {
     const { scroll } = renderPage();
-    vi.stubGlobal("scrollY", 300);
+    vi.stubGlobal("scrollY", 316);
+    paint();
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: "start", behavior: "instant" });
+  });
+
+  it("preserves browser back/forward scroll restoration", () => {
+    getNavigationEntries.mockReturnValue([{ type: "back_forward" } as PerformanceNavigationTiming]);
+    const { scroll } = renderPage();
+    vi.stubGlobal("scrollY", 316);
     paint();
     expect(scroll).not.toHaveBeenCalled();
   });
