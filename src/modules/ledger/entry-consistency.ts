@@ -1,9 +1,11 @@
 import { PublicHttpError } from "@/lib/errors";
 import type { LedgerEntry } from "@/modules/ledger/domain";
 import { calculateLoanMonthlyAmount } from "@/modules/ledger/loan-calculations";
+import { preserveLoanPrepayments } from "@/modules/ledger/loan-prepayments";
 
 /** Keep loan metadata and the editable ledger amount/day as one persisted value. */
 export function normalizeLoanEntryInput<T extends Partial<LedgerEntry>>(input: T, before?: LedgerEntry): T {
+  input = preserveLoanPrepayments(input, before);
   const loan = input.loan === undefined ? before?.loan : input.loan;
   if (!loan) return input;
   const merged = { ...before, ...input };

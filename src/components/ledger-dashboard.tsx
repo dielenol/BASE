@@ -127,7 +127,7 @@ export function LedgerDashboard({
       (aggregation === "all" || getEntryAggregationStatus(entry) === aggregation)
     );
   });
-  const uniqueFilteredIds = [...new Set(filtered.map((entry) => entry.sourceId))];
+  const uniqueFilteredIds = [...new Set(filtered.filter((entry) => !entry.loanPrepaymentId && sourceEntries.has(entry.sourceId)).map((entry) => entry.sourceId))];
   const reviewEntries = analytics.monthlyOccurrences.filter(
     (entry) => getEntryAggregationStatus(entry) === "review",
   );
@@ -292,7 +292,7 @@ export function LedgerDashboard({
             </label>
             <div className="divide-y">
               {filtered.length === 0 ? <p className="py-12 text-center text-sm text-muted-foreground">조건에 맞는 항목이 없습니다.</p> : filtered.map((entry) => (
-                <LedgerRow key={`${entry.sourceId}-${entry.occurrenceDate}`} entry={entry} sourceEntry={sourceEntries.get(entry.sourceId)!} creditCards={state.creditCards} selected={selectedIds.includes(entry.sourceId)} onSelectedChange={(checked) => toggleSelected(entry.sourceId, checked)} />
+                <LedgerRow key={`${entry.sourceId}-${entry.occurrenceDate}`} entry={entry} sourceEntry={sourceEntries.get(entry.sourceId)} creditCards={state.creditCards} selected={selectedIds.includes(entry.sourceId)} onSelectedChange={(checked) => toggleSelected(entry.sourceId, checked)} />
               ))}
             </div>
             {listScope === "all" && allResults && <nav className="flex flex-wrap items-center justify-between gap-2" aria-label="전체 원장 페이지"><Button variant="outline" size="sm" disabled={pending || allResults.page <= 1} onClick={() => searchAllEntries(allResults.page - 1)}>이전</Button><span className="text-xs">{allResults.page} / {Math.max(1, Math.ceil(allResults.total / allResults.pageSize))} · {allResults.total}개</span><Button variant="outline" size="sm" disabled={pending || allResults.page * allResults.pageSize >= allResults.total} onClick={() => searchAllEntries(allResults.page + 1)}>다음</Button></nav>}
@@ -328,10 +328,11 @@ export function LedgerDashboard({
   );
 }
 
-function LedgerRow({ entry, sourceEntry, creditCards, selected, onSelectedChange }: { entry: LedgerOccurrence; sourceEntry: LedgerEntry; creditCards: CreditCard[]; selected: boolean; onSelectedChange: (checked: boolean) => void }) {
+function LedgerRow({ entry, sourceEntry, creditCards, selected, onSelectedChange }: { entry: LedgerOccurrence; sourceEntry?: LedgerEntry; creditCards: CreditCard[]; selected: boolean; onSelectedChange: (checked: boolean) => void }) {
   const status = getEntryAggregationStatus(entry);
   const card = getEntryCreditCard(entry, creditCards);
   const [editorOpen, setEditorOpen] = useState(false);
+  if (entry.loanPrepaymentId) return <div data-ledger-row className="flex items-start justify-between gap-3 py-3"><div className="min-w-0"><IntentPrefetchLink href="/ledger/loans" className="block break-words text-sm font-medium underline-offset-4 hover:underline">{entry.title}</IntentPrefetchLink><p className="mt-0.5 text-xs text-muted-foreground">{entry.occurrenceDate} · 중도상환 · {entry.account}</p><Badge variant="outline" className="mt-1">대출에서 관리</Badge></div><p className="shrink-0 text-sm font-semibold tabular-nums">{formatCurrency(entry.amount)}</p></div>;
   return (
     <div data-ledger-row className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-3 sm:flex sm:gap-3">
       <Checkbox
@@ -362,7 +363,7 @@ function LedgerRow({ entry, sourceEntry, creditCards, selected, onSelectedChange
       >
         <ReceiptText />
       </Button>
-      {editorOpen && (
+      {editorOpen && sourceEntry && (
         <LedgerEntryDialog
           entry={sourceEntry}
           occurrenceDate={entry.occurrenceDate}

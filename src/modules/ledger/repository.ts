@@ -19,6 +19,7 @@ import {
 import { PublicHttpError } from "@/lib/errors";
 import { CREDIT_CARD_CATALOG } from "@/modules/ledger/credit-card-catalog";
 import { normalizeLoanEntryInput } from "@/modules/ledger/entry-consistency";
+import { loanPrepaymentSchema, prepareLoanPrepayment, type LoanPrepaymentInput } from "@/modules/ledger/loan-prepayments";
 import {
   CATEGORIES,
   DEFAULT_BUDGETS,
@@ -342,6 +343,61 @@ export async function updateLedgerEntry(
       return current ? toDomainEntry(current) : null;
     }
     return entry ? toDomainEntry(entry) : null;
+  });
+}
+
+export async function addLoanPrepayment(
+  userId: string, entryId: string, input: LoanPrepaymentInput, today: string,
+) {
+  return mutateLoanPrepayments(userId, entryId, (entry) => {
+    const payment = loanPrepaymentSchema.parse(input);
+    const history = entry.loan!.prepayments ?? [];
+    const existing = history.find((event) => event.id === payment.id);
+    if (existing) {
+      if (existing.date !== payment.date || existing.principalAmount !== payment.principalAmount ||
+        existing.interestAmount !== payment.interestAmount || existing.feeAmount !== payment.feeAmount ||
+        existing.repaymentMethod !== payment.repaymentMethod || existing.recordExpense !== payment.recordExpense) {
+        throw new PublicHttpError(409, "PREPAYMENT_ID_CONFLICT", "같은 중도상환 ID에 다른 내용이 저장되어 있습니다.");
+      }
+      return null;
+    }
+    const event = prepareLoanPrepayment(entry, payment, today);
+    return { ...entry.loan!, prepayments: [...history, event].sort((left, right) => left.date.localeCompare(right.date)) };
+  });
+}
+
+export async function deleteLoanPrepayment(userId: string, entryId: string, id: string) {
+  return mutateLoanPrepayments(userId, entryId, (entry) => {
+    const history = entry.loan!.prepayments ?? [];
+    const index = history.findIndex((event) => event.id === id);
+    if (index === -1) return null;
+    if (index !== history.length - 1) {
+      throw new PublicHttpError(409, "PREPAYMENT_NOT_LATEST", "가장 최근 중도상환부터 취소해주세요.");
+    }
+    return { ...entry.loan!, prepayments: history.slice(0, -1) };
+  });
+}
+
+async function mutateLoanPrepayments(
+  userId: string, entryId: string,
+  mutate: (entry: LedgerEntry) => NonNullable<LedgerEntry["loan"]> | null,
+) {
+  return getDb().transaction(async (tx) => {
+    await lockRecurringLinks(tx, userId);
+    const [row] = await tx.select().from(ledgerEntries)
+      .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entryId))).limit(1).for("update");
+    if (!row) throw new PublicHttpError(404, "ENTRY_NOT_FOUND", "원장 항목을 찾을 수 없습니다.");
+    const before = toDomainEntry(row);
+    if (!before.loan) throw new PublicHttpError(400, "NOT_A_LOAN", "대출 항목에서만 중도상환을 기록할 수 있습니다.");
+    const loan = mutate(before);
+    if (!loan) return before;
+    const updatedAt = new Date();
+    const [updated] = await tx.update(ledgerEntries).set({ loan, updatedAt })
+      .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entryId))).returning();
+    await clearInvalidRecurringLinks(tx, userId, toDomainEntry(updated), updatedAt);
+    const [current] = await tx.select().from(ledgerEntries)
+      .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, entryId))).limit(1);
+    return toDomainEntry(current);
   });
 }
 

@@ -3,7 +3,7 @@ import type { LedgerEntry, LoanDetails, LoanMonthlyPayment } from "./domain";
 export const MAX_LOAN_PAYMENT_MONTHS = 1_200;
 
 type LoanTerms = Pick<LoanDetails, "principalAmount" | "annualInterestRate" | "totalPaymentMonths" | "repaymentMethod">;
-type LoanInstallment = Pick<LoanMonthlyPayment, "principalAmount" | "interestAmount" | "totalAmount">;
+export type LoanInstallment = Pick<LoanMonthlyPayment, "principalAmount" | "interestAmount" | "totalAmount">;
 
 /** Monthly-rate estimate in whole won; the last installment settles rounding residue. */
 export function calculateLoanMonthlyAmount(loan: LoanTerms): number | null {
@@ -35,6 +35,55 @@ export function buildLoanRepaymentSchedule(loan: LoanDetails, monthlyAmount = lo
     remaining -= principalAmount;
   }
   return schedule;
+}
+
+/** Apply extra principal after that day's regular payment, preserving past installments and maturity. */
+export function buildLoanEntrySchedule(entry: LedgerEntry): LoanInstallment[] | null {
+  if (!entry.loan) return null;
+  const loan = entry.loan;
+  const months = getAmortizedPaymentMonths(entry);
+  if (months === null || months > MAX_LOAN_PAYMENT_MONTHS) return null;
+  let schedule = buildLoanRepaymentSchedule(loan, entry.amount);
+  if (!schedule) {
+    if (!loan.prepayments?.length) return null;
+    schedule = Array.from({ length: months }, (_, index) => {
+      const principalAmount = Math.min(entry.amount,
+        getLoanPaidPrincipal(loan.principalAmount, months, index + 1) - getLoanPaidPrincipal(loan.principalAmount, months, index));
+      return { principalAmount, interestAmount: entry.amount - principalAmount, totalAmount: entry.amount };
+    });
+  }
+  let prepaid = 0;
+  let repaymentMethod = loan.repaymentMethod;
+  for (const payment of loan.prepayments ?? []) {
+    const cutoff = getLoanScheduledPaidMonths(entry, payment.date) ?? 0;
+    const paidPrincipal = schedule.slice(0, cutoff).reduce((sum, row) => sum + row.principalAmount, 0);
+    prepaid += payment.principalAmount;
+    repaymentMethod = loan.repaymentMethod ?? payment.repaymentMethod ?? repaymentMethod;
+    const remaining = Math.max(0, loan.principalAmount - paidPrincipal - prepaid);
+    const remainingMonths = months - cutoff;
+    if (remainingMonths <= 0) continue;
+    if (remaining === 0) {
+      schedule.splice(cutoff, remainingMonths, ...Array.from({ length: remainingMonths }, () =>
+        ({ principalAmount: 0, interestAmount: 0, totalAmount: 0 })));
+      continue;
+    }
+    const terms = { ...loan, principalAmount: remaining, totalPaymentMonths: remainingMonths,
+      repaymentMethod: repaymentMethod ?? "equal-payment" as const };
+    const monthlyAmount = calculateLoanMonthlyAmount(terms);
+    const future = monthlyAmount === null ? null : buildLoanRepaymentSchedule(terms, monthlyAmount);
+    if (future) schedule.splice(cutoff, remainingMonths, ...future);
+  }
+  return schedule;
+}
+
+export function getLoanScheduledPaidMonths(entry: LedgerEntry, date: string) {
+  const months = getAmortizedPaymentMonths(entry);
+  return months === null ? null : getLoanPaidMonths(getLoanScheduleStartDate(entry), date, months, getLoanPaymentDay(entry));
+}
+
+function prepaidPrincipal(entry: LedgerEntry, date: string) {
+  return (entry.loan?.prepayments ?? []).filter((payment) => payment.date <= date)
+    .reduce((sum, payment) => sum + payment.principalAmount, 0);
 }
 
 export type ConfirmedLoanPayment = {
@@ -72,7 +121,7 @@ export function buildLoanSummary(entry: LedgerEntry, today: string) {
   const principal = Math.max(0, entry.loan.principalAmount);
   const totalMonths = getAmortizedPaymentMonths(entry);
   if (totalMonths === null) {
-    const paidPrincipal = clamp(entry.loan.paidPrincipalAmount ?? 0, 0, principal);
+    const paidPrincipal = clamp((entry.loan.paidPrincipalAmount ?? 0) + prepaidPrincipal(entry, today), 0, principal);
     return {
       paidMonths: null,
       paidPrincipal,
@@ -86,18 +135,24 @@ export function buildLoanSummary(entry: LedgerEntry, today: string) {
 
   const explicitPaidMonths = getExplicitPaidMonths(entry, totalMonths);
   const progressDate = entry.endDate && entry.endDate < today ? entry.endDate : today;
-  const paidMonths = explicitPaidMonths ?? getLoanPaidMonths(
+  const elapsedPaidMonths = explicitPaidMonths ?? getLoanPaidMonths(
     getLoanScheduleStartDate(entry),
     progressDate,
     totalMonths,
     getLoanPaymentDay(entry),
   );
   const monthlyAmount = Math.max(0, entry.amount);
-  const schedule = buildLoanRepaymentSchedule(entry.loan, monthlyAmount);
-  const paidPrincipal = schedule ? schedule.slice(0, paidMonths).reduce((sum, payment) => sum + payment.principalAmount, 0) : Math.min(
+  // A historical summary must not include later prepayments, even in its remaining interest estimate.
+  const schedule = buildLoanEntrySchedule({ ...entry, loan: { ...entry.loan,
+    prepayments: entry.loan.prepayments?.filter((payment) => payment.date <= today) } });
+  const paidMonths = schedule && entry.loan.prepayments?.some((payment) => payment.date <= today)
+    ? Math.min(elapsedPaidMonths, schedule.findLastIndex((payment) => payment.totalAmount > 0) + 1)
+    : elapsedPaidMonths;
+  const regularPaidPrincipal = schedule ? schedule.slice(0, paidMonths).reduce((sum, payment) => sum + payment.principalAmount, 0) : Math.min(
     getLoanPaidPrincipal(principal, totalMonths, paidMonths),
     monthlyAmount * paidMonths,
   );
+  const paidPrincipal = Math.min(principal, regularPaidPrincipal + prepaidPrincipal(entry, today));
   const remainingPrincipal = Math.max(0, principal - paidPrincipal);
   const interestIncludedRemainingBalance = schedule
     ? schedule.slice(paidMonths).reduce((sum, payment) => sum + payment.totalAmount, 0)
@@ -137,7 +192,11 @@ export function getLoanMonthlyPayment(
   const dueDate = getLoanPaymentDate(monthKey, getLoanPaymentDay(entry));
   if (entry.endDate && dueDate > entry.endDate) return null;
 
-  const scheduledPayment = buildLoanRepaymentSchedule(entry.loan, entry.amount)?.[monthDistance];
+  if (totalMonths === null && entry.loan.prepayments?.length &&
+    (entry.loan.paidPrincipalAmount ?? 0) + entry.loan.prepayments.filter((payment) => payment.date < dueDate)
+      .reduce((sum, payment) => sum + payment.principalAmount, 0) >= entry.loan.principalAmount) return null;
+  const scheduledPayment = buildLoanEntrySchedule(entry)?.[monthDistance];
+  if (scheduledPayment?.totalAmount === 0 && entry.loan.prepayments?.length) return null;
   const totalAmount = Math.max(0, confirmedPayment?.amount ?? scheduledPayment?.totalAmount ?? entry.amount);
   const principal = Math.max(0, entry.loan.principalAmount);
   const principalAmount = totalMonths === null

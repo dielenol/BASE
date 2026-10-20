@@ -1,5 +1,5 @@
 import { RECURRING_MATCH_WINDOW_DAYS, reconcileRecurringOccurrences } from "@/modules/ledger/recurring-reconciliation";
-import { buildLoanRepaymentSchedule, getLoanPaymentDay, getLoanScheduleEndDate, getLoanScheduleStartDate } from "@/modules/ledger/loan-calculations";
+import { buildLoanEntrySchedule, getLoanPaymentDay, getLoanScheduleEndDate, getLoanScheduleStartDate, getLoanMonthlyPayment } from "@/modules/ledger/loan-calculations";
 export { buildLoanSummary, getLoanMonthlyPayment } from "@/modules/ledger/loan-calculations";
 
 export const CATEGORIES = [
@@ -83,6 +83,18 @@ export type CardInstallment = {
   totalMonths: number;
 };
 
+export type LoanPrepayment = {
+  id: string;
+  date: string;
+  principalAmount: number;
+  interestAmount: number;
+  feeAmount: number;
+  /** False when the cash withdrawal is already recorded separately in the ledger. */
+  recordExpense?: boolean;
+  /** Used for future installments when a legacy loan has no repayment method. */
+  repaymentMethod?: LoanRepaymentMethod;
+};
+
 export type LoanDetails = {
   loanKind?: LoanKind;
   /** Missing on legacy loans, whose manually entered payments remain unchanged. */
@@ -94,6 +106,7 @@ export type LoanDetails = {
   paymentDay?: number;
   paidPaymentCount?: number;
   paidPrincipalAmount?: number;
+  prepayments?: LoanPrepayment[];
 };
 
 export type ClassificationRule = {
@@ -234,6 +247,8 @@ export type LedgerOccurrence = LedgerEntry & {
   recurringSourceId?: string;
   scheduledDate?: string;
   recurringMatch?: "automatic" | "manual";
+  loanPrepaymentId?: string;
+  loanEntryId?: string;
 };
 
 export type MonthlyLedgerBudget = {
@@ -459,8 +474,20 @@ export function getOccurrences(entries: LedgerEntry[], startDate: string, endDat
 export function getRawOccurrences(entries: LedgerEntry[], startDate: string, endDate: string, creditCards: readonly CreditCard[] = []) {
   return entries.flatMap((entry) => {
     const card = getEntryCreditCard(entry, creditCards);
-    return expandEntry(card ? { ...entry, creditCardId: card.id } : entry, startDate, endDate)
+    const resolved = card ? { ...entry, creditCardId: card.id } : entry;
+    const regular = expandEntry(resolved, startDate, endDate)
       .filter((occurrence) => !entry.skippedOccurrenceDates?.includes(occurrence.occurrenceDate));
+    const prepayments: LedgerOccurrence[] = (entry.loan?.prepayments ?? [])
+      .filter((payment) => payment.recordExpense !== false && between(payment.date, startDate, endDate))
+      .map((payment) => ({ ...toOccurrence(resolved, payment.date),
+        id: `loan-prepayment:${entry.id}:${payment.id}`, sourceId: `loan-prepayment:${entry.id}:${payment.id}`,
+        loanPrepaymentId: payment.id, loanEntryId: entry.id, title: `${entry.title} 중도상환`,
+        date: payment.date, amount: payment.principalAmount + payment.interestAmount + payment.feeAmount,
+        repeat: "none", loan: null, installment: null, settled: true,
+        recurringEntryId: null, recurringOccurrenceDate: null, recurringDecision: null,
+        memo: `원금 ${formatCurrency(payment.principalAmount)} · 정산 이자 ${formatCurrency(payment.interestAmount)} · 수수료 ${formatCurrency(payment.feeAmount)}`,
+      }));
+    return [...regular, ...prepayments];
   });
 }
 
@@ -849,7 +876,7 @@ function expandEntry(entry: LedgerEntry, startDate: string, endDate: string): Le
   const firstMonth = max(entry.date.slice(0, 7), startDate.slice(0, 7));
   const lastMonth = min((entryEndDate ?? endDate).slice(0, 7), endDate.slice(0, 7));
   const occurrences: LedgerOccurrence[] = [];
-  const loanSchedule = entry.loan ? buildLoanRepaymentSchedule(entry.loan, entry.amount) : null;
+  const loanSchedule = entry.loan ? buildLoanEntrySchedule(entry) : null;
   const loanStartMonth = loanSchedule ? getLoanScheduleStartDate(entry).slice(0, 7) : firstMonth;
   for (let month = firstMonth; month <= lastMonth; month = addMonths(month, 1)) {
     const day = entry.loan ? getLoanPaymentDay(entry) : entry.occurrenceDay ?? Number(entry.date.slice(8, 10));
@@ -858,6 +885,8 @@ function expandEntry(entry: LedgerEntry, startDate: string, endDate: string): Le
     const date = `${month}-${String(adjusted).padStart(2, "0")}`;
     if (date >= entry.date && date <= (entryEndDate ?? endDate) && between(date, startDate, endDate)) {
       const payment = loanSchedule?.[getMonthDistance(loanStartMonth, month)];
+      if (entry.loan?.prepayments?.length && (payment?.totalAmount === 0 ||
+        (!loanSchedule && !getLoanMonthlyPayment(entry, month, date)))) continue;
       occurrences.push({ ...toOccurrence(entry, date), ...(payment ? { amount: payment.totalAmount } : {}) });
     }
   }

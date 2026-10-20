@@ -6,6 +6,7 @@ import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { CreditCardSelect } from "@/components/credit-card-select";
+import { LedgerLoanPrepaymentDialog, LoanPrepaymentHistory } from "@/components/ledger-loan-prepayment-dialog";
 import { LedgerEntryDialog } from "@/components/ledger-entry-dialog";
 import { LedgerCardMonthlyOverview } from "@/components/ledger-card-monthly-overview";
 import { PageHeader } from "@/components/page-header";
@@ -50,7 +51,7 @@ import {
   type LoanMonthlyPayment,
   type LoanRepaymentMethod,
 } from "@/modules/ledger/domain";
-import { buildLoanRepaymentSchedule, calculateLoanMonthlyAmount, MAX_LOAN_PAYMENT_MONTHS } from "@/modules/ledger/loan-calculations";
+import { getLoanScheduledPaidMonths, buildLoanRepaymentSchedule, calculateLoanMonthlyAmount, MAX_LOAN_PAYMENT_MONTHS } from "@/modules/ledger/loan-calculations";
 
 export function LedgerFixedManager({ state, today }: { state: LedgerState; today: string }) {
   const recurring = state.entries.filter(
@@ -209,6 +210,9 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
     (sum, payment) => sum + payment.interestAmount,
     0,
   );
+  const monthlyPrepayments = loanItems.flatMap(({ entry }) => entry.loan?.prepayments ?? []).filter((event) => event.date.startsWith(monthKey));
+  const prepaymentPrincipal = monthlyPrepayments.reduce((sum, event) => sum + event.principalAmount, 0);
+  const prepaymentCosts = monthlyPrepayments.reduce((sum, event) => sum + event.interestAmount + event.feeAmount, 0);
   const totalPrincipal = loanItems.reduce(
     (sum, { entry }) => sum + (entry.loan?.principalAmount ?? 0),
     0,
@@ -271,7 +275,7 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                 <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                   <LoanMetric
                     label={`${monthName} 총 납입`}
-                    value={monthlyPrincipal + monthlyInterest}
+                    value={monthlyPrincipal + monthlyInterest + prepaymentPrincipal + prepaymentCosts}
                   />
                   <LoanMetric label={`${monthName} 원금`} value={monthlyPrincipal} />
                   <LoanMetric label={`${monthName} 이자`} value={monthlyInterest} />
@@ -290,11 +294,14 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                     />
                   </div>
                 </CardContent>
+                {monthlyPrepayments.length > 0 && <div className="grid gap-3 px-6 pb-3 sm:grid-cols-2"><LoanMetric label={`${monthName} 중도상환 원금`} value={prepaymentPrincipal} /><LoanMetric label={`${monthName} 중도상환 이자·수수료`} value={prepaymentCosts} /></div>}
                 <p className="px-6 pb-6 text-xs text-muted-foreground">납입일이 되면 계좌 연동 없이 일정 기준으로 자동 반영합니다. 직접 입력한 납입 회차나 연결한 실제 거래가 있으면 해당 정보를 우선합니다. 원금·이자 배분과 일정 기준 상환율은 추정치입니다.</p>
               </Card>
               <div className="grid gap-4 lg:grid-cols-2">
                 {loanItems.map(({ entry, summary, monthlyPayment }) => {
                   const active = !entry.endDate || entry.endDate >= today;
+                  const completed = summary.remainingPrincipal === 0;
+                  const hasPrepayments = Boolean(entry.loan?.prepayments?.length);
                   const expanded = expandedLoanId === entry.id;
                   const detailId = `loan-payment-${entry.id}`;
                   return (
@@ -326,7 +333,7 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                               variant="outline"
                               className={active ? "border-foreground/15 bg-foreground/6 text-foreground" : undefined}
                             >
-                              {active ? "상환 중" : "종료"}
+                              {completed ? "상환 완료" : active ? "상환 중" : "일정 종료"}
                             </Badge>
                             <ChevronDown
                               aria-hidden="true"
@@ -361,7 +368,7 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                               : `${monthName} 납입 없음`}
                           </span>
                           <span className="text-muted-foreground">
-                            월 {formatCurrency(monthlyPayment?.totalAmount ?? entry.amount)}
+                            {monthlyPayment ? `월 ${formatCurrency(monthlyPayment.totalAmount)}` : completed ? "향후 납입 없음" : ""}
                           </span>
                         </div>
                         {expanded ? (
@@ -372,15 +379,18 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                             today={today}
                           />
                         ) : null}
-                        <div className="flex justify-end gap-1">
+                        <LoanPrepaymentHistory entry={entry} />
+                        <div className="flex flex-wrap justify-end gap-1">
+                          <LedgerLoanPrepaymentDialog entry={entry} today={today} />
                           <Button
                             variant="ghost"
                             size="sm"
                             onClick={() => toggleActive(entry)}
-                            disabled={pending}
+                            disabled={pending || hasPrepayments || completed}
+                            title={hasPrepayments ? "중도상환 이력이 있어 납입 일정을 변경할 수 없습니다." : "납입 일정 종료·재개 (원금 상환과 별도)"}
                           >
                             {active ? <PowerOff /> : <Power />}
-                            {active ? "종료" : "재개"}
+                            {active ? "일정 종료" : "일정 재개"}
                           </Button>
                           <LoanDialog
                             today={today}
@@ -404,6 +414,9 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
 }
 
 function LoanDialog({ today, entry, trigger, creditCards }: { today: string; entry?: LedgerEntry; trigger?: ReactNode; creditCards: LedgerState["creditCards"] }) {
+  const termsLocked = Boolean(entry?.loan?.prepayments?.length);
+  const lastPrepayment = entry?.loan?.prepayments?.at(-1);
+  const minimumPaidCount = lastPrepayment && entry ? getLoanScheduledPaidMonths(entry, lastPrepayment.date) ?? 0 : 0;
   const [open, setOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [loanKind, setLoanKind] = useState<LoanKind>(entry?.loan?.loanKind ?? "amortized");
@@ -448,14 +461,14 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
     const paidPaymentCount = data.get("paidPaymentCount");
     const payload = {
       title: data.get("title"),
-      amount: monthlyPaymentAmount,
+      amount: termsLocked ? entry!.amount : monthlyPaymentAmount,
       kind: "expense",
       cadence: "fixed",
       category: "대출",
-      date: data.get("date"),
+      date: termsLocked ? entry!.date : data.get("date"),
       repeat: "monthly",
-      occurrenceDay: Number(data.get("paymentDay")),
-      endDate: data.get("endDate") || null,
+      occurrenceDay: termsLocked ? entry!.occurrenceDay : Number(data.get("paymentDay")),
+      endDate: termsLocked ? entry!.endDate ?? null : data.get("endDate") || null,
       account: selectedCreditCard?.name ?? data.get("account"),
       memo: data.get("memo") || null,
       settled: true,
@@ -481,6 +494,7 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
         monthlyPaymentAmount,
         paymentDay: Number(data.get("paymentDay")),
         ...(loanKind === "credit-line" ? { paidPrincipalAmount } : {}),
+        ...(termsLocked ? { ...entry!.loan, ...(paidPaymentCount !== null && paidPaymentCount !== "" ? { paidPaymentCount: Number(paidPaymentCount) } : { paidPaymentCount: undefined }) } : {}),
       },
     };
     startTransition(async () => {
@@ -546,9 +560,10 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
               <DialogTitle>{entry ? "대출 수정" : "대출 등록"}</DialogTitle>
               <DialogDescription>상환 방식에 따라 매월 납입액과 남은 원금을 계산합니다.</DialogDescription>
             </DialogHeader>
+            {termsLocked && <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">중도상환 이력이 있어 원금·금리·상환 방식·납입 일정은 잠겨 있습니다. 최근 기록부터 취소하면 변경할 수 있습니다.</p>}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="대출 종류" id="loan-kind">
-                <Select value={loanKind} onValueChange={(value) => { setLoanKind(value as LoanKind); setMonthlyPayment(null); }}>
+                <Select value={loanKind} disabled={termsLocked} onValueChange={(value) => { setLoanKind(value as LoanKind); setMonthlyPayment(null); }}>
                   <SelectTrigger id="loan-kind" className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="amortized">분할상환</SelectItem>
@@ -562,7 +577,7 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
             </div>
             {loanKind === "amortized" && (
               <Field label="상환 방식" id="loan-repayment-method">
-                <Select value={repaymentMethod} onValueChange={(value) => { setRepaymentMethod(value as typeof repaymentMethod); setMonthlyPayment(null); }}>
+                <Select value={repaymentMethod} disabled={termsLocked} onValueChange={(value) => { setRepaymentMethod(value as typeof repaymentMethod); setMonthlyPayment(null); }}>
                   <SelectTrigger id="loan-repayment-method" className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {Object.entries(LOAN_REPAYMENT_METHOD_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
@@ -578,47 +593,47 @@ function LoanDialog({ today, entry, trigger, creditCards }: { today: string; ent
             )}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="원금/사용액" id="loan-principal">
-                <Input id="loan-principal" name="principalAmount" type="number" min="1" required value={principal} onChange={(event) => setPrincipal(event.target.value)} />
+                <Input id="loan-principal" name="principalAmount" type="number" min="1" required readOnly={termsLocked} value={principal} onChange={(event) => setPrincipal(event.target.value)} />
               </Field>
               <Field label="연 이율(%)" id="loan-rate">
-                <Input id="loan-rate" name="annualInterestRate" type="number" min="0" max={usesCalculatedSchedule ? 100 : undefined} step="0.001" required value={annualRate} onChange={(event) => setAnnualRate(event.target.value)} />
+                <Input id="loan-rate" name="annualInterestRate" type="number" min="0" max={usesCalculatedSchedule ? 100 : undefined} step="0.001" required readOnly={termsLocked} value={annualRate} onChange={(event) => setAnnualRate(event.target.value)} />
               </Field>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="총 상환개월" id="loan-months">
-                <Input id="loan-months" name="totalPaymentMonths" type="number" min="1" max={usesCalculatedSchedule ? MAX_LOAN_PAYMENT_MONTHS : undefined} required={loanKind === "amortized"} disabled={loanKind === "credit-line"} value={months} onChange={(event) => setMonths(event.target.value)} />
+                <Input id="loan-months" name="totalPaymentMonths" type="number" min="1" max={usesCalculatedSchedule ? MAX_LOAN_PAYMENT_MONTHS : undefined} required={loanKind === "amortized"} disabled={loanKind === "credit-line"} readOnly={termsLocked} value={months} onChange={(event) => setMonths(event.target.value)} />
               </Field>
               <Field label={automaticPrincipal ? "첫 회차 납입액 (자동)" : "월 납입/이자"} id="loan-monthly">
-                <Input id="loan-monthly" name="monthlyPaymentAmount" type="number" min={loanKind === "amortized" && !automaticPrincipal ? 1 : 0} max="2147483647" required readOnly={automaticPrincipal} value={monthlyValue} onChange={(event) => setMonthlyPayment(event.target.value)} aria-describedby={automaticPrincipal && preview ? "loan-payment-estimate" : undefined} />
-                {loanKind === "amortized" && repaymentMethod === "equal-payment" && <Button className="mt-2 w-full" variant="outline" size="sm" type="button" disabled={calculatedAmount === null || !principal || !annualRate || !months} onClick={() => setMonthlyPayment(null)}>월 납입액 계산</Button>}
+                <Input id="loan-monthly" name="monthlyPaymentAmount" type="number" min={loanKind === "amortized" && !automaticPrincipal ? 1 : 0} max="2147483647" required readOnly={automaticPrincipal || termsLocked} value={monthlyValue} onChange={(event) => setMonthlyPayment(event.target.value)} aria-describedby={!termsLocked && automaticPrincipal && preview ? "loan-payment-estimate" : undefined} />
+                {loanKind === "amortized" && repaymentMethod === "equal-payment" && <Button className="mt-2 w-full" variant="outline" size="sm" type="button" disabled={termsLocked || calculatedAmount === null || !principal || !annualRate || !months} onClick={() => setMonthlyPayment(null)}>월 납입액 계산</Button>}
               </Field>
               <Field label="매월 납입일" id="loan-day">
-                <Input id="loan-day" name="paymentDay" type="number" min="1" max="31" required defaultValue={entry?.occurrenceDay ?? entry?.loan?.paymentDay ?? 15} />
+                <Input id="loan-day" name="paymentDay" type="number" min="1" max="31" required readOnly={termsLocked} defaultValue={entry?.occurrenceDay ?? entry?.loan?.paymentDay ?? 15} />
               </Field>
             </div>
-            {preview && <div className="space-y-2 rounded-lg bg-muted/50 p-3" aria-live="polite">
+            {preview && !termsLocked && <div className="space-y-2 rounded-lg bg-muted/50 p-3" aria-live="polite">
               <div className="grid grid-cols-2 gap-2"><LoanMetric label="첫 납입 예상" value={preview[0].totalAmount} /><LoanMetric label="마지막 납입 예상" value={preview.at(-1)!.totalAmount} /></div>
               <p id="loan-payment-estimate" className="text-xs text-muted-foreground">연 이율 ÷ 12 기준 예상액이며 마지막 회차에서 남은 원금을 정산합니다. 실제 출금액은 연결한 거래를 따릅니다.</p>
             </div>}
             {paymentTooSmall && <p role="alert" className="text-sm text-destructive">월 납입액은 첫 회차 이자보다 커야 합니다.</p>}
             {loanKind === "credit-line" && (
               <Field label="상환한 원금" id="loan-paid">
-                <Input id="loan-paid" name="paidPrincipalAmount" type="number" min="0" defaultValue={entry?.loan?.paidPrincipalAmount ?? 0} />
+                <Input id="loan-paid" name="paidPrincipalAmount" type="number" min="0" readOnly={termsLocked} defaultValue={entry?.loan?.paidPrincipalAmount ?? 0} />
               </Field>
             )}
             {loanKind === "amortized" && (
               <Field label="확인한 납입 회차" id="loan-paid-count">
-                <Input id="loan-paid-count" name="paidPaymentCount" type="number" min="0" step="1" defaultValue={entry?.loan?.paidPaymentCount} placeholder="미입력 시 납입일 기준 자동 반영" aria-describedby="loan-paid-count-help" />
+                <Input id="loan-paid-count" name="paidPaymentCount" type="number" min={minimumPaidCount} step="1" defaultValue={entry?.loan?.paidPaymentCount} placeholder="미입력 시 납입일 기준 자동 반영" aria-describedby="loan-paid-count-help" />
                 <p id="loan-paid-count-help" className="text-xs text-muted-foreground">비워 두면 납입일 기준으로 자동 반영합니다. 직접 입력하면 해당 회차까지만 납입한 것으로 계산합니다.</p>
                 <p className="mt-1 text-xs text-muted-foreground">첫 회차부터 연속으로 납입한 회차 수입니다. 일부 회차만 납입했다면 소비내역에서 해당 거래를 연결해주세요.</p>
               </Field>
             )}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="첫 납입일" id="loan-date">
-                <DatePicker id="loan-date" name="date" required defaultValue={entry?.date ?? today} />
+                <DatePicker id="loan-date" name="date" disabled={termsLocked} required defaultValue={entry?.date ?? today} />
               </Field>
               <Field label="종료일" id="loan-end">
-                <DatePicker id="loan-end" name="endDate" defaultValue={entry?.endDate} />
+                <DatePicker id="loan-end" name="endDate" disabled={termsLocked} defaultValue={entry?.endDate} />
               </Field>
             </div>
             <div className={`grid gap-3 ${paymentMethod === "credit-card" ? "" : "sm:grid-cols-2"}`}>

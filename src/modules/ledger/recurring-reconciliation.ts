@@ -29,6 +29,7 @@ function paymentMethod(entry: LedgerOccurrence) {
 
 export function canLinkRecurringOccurrence(scheduled: LedgerOccurrence, actual: LedgerOccurrence) {
   return scheduled.repeat !== "none" && actual.repeat === "none" &&
+    !scheduled.loanPrepaymentId && !actual.loanPrepaymentId &&
     !actual.loan && !actual.installment && scheduled.sourceId !== actual.sourceId &&
     (actual.source === "hyundai-card" || actual.source === "kb-bank" || actual.settled) &&
     scheduled.kind === actual.kind &&
@@ -47,7 +48,7 @@ function isSeparate(scheduled: LedgerOccurrence, actual: LedgerOccurrence) {
 /** Match one real transaction to one scheduled occurrence; never discard source records. */
 export function reconcileRecurringOccurrences(occurrences: LedgerOccurrence[]) {
   const schedules = occurrences.filter((entry) => entry.repeat !== "none");
-  const actuals = occurrences.filter((entry) => entry.repeat === "none" && !entry.loan && !entry.installment);
+  const actuals = occurrences.filter((entry) => entry.repeat === "none" && !entry.loan && !entry.installment && !entry.loanPrepaymentId);
   const matches: RecurringMatch[] = [];
   const matchedSchedules = new Set<string>();
   const matchedActuals = new Set<string>();

@@ -427,3 +427,29 @@ it("does not double-count a future replacement series before it starts", () => {
   expect(screen.getByRole("group", { name: "고정 지출 합계" })).toHaveTextContent("₩14,900");
   expect(screen.getByText("시작 예정")).toBeInTheDocument();
 });
+
+
+it("shows prepayments separately and locks financial terms while preserving paid-count editing", async () => {
+  const saved: LedgerEntry = { ...loan, amount: 100_000, date: "2026-01-15", loan: { ...loan.loan!,
+    principalAmount: 1_200_000, annualInterestRate: 0, totalPaymentMonths: 12,
+    monthlyPaymentAmount: 100_000, repaymentMethod: "equal-principal", prepayments: [
+      { id: "00000000-0000-4000-8000-000000000001", date: "2026-07-20", principalAmount: 100_000, interestAmount: 2_000, feeAmount: 3_000 },
+    ] } };
+  render(createElement(LedgerLoanManager, { state: { ...EMPTY_LEDGER_STATE, entries: [saved] }, today: "2026-07-24" }));
+  expect(screen.getByText("7월 중도상환 원금")).toBeInTheDocument();
+  expect(screen.getByText("7월 중도상환 이자·수수료")).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: `${saved.title} 중도상환 이력` })).toHaveTextContent("₩3,000");
+  expect(screen.getByRole("button", { name: "일정 종료" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "수정" }));
+  const editor = await screen.findByRole("dialog", { name: "대출 수정" });
+  expect(within(editor).getByLabelText("원금/사용액")).toHaveAttribute("readonly");
+  expect(within(editor).getByRole("combobox", { name: "대출 종류" })).toBeDisabled();
+  expect(within(editor).getByLabelText("첫 납입일")).toBeDisabled();
+  expect(within(editor).getByLabelText("확인한 납입 회차")).toBeEnabled();
+  const paidCount = within(editor).getByLabelText("확인한 납입 회차") as HTMLInputElement;
+  fireEvent.change(paidCount, { target: { value: "6" } });
+  expect(paidCount.checkValidity()).toBe(false);
+  fireEvent.change(paidCount, { target: { value: "7" } });
+  expect(paidCount.checkValidity()).toBe(true);
+  expect(within(editor).getByLabelText("대출명")).toBeEnabled();
+});
