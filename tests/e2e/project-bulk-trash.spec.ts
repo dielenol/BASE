@@ -154,9 +154,11 @@ for (const profile of ["desktop", "fold-cover", "fold-main"] as const) {
       await dialog.getByRole("button", { name: "모두 휴지통으로", exact: true }).click();
 
       await expect(page.getByText("2개 작업을 휴지통으로 이동하고 반복을 중지했습니다.", { exact: true })).toBeVisible();
-      await expect(page.getByText("프로젝트의 첫 다음 행동을 추가하세요.", { exact: true })).toBeVisible();
+      // A reload may briefly retain a hidden streaming copy outside the rendered main.
+      const emptyProject = page.getByRole("main").getByText("프로젝트의 첫 다음 행동을 추가하세요.", { exact: true });
+      await expect(emptyProject).toBeVisible();
       await page.reload();
-      await expect(page.getByText("프로젝트의 첫 다음 행동을 추가하세요.", { exact: true })).toBeVisible();
+      await expect(emptyProject).toBeVisible();
       // Avoid Playwright's caret-hiding DOM edits while the reloaded page hydrates.
       await page.screenshot({ path: testInfo.outputPath("recurring-trash-result.png"), caret: "initial" });
       const detail = await page.request.get(`/api/v1/tasks/${ids[0]}`);
