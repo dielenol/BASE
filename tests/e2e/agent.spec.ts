@@ -84,7 +84,7 @@ test("restores saved agent recommendations without invoking a model", async ({ p
 
 test("shows the read-only integration settings and wraps the connection address", async ({ page }) => {
   await page.goto("/settings#settings-agent");
-  const card = page.locator("#settings-agent");
+  const card = page.getByRole("main").locator("#settings-agent");
   await expect(card.getByLabel("연결 이름")).toBeVisible();
   await expect(card.getByRole("button", { name: "연결 주소 복사" })).toBeEnabled();
   await expect(card.getByText("Codex는 할 일·목표·일정을 읽고 추천합니다.", { exact: false })).toBeVisible();
@@ -112,7 +112,8 @@ test.describe("one-time token lifecycle", () => {
     await route.fulfill({ response, json: payload });
   });
   await page.goto("/settings#settings-agent");
-  const card = page.locator("#settings-agent");
+  // Streamed hidden copies outside the main content can retain the same ID.
+  const card = page.getByRole("main").locator("#settings-agent");
   const name = `연동 검증 ${randomUUID()}`;
   await card.getByLabel("연결 이름").fill(name);
   const created = page.waitForResponse((response) => response.url().endsWith("/api/v1/agent/integrations") && response.request().method() === "POST");
