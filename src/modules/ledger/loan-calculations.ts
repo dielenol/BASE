@@ -69,7 +69,14 @@ export function buildLoanEntrySchedule(entry: LedgerEntry): LoanInstallment[] | 
     }
     const terms = { ...loan, principalAmount: remaining, totalPaymentMonths: remainingMonths,
       repaymentMethod: repaymentMethod ?? "equal-payment" as const };
-    const monthlyAmount = calculateLoanMonthlyAmount(terms);
+    let monthlyAmount = calculateLoanMonthlyAmount(terms);
+    if (monthlyAmount !== null && terms.repaymentMethod === "equal-payment") {
+      // Preserve smaller custom installments and their final balloon payment.
+      // A partial repayment must not increase the next regular installment.
+      const reducedCurrentAmount = Math.max(1, Math.round(schedule[cutoff].totalAmount *
+        remaining / (remaining + payment.principalAmount)));
+      monthlyAmount = Math.min(monthlyAmount, reducedCurrentAmount);
+    }
     const future = monthlyAmount === null ? null : buildLoanRepaymentSchedule(terms, monthlyAmount);
     if (future) schedule.splice(cutoff, remainingMonths, ...future);
   }

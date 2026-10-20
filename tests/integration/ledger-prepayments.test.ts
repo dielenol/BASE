@@ -76,6 +76,20 @@ describe("loan prepayment persistence", () => {
     expect(await deleteLoanPrepayment(ownerId, loan.id, payment.id)).toEqual(restored);
   });
 
+  it("keeps a custom low monthly installment lower after saving and restores it on cancellation", async () => {
+    const input = loanInput();
+    const loan = await createLedgerEntry(ownerId, { ...input, amount: 20_000,
+      loan: { ...input.loan!, annualInterestRate: 12, repaymentMethod: "equal-payment", monthlyPaymentAmount: 20_000 } });
+    const payment = prepayment({ date: "2026-02-20", principalAmount: 100_000 });
+    await addLoanPrepayment(ownerId, loan.id, payment, today);
+    const saved = await readLoan(loan.id);
+    expect(getLoanMonthlyPayment(saved, "2026-03", today)?.totalAmount).toBe(18_311);
+    expect(getLoanScheduleEndDate(saved)).toBe("2026-12-15");
+    expect(buildLoanSummary(saved, "2026-12-31")?.remainingPrincipal).toBe(0);
+    await deleteLoanPrepayment(ownerId, loan.id, payment.id);
+    expect(getLoanMonthlyPayment(await readLoan(loan.id), "2026-03", today)?.totalAmount).toBe(20_000);
+  });
+
   it("records balance-only prepayments without duplicating an existing withdrawal", async () => {
     const loan = await createLedgerEntry(ownerId, loanInput());
     const payment = prepayment({ recordExpense: false });

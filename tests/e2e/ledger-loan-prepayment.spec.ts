@@ -109,6 +109,41 @@ for (const profile of profiles) test.describe(`loan prepayment ${profile.name}`,
   });
 });
 
+test("reduces a custom low installment in the preview and persisted ledger", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium");
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date());
+  const title = `E2E_PREPAY_CUSTOM_${Date.now()}`;
+  const created = await page.request.post("/api/v1/ledger", { data: {
+    title, amount: 20_000, kind: "expense", cadence: "fixed", category: "대출",
+    date: `${addMonths(today.slice(0, 7), -1)}-01`, repeat: "monthly", occurrenceDay: 1,
+    account: "E2E 중도상환 계좌", settled: true, paymentMethod: "bank-account", aggregationStatus: "included",
+    loan: { loanKind: "amortized", principalAmount: 1_200_000, annualInterestRate: 12, totalPaymentMonths: 12,
+      monthlyPaymentAmount: 20_000, paymentDay: 1, repaymentMethod: "equal-payment" },
+  } });
+  expect(created.status()).toBe(201);
+  const id = (await created.json()).entry.id as string;
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/ledger/loans");
+    const card = page.getByRole("main").locator('[data-slot="card"]').filter({ has: page.getByText(title, { exact: true }) });
+    await card.getByRole("button", { name: "중도상환", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "중도상환 기록" });
+    await dialog.getByLabel("상환 원금", { exact: true }).fill("100000");
+    await expect(dialog.getByLabel("중도상환 미리보기")).toContainText("₩18,311");
+    await capture(page, dialog, testInfo, { width: 1280, height: 800 }, "custom-dialog");
+    await dialog.getByRole("button", { name: "중도상환 저장" }).click();
+    await expect(dialog).toBeHidden();
+    await page.goto(`/ledger?month=${addMonths(today.slice(0, 7), 1)}`);
+    await page.getByPlaceholder("항목·계좌·메모 검색").filter({ visible: true }).fill(title);
+    const regular = page.locator("[data-ledger-row]").filter({
+      has: page.getByRole("button", { name: `${title} 수정 화면 열기`, exact: true }),
+    });
+    await expect(regular).toContainText("₩18,311");
+  } finally {
+    expect((await page.request.delete(`/api/v1/ledger/${id}`)).status()).toBe(200);
+  }
+});
+
 async function capture(page: Page, target: Locator, testInfo: TestInfo, viewport: { width: number; height: number }, state: string) {
   await page.setViewportSize(viewport);
   expect(await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual(viewport);

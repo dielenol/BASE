@@ -44,6 +44,26 @@ describe("early principal repayment", () => {
     expect(getLoanMonthlyPayment(adjusted, "2026-12", payment.date)).toMatchObject({ principalAmount: 60_000, interestAmount: 600 });
   });
 
+  it.each([20_000, 12_001])("reduces a custom monthly payment of %i while retaining its final balance settlement", (amount) => {
+    const original = normalizeLoanEntryInput({ ...entry, amount,
+      loan: { ...entry.loan!, repaymentMethod: "equal-payment" as const, monthlyPaymentAmount: amount } });
+    const extra = prepareLoanPrepayment(original, { ...payment, principalAmount: 100_000 }, payment.date);
+    const adjusted = withPayment(original, extra);
+    const before = buildLoanEntrySchedule(original)!;
+    const after = buildLoanEntrySchedule(adjusted)!;
+    expect(after.slice(0, 2)).toEqual(before.slice(0, 2));
+    expect(after.slice(2, -1).every((row) => row.totalAmount < amount)).toBe(true);
+    expect(after.at(-1)!.totalAmount).toBeGreaterThan(after[2].totalAmount);
+    expect(after.at(-1)!.totalAmount).toBeLessThan(before.at(-1)!.totalAmount);
+    expect(after.reduce((sum, row) => sum + row.principalAmount, extra.principalAmount)).toBe(1_200_000);
+    expect(getLoanScheduleEndDate(adjusted)).toBe("2026-12-15");
+    expect(buildLoanSummary(adjusted, "2026-12-31")?.remainingPrincipal).toBe(0);
+    const another = { ...payment, id: "22222222-2222-4222-8222-222222222222", date: "2026-03-20", principalAmount: 100_000 };
+    const twice = withPayment(adjusted, prepareLoanPrepayment(adjusted, another, another.date));
+    expect(getLoanMonthlyPayment(twice, "2026-04", another.date)!.totalAmount).toBeLessThan(after[3].totalAmount);
+    expect(buildLoanEntrySchedule(twice)!.reduce((sum, row) => sum + row.principalAmount, 200_000)).toBe(1_200_000);
+  });
+
   it("applies multiple same-day payments without rewriting earlier payments", () => {
     const twice = withPayment(withPayment(), { ...payment, id: "22222222-2222-4222-8222-222222222222", principalAmount: 100_001 });
     expect(buildLoanEntrySchedule(twice)).toEqual(buildLoanEntrySchedule(withPayment(entry, { ...payment, principalAmount: 500_001 })));
