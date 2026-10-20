@@ -3,20 +3,40 @@ import { devices, expect, test } from "@playwright/test";
 
 const learningLabels = ["학습 홈", "시작 준비", "커리큘럼", "코딩 테스트", "용어 회상", "과제", "이직 준비", "컴퓨터 하드웨어", "주간 회고", "학습 설정"];
 
-test("keeps the security deep link visible while connection reads are delayed", async ({ page }) => {
+test("keeps the security deep link visible while connection reads are delayed", async ({ page }, testInfo) => {
   let releaseRead!: () => void;
   const ready = new Promise<void>((resolve) => { releaseRead = resolve; });
+  let releaseHydration!: () => void;
+  const hydrationReady = new Promise<void>((resolve) => { releaseHydration = resolve; });
+  let blockedChunks = 0;
+  await page.route(/\/_next\/static\/chunks\/.*\.js(?:\?.*)?$/, async (route) => {
+    blockedChunks++;
+    await hydrationReady;
+    await route.continue();
+  });
   await page.route("**/api/v1/agent/integrations", async (route) => {
     await ready;
     await route.continue();
   });
   try {
-    await page.goto("/settings#settings-security");
-    await expect(page.locator("#settings-agent").getByLabel("연결 이름")).toBeVisible();
-    await expect(page.locator("#settings-security")).toBeInViewport();
+    await page.goto("/settings#settings-security", { waitUntil: "commit" });
+    const security = page.locator("#app-main #settings-security");
+    await expect(security).toBeAttached();
+    await page.waitForLoadState("domcontentloaded");
+    await expect.poll(() => blockedChunks).toBeGreaterThan(0);
+    // Reproduce a missed native fragment scroll before any client hydration can repair it.
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(security).not.toBeInViewport();
+    releaseHydration();
+    await expect(page.locator("#app-main #settings-agent").getByLabel("연결 이름")).toBeVisible();
+    await expect(security).toBeInViewport();
     releaseRead();
-    await expect(page.locator("#settings-security")).toBeInViewport();
+    await expect(security).toBeInViewport();
+    expect(await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual(page.viewportSize());
+    await page.screenshot({ path: testInfo.outputPath("settings-security-deep-link.png"), scale: "css" });
   } finally {
+    releaseHydration();
     releaseRead();
     await page.unrouteAll({ behavior: "wait" });
   }

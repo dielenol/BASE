@@ -18,6 +18,7 @@ import { CustomEmojiSettings } from "@/components/custom-emoji-settings";
 import { DayWindowSettings } from "@/components/day-window-settings";
 import { PageHeader } from "@/components/page-header";
 import { NotificationSettings, type NotificationSettingsResponse } from "@/components/notification-settings";
+import { SettingsHashScroll } from "@/components/settings-hash-scroll";
 import { ThemeSettings } from "@/components/theme-settings";
 import { TimeZoneSettings } from "@/components/time-zone-settings";
 import { Badge } from "@/components/ui/badge";
@@ -153,6 +154,7 @@ export default async function SettingsPage() {
           </div>
         </div>
       </div>
+      <SettingsHashScroll />
     </>
   );
 }
