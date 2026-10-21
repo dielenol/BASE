@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { getCurrentNavigationDestination, getNavigationGroups, isNavigationItemActive, navigationShortcuts, navigationUtilities, resolveNavigationHref } from "./navigation";
+import { getCurrentNavigationDestination, getNavigationGroups, isNavigationItemActive, navigationShortcuts, navigationUtilities, resolveNavigationHref, type NavigationItem } from "./navigation";
 
-const allItems = [...navigationShortcuts, ...getNavigationGroups([{ id: "game-id", name: "나의 게임" }]).flatMap((group) => group.items), ...navigationUtilities];
+const allItems: NavigationItem[] = [...navigationShortcuts, ...getNavigationGroups([{ id: "game-id", name: "나의 게임" }]).flatMap((group) => group.items), ...navigationUtilities];
 
 describe("navigation destinations", () => {
   it.each([

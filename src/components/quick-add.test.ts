@@ -6,7 +6,9 @@ import { createElement as h } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { captureTask } = vi.hoisted(() => ({ captureTask: vi.fn() }));
+const route = vi.hoisted(() => ({ pathname: "/today" }));
 
+vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));
 vi.mock("@/components/inbox-sync-provider", () => ({ useInboxSync: () => ({ captureTask }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 
@@ -15,9 +17,16 @@ import { QuickAdd } from "@/components/quick-add";
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  route.pathname = "/today";
 });
 
 describe("QuickAdd", () => {
+  it("keeps the floating capture clear of the dedicated chat composer", () => {
+    route.pathname = "/chat";
+    render(h(QuickAdd));
+    expect(screen.queryByRole("button", { name: "인박스에 빠르게 추가" })).not.toBeInTheDocument();
+  });
+
   it("floats above the phone tab bar and leaves the desktop layout to the toolbar", () => {
     render(h(QuickAdd));
     const trigger = screen.getByRole("button", { name: "인박스에 빠르게 추가" });

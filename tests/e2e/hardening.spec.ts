@@ -262,7 +262,7 @@ test("prioritizes the calendar grid and keeps the mobile task tray collapsed", a
 
   if (testInfo.project.name === "mobile-chromium") {
     await expect(trayContent).toBeHidden();
-    await expect(page.getByRole("button", { name: "열기" })).toHaveAttribute("aria-expanded", "false");
+    await expect(tray.getByRole("button", { name: "열기", exact: true })).toHaveAttribute("aria-expanded", "false");
     const positions = await page.evaluate(() => {
       const gridElement = document.querySelector("[data-calendar-primary-grid]");
       const trayElement = document.querySelector("[data-calendar-task-tray]");
@@ -288,12 +288,12 @@ test("prioritizes the calendar grid and keeps the mobile task tray collapsed", a
       );
     }), { message: "the current date should be inside the initial mobile viewport" }).toBe(true);
 
-    await page.getByRole("button", { name: "열기" }).click();
+    await tray.getByRole("button", { name: "열기", exact: true }).click();
     await expect(trayContent).toBeVisible();
     await expect(page.getByRole("button", { name: "접기" })).toHaveAttribute("aria-expanded", "true");
   } else {
     await expect(trayContent).toBeVisible();
-    await expect(page.getByRole("button", { name: "열기" })).toBeHidden();
+    await expect(tray.getByRole("button", { name: "열기", exact: true })).toBeHidden();
   }
 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -371,7 +371,7 @@ test("places a task by choosing a date and time without dragging", async ({ page
     });
     await page.goto("/calendar?view=week");
     if (testInfo.project.name === "mobile-chromium") {
-      await page.getByRole("button", { name: "열기" }).click();
+      await page.locator("[data-calendar-task-tray]").getByRole("button", { name: "열기", exact: true }).click();
     }
 
     const scheduleButton = page.getByRole("button", {

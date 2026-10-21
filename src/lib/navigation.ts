@@ -24,6 +24,7 @@ import {
   LayoutDashboard,
   ListTodo,
   Map,
+  MessageCircle,
   NotebookPen,
   Palette,
   Repeat2,
@@ -106,6 +107,7 @@ const items = {
     { href: "/inbox#inbox-capture", label: "바로 추가", icon: Inbox, default: true },
     { href: "/inbox#inbox-guide", label: "정리 질문", icon: ClipboardCheck },
   ] },
+  chat: { href: "/chat", label: "BASE 대화", icon: MessageCircle },
   tasks: { href: "/tasks", label: "할 일", icon: CheckSquare2, children: taskNavigation },
   planning: { href: "/planning", label: "계획 지원", icon: CalendarRange },
   goals: { href: "/goals", label: "목표", icon: Target },
@@ -159,7 +161,7 @@ const items = {
   ] },
 } as const satisfies Record<string, NavigationItem>;
 
-export const navigationShortcuts = [items.today, items.inbox] as const;
+export const navigationShortcuts = [items.today, items.inbox, items.chat] as const;
 
 export const navigationGroups = [
   { id: "work", label: "일과 일정", items: [items.tasks, items.projects, items.calendar, items.planning, items.review] },

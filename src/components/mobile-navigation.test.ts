@@ -15,6 +15,18 @@ afterEach(cleanup);
 beforeEach(() => { route.pathname = "/review"; });
 
 describe("MobileNavigation", () => {
+  it("opens the dedicated chat from shortcuts and marks it as the current page", () => {
+    route.pathname = "/chat";
+    render(h(MobileNavigation));
+    fireEvent.click(screen.getByRole("button", { name: "더보기" }));
+    const menu = within(screen.getByRole("dialog", { name: "BASE 메뉴" }));
+    const chat = menu.getByRole("link", { name: "BASE 대화" });
+    expect(chat).toHaveAttribute("href", "/chat");
+    expect(menu.getAllByRole("link", { current: "page" })).toEqual([chat]);
+    fireEvent.click(chat);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it.each([
     ["/games", "게임 허브"],
     ["/games/notebooks", "게임 노트북"],
@@ -46,7 +58,7 @@ describe("MobileNavigation", () => {
 
     const menu = within(screen.getByRole("dialog", { name: "BASE 메뉴" }));
     for (const [label, links] of [
-      ["바로가기", ["Today", "인박스"]],
+      ["바로가기", ["Today", "인박스", "BASE 대화"]],
       ["일과 일정", ["할 일", "프로젝트", "캘린더", "계획 지원", "주간 리뷰"]],
       ["지식과 성장", ["목표", "습관", "지식", "학습", "커리어"]],
       ["생활과 취미", ["생활 리포트", "가계", "게임"]],
@@ -56,7 +68,7 @@ describe("MobileNavigation", () => {
       expect(section.getAllByRole("link").filter((link) => !link.closest("li")).map((link) => link.textContent)).toEqual(links);
     }
     expect(within(menu.getByRole("group", { name: "유틸리티" })).getAllByRole("link").map((link) => link.textContent)).toEqual(["도구", "설정"]);
-    expect(menu.getAllByRole("link").filter((link) => !link.closest("li"))).toHaveLength(17);
+    expect(menu.getAllByRole("link").filter((link) => !link.closest("li"))).toHaveLength(18);
     expect(menu.getByRole("link", { name: "이번 주 리뷰" })).toHaveAttribute("aria-current", "page");
     expect(menu.getByRole("button", { name: "로그아웃" })).toBeVisible();
     fireEvent.click(menu.getByRole("link", { name: "주간 리뷰" }));

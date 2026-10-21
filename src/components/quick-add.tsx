@@ -1,6 +1,7 @@
 "use client";
 
 import { Loader2, Plus } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
@@ -21,6 +22,7 @@ import { cn } from "@/lib/utils";
 
 /** `floating` is the phone FAB above the tab bar; `toolbar` sits in the desktop top bar. */
 export function QuickAdd({ variant = "floating" }: { variant?: "floating" | "toolbar" }) {
+  const pathname = usePathname();
   const { captureTask } = useInboxSync();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
@@ -50,6 +52,9 @@ export function QuickAdd({ variant = "floating" }: { variant?: "floating" | "too
       }
     });
   }
+
+  // Keep the phone chat composer clear; inbox capture remains in navigation.
+  if (variant === "floating" && pathname === "/chat") return null;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

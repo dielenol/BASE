@@ -35,7 +35,7 @@ describe("AppNavigation", () => {
     render(createElement(AppNavigation, { games }));
 
     for (const [label, links] of [
-      ["바로가기", ["Today", "인박스"]],
+      ["바로가기", ["Today", "인박스", "BASE 대화"]],
       ["일과 일정", ["할 일", "프로젝트", "캘린더", "계획 지원", "주간 리뷰"]],
       ["지식과 성장", ["목표", "습관", "지식", "학습", "커리어"]],
       ["생활과 취미", ["생활 리포트", "가계", "게임"]],
@@ -44,7 +44,7 @@ describe("AppNavigation", () => {
       const group = within(screen.getByRole("group", { name: label }));
       expect(group.getAllByRole("link").map((link) => link.textContent)).toEqual(links);
     }
-    expect(screen.getAllByRole("link")).toHaveLength(17);
+    expect(screen.getAllByRole("link")).toHaveLength(18);
     expect(screen.getAllByRole("button", { expanded: true })).toHaveLength(3);
   });
 
@@ -164,6 +164,7 @@ describe("AppNavigation", () => {
   });
 
   it.each([
+    ["/chat", "BASE 대화"],
     ["/planning", "계획 지원"],
     ["/goals/goal-detail", "목표"],
     ["/habits", "습관"],

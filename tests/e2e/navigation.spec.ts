@@ -144,12 +144,12 @@ test("persists sidebar groups and reveals the current destination", async ({ pag
   await page.addInitScript(() => localStorage.setItem("theme", "dark"));
   await page.goto("/today");
   const navigation = page.getByRole("navigation", { name: "주 내비게이션", exact: true });
-  await expect(navigation.getByRole("group", { name: "바로가기" }).locator("a:not(li a)")).toHaveCount(2);
+  await expect(navigation.getByRole("group", { name: "바로가기" }).locator("a:not(li a)")).toHaveCount(3);
   await expect(navigation.getByRole("button", { expanded: true })).toHaveCount(4);
   await expect(navigation.getByRole("group", { name: "일과 일정" }).getByRole("link")).toHaveText(["할 일", "프로젝트", "캘린더", "계획 지원", "주간 리뷰"]);
   await expect(navigation.getByRole("group", { name: "지식과 성장" }).getByRole("link")).toHaveText(["목표", "습관", "지식", "학습", "커리어"]);
   await expect(navigation.getByRole("group", { name: "생활과 취미" }).getByRole("link")).toHaveText(["생활 리포트", "가계", "게임"]);
-  await expect(navigation.locator("a:not(li a)")).toHaveCount(17);
+  await expect(navigation.locator("a:not(li a)")).toHaveCount(18);
   await navigation.getByRole("link", { name: "게임", exact: true }).scrollIntoViewIfNeeded();
   await expect(navigation.getByRole("link", { name: "게임", exact: true })).toBeInViewport({ ratio: 1 });
   await page.locator("aside").screenshot({ path: testInfo.outputPath("sidebar-expanded.png") });
@@ -290,7 +290,7 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
         expect(geometry.touchHeight).toBeGreaterThanOrEqual(44);
         expect(geometry.separated).toBe(true);
       }
-      await expect(menu.locator("a:not(li a)")).toHaveCount(17);
+      await expect(menu.locator("a:not(li a)")).toHaveCount(18);
       await expect(menu.getByRole("link", { name: "설정", exact: true })).toBeInViewport();
       await expect(menu.getByRole("button", { name: "로그아웃" })).toBeInViewport();
       expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
@@ -317,11 +317,12 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
       await mobile.getByRole("button", { name: "더보기" }).click();
       await expect(learningToggle).toHaveAttribute("aria-expanded", "true");
       await expect(learning.getByRole("link", { name: "시작 준비", exact: true })).toHaveAttribute("aria-current", "page");
-      const childGeometry = await learning.getByRole("link").evaluateAll((links) => links.map((link) => {
+      // Measure after the sheet's opening transition has settled, retaining
+      // the same touch-size and containment requirements with useful failures.
+      await expect.poll(() => learning.getByRole("link").evaluateAll((links) => links.map((link) => {
         const bounds = link.getBoundingClientRect();
-        return { height: bounds.height, fits: link.scrollWidth <= link.clientWidth };
-      }));
-      expect(childGeometry.every(({ height, fits }) => height >= 44 && fits)).toBe(true);
+        return { label: link.textContent, height: bounds.height, fits: link.scrollWidth <= link.clientWidth };
+      }).filter(({ height, fits }) => height < 44 || !fits))).toEqual([]);
       await learning.getByRole("link", { name: "학습 설정", exact: true }).scrollIntoViewIfNeeded();
       await expect(menu.getByRole("link", { name: "설정", exact: true })).toBeInViewport();
       expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
