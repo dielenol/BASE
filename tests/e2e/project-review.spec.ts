@@ -1,4 +1,4 @@
-import { devices, expect, test, type Locator } from "@playwright/test";
+import { devices, expect, test, type Locator, type Page } from "@playwright/test";
 import { Client } from "pg";
 
 test("marks only projects due for review and clears the badge after review", async ({ page }, testInfo) => {
@@ -35,7 +35,8 @@ test("marks only projects due for review and clears the badge after review", asy
 
     await page.goto("/projects");
     for (const [index, scenario] of cases.entries()) {
-      const card = page.locator(`a[href="/projects/${ids[index]}"]`);
+      const card = projectCard(page, ids[index]);
+      await expect(card).toHaveCount(1);
       await expect(card).toBeVisible();
       await expect(card.locator("[data-project-status-badge]")).toHaveAttribute("data-project-status-badge", scenario.status);
       const badge = card.locator("[data-project-review-due]");
@@ -50,7 +51,7 @@ test("marks only projects due for review and clears the badge after review", asy
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath("project-review-badge.png") });
 
-    const dueCard = page.locator(`a[href="/projects/${ids[0]}"]`);
+    const dueCard = projectCard(page, ids[0]);
     await dueCard.focus();
     await expect(dueCard).toBeFocused();
     await dueCard.press("Enter");
@@ -58,9 +59,10 @@ test("marks only projects due for review and clears the badge after review", asy
     await page.getByRole("button", { name: "지금 검토 완료" }).click();
     await expect(page.getByText("프로젝트 검토를 완료했습니다.")).toBeVisible();
     await page.getByRole("link", { name: "목록", exact: true }).click();
+    await expect(dueCard).toHaveCount(1);
     await expect(dueCard).toBeVisible();
     await expect(dueCard.locator("[data-project-review-due]")).toHaveCount(0);
-    await expect(page.locator(`a[href="/projects/${ids[1]}"] [data-project-review-due]`)).toBeVisible();
+    await expect(projectCard(page, ids[1]).locator("[data-project-review-due]")).toBeVisible();
   } finally {
     try {
       await client.query("delete from projects where id = any($1::uuid[])", [ids]);
@@ -93,7 +95,8 @@ test("keeps review badges inside project cards on Galaxy Fold screens", async ({
       try {
         const devicePage = await context.newPage();
         await devicePage.goto("/projects");
-        const card = devicePage.locator(`a[href="/projects/${projectId}"]`);
+        const card = projectCard(devicePage, projectId);
+        await expect(card).toHaveCount(1);
         await expect(card.getByText("검토 필요", { exact: true })).toBeVisible();
         await assertBadgeLayout(card);
         expect(await devicePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -110,6 +113,11 @@ test("keeps review badges inside project cards on Galaxy Fold screens", async ({
     }
   }
 });
+
+function projectCard(page: Page, projectId: string) {
+  // Streamed HTML can retain an inert copy outside the displayed main content.
+  return page.getByRole("main").locator(`a[href="/projects/${projectId}"]`).filter({ visible: true });
+}
 
 async function assertBadgeLayout(card: Locator) {
   const layout = await card.evaluate((element) => {
