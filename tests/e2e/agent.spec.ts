@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+function todayAgentCard(page: Page) {
+  // Streamed HTML can retain an inert copy outside the displayed main content.
+  return page.getByRole("main").locator("#today-agent").filter({ visible: true });
+}
 
 /** Use ordinary document scrolling; never alter layout or hide fixed UI for evidence. */
 async function centerForEvidence(target: Locator) {
@@ -62,7 +67,8 @@ test("restores saved agent recommendations without invoking a model", async ({ p
     const result = { summary: "저장한 오늘 정리 결과", recommendations: [{ taskId: task.id, reason: "남은 시간 안에 마칠 수 있는 작업입니다." }], safetyWarnings: [] };
     await client.query("insert into agent_runs (id,user_id,request_id,status,context,result,expires_at,finished_at) values ($1,$2,$3,'succeeded',$4,$5,now()+interval '1 day',now())", [runId, project.userId, randomUUID(), JSON.stringify(context), JSON.stringify(result)]);
     await page.goto("/today");
-    const card = page.locator("#today-agent");
+    const card = todayAgentCard(page);
+    await expect(card).toHaveCount(1);
     await expect(card.getByText("저장한 오늘 정리 결과")).toBeVisible();
     await expect(card.getByRole("link", { name: title, exact: true })).toBeVisible();
     await expect(card.getByText("남은 시간 안에 마칠 수 있는 작업입니다.")).toBeVisible();
@@ -180,7 +186,8 @@ test("previews long recommendations, validates the selected approval and shows s
     else { proposal = { ...proposal, status: "applied", syncStatus: "pending", selectedTaskIds: [taskId], applicationResult: { timeBlockIds: [randomUUID()], queued: true, replayed: false } }; await route.fulfill({ json: { proposal, application: proposal.applicationResult } }); }
   });
   await page.goto("/today");
-  const card = page.locator("#today-agent");
+  const card = todayAgentCard(page);
+  await expect(card).toHaveCount(1);
   await expect(card.getByText(run.result.summary)).toBeVisible();
   await card.getByRole("button", { name: "일정 배치 미리보기" }).click();
   await expect(card.getByText("현재 계획일: 2026-10-15", { exact: false })).toHaveCount(2);
@@ -209,6 +216,7 @@ test("previews long recommendations, validates the selected approval and shows s
     await page.unroute(`**/api/v1/agent/runs/${runId}/plan`);
     await page.route(`**/api/v1/agent/runs/${runId}/plan`, (route) => route.fulfill({ json: { proposals: [proposal] } }));
     await page.reload();
+    await expect(card).toHaveCount(1);
     await expect(card.getByRole("status")).toContainText(text);
     if (syncStatus === "failed") {
       for (const viewport of evidenceViewports) {
@@ -227,7 +235,8 @@ test("previews long recommendations, validates the selected approval and shows s
 test("explains the empty state when the execution service is not connected", async ({ page }, testInfo) => {
   await page.route("**/api/v1/agent/runs", (route) => route.fulfill({ json: { runs: [], enabled: false } }));
   await page.goto("/today");
-  const card = page.locator("#today-agent");
+  const card = todayAgentCard(page);
+  await expect(card).toHaveCount(1);
   await expect(card.getByRole("button", { name: "오늘 정리", exact: true })).toBeDisabled();
   await expect(card.getByRole("link", { name: "연결 설정 확인" })).toHaveAttribute("href", "/settings#settings-agent");
   await expect(card.getByText("아직 정리한 결과가 없습니다.", { exact: false })).toBeVisible();
