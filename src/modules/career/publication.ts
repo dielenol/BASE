@@ -1,6 +1,7 @@
 import "server-only";
 
 import { and, desc, eq, inArray } from "drizzle-orm";
+import { cache } from "react";
 import { z } from "zod";
 
 import { getDb } from "@/db/client";
@@ -98,7 +99,9 @@ export async function revokeCareerPublication(userId: string, kind: PublicationK
     await tx.update(careerPublications).set({ active: false }).where(and(eq(careerPublications.userId, userId), eq(careerPublications.kind, kind), eq(careerPublications.active, true)));
   });
 }
-export async function getPublicCareer(kind: PublicationKind): Promise<CareerPublicationContent | null> {
+// Share layout/page reads only within one React server render. Every new request
+// (including public asset authorization) must observe publication revocations.
+export const getPublicCareer = cache(async (kind: PublicationKind): Promise<CareerPublicationContent | null> => {
   const email = process.env.ALLOWED_GOOGLE_EMAIL?.trim().toLowerCase();
   if (!email || !z.email().safeParse(email).success) return null;
   const [publication] = await getDb().select({ snapshot: careerPublications.snapshot }).from(careerPublications)
@@ -107,7 +110,7 @@ export async function getPublicCareer(kind: PublicationKind): Promise<CareerPubl
   if (!publication) return null;
   try { return careerPublicationContentSchema.parse(projectPublication(publication.snapshot)); }
   catch { return null; }
-}
+});
 export async function isPublicCareerAsset(assetId: string) {
   const snapshot = await getPublicCareer("portfolio");
   return snapshot?.kind === "portfolio" && snapshot.cases.some((entry) => entry.imageIds.includes(assetId));
