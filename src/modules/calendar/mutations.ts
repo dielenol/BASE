@@ -203,9 +203,16 @@ function matchesDesiredEvent(remote: GoogleCalendarEvent, input: CalendarEventIn
 
 export async function processCalendarMutationQueue(limit = 25, userId?: string, intentId?: string) {
   const now = new Date();
-  const queued = await getDb().transaction(async (tx) => {
-    const rows = await tx.select().from(calendarMutationQueue).where(and(userId ? eq(calendarMutationQueue.userId, userId) : undefined, intentId ? eq(calendarMutationQueue.id, intentId) : undefined,
-      or(and(eq(calendarMutationQueue.status, "pending"), lte(calendarMutationQueue.availableAt, sql`now()`)), and(eq(calendarMutationQueue.status, "processing"), lt(calendarMutationQueue.processingStartedAt, sql`now() - interval '15 minutes'`)))))
+  const db = getDb();
+  const eligible = and(userId ? eq(calendarMutationQueue.userId, userId) : undefined, intentId ? eq(calendarMutationQueue.id, intentId) : undefined,
+    or(and(eq(calendarMutationQueue.status, "pending"), lte(calendarMutationQueue.availableAt, sql`now()`)), and(eq(calendarMutationQueue.status, "processing"), lt(calendarMutationQueue.processingStartedAt, sql`now() - interval '15 minutes'`))));
+  const [candidate] = await db.select({ id: calendarMutationQueue.id }).from(calendarMutationQueue).where(eligible).limit(1);
+  if (!candidate) return [];
+
+  // This read only skips empty transactions. Recheck eligibility under the
+  // existing row locks because another processor may claim the candidate first.
+  const queued = await db.transaction(async (tx) => {
+    const rows = await tx.select().from(calendarMutationQueue).where(eligible)
       .orderBy(asc(calendarMutationQueue.createdAt)).limit(limit).for("update", { skipLocked: true });
     const claimed: Intent[] = [];
     for (const row of rows) {

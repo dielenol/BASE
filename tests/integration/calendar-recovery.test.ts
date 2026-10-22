@@ -60,8 +60,79 @@ function pauseCalendarLookup() {
   });
   return { waiting, release };
 }
+async function expectEmptyReadOnlyScan(userId: string, intentId?: string) {
+  const query = vi.spyOn(getPool(), "query");
+  const transaction = vi.spyOn(getDb(), "transaction");
+  expect(await processCalendarMutationQueue(1, userId, intentId)).toEqual([]);
+  expect(query).toHaveBeenCalledOnce();
+  expect(transaction).not.toHaveBeenCalled();
+  expect(remoteRequest).not.toHaveBeenCalled();
+  query.mockRestore();
+  transaction.mockRestore();
+}
 
 describe("calendar recovery transaction and concurrency regressions", () => {
+  it("checks an empty queue with one read and no transaction", async () => {
+    const f = await fixture();
+    await expectEmptyReadOnlyScan(f.userId);
+  });
+  it.each(["user", "intent", "both"])("keeps the %s scope on the empty-queue preflight", async (scope) => {
+    const f = await fixture(); const queued = await queueCreate(f);
+    await expectEmptyReadOnlyScan(
+      scope === "intent" ? f.userId : randomUUID(),
+      scope === "user" ? undefined : scope === "intent" ? randomUUID() : queued.intent.id,
+    );
+    expect((await readIntent(queued.intent.id)).status).toBe("pending");
+  });
+  it("does not claim a pending retry before its available time", async () => {
+    const f = await fixture(); const queued = await queueCreate(f);
+    await getDb().update(calendarMutationQueue).set({ availableAt: sql`now() + interval '1 minute'`, attempts: 1 }).where(eq(calendarMutationQueue.id, queued.intent.id));
+    await expectEmptyReadOnlyScan(f.userId, queued.intent.id);
+    expect(await readIntent(queued.intent.id)).toMatchObject({ status: "pending", attempts: 1, processingToken: null });
+  });
+  it("leaves a processing claim younger than fifteen minutes untouched", async () => {
+    const f = await fixture(); const queued = await queueCreate(f); const token = randomUUID();
+    await getDb().update(calendarMutationQueue).set({ status: "processing", processingToken: token, processingStartedAt: sql`now() - interval '14 minutes'` }).where(eq(calendarMutationQueue.id, queued.intent.id));
+    await expectEmptyReadOnlyScan(f.userId, queued.intent.id);
+    expect(await readIntent(queued.intent.id)).toMatchObject({ status: "processing", processingToken: token });
+  });
+  it("recovers a stale processing claim older than fifteen minutes", async () => {
+    const f = await fixture(); const queued = await queueCreate(f); const token = randomUUID();
+    await getDb().update(calendarMutationQueue).set({ status: "processing", processingToken: token, processingStartedAt: sql`now() - interval '16 minutes'` }).where(eq(calendarMutationQueue.id, queued.intent.id));
+    remoteRequest.mockImplementationOnce(async () => {
+      const claimed = await readIntent(queued.intent.id);
+      expect(claimed.status).toBe("processing");
+      expect(claimed.processingToken).not.toBe(token);
+      return remoteEvent(queued.event);
+    });
+    expect(await processCalendarMutationQueue(1, f.userId, queued.intent.id)).toEqual([{ id: queued.intent.id, status: "completed" }]);
+    expect(remoteRequest).toHaveBeenCalledOnce();
+    expect(await readIntent(queued.intent.id)).toMatchObject({ status: "succeeded", processingToken: null });
+  });
+  it("rechecks a preflight match when a concurrent processor claims it first", async () => {
+    const f = await fixture(); const queued = await queueCreate(f);
+    const db = getDb(); const transaction = db.transaction.bind(db);
+    let release!: () => void; let entered!: () => void;
+    const waiting = new Promise<void>((resolve) => { entered = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const pausedTransaction: typeof db.transaction = async (callback, config) => {
+      entered();
+      await gate;
+      return transaction(callback, config);
+    };
+    vi.spyOn(db, "transaction").mockImplementationOnce(pausedTransaction);
+    remoteRequest.mockResolvedValue(remoteEvent(queued.event));
+    const first = processCalendarMutationQueue(1, f.userId, queued.intent.id);
+    try {
+      await waiting;
+      expect(await processCalendarMutationQueue(1, f.userId, queued.intent.id)).toEqual([{ id: queued.intent.id, status: "completed" }]);
+      release();
+      expect(await first).toEqual([]);
+      expect(remoteRequest).toHaveBeenCalledOnce();
+      expect((await readIntent(queued.intent.id)).status).toBe("succeeded");
+    } finally { release(); await Promise.allSettled([first]); }
+  });
+
   it("blocks restore after a processor claims but before it acquires its calendar lease", async () => {
     const f = await fixture(); const queued = await queueCreate(f);
     const ciphertext = encryptSecret(JSON.stringify(await buildBackupEnvelope(f.userId)), "BACKUP_ENCRYPTION_KEY");
