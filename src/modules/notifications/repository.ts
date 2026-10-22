@@ -1778,8 +1778,8 @@ function getWorkerStatus(
 ) {
   if (
     !heartbeat.lastScanAt
-    || now.getTime() - heartbeat.lastScanAt.getTime()
-      > NOTIFICATION_RECOVERY_SCAN_INTERVAL_MS + 2 * 60_000
+    || now.getTime() > (heartbeat.nextScanAt?.getTime()
+      ?? heartbeat.lastScanAt.getTime() + NOTIFICATION_RECOVERY_SCAN_INTERVAL_MS) + 2 * 60_000
   ) {
     return "offline" as const;
   }

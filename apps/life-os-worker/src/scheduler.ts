@@ -17,6 +17,7 @@ export class NotificationScheduler {
   #lastRecoveryAt: number | null = null;
   #lastCleanupAt: number | null = null;
   #consecutiveFailures = 0;
+  #recoveryIntervalMs: number;
 
   constructor(
     private readonly config: WorkerConfig,
@@ -26,7 +27,9 @@ export class NotificationScheduler {
     private readonly monitor: OperationalMonitor,
     private readonly logger: WorkerLogger,
     private readonly clock: () => Date = () => new Date(),
-  ) {}
+  ) {
+    this.#recoveryIntervalMs = config.recoveryIntervalMs;
+  }
 
   async start(): Promise<void> {
     if (this.#running) return;
@@ -95,7 +98,7 @@ export class NotificationScheduler {
     const now = this.clock();
     const recoveryDue = this.#forceRecovery
       || this.#lastRecoveryAt === null
-      || now.getTime() - this.#lastRecoveryAt >= this.config.recoveryIntervalMs;
+      || now.getTime() - this.#lastRecoveryAt >= this.#recoveryIntervalMs;
     let reconciliation = { digestJobs: 0, timeBlockJobs: 0, workReminderJobs: 0, canceledJobs: 0 };
     let recoveredLeases = 0;
     let expiredJobs = 0;
@@ -124,7 +127,27 @@ export class NotificationScheduler {
       : { claimed: 0, processed: 0, hasMore: false };
     const metrics = await this.store.getQueueMetrics(this.clock());
     const completedAt = this.clock();
-    await this.store.recordScan(this.config.instanceId, completedAt);
+    const nextDueAt = this.config.mode === "active" && metrics.owner === "worker"
+      && !consumerResult.hasMore
+      ? await this.store.getNextDueAt(completedAt)
+      : null;
+    // Future schedules can sleep until their exact due timer. Processing leases,
+    // expired jobs and delivery retries retain the bounded recovery scan.
+    const canIdle = metrics.pending === 0 || (
+      metrics.recoveryNeeded === 0 && metrics.overdue === 0
+      && (this.config.mode === "shadow" || metrics.owner !== "worker"
+        || (nextDueAt !== null && nextDueAt.getTime() > completedAt.getTime()))
+    );
+    this.#recoveryIntervalMs = canIdle
+      ? this.config.idleScanIntervalMs
+      : this.config.recoveryIntervalMs;
+    const nextRecoveryAt = (this.#lastRecoveryAt ?? completedAt.getTime())
+      + this.#recoveryIntervalMs;
+    const nextAt = consumerResult.hasMore ? completedAt.getTime()
+      : Math.min(nextDueAt?.getTime() ?? nextRecoveryAt, nextRecoveryAt);
+    await this.store.recordScan(
+      this.config.instanceId, completedAt, new Date(Math.max(completedAt.getTime(), nextAt)),
+    );
     this.health.recordScan(completedAt);
     void this.monitor.observeQueue(metrics, completedAt);
 
@@ -144,24 +167,17 @@ export class NotificationScheduler {
       },
     });
 
-    if (consumerResult.hasMore) return 0;
-    const nextDueAt = this.config.mode === "active"
-      ? await this.store.getNextDueAt(completedAt)
-      : null;
-    const nextRecoveryAt = (this.#lastRecoveryAt ?? completedAt.getTime())
-      + this.config.recoveryIntervalMs;
-    const nextAt = nextDueAt
-      ? Math.min(nextDueAt.getTime(), nextRecoveryAt)
-      : nextRecoveryAt;
     return Math.max(0, nextAt - this.clock().getTime());
   }
 
   #schedule(delayMs: number): void {
     this.#clearTimer();
+    const boundedDelayMs = Math.min(Math.max(0, delayMs), 2_147_483_647);
+    this.health.scheduleScan(new Date(this.clock().getTime() + boundedDelayMs));
     this.#timer = setTimeout(() => {
       this.#timer = null;
       void this.#tick();
-    }, Math.min(Math.max(0, delayMs), 2_147_483_647));
+    }, boundedDelayMs);
     this.#timer.unref();
   }
 

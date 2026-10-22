@@ -1,6 +1,8 @@
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
 
+import { NOTIFICATION_IDLE_SCAN_INTERVAL_MS } from "@life-os/notification-core";
+
 export type WorkerMode = "shadow" | "active";
 
 export interface WorkerConfig {
@@ -23,6 +25,7 @@ export interface WorkerConfig {
   wakeBodyLimitBytes: number;
   wakeRateLimitPerMinute: number;
   recoveryIntervalMs: number;
+  idleScanIntervalMs: number;
   leaseMs: number;
   batchSize: number;
   jobConcurrency: number;
@@ -129,6 +132,14 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     );
   }
 
+  const recoveryIntervalMs = integerInRange(
+    env, "LIFE_OS_WORKER_RECOVERY_INTERVAL_MS", 600_000, 60_000, 3_600_000,
+  );
+  const idleScanIntervalMs = Math.max(recoveryIntervalMs, integerInRange(
+    env, "LIFE_OS_WORKER_IDLE_SCAN_INTERVAL_MS",
+    NOTIFICATION_IDLE_SCAN_INTERVAL_MS, 60_000, 3_600_000,
+  ));
+
   return {
     mode: workerMode(env),
     host: env.LIFE_OS_WORKER_HOST?.trim() || "0.0.0.0",
@@ -182,13 +193,8 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
       1,
       600,
     ),
-    recoveryIntervalMs: integerInRange(
-      env,
-      "LIFE_OS_WORKER_RECOVERY_INTERVAL_MS",
-      600_000,
-      60_000,
-      3_600_000,
-    ),
+    recoveryIntervalMs,
+    idleScanIntervalMs,
     leaseMs: integerInRange(
       env,
       "LIFE_OS_WORKER_LEASE_MS",

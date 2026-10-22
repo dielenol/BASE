@@ -225,6 +225,13 @@
       "when": 1792635012410,
       "tag": "0031_global_agent_assistant",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1792647685081,
+      "tag": "0032_worker_idle_scan",
+      "breakpoints": true
     }
   ]
 }

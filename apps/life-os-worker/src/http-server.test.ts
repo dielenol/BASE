@@ -30,6 +30,7 @@ function makeConfig(): WorkerConfig {
     wakeBodyLimitBytes: 1_024,
     wakeRateLimitPerMinute: 60,
     recoveryIntervalMs: 600_000,
+    idleScanIntervalMs: 3_600_000,
     leaseMs: 120_000,
     batchSize: 50,
     jobConcurrency: 5,

@@ -31,10 +31,27 @@ HEALTHCHECKS_PING_URL=<선택, Life OS 전용 check URL>
 LIFE_OS_DISCORD_WEBHOOK_URL=<선택, Life OS 전용 운영 채널 webhook>
 ```
 
-운영 기본값은 `DATABASE pool max=2`, idle `20s`, recovery scan `10m`, lease `2m`,
+운영 기본값은 `DATABASE pool max=2`, connection idle `20s`, recovery scan `10m`, lease `2m`,
 batch `50`, job/Push 동시성 `5`, Push timeout `10s`, 최대 delivery attempt `8`이다.
+큐가 비었거나 미래 예약만 남았을 때는 recovery scan을 `60m`까지 늦춰 Neon이
+자동 일시 중지될 시간을 확보한다. 기본 `shadow` 모드와 owner가 `legacy`·`paused`인
+active 모드도 같은 idle 규칙을 적용한다. active 모드이고 owner가 `worker`일 때는
+DB에서 읽은 정확한 due 시각과 recovery 시각 중 빠른 시각에 처리하므로
+예약이 있다는 이유만으로 `10m`마다 DB를 깨우지 않는다.
+processing lease, 만료된 job, 원래 예약 시각이 지난 재시도·지연 job이 있으면 기존 recovery 간격을 유지한다.
+인증된 Wake는 대기를 즉시 중단하고 새 due 시각을 읽는다. DB 실패는 `30s`부터
+지수 backoff로 재시도하며 상한은 idle `60m`가 아닌 기존 recovery 간격이다.
+Wake가 유실된 새 작업·설정 변경은 다음 recovery까지 최대 `60m` 지연될 수 있으므로,
+짧은 유효기간의 알림은 Wake 실패 동안 만료될 수 있다. 이미 읽은 예약과 재시도·lease 복구의
+타이머는 이 유실 복구 지연과 별개다. 이 절약은 worker의 주기적 조회에 한정되며
+웹 요청이나 다른 DB 사용자가 Neon을 깨우는 경우까지 막지는 않는다.
+기존 Wake 유실 복구 허용치 `10m`를 유지하려면
+`LIFE_OS_WORKER_IDLE_SCAN_INTERVAL_MS=600000`으로 설정한다. 허용 범위는
+`60000–3600000ms`이며 기본값은 `3600000ms`다. idle 간격을 recovery 간격보다 작게
+설정하면 recovery 간격으로 올려 적용한다. 짧게 설정할수록 idle DB 조회가 늘어난다.
 조정이 필요할 때만 `LIFE_OS_WORKER_DATABASE_IDLE_TIMEOUT_MS`,
 `LIFE_OS_WORKER_DATABASE_CONNECTION_TIMEOUT_MS`, `LIFE_OS_WORKER_RECOVERY_INTERVAL_MS`,
+`LIFE_OS_WORKER_IDLE_SCAN_INTERVAL_MS`,
 `LIFE_OS_WORKER_LEASE_MS`, `LIFE_OS_WORKER_BATCH_SIZE`,
 `LIFE_OS_WORKER_JOB_CONCURRENCY`, `LIFE_OS_WORKER_PUSH_CONCURRENCY`,
 `LIFE_OS_WORKER_PUSH_TIMEOUT_MS`, `LIFE_OS_WORKER_MAX_DELIVERY_ATTEMPTS`를 설정한다.
@@ -76,6 +93,10 @@ role과 password는 DB 관리 채널에서 생성하고 저장소에 SQL passwor
 
 - `GET /healthz`: 프로세스 생존만 확인하며 dependency 장애 때문에 컨테이너 재시작을 반복하지 않는다.
 - `GET /readyz`: `Authorization: Bearer <LIFE_OS_WORKER_READY_TOKEN>`이 필요하며 DB scan freshness, scheduler, VAPID, mode, source revision을 확인한다.
+  성공한 실제 scan과 메모리의 `nextScanAt`을 함께 사용하므로 계획된 idle 대기 중에는
+  ready를 유지하고 예정 scan을 `2m` 넘기면 미준비로 바뀐다. Settings는 DB heartbeat의
+  `next_scan_at`으로 같은 예정 시각을 확인한다. 새 컬럼 migration을 worker 배포 전에 적용한다.
+  구 worker의 `next_scan_at = null`에는 기존 `10m + 2m` freshness를 적용한다.
 - `POST /internal/wake`: timestamp와 raw body의 HMAC을 검증한다. payload는 고정된 `{"reason":"jobs_changed"}`이며 사용자 데이터는 없다.
 - Healthchecks.io check는 period 1분, grace 2분으로 설정하고 새 Life OS 전용 Discord 채널에 연결한다.
 - worker는 task title, Push endpoint, key, token을 로그나 운영 알림에 기록하지 않는다.

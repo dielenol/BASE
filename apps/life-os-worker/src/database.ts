@@ -93,6 +93,7 @@ export interface PushDeliveryTarget {
 export interface QueueMetrics {
   owner: NotificationDispatchOwner;
   pending: number;
+  recoveryNeeded: number;
   overdue: number;
   dead: number;
   oldestOverdueAt: Date | null;
@@ -123,7 +124,7 @@ export interface NotificationStore {
     sourceRevision: string;
     now: Date;
   }): Promise<void>;
-  recordScan(instanceId: string, now: Date): Promise<void>;
+  recordScan(instanceId: string, now: Date, nextScanAt?: Date): Promise<void>;
   recordError(instanceId: string, code: string, now: Date): Promise<void>;
   reconcileSchedules(now: Date): Promise<ReconciliationResult>;
   recoverStaleLeases(now: Date): Promise<number>;
@@ -209,6 +210,7 @@ export class PostgresNotificationStore implements NotificationStore {
          source_revision = excluded.source_revision,
          started_at = excluded.started_at,
          last_scan_at = null,
+         next_scan_at = null,
          last_success_at = null,
          last_error_at = null,
          last_error_code = null,
@@ -217,14 +219,15 @@ export class PostgresNotificationStore implements NotificationStore {
     );
   }
 
-  async recordScan(instanceId: string, now: Date): Promise<void> {
+  async recordScan(instanceId: string, now: Date, nextScanAt?: Date): Promise<void> {
     await this.#pool.query(
       `update worker_heartbeats set
          last_scan_at = $2,
+         next_scan_at = $3,
          last_success_at = $2,
          updated_at = $2
        where instance_id = $1`,
-      [instanceId, now],
+      [instanceId, now, nextScanAt ?? null],
     );
   }
 
@@ -944,6 +947,7 @@ export class PostgresNotificationStore implements NotificationStore {
     const result = await this.#pool.query<{
       owner: NotificationDispatchOwner | null;
       pending: number;
+      recoveryNeeded: number;
       overdue: number;
       dead: number;
       oldestOverdueAt: Date | null;
@@ -954,6 +958,13 @@ export class PostgresNotificationStore implements NotificationStore {
            where status in ('pending', 'processing')
               or (status = 'partial' and completed_at is null)
          )::int as pending,
+         count(*) filter (
+           where status = 'processing'
+              or (
+                (status = 'pending' or (status = 'partial' and completed_at is null))
+                and (scheduled_at <= $1 or expires_at <= $1)
+              )
+         )::int as "recoveryNeeded",
          count(*) filter (
            where (
              status in ('pending', 'processing')
@@ -976,6 +987,7 @@ export class PostgresNotificationStore implements NotificationStore {
     return {
       owner: row?.owner ?? "legacy",
       pending: row?.pending ?? 0,
+      recoveryNeeded: row?.recoveryNeeded ?? 0,
       overdue: row?.overdue ?? 0,
       dead: row?.dead ?? 0,
       oldestOverdueAt: row?.oldestOverdueAt ?? null,

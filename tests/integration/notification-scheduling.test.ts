@@ -716,6 +716,24 @@ describe("durable notification scheduling", () => {
     );
   });
 
+  it("keeps a scheduled idle sleep healthy but detects an overdue scan", async () => {
+    await getDb().delete(workerHeartbeats).where(eq(workerHeartbeats.instanceId, heartbeatInstanceId));
+    await getDb().insert(workerHeartbeats).values({
+      instanceId: heartbeatInstanceId,
+      mode: "active",
+      sourceRevision: "idle-revision",
+      lastScanAt: new Date(now.getTime() - 30 * 60_000),
+      lastSuccessAt: new Date(now.getTime() - 30 * 60_000),
+      nextScanAt: new Date(now.getTime() + 30 * 60_000),
+      updatedAt: now,
+    });
+    expect((await getNotificationOverview(userId, now)).diagnostics.worker?.status).toBe("healthy");
+    await getDb().update(workerHeartbeats)
+      .set({ nextScanAt: new Date(now.getTime() - 3 * 60_000) })
+      .where(eq(workerHeartbeats.instanceId, heartbeatInstanceId));
+    expect((await getNotificationOverview(userId, now)).diagnostics.worker?.status).toBe("offline");
+  });
+
   it("holds the owner advisory lock for the full legacy dispatch", async () => {
     await getDb()
       .update(notificationDispatchControl)

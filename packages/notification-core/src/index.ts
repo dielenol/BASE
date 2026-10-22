@@ -55,6 +55,7 @@ export const NOTIFICATION_RETRY_BASE_MS = 30 * 1_000;
 export const NOTIFICATION_RETRY_MAX_MS = 15 * 60 * 1_000;
 export const NOTIFICATION_MAX_ATTEMPTS = 8;
 export const NOTIFICATION_RECOVERY_SCAN_INTERVAL_MS = 10 * 60 * 1_000;
+export const NOTIFICATION_IDLE_SCAN_INTERVAL_MS = 60 * 60 * 1_000;
 export const NOTIFICATION_LEASE_DURATION_MS = 2 * 60 * 1_000;
 export const NOTIFICATION_DISPATCH_CONTROL_ID = "notifications";
 export const NOTIFICATION_OWNER_LOCK_KEY = "life-os:notification-owner";

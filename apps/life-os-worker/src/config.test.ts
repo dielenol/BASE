@@ -29,11 +29,36 @@ describe("loadWorkerConfig", () => {
     expect(config.databasePoolMax).toBe(2);
     expect(config.databaseIdleTimeoutMs).toBe(20_000);
     expect(config.recoveryIntervalMs).toBe(600_000);
+    expect(config.idleScanIntervalMs).toBe(3_600_000);
     expect(config.leaseMs).toBe(120_000);
     expect(config.batchSize).toBe(50);
     expect(config.pushConcurrency).toBe(5);
     expect(config.pushTimeoutMs).toBe(10_000);
   });
+
+  it("allows the old ten-minute missed-wake recovery tolerance", () => {
+    const config = loadWorkerConfig({
+      ...REQUIRED_ENV, LIFE_OS_WORKER_IDLE_SCAN_INTERVAL_MS: "600000",
+    });
+    expect(config.idleScanIntervalMs).toBe(600_000);
+  });
+
+  it("does not make idle scans more frequent than the recovery interval", () => {
+    const config = loadWorkerConfig({
+      ...REQUIRED_ENV,
+      LIFE_OS_WORKER_RECOVERY_INTERVAL_MS: "900000",
+      LIFE_OS_WORKER_IDLE_SCAN_INTERVAL_MS: "60000",
+    });
+    expect(config.idleScanIntervalMs).toBe(900_000);
+  });
+
+  it.each(["59999", "3600001", "60000.5", "invalid"])(
+    "rejects invalid idle scan intervals (%s)", (value) => {
+      expect(() => loadWorkerConfig({
+        ...REQUIRED_ENV, LIFE_OS_WORKER_IDLE_SCAN_INTERVAL_MS: value,
+      })).toThrow(WorkerConfigurationError);
+    },
+  );
 
   it("rejects short server-to-server secrets", () => {
     expect(() => loadWorkerConfig({

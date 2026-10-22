@@ -42,6 +42,7 @@ function makeConfig(): WorkerConfig {
     wakeBodyLimitBytes: 1_024,
     wakeRateLimitPerMinute: 60,
     recoveryIntervalMs: 600_000,
+    idleScanIntervalMs: 3_600_000,
     leaseMs: 120_000,
     batchSize: 50,
     jobConcurrency: 5,
@@ -151,6 +152,51 @@ afterAll(async () => {
 });
 
 describe("PostgresNotificationStore", () => {
+  it("persists a scheduled idle scan and clears it when the instance restarts", async () => {
+    const nextScanAt = new Date(now.getTime() + 60 * 60_000);
+    await store.recordScan(instanceId, now, nextScanAt);
+    const heartbeat = await admin.query<{ next_scan_at: Date | null }>(
+      `select next_scan_at from worker_heartbeats where instance_id = $1`, [instanceId],
+    );
+    expect(heartbeat.rows[0]?.next_scan_at).toEqual(nextScanAt);
+    await store.initializeHeartbeat({ instanceId, mode: "active", sourceRevision: "integration", now });
+    const restarted = await admin.query<{ next_scan_at: Date | null }>(
+      `select next_scan_at from worker_heartbeats where instance_id = $1`, [instanceId],
+    );
+    expect(restarted.rows[0]?.next_scan_at).toBeNull();
+  });
+
+  it("distinguishes future schedules from processing leases and retry jobs", async () => {
+    const baseline = await store.getQueueMetrics(now);
+    const jobId = await insertTestJob(new Date(now.getTime() + 30 * 60_000));
+    try {
+      expect((await store.getQueueMetrics(now)).recoveryNeeded).toBe(baseline.recoveryNeeded);
+      await admin.query(
+        `update notification_jobs set status = 'processing', lease_token = $2,
+           lease_expires_at = $3 where id = $1`,
+        [jobId, randomUUID(), new Date(now.getTime() + 120_000)],
+      );
+      expect((await store.getQueueMetrics(now)).recoveryNeeded).toBe(baseline.recoveryNeeded + 1);
+      await admin.query(
+        `update notification_jobs set status = 'partial', completed_at = null,
+           lease_token = null, lease_expires_at = null, scheduled_at = $2,
+           expires_at = $3, available_at = $4 where id = $1`,
+        [jobId, new Date(now.getTime() - 600_000), new Date(now.getTime() - 1),
+          new Date(now.getTime() + 60_000)],
+      );
+      expect((await store.getQueueMetrics(now)).recoveryNeeded).toBe(baseline.recoveryNeeded + 1);
+      await admin.query(
+        `update notification_jobs set expires_at = $2 where id = $1`,
+        [jobId, new Date(now.getTime() + 120_000)],
+      );
+      expect((await store.getQueueMetrics(now)).recoveryNeeded).toBe(baseline.recoveryNeeded + 1);
+      await admin.query(`update notification_jobs set completed_at = $2 where id = $1`, [jobId, now]);
+      expect((await store.getQueueMetrics(now)).recoveryNeeded).toBe(baseline.recoveryNeeded);
+    } finally {
+      await admin.query(`delete from notification_jobs where id = $1`, [jobId]);
+    }
+  });
+
   it("uses timestamp cutoffs when cleaning expired history", async () => {
     const cleanup = await store.cleanupHistory(now);
     const currentHeartbeat = await admin.query(

@@ -1,7 +1,7 @@
 import type { WorkerConfig } from "./config.js";
 import { ConsumerRegistry, NotificationConsumer } from "./consumer.js";
 import { PostgresNotificationStore, type NotificationStore } from "./database.js";
-import { WorkerHealthState } from "./health.js";
+import { SCAN_GRACE_MS, WorkerHealthState } from "./health.js";
 import { WorkerHttpServer } from "./http-server.js";
 import { logger as defaultLogger, type WorkerLogger } from "./logger.js";
 import { OperationalMonitor } from "./monitoring.js";
@@ -35,7 +35,7 @@ export class WorkerRuntime {
     this.#health = new WorkerHealthState(
       config.mode,
       sourceRevision,
-      config.recoveryIntervalMs + 120_000,
+      config.recoveryIntervalMs + SCAN_GRACE_MS,
     );
     const push = dependencies.push ?? new WebPushGateway(config);
     this.#health.setComponent("push", true);

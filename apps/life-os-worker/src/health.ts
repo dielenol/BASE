@@ -2,6 +2,7 @@ import type { WorkerMode } from "./config.js";
 
 export type ProcessState = "STARTING" | "RUNNING" | "STOPPING" | "STOPPED";
 export type ReadinessComponent = "database" | "push" | "scheduler";
+export const SCAN_GRACE_MS = 120_000;
 
 export class WorkerHealthState {
   readonly #startedAt = Date.now();
@@ -12,6 +13,7 @@ export class WorkerHealthState {
   };
   #state: ProcessState = "STARTING";
   #lastScanAt: Date | null = null;
+  #nextScanAt: Date | null = null;
 
   constructor(
     readonly mode: WorkerMode,
@@ -29,8 +31,13 @@ export class WorkerHealthState {
 
   recordScan(at: Date): void {
     this.#lastScanAt = at;
+    this.#nextScanAt = null;
     this.#components.database = true;
     this.#components.scheduler = true;
+  }
+
+  scheduleScan(at: Date): void {
+    this.#nextScanAt = at;
   }
 
   health(): Record<string, unknown> {
@@ -44,7 +51,9 @@ export class WorkerHealthState {
   readiness(now = new Date()): Record<string, unknown> & { ready: boolean } {
     const components = { ...this.#components };
     const scanFresh = this.#lastScanAt !== null
-      && now.getTime() - this.#lastScanAt.getTime() <= this.scanFreshnessMs;
+      && now.getTime() <= (this.#nextScanAt
+        ? this.#nextScanAt.getTime() + SCAN_GRACE_MS
+        : this.#lastScanAt.getTime() + this.scanFreshnessMs);
     const ready = this.#state === "RUNNING"
       && scanFresh
       && Object.values(components).every(Boolean);
@@ -55,6 +64,7 @@ export class WorkerHealthState {
       ready,
       components,
       lastScanAt: this.#lastScanAt?.toISOString() ?? null,
+      nextScanAt: this.#nextScanAt?.toISOString() ?? null,
     };
   }
 }

@@ -1213,6 +1213,7 @@ export const workerHeartbeats = pgTable(
     sourceRevision: text("source_revision").notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
     lastScanAt: timestamp("last_scan_at", { withTimezone: true }),
+    nextScanAt: timestamp("next_scan_at", { withTimezone: true }),
     lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
     lastErrorAt: timestamp("last_error_at", { withTimezone: true }),
     lastErrorCode: text("last_error_code"),

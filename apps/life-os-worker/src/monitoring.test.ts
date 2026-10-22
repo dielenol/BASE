@@ -14,6 +14,7 @@ function metrics(dead: number): QueueMetrics {
   return {
     owner: "worker",
     pending: 0,
+    recoveryNeeded: 0,
     overdue: 0,
     dead,
     oldestOverdueAt: null,
