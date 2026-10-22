@@ -81,6 +81,25 @@ afterAll(async () => {
 });
 
 describe("actual worker route → MCP → durable completion", () => {
+  it("offers idle sleep only when the durable queue has no running lease", async () => {
+    const { user } = await fixture();
+    vi.stubEnv("LIFE_OS_AGENT_WORKER_URL", "https://agent.example.test");
+    const check = async () => {
+      const request = signed({ action: "claim", workerId })();
+      request.headers.set("x-agent-wake-capable", "1");
+      const response = await workerPost(request);
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    try {
+      expect(await check()).toMatchObject({ job: null, idlePollMs: 360_000 });
+      const run = await createAgentRun(user.id, { requestId: randomUUID() });
+      expect((await check()).job.id).toBe(run.id);
+      expect(await check()).toMatchObject({ job: null, idlePollMs: 5_000 });
+      await cancelAgentRun(user.id, run.id);
+      expect(await check()).toMatchObject({ job: null, idlePollMs: 360_000 });
+    } finally { vi.stubEnv("LIFE_OS_AGENT_WORKER_URL", ""); }
+  });
   it("claims a run, serves its fixed snapshot through both tools, completes once and deduplicates transport retries", async () => {
     const { user, task } = await fixture();
     const run = await createAgentRun(user.id, { requestId: randomUUID() });

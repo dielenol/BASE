@@ -31,6 +31,10 @@ const serverEnvSchema = z.object({
     (value) => value === "" ? undefined : value,
     z.string().min(32).optional(),
   ),
+  LIFE_OS_AGENT_WORKER_URL: z.preprocess(
+    (value) => value === "" ? undefined : value,
+    z.string().optional(),
+  ),
   LIFE_OS_AGENT_OWNER_ID: z.preprocess(
     (value) => value === "" ? undefined : value,
     z.uuid().optional(),

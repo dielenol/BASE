@@ -5,6 +5,7 @@ import type { ControlClient } from "./control-client.js";
 import { parseProgress, type ProgressCallback, type RuntimeProgress } from "./progress.js";
 import { WorkerError, type AgentJob, type RuntimeResult } from "./contracts.js";
 import { runIsolatedProcess } from "./process-runner.js";
+import { createWakeSignal, type WakeSignal } from "./wake-signal.js";
 
 export type Runtime = (config: WorkerConfig, job: AgentJob, signal: AbortSignal, onProgress?: ProgressCallback) => Promise<RuntimeResult>;
 export interface SupervisorState { stopping: boolean; controlHealthy: boolean; active: boolean }
@@ -100,8 +101,10 @@ export async function executeJob(config: WorkerConfig, client: ControlClient, jo
 }
 
 export async function runSupervisor(config: WorkerConfig, client: ControlClient, shutdown: AbortSignal,
-  state: SupervisorState, runtime: Runtime = runIsolatedProcess, authReady: (config: WorkerConfig) => Promise<boolean> = isAuthReady): Promise<void> {
+  state: SupervisorState, runtime: Runtime = runIsolatedProcess, authReady: (config: WorkerConfig) => Promise<boolean> = isAuthReady,
+  wake: WakeSignal = createWakeSignal()): Promise<void> {
   while (!shutdown.aborted) {
+    let pollMs = 5000;
     try {
       if (!await authReady(config)) {
         state.controlHealthy = false;
@@ -115,12 +118,14 @@ export async function runSupervisor(config: WorkerConfig, client: ControlClient,
         state.active = true;
         await executeJob(config, client, job, shutdown, runtime);
         state.active = false;
+      } else if (typeof client.idlePollMs === "number" && Number.isSafeInteger(client.idlePollMs) && client.idlePollMs >= 5000 && client.idlePollMs <= 360_000) {
+        pollMs = client.idlePollMs;
       }
     } catch {
       state.controlHealthy = false;
       state.active = false;
     }
-    if (!shutdown.aborted) await sleep(5000, undefined, { signal: shutdown }).catch(() => {});
+    if (!shutdown.aborted) await wake.wait(pollMs, shutdown);
   }
   state.stopping = true;
 }

@@ -44,6 +44,7 @@ export async function boundedJson(response: Response, maxBytes = 256 * 1024): Pr
 }
 
 export interface ControlClient {
+  readonly idlePollMs?: number;
   claim(): Promise<AgentJob | null>;
   heartbeat(job: AgentJob): Promise<boolean>;
   complete(job: AgentJob, result: AgentResult, runtimeBinding?: RuntimeBinding, progress?: RuntimeProgress): Promise<void>;
@@ -52,11 +53,12 @@ export interface ControlClient {
 }
 
 export function createControlClient(config: WorkerConfig, fetcher: typeof fetch = fetch): ControlClient {
+  let idlePollMs = 5000;
   const request = async (body: Record<string, unknown>): Promise<Record<string, unknown>> => {
     const rawBody = JSON.stringify({ ...body, workerId: config.workerId });
     try {
       const response = await fetcher(`${config.baseUrl}/api/internal/agent-worker`, {
-        method: "POST", headers: signedHeaders(rawBody, config.secret), body: rawBody,
+        method: "POST", headers: { ...signedHeaders(rawBody, config.secret), ...(body.action === "claim" ? { "x-agent-wake-capable": "1" } : {}) }, body: rawBody,
         redirect: "error", signal: AbortSignal.timeout(5000),
       });
       const parsed = await boundedJson(response);
@@ -71,9 +73,13 @@ export function createControlClient(config: WorkerConfig, fetcher: typeof fetch 
   };
   const identity = (job: AgentJob) => ({ id: job.id, generation: job.generation });
   return {
+    get idlePollMs() { return idlePollMs; },
     async claim() {
+      idlePollMs = 5000;
       const response = await request({ action: "claim" });
-      return response.job === null ? null : parseJob(response.job, config.baseUrl);
+      if (response.job !== null) return parseJob(response.job, config.baseUrl);
+      if (typeof response.idlePollMs === "number" && Number.isSafeInteger(response.idlePollMs) && response.idlePollMs >= 5000 && response.idlePollMs <= 360_000) idlePollMs = response.idlePollMs;
+      return null;
     },
     async heartbeat(job) {
       const response = await request({ action: "heartbeat", ...identity(job) });

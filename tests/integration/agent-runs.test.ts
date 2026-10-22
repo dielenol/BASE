@@ -3,7 +3,7 @@ import { eq, inArray } from "drizzle-orm";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { getDb, getPool } from "@/db/client";
 import { agentEvents, agentRuns, externalCalendars, googleConnections, tasks, users } from "@/db/schema";
-import { AGENT_LIMITS, cancelAgentRun, claimAgentRun, completeAgentRun, createAgentRun, failAgentRun, getAgentEvents, getAgentRun, heartbeatAgentRun } from "@/modules/agent-runs/repository";
+import { AGENT_LIMITS, cancelAgentRun, claimAgentRun, completeAgentRun, createAgentRun, failAgentRun, getAgentEvents, getAgentRun, heartbeatAgentRun, isAgentQueueIdle } from "@/modules/agent-runs/repository";
 
 const now = new Date("2026-10-16T01:00:00Z");
 const ids: string[] = [];
@@ -20,6 +20,29 @@ async function fixture() {
 const result = (taskId: string) => ({ summary: "오늘 정리", recommendations: [{ taskId, reason: "오늘 마감" }], safetyWarnings: [] });
 
 describe("durable agent run state", () => {
+  it("does not treat queued work or an occupied lease as an idle queue", async () => {
+    const { user } = await fixture();
+    expect(await isAgentQueueIdle()).toBe(true);
+    const run = await createAgentRun(user.id, { requestId: randomUUID() }, now);
+    expect(await isAgentQueueIdle()).toBe(false);
+    expect(await claimAgentRun("worker", user.id, now)).not.toBeNull();
+    expect(await claimAgentRun("other-worker", user.id, now)).toBeNull();
+    expect(await isAgentQueueIdle()).toBe(false);
+    await cancelAgentRun(user.id, run.id, now);
+    expect(await isAgentQueueIdle()).toBe(true);
+  });
+
+  it("can start and finish a first attempt after a missed six-minute wake", async () => {
+    const { user, task } = await fixture();
+    const run = await createAgentRun(user.id, { requestId: randomUUID() }, now);
+    const claimedAt = new Date(now.getTime() + 360_000);
+    const job = (await claimAgentRun("worker", user.id, claimedAt))!;
+    expect(job.deadlineAt).toBe(new Date(claimedAt.getTime() + AGENT_LIMITS.attemptMs).toISOString());
+    for (let elapsed = 10_000; elapsed < AGENT_LIMITS.attemptMs; elapsed += 10_000) {
+      expect(await heartbeatAgentRun("worker", run.id, job.generation, new Date(claimedAt.getTime() + elapsed))).toBe(true);
+    }
+    expect((await completeAgentRun("worker", run.id, job.generation, result(task.id), new Date(claimedAt.getTime() + AGENT_LIMITS.attemptMs - 1))).status).toBe("succeeded");
+  });
   it("deduplicates creation and atomically grants only one global claim", async () => {
     const { user } = await fixture();
     const other = await fixture();

@@ -4,7 +4,8 @@ import { jsonError, PublicHttpError } from "@/lib/http";
 import { readAgentBody } from "@/modules/agent-auth/http";
 import { signAgentRunToken } from "@/modules/agent-auth/run-token";
 import { authenticateAgentWorker } from "@/modules/agent-auth/worker";
-import { claimAgentRun, completeAgentRun, failAgentRun, getAgentRun, heartbeatAgentRun, updateAgentProgress } from "@/modules/agent-runs/repository";
+import { claimAgentRun, completeAgentRun, failAgentRun, getAgentRun, heartbeatAgentRun, isAgentQueueIdle, updateAgentProgress } from "@/modules/agent-runs/repository";
+import { AGENT_IDLE_POLL_MS, getAgentWorkerWakeConfig } from "@/modules/agent-runs/wake";
 import { agentFailureCodeSchema, agentProgressSchema, agentRunResultSchema, agentRuntimeBindingSchema } from "@/modules/agent-runs/schemas";
 
 export const runtime = "nodejs";
@@ -26,7 +27,10 @@ export async function POST(request: Request) {
     if (input.workerId !== principal.workerId) throw new PublicHttpError(403, "AGENT_WORKER_FORBIDDEN", "등록된 실행기만 사용할 수 있습니다.");
     if (input.action === "claim") {
       const run = await claimAgentRun(principal.workerId, principal.userId);
-      return Response.json({ job: run ? { ...run, toolToken: signAgentRunToken(run, principal.workerId), mcpUrl: new URL("/api/agent/mcp", getServerEnv().APP_URL).href } : null }, { headers: { "cache-control": "no-store" } });
+      const supportsWake = request.headers.get("x-agent-wake-capable") === "1";
+      const idlePollMs = !run && supportsWake
+        && getAgentWorkerWakeConfig() && await isAgentQueueIdle() ? AGENT_IDLE_POLL_MS : 5_000;
+      return Response.json({ job: run ? { ...run, toolToken: signAgentRunToken(run, principal.workerId), mcpUrl: new URL("/api/agent/mcp", getServerEnv().APP_URL).href } : null, ...(supportsWake ? { idlePollMs } : {}) }, { headers: { "cache-control": "no-store" } });
     }
     await getAgentRun(principal.userId, input.id);
     if (input.action === "heartbeat") return Response.json({ continue: await heartbeatAgentRun(principal.workerId, input.id, input.generation) });

@@ -174,6 +174,13 @@ export async function claimAgentRun(workerId: string, userId: string, now = new 
     }
   });
 }
+export async function isAgentQueueIdle(): Promise<boolean> {
+  // Claims are globally serialized. A running lease, even for another owner,
+  // needs the short recovery cadence rather than an idle sleep.
+  const active = await getDb().select({ id: agentRuns.id }).from(agentRuns)
+    .where(inArray(agentRuns.status, ["queued", "running"])).limit(1);
+  return active.length === 0;
+}
 export async function assertAgentRunLease(workerId: string, id: string, generation: number, now = new Date()) { return locked(async (tx) => claimDto(tx, await lease(tx, workerId, id, generation, now))); }
 export async function heartbeatAgentRun(workerId: string, id: string, generation: number, now = new Date()) {
   return locked(async (tx) => {

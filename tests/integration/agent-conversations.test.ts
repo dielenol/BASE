@@ -12,6 +12,7 @@ import { AGENT_LIMITS, cancelAgentRun, claimAgentRun, completeAgentRun, createAg
 import { recordAgentTaskSources } from "@/modules/agent-tools/retrieval";
 
 const browser = vi.hoisted(() => ({ userId: "" }));
+vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/modules/auth/session", () => ({ AuthenticationError: class extends Error {}, requireUser: vi.fn(async () => ({ id: browser.userId })) }));
 // Preserve real validation/secrets while allowing each isolated fixture and the
 // disabled-flag test to represent a separately configured server process.
