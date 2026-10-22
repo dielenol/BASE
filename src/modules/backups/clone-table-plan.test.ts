@@ -17,7 +17,7 @@ describe("database clone table plan", () => {
 
   it("clears agent credentials, signed proposals and runtime snapshots instead of cloning them", () => {
     const runtimeTables = tables.filter((table) => getTableName(table).startsWith("agent_"));
-    expect(runtimeTables).toHaveLength(6);
+    expect(runtimeTables).toHaveLength(8);
     for (const table of runtimeTables) {
       expect(excludedTables).toContain(getTableName(table));
       expect(cloneTables).not.toContain(getTableName(table));

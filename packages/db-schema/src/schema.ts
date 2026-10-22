@@ -1892,6 +1892,7 @@ export const agentConversations = pgTable("agent_conversations", {
   runtimeHostId: text("runtime_host_id"),
   runtimeThreadId: text("runtime_thread_id"),
   lastCommittedTurnId: text("last_committed_turn_id"),
+  runtimeUsageTotal: jsonb("runtime_usage_total").$type<import("./agent-types.js").AgentUsage>(),
   ...timestamps,
 }, (table) => [
   uniqueIndex("agent_conversations_id_user_unique").on(table.id, table.userId),
@@ -1914,6 +1915,8 @@ export const agentRuns = pgTable("agent_runs", {
   generation: integer("generation").default(0).notNull(),
   attempts: integer("attempts").default(0).notNull(),
   toolCalls: integer("tool_calls").default(0).notNull(),
+  progress: jsonb("progress").$type<import("./agent-types.js").AgentProgress>(),
+  startedAt: timestamp("started_at", { withTimezone: true }),
   workerId: text("worker_id"),
   leaseUntil: timestamp("lease_until", { withTimezone: true }),
   deadlineAt: timestamp("deadline_at", { withTimezone: true }),
@@ -1945,6 +1948,34 @@ export const agentEvents = pgTable("agent_events", {
   code: text("code").$type<AgentEventCode>().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [uniqueIndex("agent_events_run_sequence_unique").on(table.runId, table.sequence), check("agent_events_code_check", sql`${table.code} in ('queued','claimed','retrying','succeeded','failed','cancelled','interrupted')`)]);
+export const agentRunSources = pgTable("agent_run_sources", {
+  runId: uuid("run_id").notNull().references(() => agentRuns.id, { onDelete: "cascade" }),
+  generation: integer("generation").notNull(),
+  sourceId: text("source_id").notNull(),
+  source: jsonb("source").$type<import("./agent-types.js").AgentSource>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [uniqueIndex("agent_run_sources_ref_unique").on(table.runId, table.generation, table.sourceId), check("agent_run_sources_generation_check", sql`${table.generation} > 0`)]);
+export const agentActions = pgTable("agent_actions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  runId: uuid("run_id").notNull(),
+  generation: integer("generation").notNull(),
+  kind: text("kind").notNull(),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+  sourceId: text("source_id"),
+  expectedRevision: text("expected_revision"),
+  payloadHash: text("payload_hash").notNull(),
+  status: text("status").$type<"pending" | "applied" | "rejected">().default("pending").notNull(),
+  applicationResult: jsonb("application_result").$type<{ id: string; url: string; title?: string }>(),
+  appliedAt: timestamp("applied_at", { withTimezone: true }),
+  ...timestamps,
+}, (table) => [
+  foreignKey({ columns: [table.runId, table.userId], foreignColumns: [agentRuns.id, agentRuns.userId], name: "agent_actions_run_owner_fk" }).onDelete("cascade"),
+  uniqueIndex("agent_actions_payload_unique").on(table.runId, table.generation, table.payloadHash),
+  check("agent_actions_status_check", sql`${table.status} in ('pending','applied','rejected')`),
+  check("agent_actions_kind_check", sql`${table.kind} in ('knowledge_create','knowledge_update','task_create','task_move')`),
+  check("agent_actions_generation_check", sql`${table.generation} > 0`),
+]);
 export const agentIntegrations = pgTable("agent_integrations", {
   id: uuid("id").defaultRandom().primaryKey(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),

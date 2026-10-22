@@ -1,19 +1,30 @@
-import { and, asc, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { agentConversations, agentEvents, agentRuns, tasks, type AgentEventCode, type AgentRunResult, type AgentRuntimeBinding } from "@/db/schema";
+import { agentActions, agentConversations, agentEvents, agentRunSources, agentRuns, tasks, users, type AgentEventCode, type AgentProgress, type AgentRunResult, type AgentRuntimeBinding, type AgentSource, type AgentUsage } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
 import { getTodayContext } from "@/modules/agent-tools/service";
 import type { TodayContext } from "@/modules/agent-tools/types";
 import { agentChatEnabled, assertAgentChatEnabled } from "@/modules/agent-auth/capabilities";
-import { agentFailureCodeSchema, agentRuntimeBindingSchema, agentRunResultSchema, createAgentRunSchema, createAgentChatTurnSchema } from "./schemas";
+import { getDateKey } from "@/modules/tasks/domain";
+import { encodeAgentCursor } from "@/modules/agent-conversations/cursor";
+import { agentFailureCodeSchema, agentProgressSchema, agentRuntimeBindingSchema, agentRunResultSchema, createAgentRunSchema, createAgentChatTurnSchema } from "./schemas";
 
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 type Run = typeof agentRuns.$inferSelect;
-export const AGENT_LIMITS = { dailyRuns: 10, attempts: 2, attemptMs: 180_000, leaseMs: 30_000, ttlMs: 600_000, resultBytes: 65_536 } as const;
+export const AGENT_LIMITS = { attempts: 2, attemptMs: 180_000, leaseMs: 30_000, ttlMs: 600_000, resultBytes: 65_536 } as const;
 export type AgentRunDto = ReturnType<typeof dto>;
-export type ClaimedAgentRun = { id: string; userId: string; generation: number; deadlineAt: string; context: TodayContext; kind: Run["kind"]; conversationId: string | null; prompt: string | null; runtimeHostId: string | null; runtimeThreadId: string | null; lastCommittedTurnId: string | null };
-function dto(run: Run) {
-  return { id: run.id, kind: run.kind, conversationId: run.conversationId, prompt: run.prompt, status: run.status, generation: run.generation, attempts: run.attempts, result: run.status === "succeeded" ? run.result : null, errorCode: run.errorCode, createdAt: run.createdAt.toISOString(), updatedAt: run.updatedAt.toISOString(), finishedAt: run.finishedAt?.toISOString() ?? null, expiresAt: run.expiresAt.toISOString(), context: run.context as TodayContext };
+export type ClaimedAgentRun = { id: string; userId: string; generation: number; deadlineAt: string; context: TodayContext; kind: Run["kind"]; conversationId: string | null; prompt: string | null; runtimeHostId: string | null; runtimeThreadId: string | null; lastCommittedTurnId: string | null; runtimeUsageBaseline: AgentUsage | null };
+type ActionRow = typeof agentActions.$inferSelect;
+function dto(run: Run, sources: AgentSource[] = [], actions: ActionRow[] = []) {
+  return { id: run.id, kind: run.kind, conversationId: run.conversationId, prompt: run.prompt, status: run.status, generation: run.generation, attempts: run.attempts, result: run.status === "succeeded" ? run.result : null, errorCode: run.errorCode, createdAt: run.createdAt.toISOString(), updatedAt: run.updatedAt.toISOString(), startedAt: run.startedAt?.toISOString() ?? null, finishedAt: run.finishedAt?.toISOString() ?? null, expiresAt: run.expiresAt.toISOString(), context: run.context as TodayContext, progress: run.progress, sources, actions: actions.map((action) => ({ id: action.id, kind: action.kind, payload: action.payload, payloadHash: action.payloadHash, status: action.status, applicationResult: action.applicationResult, createdAt: action.createdAt.toISOString(), appliedAt: action.appliedAt?.toISOString() ?? null })) };
+}
+async function hydrated(tx: Transaction, run: Run): Promise<AgentRunDto> {
+  if (run.status !== "succeeded") return dto(run);
+  const sourceIds = run.result?.sourceIds ?? [];
+  const actionIds = run.result?.actionIds ?? [];
+  const sources = sourceIds.length ? await tx.select().from(agentRunSources).where(and(eq(agentRunSources.runId, run.id), eq(agentRunSources.generation, run.generation), inArray(agentRunSources.sourceId, sourceIds))) : [];
+  const actions = actionIds.length ? await tx.select().from(agentActions).where(and(eq(agentActions.userId, run.userId), eq(agentActions.runId, run.id), eq(agentActions.generation, run.generation), inArray(agentActions.id, actionIds))) : [];
+  return dto(run, sources.sort((a, b) => sourceIds.indexOf(a.sourceId) - sourceIds.indexOf(b.sourceId)).map((row) => row.source), actions.sort((a, b) => actionIds.indexOf(a.id) - actionIds.indexOf(b.id)));
 }
 function conflict() { return new PublicHttpError(409, "AGENT_LEASE_LOST", "실행 소유권 또는 유효기간이 변경되었습니다."); }
 async function locked<T>(work: (tx: Transaction) => Promise<T>) {
@@ -45,7 +56,7 @@ async function lease(tx: Transaction, workerId: string, id: string, generation: 
 async function claimDto(tx: Transaction, run: Run): Promise<ClaimedAgentRun> {
   const [conversation] = run.conversationId ? await tx.select().from(agentConversations).where(and(eq(agentConversations.id, run.conversationId), eq(agentConversations.userId, run.userId))) : [];
   if (run.kind === "chat_turn" && (!conversation || (conversation.runtimeHostId && conversation.runtimeHostId !== run.workerId))) throw new PublicHttpError(409, "AGENT_RUNTIME_HOST_MISMATCH", "이 대화의 실행기와 영구 저장소 연결을 확인해주세요.");
-  return { id: run.id, userId: run.userId, generation: run.generation, deadlineAt: (run.deadlineAt ?? run.expiresAt).toISOString(), context: run.context as TodayContext, kind: run.kind, conversationId: run.conversationId, prompt: run.prompt, runtimeHostId: conversation?.runtimeHostId ?? null, runtimeThreadId: conversation?.runtimeThreadId ?? null, lastCommittedTurnId: conversation?.lastCommittedTurnId ?? null };
+  return { id: run.id, userId: run.userId, generation: run.generation, deadlineAt: (run.deadlineAt ?? run.expiresAt).toISOString(), context: run.context as TodayContext, kind: run.kind, conversationId: run.conversationId, prompt: run.prompt, runtimeHostId: conversation?.runtimeHostId ?? null, runtimeThreadId: conversation?.runtimeThreadId ?? null, lastCommittedTurnId: conversation?.lastCommittedTurnId ?? null, runtimeUsageBaseline: conversation?.runtimeUsageTotal ?? null };
 }
 async function recover(tx: Transaction, now: Date) {
   const runs = await tx.select().from(agentRuns).where(inArray(agentRuns.status, ["queued", "running"]));
@@ -72,24 +83,28 @@ export async function createAgentChatTurn(userId: string, conversationId: string
 }
 async function createRun(userId: string, input: NewRunInput, now: Date) {
   const [existing] = await getDb().select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.requestId, input.requestId)));
-  if (existing) return replayDto(existing, input);
-  const context = await getTodayContext(userId, now);
-  if (!context.freshness.complete) throw new PublicHttpError(409, "AGENT_CONTEXT_INCOMPLETE", "최신 데이터를 확인한 뒤 다시 실행해 주세요.", { warnings: context.freshness.warnings });
+  if (existing) return getDb().transaction((tx) => { replayDto(existing, input); return hydrated(tx, existing); });
+  let context: TodayContext;
+  if (input.kind === "today_digest") {
+    context = await getTodayContext(userId, now);
+    if (!context.freshness.complete) throw new PublicHttpError(409, "AGENT_CONTEXT_INCOMPLETE", "최신 데이터를 확인한 뒤 다시 실행해 주세요.", { warnings: context.freshness.warnings });
+  } else {
+    const [user] = await getDb().select({ timeZone: users.timeZone }).from(users).where(eq(users.id, userId));
+    if (!user) throw new PublicHttpError(404, "USER_NOT_FOUND", "사용자를 찾을 수 없습니다.");
+    context = { asOf: now.toISOString(), timeZone: user.timeZone, date: getDateKey(now, user.timeZone), fingerprint: "global-chat", freshness: { complete: true, warnings: [] }, tasks: [], goals: [], events: [] };
+  }
   return locked(async (tx) => {
     await recover(tx, now);
     const [replay] = await tx.select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.requestId, input.requestId)));
-    if (replay) return replayDto(replay, input);
+    if (replay) { replayDto(replay, input); return hydrated(tx, replay); }
     if (input.kind === "chat_turn") {
       const [conversation] = await tx.select().from(agentConversations).where(and(eq(agentConversations.id, input.conversationId), eq(agentConversations.userId, userId))).for("update");
       if (!conversation) throw new PublicHttpError(404, "AGENT_CONVERSATION_NOT_FOUND", "대화를 찾을 수 없습니다.");
-      const turns = await tx.select({ status: agentRuns.status }).from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.conversationId, input.conversationId)));
-      if (turns.some((turn) => turn.status === "queued" || turn.status === "running")) throw new PublicHttpError(409, "AGENT_CONVERSATION_BUSY", "현재 답변이 끝난 뒤 다음 메시지를 보내주세요.");
-      if (turns.length >= 20) throw new PublicHttpError(429, "AGENT_CONVERSATION_LIMIT", "이 대화의 20회 한도에 도달했습니다. 새 대화를 만들어주세요.");
-      await tx.update(agentConversations).set({ updatedAt: now, ...(turns.length === 0 && conversation.title === "새 대화" ? { title: input.prompt.slice(0, 50) } : {}) }).where(eq(agentConversations.id, conversation.id));
+      const [busy] = await tx.select({ id: agentRuns.id }).from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.conversationId, input.conversationId), inArray(agentRuns.status, ["queued", "running"]))).limit(1);
+      if (busy) throw new PublicHttpError(409, "AGENT_CONVERSATION_BUSY", "현재 답변이 끝난 뒤 다음 메시지를 보내주세요.");
+      await tx.update(agentConversations).set({ updatedAt: now, ...(conversation.title === "새 대화" ? { title: input.prompt.slice(0, 50) } : {}) }).where(eq(agentConversations.id, conversation.id));
     }
-    const recent = await tx.select({ id: agentRuns.id }).from(agentRuns).where(and(eq(agentRuns.userId, userId), gte(agentRuns.createdAt, new Date(now.getTime() - 86_400_000))));
-    if (recent.length >= AGENT_LIMITS.dailyRuns) throw new PublicHttpError(429, "AGENT_DAILY_LIMIT", "하루 실행 한도에 도달했습니다.");
-    const [run] = await tx.insert(agentRuns).values({ userId, ...input, context, expiresAt: new Date(now.getTime() + AGENT_LIMITS.ttlMs), createdAt: now, updatedAt: now }).returning();
+    const [run] = await tx.insert(agentRuns).values({ userId, ...input, runtime: input.kind === "chat_turn" ? "app-server" : "sdk", runtimeVersion: "2", context, expiresAt: new Date(now.getTime() + AGENT_LIMITS.ttlMs), createdAt: now, updatedAt: now }).returning();
     await event(tx, run, "queued", now);
     return dto(run);
   });
@@ -97,21 +112,27 @@ async function createRun(userId: string, input: NewRunInput, now: Date) {
 export async function listAgentRuns(userId: string, now = new Date()) {
   return locked(async (tx) => {
     await recover(tx, now);
-    return (await tx.select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.kind, "today_digest"))).orderBy(desc(agentRuns.createdAt), desc(agentRuns.id)).limit(10)).map(dto);
+    return Promise.all((await tx.select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.kind, "today_digest"))).orderBy(desc(agentRuns.createdAt), desc(agentRuns.id)).limit(10)).map((run) => hydrated(tx, run)));
   });
 }
 export async function getAgentRun(userId: string, id: string, now = new Date()) {
   return locked(async (tx) => {
     await recover(tx, now);
-    return dto(await owned(tx, userId, id));
+    return hydrated(tx, await owned(tx, userId, id));
   });
 }
-export async function listAgentConversationRuns(userId: string, conversationId: string, now = new Date()) {
+export type AgentRunCursor = { createdAt: Date; id: string };
+export async function listAgentConversationRuns(userId: string, conversationId: string, now = new Date(), before?: AgentRunCursor) {
+  return (await listAgentConversationRunsPage(userId, conversationId, now, before)).runs;
+}
+export async function listAgentConversationRunsPage(userId: string, conversationId: string, now = new Date(), before?: AgentRunCursor) {
   return locked(async (tx) => {
     const [conversation] = await tx.select({ id: agentConversations.id }).from(agentConversations).where(and(eq(agentConversations.userId, userId), eq(agentConversations.id, conversationId)));
     if (!conversation) throw new PublicHttpError(404, "AGENT_CONVERSATION_NOT_FOUND", "대화를 찾을 수 없습니다.");
     await recover(tx, now);
-    return (await tx.select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.conversationId, conversationId), eq(agentRuns.kind, "chat_turn"))).orderBy(asc(agentRuns.createdAt), asc(agentRuns.id)).limit(20)).map(dto);
+    const rows = await tx.select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.conversationId, conversationId), eq(agentRuns.kind, "chat_turn"), before ? or(lt(agentRuns.createdAt, before.createdAt), and(eq(agentRuns.createdAt, before.createdAt), lt(agentRuns.id, before.id))) : undefined)).orderBy(desc(agentRuns.createdAt), desc(agentRuns.id)).limit(41);
+    const page = rows.slice(0, 40).reverse();
+    return { runs: await Promise.all(page.map((run) => hydrated(tx, run))), olderCursor: rows.length > 40 ? encodeAgentCursor(page[0].createdAt, page[0].id) : null };
   });
 }
 export async function getAgentEvents(userId: string, id: string, after = 0) {
@@ -124,7 +145,7 @@ export async function cancelAgentRun(userId: string, id: string, now = new Date(
   return locked(async (tx) => {
     const run = await owned(tx, userId, id);
     if (run.kind === "chat_turn") assertAgentChatEnabled(userId);
-    if (run.status !== "queued" && run.status !== "running") return dto(run);
+    if (run.status !== "queued" && run.status !== "running") return hydrated(tx, run);
     const [updated] = await tx.update(agentRuns).set({ status: "cancelled", cancelRequestedAt: now, finishedAt: now, leaseUntil: null, updatedAt: now }).where(eq(agentRuns.id, id)).returning();
     await event(tx, updated, "cancelled", now);
     return dto(updated);
@@ -147,7 +168,7 @@ export async function claimAgentRun(workerId: string, userId: string, now = new 
         await event(tx, failed, "failed", now);
         continue;
       }
-      const [updated] = await tx.update(agentRuns).set({ status: "running", generation: run.generation + 1, attempts: run.attempts + 1, toolCalls: 0, workerId, leaseUntil: new Date(Math.min(now.getTime() + AGENT_LIMITS.leaseMs, run.expiresAt.getTime())), deadlineAt: new Date(Math.min(now.getTime() + AGENT_LIMITS.attemptMs, run.expiresAt.getTime())), updatedAt: now }).where(eq(agentRuns.id, run.id)).returning();
+      const [updated] = await tx.update(agentRuns).set({ status: "running", generation: run.generation + 1, attempts: run.attempts + 1, toolCalls: 0, progress: null, startedAt: now, workerId, leaseUntil: new Date(Math.min(now.getTime() + AGENT_LIMITS.leaseMs, run.expiresAt.getTime())), deadlineAt: new Date(Math.min(now.getTime() + AGENT_LIMITS.attemptMs, run.expiresAt.getTime())), updatedAt: now }).where(eq(agentRuns.id, run.id)).returning();
       await event(tx, updated, "claimed", now);
       return claimDto(tx, updated);
     }
@@ -162,7 +183,21 @@ export async function heartbeatAgentRun(workerId: string, id: string, generation
     return true;
   });
 }
-export async function completeAgentRun(workerId: string, id: string, generation: number, input: unknown, now = new Date(), runtimeBinding?: AgentRuntimeBinding) {
+function progressFor(run: Run, input?: unknown): AgentProgress | null {
+  if (input === undefined) return run.progress;
+  const progress = agentProgressSchema.parse(input);
+  return !run.progress || progress.revision > run.progress.revision ? progress : run.progress;
+}
+export async function updateAgentProgress(workerId: string, id: string, generation: number, input: unknown, now = new Date()) {
+  const progress = agentProgressSchema.parse(input);
+  return locked(async (tx) => {
+    const run = await lease(tx, workerId, id, generation, now);
+    if (run.progress && progress.revision <= run.progress.revision) return { accepted: false };
+    await tx.update(agentRuns).set({ progress, updatedAt: now }).where(eq(agentRuns.id, id));
+    return { accepted: true };
+  });
+}
+export async function completeAgentRun(workerId: string, id: string, generation: number, input: unknown, now = new Date(), runtimeBinding?: AgentRuntimeBinding, progressInput?: unknown) {
   const binding = runtimeBinding === undefined ? null : agentRuntimeBindingSchema.parse(runtimeBinding);
   // Validate size before parsing to bound persisted/returned output independently of SDK behavior.
   let encoded: string;
@@ -173,30 +208,42 @@ export async function completeAgentRun(workerId: string, id: string, generation:
   const result: AgentRunResult = parsed.data;
   return locked(async (tx) => {
     const [previous] = await tx.select().from(agentRuns).where(eq(agentRuns.id, id));
-    if (previous?.status === "succeeded" && previous.workerId === workerId && previous.generation === generation && JSON.stringify(agentRunResultSchema.parse(previous.result)) === JSON.stringify(result) && JSON.stringify(previous.runtimeBinding ? agentRuntimeBindingSchema.parse(previous.runtimeBinding) : null) === JSON.stringify(binding)) return dto(previous);
+    if (previous?.status === "succeeded" && previous.workerId === workerId && previous.generation === generation && JSON.stringify(agentRunResultSchema.parse(previous.result)) === JSON.stringify(result) && JSON.stringify(previous.runtimeBinding ? agentRuntimeBindingSchema.parse(previous.runtimeBinding) : null) === JSON.stringify(binding)) return hydrated(tx, previous);
     const run = await lease(tx, workerId, id, generation, now);
     if ((run.kind === "chat_turn") !== (binding !== null)) throw new PublicHttpError(400, "AGENT_INVALID_RUNTIME_BINDING", "대화 실행의 완료 정보를 확인해주세요.");
     if (run.kind === "chat_turn") {
       await claimDto(tx, run);
-      await tx.update(agentConversations).set({ runtimeHostId: workerId, runtimeThreadId: binding!.threadId, lastCommittedTurnId: binding!.turnId, updatedAt: now }).where(and(eq(agentConversations.id, run.conversationId!), eq(agentConversations.userId, run.userId)));
+      await tx.update(agentConversations).set({ runtimeHostId: workerId, runtimeThreadId: binding!.threadId, lastCommittedTurnId: binding!.turnId, runtimeUsageTotal: binding!.usageTotal ?? null, updatedAt: now }).where(and(eq(agentConversations.id, run.conversationId!), eq(agentConversations.userId, run.userId)));
     }
     const context = run.context as TodayContext;
-    if (!context.freshness.complete || result.recommendations.some((item) => !context.tasks.some((task) => task.id === item.taskId))) throw new PublicHttpError(400, "AGENT_INVALID_RESULT", "조회한 작업만 추천할 수 있습니다.");
+    const evidence = await tx.select().from(agentRunSources).where(and(eq(agentRunSources.runId, run.id), eq(agentRunSources.generation, generation)));
+    if ((result.sourceIds ?? []).some((sourceId) => !evidence.some((source) => source.sourceId === sourceId))) throw new PublicHttpError(400, "AGENT_INVALID_EVIDENCE", "조회한 출처만 사용할 수 있습니다.");
+    if (result.actionIds?.length) {
+      const actions = await tx.select({ id: agentActions.id }).from(agentActions).where(and(eq(agentActions.runId, run.id), eq(agentActions.userId, run.userId), eq(agentActions.generation, generation), inArray(agentActions.id, result.actionIds)));
+      if (actions.length !== new Set(result.actionIds).size) throw new PublicHttpError(400, "AGENT_INVALID_EVIDENCE", "이 실행에서 만든 변경안만 사용할 수 있습니다.");
+    }
+    if (run.kind === "today_digest" ? !context.freshness.complete || result.recommendations.some((item) => !context.tasks.some((task) => task.id === item.taskId)) : result.recommendations.some((item) => !evidence.some((row) => row.source.kind === "task" && row.source.id === item.taskId))) throw new PublicHttpError(400, "AGENT_INVALID_RESULT", "조회한 작업만 추천할 수 있습니다.");
     if (result.recommendations.length) {
-      const current = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.userId, run.userId), inArray(tasks.id, result.recommendations.map((item) => item.taskId))));
+      const current = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.userId, run.userId), isNull(tasks.deletedAt), inArray(tasks.id, result.recommendations.map((item) => item.taskId))));
       if (current.length !== result.recommendations.length) throw new PublicHttpError(400, "AGENT_INVALID_RESULT", "소유한 작업만 추천할 수 있습니다.");
     }
-    const [updated] = await tx.update(agentRuns).set({ status: "succeeded", result, runtimeBinding: binding, finishedAt: now, leaseUntil: null, updatedAt: now }).where(eq(agentRuns.id, id)).returning();
+    const [updated] = await tx.update(agentRuns).set({ status: "succeeded", result, runtimeBinding: binding, progress: progressFor(run, progressInput), finishedAt: now, leaseUntil: null, updatedAt: now }).where(eq(agentRuns.id, id)).returning();
     await event(tx, updated, "succeeded", now);
-    return dto(updated);
+    return hydrated(tx, updated);
   });
 }
-export async function failAgentRun(workerId: string, id: string, generation: number, input: unknown, now = new Date()) {
+export async function failAgentRun(workerId: string, id: string, generation: number, input: unknown, now = new Date(), progressInput?: unknown) {
   const errorCode = agentFailureCodeSchema.parse(input);
   return locked(async (tx) => {
+    const [cancelled] = await tx.select().from(agentRuns).where(and(eq(agentRuns.id, id), eq(agentRuns.workerId, workerId), eq(agentRuns.generation, generation), eq(agentRuns.status, "cancelled")));
+    if (cancelled) {
+      const final = progressFor(cancelled, progressInput);
+      if (final) await tx.update(agentRuns).set({ progress: { ...final, draftText: cancelled.progress?.draftText ?? "" }, updatedAt: now }).where(eq(agentRuns.id, id));
+      return dto({ ...cancelled, progress: final ? { ...final, draftText: cancelled.progress?.draftText ?? "" } : null });
+    }
     const run = await lease(tx, workerId, id, generation, now);
     const retry = errorCode !== "invalid_result" && run.attempts < AGENT_LIMITS.attempts;
-    const [updated] = await tx.update(agentRuns).set({ status: retry ? "queued" : "failed", errorCode, workerId: null, leaseUntil: null, deadlineAt: null, finishedAt: retry ? null : now, updatedAt: now }).where(eq(agentRuns.id, id)).returning();
+    const [updated] = await tx.update(agentRuns).set({ status: retry ? "queued" : "failed", errorCode, progress: progressFor(run, progressInput), workerId: null, leaseUntil: null, deadlineAt: null, finishedAt: retry ? null : now, updatedAt: now }).where(eq(agentRuns.id, id)).returning();
     await event(tx, updated, retry ? "retrying" : "failed", now);
     return dto(updated);
   });

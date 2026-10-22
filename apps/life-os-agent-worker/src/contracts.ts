@@ -1,3 +1,4 @@
+import { parseProgress, parseUsage, type RuntimeProgress, type TokenUsage } from "./progress.js";
 export interface AgentJob {
   id: string;
   userId: string;
@@ -12,26 +13,31 @@ export interface AgentJob {
   runtimeThreadId?: string | null;
   lastCommittedTurnId?: string | null;
   runtimeHostId?: string | null;
+  runtimeUsageBaseline?: TokenUsage | null;
 }
 
 export interface AgentResult {
   summary: string;
   recommendations: { taskId: string; reason: string }[];
   safetyWarnings: string[];
+  sourceIds?: string[];
+  actionIds?: string[];
 }
 
-export interface RuntimeBinding { threadId: string; turnId: string }
-export interface ChatRuntimeResult { result: AgentResult; runtimeBinding: RuntimeBinding }
-export type RuntimeResult = AgentResult | ChatRuntimeResult;
+export interface RuntimeBinding { threadId: string; turnId: string; usageTotal?: TokenUsage }
+export interface RuntimeEnvelope { result: AgentResult; runtimeBinding?: RuntimeBinding; progress?: RuntimeProgress }
+export interface ChatRuntimeResult extends RuntimeEnvelope { runtimeBinding: RuntimeBinding }
+export type RuntimeResult = AgentResult | RuntimeEnvelope;
 
 export function parseRuntimeResult(value: unknown): RuntimeResult {
   if (value && typeof value === "object" && "result" in value) {
-    if (Object.keys(value).some((key) => !["result", "runtimeBinding"].includes(key)) || !("runtimeBinding" in value)) throw new WorkerError("INVALID_RESULT");
-    const binding = value.runtimeBinding;
-    if (!binding || typeof binding !== "object" || Array.isArray(binding) || Object.keys(binding).some((key) => !["threadId", "turnId"].includes(key)) ||
+    if (Object.keys(value).some((key) => !["result", "runtimeBinding", "progress"].includes(key))) throw new WorkerError("INVALID_RESULT");
+    const binding = "runtimeBinding" in value ? value.runtimeBinding : undefined;
+    if (binding !== undefined && (!binding || typeof binding !== "object" || Array.isArray(binding) || Object.keys(binding).some((key) => !["threadId", "turnId", "usageTotal"].includes(key)) ||
       !("threadId" in binding) || typeof binding.threadId !== "string" || !binding.threadId || binding.threadId.length > 200 ||
-      !("turnId" in binding) || typeof binding.turnId !== "string" || !binding.turnId || binding.turnId.length > 200) throw new WorkerError("INVALID_RESULT");
-    return { result: parseResult(value.result), runtimeBinding: { threadId: binding.threadId, turnId: binding.turnId } };
+      !("turnId" in binding) || typeof binding.turnId !== "string" || !binding.turnId || binding.turnId.length > 200)) throw new WorkerError("INVALID_RESULT");
+    if (binding && "usageTotal" in binding) parseUsage(binding.usageTotal);
+    return { result: parseResult(value.result), ...(binding ? { runtimeBinding: binding as RuntimeBinding } : {}), ...("progress" in value ? { progress: parseProgress(value.progress) } : {}) };
   }
   return parseResult(value);
 }
@@ -46,10 +52,14 @@ export function parseResult(value: unknown): AgentResult {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new WorkerError("INVALID_RESULT");
   const object = value as Record<string, unknown>;
   const text = (entry: unknown, max: number) => typeof entry === "string" && entry.trim().length > 0 && entry.length <= max;
-  if (Object.keys(object).some((key) => !["summary", "recommendations", "safetyWarnings"].includes(key)) ||
+  if (Object.keys(object).some((key) => !["summary", "recommendations", "safetyWarnings", "sourceIds", "actionIds"].includes(key)) ||
     !text(object.summary, 4000) || !Array.isArray(object.recommendations) || object.recommendations.length > 3 ||
     !Array.isArray(object.safetyWarnings) || object.safetyWarnings.length > 10 || object.safetyWarnings.some((entry) => !text(entry, 1000))) {
     throw new WorkerError("INVALID_RESULT");
+  }
+  for (const [key, maxItems, maxLength] of [["sourceIds", 40, 250], ["actionIds", 8, 200]] as const) {
+    const entries = object[key] === undefined ? [] : object[key];
+    if (!Array.isArray(entries) || entries.length > maxItems || entries.some((entry) => !text(entry, maxLength)) || new Set(entries).size !== entries.length) throw new WorkerError("INVALID_RESULT");
   }
   const ids = new Set<string>();
   for (const entry of object.recommendations) {
@@ -57,7 +67,7 @@ export function parseResult(value: unknown): AgentResult {
       !text(entry.taskId, 200) || !text(entry.reason, 2000) || ids.has(entry.taskId)) throw new WorkerError("INVALID_RESULT");
     ids.add(entry.taskId);
   }
-  return object as unknown as AgentResult;
+  return { ...object, sourceIds: object.sourceIds ?? [], actionIds: object.actionIds ?? [] } as unknown as AgentResult;
 }
 
 export function parseJob(value: unknown, baseUrl: string): AgentJob {
@@ -77,5 +87,6 @@ export function parseJob(value: unknown, baseUrl: string): AgentJob {
       anchor.some((entry) => entry != null && (typeof entry !== "string" || !entry || entry.length > 200)) ||
       anchor.some((entry) => entry != null) && !anchor.every((entry) => entry != null)) throw new WorkerError("RUNTIME_FAILED");
   }
+  if (job.runtimeUsageBaseline != null) parseUsage(job.runtimeUsageBaseline);
   return job;
 }

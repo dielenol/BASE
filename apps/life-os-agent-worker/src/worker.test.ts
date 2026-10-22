@@ -9,11 +9,13 @@ import { readConfig, type WorkerConfig } from "./config.js";
 import { boundedJson, createControlClient, signedHeaders, type ControlClient } from "./control-client.js";
 import { parseJob, parseResult, WorkerError, type AgentJob, type ErrorCode } from "./contracts.js";
 import { childEnvironment, runIsolatedProcess } from "./process-runner.js";
+import { ProgressMeter, type RuntimeProgress } from "./progress.js";
+import { OUTPUT_SCHEMA } from "./sdk-runtime.js";
 import { executeJob } from "./supervisor.js";
 
 const config = { authMode: "api-key", codexHome: mkdtempSync(join(tmpdir(), "agent-worker-auth-")), baseUrl: "https://base.example", secret: "worker-secret-".repeat(3), workerId: "test-worker", apiKey: "model-secret-value", port: 3003 } satisfies WorkerConfig;
 afterAll(async () => { await rm(config.codexHome, { recursive: true, force: true }); });
-const result = { summary: "오늘 정리", recommendations: [{ taskId: "task-1", reason: "중요한 일" }], safetyWarnings: [] };
+const result = { summary: "오늘 정리", recommendations: [{ taskId: "task-1", reason: "중요한 일" }], safetyWarnings: [], sourceIds: [], actionIds: [] };
 const job = (): AgentJob => ({ id: "run-1", userId: "user-1", generation: 1, deadlineAt: new Date(Date.now() + 180_000).toISOString(), context: { tasks: [] }, toolToken: "short-lived-token", mcpUrl: "https://base.example/api/agent/mcp" });
 const fakeClient = (): ControlClient => ({ claim: vi.fn(async () => null), heartbeat: vi.fn(async () => true), complete: vi.fn(async () => {}), fail: vi.fn(async () => {}) });
 const fixture = (script: string) => ({ command: process.execPath, args: ["-e", script], terminationGraceMs: 30 });
@@ -88,6 +90,19 @@ describe("worker contract and credentials", () => {
     const child = childEnvironment(config, job(), "/isolated");
     expect(Object.keys(child).sort()).toEqual(["BASE_AGENT_TOOL_TOKEN", "CODEX_API_KEY", "CODEX_HOME", "HOME", "LANG", "NODE_ENV", "PATH", "TMPDIR"].sort());
     expect(JSON.stringify(child)).not.toContain(config.secret);
+  });
+  it("matches server evidence and action boundaries while preserving legacy defaults", () => {
+    const sourceIds = Array.from({ length: 40 }, (_, index) => `source-${index}`);
+    const actionIds = Array.from({ length: 8 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`);
+    expect(parseResult({ ...result, sourceIds, actionIds })).toEqual({ ...result, sourceIds, actionIds });
+    expect(() => parseResult({ ...result, sourceIds: [...sourceIds, "source-41"], actionIds })).toThrow("INVALID_RESULT");
+    expect(() => parseResult({ ...result, sourceIds, actionIds: [...actionIds, "00000000-0000-4000-8000-000000000009"] })).toThrow("INVALID_RESULT");
+    expect(parseResult({ ...result, sourceIds: ["s".repeat(250)] }).sourceIds).toEqual(["s".repeat(250)]);
+    expect(() => parseResult({ ...result, sourceIds: ["s".repeat(251)] })).toThrow("INVALID_RESULT");
+    const legacy = { summary: result.summary, recommendations: result.recommendations, safetyWarnings: result.safetyWarnings };
+    expect(parseResult(legacy)).toEqual(result);
+    expect(OUTPUT_SCHEMA.properties.sourceIds).toMatchObject({ maxItems: 40, items: { maxLength: 250 } });
+    expect(OUTPUT_SCHEMA.properties.actionIds).toMatchObject({ maxItems: 8 });
   });
   it("rejects invalid structured results and duplicate or excessive selections", () => {
     expect(parseResult(result)).toEqual(result);
@@ -175,5 +190,78 @@ describe("lease authority and result submission", () => {
     await executeJob(config, client, job(), new AbortController().signal, async () => ({ ...result, summary: config.apiKey }));
     expect(client.complete).toHaveBeenCalledTimes(1);
     expect(client.fail).toHaveBeenLastCalledWith(expect.anything(), "INVALID_RESULT");
+  });
+});
+
+
+describe("bounded progress transport and completion authority", () => {
+  const snapshot = (revision: number, draftText = "부분 응답"): RuntimeProgress => ({ ...new ProgressMeter().snapshot(), revision, phase: "drafting", draftText });
+  it("parses typed JSONL across arbitrary byte chunks and retains legacy final output compatibility", async () => {
+    const progress = snapshot(1);
+    const output = { result, progress: snapshot(2) };
+    const received: RuntimeProgress[] = [];
+    const encoded = JSON.stringify({ type: "progress", progress }) + "\n" + JSON.stringify({ type: "result", output }) + "\n";
+    const script = `const b=Buffer.from(${JSON.stringify(encoded)});let i=0;process.stdin.resume();process.stdin.on('end',()=>{const t=setInterval(()=>{process.stdout.write(b.subarray(i,i+7));i+=7;if(i>=b.length)clearInterval(t)},1)});`;
+    await expect(runIsolatedProcess(config, job(), new AbortController().signal, (value) => received.push(value), fixture(script))).resolves.toEqual(output);
+    expect(received).toEqual([progress]);
+    const repeated = JSON.stringify({ type: "progress", progress }) + "\n" + JSON.stringify({ type: "progress", progress }) + "\n";
+    await expect(runIsolatedProcess(config, job(), new AbortController().signal, () => {}, fixture(`process.stdout.write(${JSON.stringify(repeated)})`))).rejects.toThrow("INVALID_RESULT");
+  });
+  it("serializes throttled updates, ignores stale revisions, and flushes before completion", async () => {
+    const client = fakeClient();
+    const order: string[] = [];
+    let late: ((value: RuntimeProgress) => void) | undefined;
+    client.progress = vi.fn(async (_job, progress) => { order.push(`start:${progress.revision}`); await sleep(10); order.push(`end:${progress.revision}`); });
+    client.complete = vi.fn(async () => { order.push("complete"); });
+    await executeJob(config, client, job(), new AbortController().signal, async (_config, _job, _signal, onProgress) => {
+      late = onProgress;
+      onProgress!(snapshot(1));
+      onProgress!(snapshot(3));
+      onProgress!(snapshot(2, "stale"));
+      return { result, progress: snapshot(4, result.summary) };
+    });
+    expect(order).toEqual(["start:1", "end:1", "start:4", "end:4", "complete"]);
+    expect(client.complete).toHaveBeenCalledWith(expect.anything(), result, undefined, expect.objectContaining({ revision: 4 }));
+    late!(snapshot(99, "late"));
+    await sleep(20);
+    expect(client.progress).toHaveBeenCalledTimes(2);
+  });
+  it("does not complete after a rejected progress acknowledgement and retains partial telemetry on failure", async () => {
+    const client = fakeClient();
+    client.progress = vi.fn(async () => { throw new Error("stale generation"); });
+    await executeJob(config, client, job(), new AbortController().signal, async (_config, _job, signal, onProgress) => {
+      onProgress!(snapshot(1));
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+      onProgress!(snapshot(2, "late"));
+      return result;
+    });
+    expect(client.progress).toHaveBeenCalledTimes(1);
+    expect(client.complete).not.toHaveBeenCalled();
+    expect(client.fail).toHaveBeenCalledWith(expect.anything(), "LEASE_LOST", expect.objectContaining({ revision: 1 }));
+  });
+  it("rejects credential-bearing drafts before any persistence and suppresses abort-late updates", async () => {
+    const client = fakeClient(); client.progress = vi.fn(async () => {});
+    await executeJob(config, client, job(), new AbortController().signal, async (_config, _job, _signal, onProgress) => {
+      onProgress!(snapshot(1, config.secret)); return result;
+    });
+    expect(client.progress).not.toHaveBeenCalled();
+    expect(client.complete).not.toHaveBeenCalled();
+    expect(client.fail).toHaveBeenCalledWith(expect.anything(), "INVALID_RESULT");
+    const stop = new AbortController();
+    await executeJob(config, client, job(), stop.signal, async (_config, _job, _signal, onProgress) => {
+      onProgress!(snapshot(1)); await sleep(5); stop.abort(); onProgress!(snapshot(2, "late")); return result;
+    });
+    expect(client.progress).toHaveBeenCalledTimes(1);
+    expect(client.fail).toHaveBeenLastCalledWith(expect.anything(), "WORKER_SHUTDOWN", expect.objectContaining({ revision: 1 }));
+  });
+  it("signs progress with generation and rejects HTTP-success acknowledgements for stale or cancelled runs", async () => {
+    const currentJob = job();
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ accepted: true, run: { id: currentJob.id, generation: currentJob.generation, status: "running" } }));
+    await createControlClient(config, fetcher).progress!(currentJob, snapshot(1));
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1]!.body))).toMatchObject({ action: "progress", id: currentJob.id, generation: currentJob.generation, progress: { revision: 1 } });
+    for (const response of [{}, { accepted: true, run: { id: currentJob.id, generation: 2, status: "running" } }, { accepted: false, run: { status: "cancelled" } }]) {
+      await expect(createControlClient(config, vi.fn(async () => Response.json(response))).progress!(currentJob, snapshot(1))).rejects.toThrow("RUNTIME_FAILED");
+    }
+    await expect(createControlClient(config, vi.fn(async () => Response.json({ run: { status: "cancelled" } }))).complete(currentJob, result)).rejects.toThrow("RUNTIME_FAILED");
   });
 });

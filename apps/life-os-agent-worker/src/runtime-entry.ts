@@ -1,3 +1,4 @@
+import type { RuntimeProgress } from "./progress.js";
 import { runAppServer } from "./app-server-runtime.js";
 import { runSdk, type RuntimeInput } from "./sdk-runtime.js";
 
@@ -12,8 +13,23 @@ async function main() {
   const stop = new AbortController();
   process.once("SIGTERM", () => stop.abort());
   process.once("SIGINT", () => stop.abort());
-  const result = parsed.kind === "chat_turn" ? await runAppServer(parsed, stop.signal) : await runSdk(parsed, stop.signal);
-  process.stdout.write(JSON.stringify(result));
+  let latest: RuntimeProgress | undefined;
+  let lastSent = 0;
+  let timer: NodeJS.Timeout | undefined;
+  const flush = () => {
+    if (timer) { clearTimeout(timer); timer = undefined; }
+    if (latest) { process.stdout.write(JSON.stringify({ type: "progress", progress: latest }) + "\n"); latest = undefined; lastSent = Date.now(); }
+  };
+  const progress = (progress: RuntimeProgress) => {
+    latest = progress;
+    if (progress.phase === "finalizing" || Date.now() - lastSent >= 750) flush();
+    else timer ??= setTimeout(flush, 750 - (Date.now() - lastSent));
+  };
+  try {
+    const result = parsed.kind === "chat_turn" ? await runAppServer(parsed, stop.signal, {}, progress) : await runSdk(parsed, stop.signal, progress);
+    flush();
+    process.stdout.write(JSON.stringify({ type: "result", output: result }) + "\n");
+  } finally { flush(); }
 }
 
 main().catch(() => { process.exitCode = 1; });

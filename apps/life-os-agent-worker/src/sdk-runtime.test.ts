@@ -1,8 +1,8 @@
 import type { McpToolCallItem, ThreadEvent } from "@openai/codex-sdk";
 import { describe, expect, it } from "vitest";
-import { ALLOWED_TOOLS, collectResult, runtimePrompt, sdkOptions } from "./sdk-runtime.js";
+import { ALLOWED_TOOLS, CHAT_TOOLS, collectResult, runtimePrompt, sdkOptions } from "./sdk-runtime.js";
 
-const result = { summary: "추천", recommendations: [], safetyWarnings: [] };
+const result = { summary: "추천", recommendations: [], safetyWarnings: [], sourceIds: [], actionIds: [] };
 const tool = (name: string, overrides: Partial<McpToolCallItem> = {}): ThreadEvent => ({
   type: "item.completed", item: {
     id: name, type: "mcp_tool_call", server: "base", tool: name, arguments: {}, status: "completed",
@@ -49,6 +49,15 @@ describe("Codex SDK adapter", () => {
     for (const failure of failures) await expect(collectResult(events([failure, ...good()]))).rejects.toThrow("RUNTIME_FAILED");
     const many = Array.from({ length: 21 }, (_, index) => tool("get_today_context", { id: String(index) }));
     await expect(collectResult(events([...many, ...good()]))).rejects.toThrow("RUNTIME_FAILED");
+  });
+  it("allows general chat with zero tool calls while Today still requires both validation tools", async () => {
+    await expect(collectResult(events([final, complete]), { kind: "chat_turn" })).resolves.toEqual(result);
+    await expect(collectResult(events([tool("search_workspace"), final, complete]), { kind: "chat_turn" })).resolves.toEqual(result);
+    await expect(collectResult(events([tool("propose_action"), final, complete]), { kind: "chat_turn" })).resolves.toEqual(result);
+    await expect(collectResult(events([tool("delete_task"), final, complete]), { kind: "chat_turn" })).rejects.toThrow("RUNTIME_FAILED");
+    const options = sdkOptions({ kind: "chat_turn", context: {}, mcpUrl: "https://base.example/api/agent/mcp" }, { CODEX_HOME: "/app/codex", BASE_AGENT_TOOL_TOKEN: "token" });
+    expect(options.codex.config).toMatchObject({ mcp_servers: { base: { enabled_tools: [...CHAT_TOOLS] } } });
+    expect(runtimePrompt({}, "chat_turn")).toContain("Ordinary conversation needs no tools");
   });
   it("rejects raw text instead of a structured final result", async () => {
     const invalid: ThreadEvent = { type: "item.completed", item: { id: "raw", type: "agent_message", text: "provider raw log" } };

@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ClientRequestError, getClientRequestMessage, requestJson } from "@/lib/client-request";
 import type { AgentRunDto } from "@/modules/agent-runs/repository";
 
 type Conversation = { id: string; title: string; createdAt: string; updatedAt: string };
-type Detail = { conversation: Conversation; runs: AgentRunDto[] };
+type Detail = { conversation: Conversation; runs: AgentRunDto[]; olderCursor?: string | null };
 const post = (body: unknown) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const isActive = (run: AgentRunDto) => run.status === "queued" || run.status === "running";
 const subscribeVisibility = (notify: () => void) => {
@@ -21,27 +21,47 @@ function publicWarnings(cause: unknown) {
   return Array.isArray(warnings) ? warnings.filter((item): item is string => typeof item === "string").slice(0, 10).map((item) => item.slice(0, 500)) : [];
 }
 
-function mergeRun(previous: AgentRunDto | undefined, incoming: AgentRunDto) {
-  return previous && !isActive(previous) && isActive(incoming) ? previous : incoming;
+export function mergeRun(previous: AgentRunDto | undefined, incoming: AgentRunDto) {
+  if (!previous) return incoming;
+  if (!isActive(previous) && isActive(incoming)) return previous;
+  if ((previous.generation ?? 0) > (incoming.generation ?? 0)) return previous;
+  if (previous.generation === incoming.generation && isActive(incoming) && (previous.progress?.revision ?? 0) > (incoming.progress?.revision ?? 0)) return previous;
+  if (!isActive(previous) && !isActive(incoming) && previous.updatedAt > incoming.updatedAt) return previous;
+  const actions = incoming.actions?.map((action) => {
+    const previousAction = previous.actions?.find((item) => item.id === action.id);
+    return previousAction && previousAction.status !== "pending" && action.status === "pending" ? previousAction : action;
+  });
+  return actions ? { ...incoming, actions } : incoming;
 }
 
 // A refresh that began before an accepted turn must not erase that turn or
 // move a terminal answer back into a pending state.
 function mergeDetail(current: Detail | null, incoming: Detail): Detail {
   if (current?.conversation.id !== incoming.conversation.id) return incoming;
-  const runs = incoming.runs.map((run) => {
-    const previous = current.runs.find((item) => item.id === run.id);
-    return mergeRun(previous, run);
+  const runs = current.runs.map((run) => {
+    const update = incoming.runs.find((item) => item.id === run.id);
+    return update ? mergeRun(run, update) : run;
   });
-  return { ...incoming, runs: [...runs, ...current.runs.filter((run) => !runs.some((item) => item.id === run.id))] };
+  return { ...incoming, olderCursor: current.olderCursor, runs: [...runs, ...incoming.runs.filter((run) => !runs.some((item) => item.id === run.id))] };
 }
 
-export function useAgentConversation(visible: boolean) {
+export function useAgentConversation(visible: boolean, userId?: string) {
   const documentVisible = useSyncExternalStore(subscribeVisibility, getVisibility, getServerVisibility);
   const canRead = visible && documentVisible;
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const conversationRows = useRef<Conversation[]>([]);
+  const updateConversations = useCallback((update: (rows: Conversation[]) => Conversation[]) => {
+    const rows = update(conversationRows.current);
+    conversationRows.current = rows;
+    setConversations(rows);
+  }, []);
   const [enabled, setEnabled] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [storageReady, setStorageReady] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const pagination = useRef(false);
+  const storageKey = userId ? `life-os:agent-chat:v1:${userId}` : null;
   const [selectedId, setSelectedId] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -56,8 +76,30 @@ export function useAgentConversation(visible: boolean) {
   const requests = useRef(new Map<string, { prompt: string; id: string }>());
   const active = detail?.runs.find(isActive);
   const activeId = active?.id;
-  const draft = drafts[selectedId] ?? "";
-  const turnLimit = (detail?.runs.length ?? 0) >= 20;
+  const draft = typeof drafts[selectedId] === "string" ? drafts[selectedId] : "";
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve().then(() => {
+      if (!live) return;
+      if (storageKey) {
+        try {
+          const raw = localStorage.getItem(storageKey);
+          const saved = raw && raw.length <= 220_000 ? JSON.parse(raw) as { selectedId?: unknown; drafts?: unknown } : null;
+          if (saved && typeof saved.selectedId === "string" && saved.selectedId.length <= 200) { selected.current = saved.selectedId; setSelectedId(saved.selectedId); }
+          if (saved?.drafts && typeof saved.drafts === "object" && !Array.isArray(saved.drafts)) {
+            setDrafts(Object.fromEntries(Object.entries(saved.drafts).filter(([id, value]) => id.length <= 200 && typeof value === "string" && value.length <= 4000).slice(-50)));
+          }
+        } catch { /* Storage can be unavailable; the conversation remains usable. */ }
+      }
+      setStorageReady(true);
+    });
+    return () => { live = false; };
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!storageReady || !storageKey) return;
+    try { localStorage.setItem(storageKey, JSON.stringify({ selectedId, drafts: Object.fromEntries(Object.entries(drafts).filter(([, value]) => value).slice(-50)) })); } catch { /* Keep the in-memory draft when storage is full or disabled. */ }
+  }, [storageReady, storageKey, selectedId, drafts]);
 
   function choose(id: string) {
     selected.current = id;
@@ -74,13 +116,14 @@ export function useAgentConversation(visible: boolean) {
   }, []);
 
   useEffect(() => {
-    if (!canRead || loaded) return;
+    if (!canRead || loaded || !storageReady) return;
     const controller = new AbortController();
-    void requestJson<{ conversations: Conversation[]; enabled: boolean }>("/api/v1/agent/conversations", { signal: controller.signal })
+    void requestJson<{ conversations: Conversation[]; enabled: boolean; nextCursor?: string | null }>("/api/v1/agent/conversations", { signal: controller.signal })
       .then((data) => {
         if (!mounted.current || controller.signal.aborted) return;
-        setConversations(data.conversations);
+        updateConversations(() => data.conversations);
         setEnabled(data.enabled);
+        setNextCursor(data.nextCursor ?? null);
         setLoaded(true);
         setError("");
         if (!selected.current) {
@@ -92,22 +135,28 @@ export function useAgentConversation(visible: boolean) {
         if (!controller.signal.aborted && mounted.current) setError(getClientRequestMessage(cause));
       });
     return () => controller.abort();
-  }, [canRead, loaded, retryVersion]);
+  }, [canRead, loaded, retryVersion, storageReady, updateConversations]);
 
   useEffect(() => {
-    if (!canRead || !selectedId) return;
+    if (!canRead || !selectedId || !storageReady) return;
     const controller = new AbortController();
     const version = ++readVersion.current;
     void requestJson<Detail>(`/api/v1/agent/conversations/${selectedId}`, { signal: controller.signal }).then((data) => {
       if (!controller.signal.aborted && mounted.current && selected.current === selectedId && version === readVersion.current) {
         setDetail((current) => mergeDetail(current, data));
+        updateConversations((rows) => rows.some((row) => row.id === data.conversation.id) ? rows : [data.conversation, ...rows]);
         setError("");
       }
     }).catch((cause) => {
-      if (!controller.signal.aborted && mounted.current && selected.current === selectedId && version === readVersion.current) setError(getClientRequestMessage(cause));
+      if (!controller.signal.aborted && mounted.current && selected.current === selectedId && version === readVersion.current) {
+        if (cause instanceof ClientRequestError && cause.status === 404) {
+          updateConversations((rows) => rows.filter((row) => row.id !== selectedId));
+          choose(conversationRows.current[0]?.id ?? "");
+        } else setError(getClientRequestMessage(cause));
+      }
     });
     return () => controller.abort();
-  }, [canRead, selectedId, retryVersion]);
+  }, [canRead, selectedId, retryVersion, storageReady, updateConversations]);
 
   useEffect(() => {
     if (!canRead || !activeId || !selectedId) return;
@@ -129,12 +178,28 @@ export function useAgentConversation(visible: boolean) {
         if (!stopped && !controller.signal.aborted && selected.current === selectedId && version === readVersion.current) setError(getClientRequestMessage(cause));
       } finally { busy = false; }
     }
-    const timer = setInterval(() => void poll(), 2000);
-    return () => { stopped = true; clearInterval(timer); controller?.abort(); };
+    let source: EventSource | undefined;
+    let fallback = typeof EventSource === "undefined";
+    if (!fallback) {
+      try {
+        source = new EventSource(`/api/v1/agent/runs/${activeId}/stream`);
+        source.addEventListener("run", (event) => {
+          try {
+            const { run } = JSON.parse((event as MessageEvent<string>).data) as { run: AgentRunDto };
+            if (!run || run.id !== activeId || stopped || !mounted.current || selected.current !== selectedId) return;
+            setDetail((current) => current?.conversation.id === selectedId ? { ...current, runs: current.runs.map((item) => item.id === run.id ? mergeRun(item, run) : item) } : current);
+            fallback = false;
+          } catch { fallback = true; }
+        });
+        source.onerror = () => { fallback = true; };
+      } catch { fallback = true; }
+    }
+    const timer = setInterval(() => { if (fallback) void poll(); }, 2000);
+    return () => { stopped = true; source?.close(); clearInterval(timer); controller?.abort(); };
   }, [canRead, activeId, selectedId]);
 
   async function change(action: "create" | "send" | "cancel") {
-    if (mutation.current || (action === "send" && (!detail || !draft.trim() || active || turnLimit))) return;
+    if (mutation.current || (action === "send" && (!detail || !draft.trim() || active))) return;
     mutation.current = true;
     readVersion.current++;
     setPending(true);
@@ -146,7 +211,7 @@ export function useAgentConversation(visible: boolean) {
       if (action === "create") {
         const data = await requestJson<{ conversation: Conversation }>("/api/v1/agent/conversations", post({}));
         if (mounted.current) {
-          setConversations((rows) => [data.conversation, ...rows]);
+          updateConversations((rows) => [data.conversation, ...rows]);
           choose(data.conversation.id);
         }
       } else if (action === "send") {
@@ -176,10 +241,42 @@ export function useAgentConversation(visible: boolean) {
     }
   }
 
+  async function loadMoreConversations() {
+    if (!nextCursor || pagination.current) return;
+    pagination.current = true; setLoadingMore(true);
+    try {
+      const data = await requestJson<{ conversations: Conversation[]; nextCursor: string | null }>(`/api/v1/agent/conversations?cursor=${encodeURIComponent(nextCursor)}`);
+      if (mounted.current) {
+        updateConversations((rows) => [...rows, ...data.conversations.filter((row) => !rows.some((item) => item.id === row.id))]);
+        setNextCursor(data.nextCursor === nextCursor ? null : data.nextCursor);
+      }
+    } catch (cause) { if (mounted.current) setError(getClientRequestMessage(cause)); }
+    finally { pagination.current = false; if (mounted.current) setLoadingMore(false); }
+  }
+
+  async function loadOlder() {
+    const cursor = detail?.olderCursor;
+    const id = selected.current;
+    if (!cursor || pagination.current) return;
+    pagination.current = true; setLoadingMore(true);
+    try {
+      const data = await requestJson<Detail>(`/api/v1/agent/conversations/${id}?before=${encodeURIComponent(cursor)}`);
+      if (mounted.current && selected.current === id) setDetail((current) => current?.conversation.id === id ? { ...current, olderCursor: data.olderCursor === cursor ? null : data.olderCursor, runs: [...data.runs.filter((row) => !current.runs.some((item) => item.id === row.id)), ...current.runs] } : current);
+    } catch (cause) { if (mounted.current && selected.current === id) setError(getClientRequestMessage(cause)); }
+    finally { pagination.current = false; if (mounted.current) setLoadingMore(false); }
+  }
+
+  async function refreshRun(runId: string) {
+    const id = selected.current;
+    const { run } = await requestJson<{ run: AgentRunDto }>(`/api/v1/agent/runs/${runId}`);
+    if (mounted.current && selected.current === id) setDetail((current) => current?.conversation.id === id ? { ...current, runs: current.runs.map((item) => item.id === run.id ? mergeRun(item, run) : item) } : current);
+  }
+
   return {
-    conversations, enabled, loaded, selectedId, detail, draft, pending, error, warnings, active, turnLimit,
+    conversations, enabled, loaded, selectedId, detail, draft, pending, error, warnings, active, nextCursor, loadingMore,
+    loadMoreConversations, loadOlder, refreshRun,
     choose, change,
-    setDraft: (value: string) => setDrafts((current) => ({ ...current, [selectedId]: value })),
+    setDraft: (value: string) => setDrafts((current) => ({ ...current, [selectedId]: value.slice(0, 4000) })),
     retry: () => { setError(""); setRetryVersion((current) => current + 1); },
   };
 }

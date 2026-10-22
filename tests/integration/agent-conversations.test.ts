@@ -9,6 +9,7 @@ import { POST as turnsRoute } from "@/app/api/v1/agent/conversations/[id]/turns/
 import { POST as workerRoute } from "@/app/api/internal/agent-worker/route";
 import { createAgentConversation, createAgentConversationTurn, getAgentConversation, listAgentConversations } from "@/modules/agent-conversations/repository";
 import { AGENT_LIMITS, cancelAgentRun, claimAgentRun, completeAgentRun, createAgentRun, failAgentRun, getAgentEvents, listAgentRuns } from "@/modules/agent-runs/repository";
+import { recordAgentTaskSources } from "@/modules/agent-tools/retrieval";
 
 const browser = vi.hoisted(() => ({ userId: "" }));
 vi.mock("@/modules/auth/session", () => ({ AuthenticationError: class extends Error {}, requireUser: vi.fn(async () => ({ id: browser.userId })) }));
@@ -80,6 +81,7 @@ describe("durable scoped conversations and committed runtime anchors", () => {
     const first = await createAgentConversationTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "첫 질문" }, now);
     const claimed = (await claimAgentRun(workerId, user.id, now))!;
     expect(claimed).toMatchObject({ id: first.id, kind: "chat_turn", prompt: "첫 질문", conversationId: conversation.id, runtimeThreadId: null, lastCommittedTurnId: null });
+    await recordAgentTaskSources({ userId: user.id, runId: first.id, generation: claimed.generation, workerId }, [task.id]);
     await expect(completeAgentRun(workerId, first.id, claimed.generation, output(task.id), now)).rejects.toMatchObject({ code: "AGENT_INVALID_RUNTIME_BINDING" });
     await expect(completeAgentRun(workerId, first.id, claimed.generation, output(randomUUID()), now, { threadId: "bad-thread", turnId: "bad-turn" })).rejects.toMatchObject({ code: "AGENT_INVALID_RESULT" });
     expect((await anchor(conversation.id)).runtimeThreadId).toBeNull();
@@ -136,7 +138,7 @@ describe("durable scoped conversations and committed runtime anchors", () => {
     expect((await listRoute(request("/api/v1/agent/conversations", undefined, { authorization: "Bearer integration-token" }))).status).toBe(403);
     expect((await turnsRoute(request(`/api/v1/agent/conversations/${conversation.id}/turns`, { requestId: randomUUID(), prompt: "질문", runtimeThreadId: "injected" }), params)).status).toBe(400);
     vi.stubEnv("LIFE_OS_AGENT_CHAT_ENABLED", "false");
-    expect(await (await listRoute(request("/api/v1/agent/conversations"))).json()).toEqual({ enabled: false, conversations: [] });
+    expect(await (await listRoute(request("/api/v1/agent/conversations"))).json()).toEqual({ enabled: false, conversations: [], nextCursor: null });
     expect((await createRoute(request("/api/v1/agent/conversations", {}))).status).toBe(503);
     expect((await turnsRoute(request(`/api/v1/agent/conversations/${conversation.id}/turns`, { requestId: randomUUID(), prompt: "질문" }), params)).status).toBe(503);
     expect((await getAgentConversation(user.id, conversation.id, now)).runs).toEqual([]);
@@ -148,22 +150,24 @@ describe("durable scoped conversations and committed runtime anchors", () => {
     const response = await control({ action: "claim", workerId });
     const { job } = await response.json();
     expect(job.id).toBe(run.id);
+    await recordAgentTaskSources({ userId: user.id, runId: run.id, generation: job.generation, workerId }, [task.id]);
     const completion = { action: "complete", workerId, id: run.id, generation: job.generation, result: output(task.id), runtimeBinding: { threadId: "native-thread", turnId: "native-turn" } };
     expect((await control({ ...completion, runtimeBinding: { ...completion.runtimeBinding, hostId: "forged" } })).status).toBe(400);
     expect((await control(completion)).status).toBe(200);
     expect((await control(completion)).status).toBe(200);
     expect(await anchor(conversation.id)).toMatchObject({ runtimeHostId: workerId, runtimeThreadId: "native-thread", lastCommittedTurnId: "native-turn" });
   });
-  it("shares the daily budget and bounds a conversation to twenty complete visible turns", async () => {
+  it("continues beyond twenty turns and the former shared daily count", async () => {
     const { user, conversation, now } = await fixture();
     const old = new Date(now.getTime() - 2 * 86_400_000);
     await getDb().insert(agentRuns).values(Array.from({ length: 20 }, (_, index) => ({ userId: user.id, requestId: randomUUID(), kind: "chat_turn" as const, conversationId: conversation.id, prompt: `지난 메시지 ${index}`, status: "succeeded" as const, result: { summary: "지난 답변", recommendations: [], safetyWarnings: [] }, runtimeBinding: { threadId: "old", turnId: `turn-${index}` }, context: {}, expiresAt: old, createdAt: new Date(old.getTime() + index), updatedAt: old, finishedAt: old })));
     expect((await getAgentConversation(user.id, conversation.id, now)).runs).toHaveLength(20);
-    await expect(createAgentConversationTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "한도 초과" }, now)).rejects.toMatchObject({ code: "AGENT_CONVERSATION_LIMIT" });
+    expect((await createAgentConversationTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "계속 대화" }, now)).status).toBe("queued");
+    expect((await getAgentConversation(user.id, conversation.id, now)).runs).toHaveLength(21);
     const other = await createAgentConversation(user.id, {}, now);
-    for (let i = 0; i < AGENT_LIMITS.dailyRuns; i++) await createAgentRun(user.id, { requestId: randomUUID() }, now);
-    await expect(createAgentConversationTurn(user.id, other.id, { requestId: randomUUID(), prompt: "공통 한도" }, now)).rejects.toMatchObject({ code: "AGENT_DAILY_LIMIT" });
-    expect(await getDb().select().from(agentRuns).where(and(eq(agentRuns.userId, user.id), eq(agentRuns.conversationId, other.id)))).toHaveLength(0);
+    for (let i = 0; i < 12; i++) await createAgentRun(user.id, { requestId: randomUUID() }, now);
+    expect((await createAgentConversationTurn(user.id, other.id, { requestId: randomUUID(), prompt: "이어가기" }, now)).status).toBe("queued");
+    expect(await getDb().select().from(agentRuns).where(and(eq(agentRuns.userId, user.id), eq(agentRuns.conversationId, other.id)))).toHaveLength(1);
   });
   it("enforces the conversation owner reference at the database boundary", async () => {
     const { user, stranger, conversation, now } = await fixture();

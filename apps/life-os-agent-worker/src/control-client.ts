@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from "node:crypto";
+import type { RuntimeProgress } from "./progress.js";
 import type { WorkerConfig } from "./config.js";
 import { parseJob, WorkerError, type AgentJob, type AgentResult, type ErrorCode, type RuntimeBinding } from "./contracts.js";
 
@@ -45,8 +46,9 @@ export async function boundedJson(response: Response, maxBytes = 256 * 1024): Pr
 export interface ControlClient {
   claim(): Promise<AgentJob | null>;
   heartbeat(job: AgentJob): Promise<boolean>;
-  complete(job: AgentJob, result: AgentResult, runtimeBinding?: RuntimeBinding): Promise<void>;
-  fail(job: AgentJob, errorCode: ErrorCode): Promise<void>;
+  complete(job: AgentJob, result: AgentResult, runtimeBinding?: RuntimeBinding, progress?: RuntimeProgress): Promise<void>;
+  progress?(job: AgentJob, progress: RuntimeProgress): Promise<void>;
+  fail(job: AgentJob, errorCode: ErrorCode, progress?: RuntimeProgress): Promise<void>;
 }
 
 export function createControlClient(config: WorkerConfig, fetcher: typeof fetch = fetch): ControlClient {
@@ -62,6 +64,11 @@ export function createControlClient(config: WorkerConfig, fetcher: typeof fetch 
       return parsed as Record<string, unknown>;
     } catch { throw new WorkerError("RUNTIME_FAILED"); }
   };
+  const acknowledgedRun = (response: Record<string, unknown>, statuses: string[]) => {
+    const run = response.run;
+    if (!run || typeof run !== "object" || !("status" in run) || !statuses.includes(String(run.status))) throw new WorkerError("RUNTIME_FAILED");
+    return run;
+  };
   const identity = (job: AgentJob) => ({ id: job.id, generation: job.generation });
   return {
     async claim() {
@@ -73,7 +80,12 @@ export function createControlClient(config: WorkerConfig, fetcher: typeof fetch 
       if (typeof response.continue !== "boolean") throw new WorkerError("RUNTIME_FAILED");
       return response.continue;
     },
-    async complete(job, result, runtimeBinding) { await request({ action: "complete", ...identity(job), result, ...(runtimeBinding ? { runtimeBinding } : {}) }); },
-    async fail(job, errorCode) { await request({ action: "fail", ...identity(job), errorCode: SERVER_FAILURE_CODES[errorCode] }); },
+    async progress(job, progress) {
+      const response = await request({ action: "progress", ...identity(job), progress });
+      const run = acknowledgedRun(response, ["running"]);
+      if (typeof response.accepted !== "boolean" || !("id" in run) || run.id !== job.id || !("generation" in run) || run.generation !== job.generation) throw new WorkerError("RUNTIME_FAILED");
+    },
+    async complete(job, result, runtimeBinding, progress) { acknowledgedRun(await request({ action: "complete", ...identity(job), result, ...(runtimeBinding ? { runtimeBinding } : {}), ...(progress ? { progress } : {}) }), ["succeeded"]); },
+    async fail(job, errorCode, progress) { acknowledgedRun(await request({ action: "fail", ...identity(job), errorCode: SERVER_FAILURE_CODES[errorCode], ...(progress ? { progress } : {}) }), ["queued", "failed", "cancelled", "interrupted"]); },
   };
 }

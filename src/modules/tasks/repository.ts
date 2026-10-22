@@ -710,7 +710,29 @@ export async function updateTask(
   input: UpdateTaskInput,
   options: TaskWriteOptions = {},
 ) {
-  const result = await withWorkReminderTransaction(userId, async (tx, syncWorkReminders) => {
+  const result = await withWorkReminderTransaction(userId, (tx, syncWorkReminders) =>
+    updateTaskInTransaction(userId, taskId, input, options, tx, syncWorkReminders));
+
+  if (result.recurringCompletion) {
+    await advanceRecurringSeries(
+      userId,
+      result.recurringCompletion.seriesId,
+      result.recurringCompletion.occurrenceAt,
+    );
+  }
+
+  return result.updated;
+}
+
+/** Domain update rules shared by atomic approved actions. Caller handles recurring completion after commit. */
+export async function updateTaskInTransaction(
+  userId: string,
+  taskId: string,
+  input: UpdateTaskInput,
+  options: TaskWriteOptions,
+  tx: RepositoryTransaction,
+  syncWorkReminders: WorkReminderSync,
+) {
     const [existing] = await tx
       .select()
       .from(tasks)
@@ -1019,17 +1041,6 @@ export async function updateTask(
       ])], now);
     }
     return { updated, recurringCompletion };
-  });
-
-  if (result.recurringCompletion) {
-    await advanceRecurringSeries(
-      userId,
-      result.recurringCompletion.seriesId,
-      result.recurringCompletion.occurrenceAt,
-    );
-  }
-
-  return result.updated;
 }
 
 export async function softDeleteTask(

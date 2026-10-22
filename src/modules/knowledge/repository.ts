@@ -18,6 +18,8 @@ import {
   type KnowledgePageBodyV1,
 } from "@/modules/knowledge/domain";
 
+type KnowledgeTransaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+
 type CreateDocumentInput = {
   gameId?: string | null;
   parentId?: string | null;
@@ -384,7 +386,8 @@ export function restoreGame(userId: string, gameId: string) {
   return updateGame(userId, gameId, { archived: false });
 }
 
-export async function createDocument(userId: string, input: CreateDocumentInput) {
+export async function createDocument(userId: string, input: CreateDocumentInput, transaction?: KnowledgeTransaction) {
+  const database = transaction ?? getDb();
   await Promise.all([
     assertOwnedIconAsset(userId, input.iconAssetId),
     assertOwnedAsset(userId, input.coverAssetId),
@@ -398,7 +401,7 @@ export async function createDocument(userId: string, input: CreateDocumentInput)
     if (!game) throw new PublicHttpError(404, "GAME_NOT_FOUND", "게임을 찾을 수 없습니다.");
   }
 
-  const [{ nextPosition }] = await getDb()
+  const [{ nextPosition }] = await database
     .select({ nextPosition: sql<number>`coalesce(max(${documents.position}), -1) + 1` })
     .from(documents)
     .where(
@@ -409,7 +412,7 @@ export async function createDocument(userId: string, input: CreateDocumentInput)
         isNull(documents.deletedAt),
       ),
     );
-  const [document] = await getDb()
+  const [document] = await database
     .insert(documents)
     .values({
       userId,
@@ -454,6 +457,7 @@ export async function updateDocument(
   userId: string,
   documentId: string,
   input: UpdateDocumentInput,
+  transaction?: KnowledgeTransaction,
 ) {
   const current = await getKnowledgeDocument(userId, documentId, { includeDeleted: true });
   if (!current) throw new PublicHttpError(404, "DOCUMENT_NOT_FOUND", "문서를 찾을 수 없습니다.");
@@ -483,7 +487,7 @@ export async function updateDocument(
 
   const body = input.body === undefined ? undefined : normalizeBodyOrThrow(input.body);
   const now = new Date();
-  return getDb().transaction(async (tx) => {
+  const apply = async (tx: KnowledgeTransaction) => {
     const [updated] = await tx
       .update(documents)
       .set({
@@ -523,7 +527,8 @@ export async function updateDocument(
         .where(and(eq(games.userId, userId), eq(games.id, current.gameId)));
     }
     return { ...updated, body: normalizeKnowledgeBody(updated.body) };
-  });
+  };
+  return transaction ? apply(transaction) : getDb().transaction(apply);
 }
 
 export async function deleteDocument(userId: string, documentId: string) {

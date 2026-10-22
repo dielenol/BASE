@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { AgentRunDto } from "../../src/modules/agent-runs/repository";
 import { devices, expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 
 test.use({ serviceWorkers: "block", screenshot: "off", trace: "off", video: "off" });
@@ -64,7 +65,7 @@ async function capture(page: Page, testInfo: TestInfo, name: string) {
 const timestamp = "2026-10-18T01:00:00Z";
 function conversation() { return { id: randomUUID(), title: "오늘 일정 이야기", createdAt: timestamp, updatedAt: timestamp }; }
 function run(id: string, conversationId: string, prompt: string, status = "running") {
-  return { id, conversationId, kind: "chat_turn", prompt, status, createdAt: timestamp, context: { timeZone: "Asia/Seoul", asOf: timestamp, tasks: [] as Array<{ id: string; title: string; url: string }> }, result: null as null | { summary: string; recommendations: Array<{ taskId: string; reason: string }>; safetyWarnings: string[] } };
+  return { id, conversationId, kind: "chat_turn", prompt, status, generation: 1, createdAt: timestamp, updatedAt: timestamp, startedAt: null as string | null, progress: null as AgentRunDto["progress"], sources: [] as AgentRunDto["sources"], actions: [] as AgentRunDto["actions"], context: { timeZone: "Asia/Seoul", asOf: timestamp, tasks: [] as Array<{ id: string; title: string; url: string }> }, result: null as null | { summary: string; recommendations: Array<{ taskId: string; reason: string }>; safetyWarnings: string[] } };
 }
 
 test("creates an empty conversation, sends once, cancels and restores the saved conversation", async ({ page }) => {
@@ -303,7 +304,7 @@ test("keeps dedicated and panel controls readable on desktop and Galaxy Fold scr
       const devicePage = await context.newPage();
       const current = conversation();
       const empty = { ...conversation(), title: "새 질문을 기다리는 대화" };
-      const saved = run(randomUUID(), current.id, "일정과 할 일을 긴 내용으로 정리해주세요. ".repeat(8), "succeeded");
+      const saved = addEvidence(run(randomUUID(), current.id, "일정과 할 일을 긴 내용으로 정리해주세요. ".repeat(8), "succeeded"));
       saved.result = { summary: "먼저 마감이 가까운 일을 확인하고 남은 시간에 맞게 작은 단계로 나누세요. ".repeat(25), recommendations: [], safetyWarnings: [] };
       await devicePage.route("**/api/v1/agent/conversations", (route) => route.fulfill({ json: { conversations: [empty, current], enabled: true } }));
       let emptyRuns: ReturnType<typeof run>[] = [];
@@ -339,12 +340,14 @@ test("keeps dedicated and panel controls readable on desktop and Galaxy Fold scr
       const prompt = "작업을 언제 시작하면 좋을지 구체적인 계획을 설명해주세요. ".repeat(30);
       await card.getByLabel("질문", { exact: true }).fill(prompt);
       await capture(devicePage, testInfo, `${profile}-panel-long-answer-input`);
+      await captureEvidence(devicePage, testInfo, `${profile}-panel`);
       await assertClear(panel.getByRole("button", { name: "대화 닫기", exact: true }));
       await panel.getByRole("link", { name: "전체 화면으로 열기", exact: true }).click();
       await expect(devicePage).toHaveURL(/\/chat$/);
       await expect(devicePage.getByRole("heading", { name: "BASE 대화", exact: true })).toBeVisible();
       await expect(card.getByLabel("질문", { exact: true })).toHaveValue(prompt);
       await capture(devicePage, testInfo, `${profile}-dedicated-long-answer-input`);
+      await captureEvidence(devicePage, testInfo, `${profile}-dedicated`);
       await card.getByRole("combobox", { name: "대화", exact: true }).click();
       await devicePage.getByRole("option", { name: new RegExp(empty.title) }).click();
       await expect(card.getByText("이 대화의 첫 질문을 남겨보세요.")).toBeVisible();
@@ -370,4 +373,109 @@ test("keeps dedicated and panel controls readable on desktop and Galaxy Fold scr
       await context.close();
     }
   }
+});
+
+async function captureEvidence(page: Page, testInfo: TestInfo, name: string) {
+  const card = page.locator("#agent-conversation");
+  const metadata = card.getByRole("button", { name: "실행 정보 펼치기" });
+  await metadata.click();
+  await card.getByRole("button", { name: "참고 자료 1개" }).click();
+  await metadata.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath(`conversation-${name}-metadata-sources.png`), scale: "css" });
+  const before = card.getByRole("button", { name: "변경 전 전체 내용 확인" });
+  await before.click();
+  const approve = card.getByRole("button", { name: "확인하고 반영" });
+  const reject = card.getByRole("button", { name: "변경 거절" });
+  await approve.scrollIntoViewIfNeeded();
+  await assertClear(approve);
+  await assertClear(reject);
+  const a = (await approve.boundingBox())!;
+  const b = (await reject.boundingBox())!;
+  expect(a.x + a.width <= b.x || a.y + a.height <= b.y).toBe(true);
+  expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath(`conversation-${name}-reviewable-action.png`), scale: "css" });
+}
+
+function addEvidence(saved: ReturnType<typeof run>) {
+  const noteId = randomUUID();
+  saved.progress = { revision: 3, phase: "finalizing", draftText: "임시 답변", telemetry: { model: "gpt-6.1-sol", reasoningEffort: "high", startedAt: timestamp, finishedAt: "2026-10-18T01:00:02Z", elapsedMs: 2345, usageScope: "turn", usage: { inputTokens: 120, cachedInputTokens: 20, outputTokens: 30, reasoningOutputTokens: 10, totalTokens: 150 }, rateLimits: { observedAt: timestamp, windows: [{ id: "primary", usedPercent: 18, windowMinutes: 300, resetsAt: "2026-10-18T06:00:00Z" }] } } };
+  saved.sources = [{ sourceId: `knowledge:${noteId}`, kind: "knowledge", id: noteId, title: "회의 정리 노트", url: `/knowledge?noteId=${noteId}`, excerpt: "다음 회의 전 검토할 근거와 긴 참고 내용을 확인합니다.", revision: "1" }];
+  saved.actions = [{ id: randomUUID(), kind: "knowledge_update", status: "pending", payloadHash: "f".repeat(64), createdAt: timestamp, appliedAt: null, applicationResult: null, payload: { input: { kind: "knowledge_update", sourceId: `knowledge:${noteId}`, contentMarkdown: "승인 후 반영할 내용입니다.\n<script>window.unsafe=true</script>" }, preview: { operation: "replace", before: { title: "회의 정리 노트", content: "현재 저장된 전체 내용입니다." }, after: { title: "회의 정리 노트", content: "승인 후 반영할 내용입니다.\n<script>window.unsafe=true</script>" }, sourceUrl: `/knowledge?noteId=${noteId}` } } }];
+  return saved;
+}
+
+test("streams safe drafts and actual metadata, then requires explicit approval for a full replacement", async ({ page }) => {
+  const current = conversation();
+  const queued = run(randomUUID(), current.id, "회의 노트를 확인해서 수정안을 만들어주세요.", "queued");
+  const saved = addEvidence({ ...queued, status: "succeeded", result: { summary: "회의 노트를 확인해 변경 내용을 제안했습니다.", recommendations: [], safetyWarnings: [] } });
+  const progress = { ...queued, status: "running", progress: { ...saved.progress!, revision: 2, phase: "drafting", draftText: "노트 내용을 확인하고 수정안을 작성하고 있습니다." } };
+  let accepted = false;
+  let completed = false;
+  let sends = 0;
+  let approvals = 0;
+  let subscriptions = 0;
+  await page.route("**/api/v1/agent/conversations", (route) => route.fulfill({ json: { conversations: [current], enabled: true, nextCursor: null } }));
+  await page.route(`**/api/v1/agent/conversations/${current.id}`, (route) => route.fulfill({ json: { conversation: current, runs: accepted ? [completed ? saved : queued] : [], olderCursor: null } }));
+  await page.route(`**/api/v1/agent/conversations/${current.id}/turns`, (route) => { sends++; accepted = true; return route.fulfill({ status: 202, json: { run: queued } }); });
+  await page.route(`**/api/v1/agent/runs/${queued.id}/stream`, (route) => { subscriptions++; return route.fulfill({ contentType: "text/event-stream", body: `retry: 200\nevent: run\ndata: ${JSON.stringify({ run: completed ? saved : progress })}\n\n` }); });
+  await page.route(`**/api/v1/agent/runs/${queued.id}`, (route) => route.fulfill({ json: { run: completed ? saved : progress } }));
+  await page.route(`**/api/v1/agent/actions/${saved.actions[0].id}/approve`, (route) => {
+    approvals++;
+    expect(route.request().postDataJSON()).toEqual({ expectedHash: saved.actions[0].payloadHash });
+    saved.actions[0] = { ...saved.actions[0], status: "applied", applicationResult: { id: saved.sources[0].id, url: saved.sources[0].url, title: "변경한 회의 노트" } };
+    return route.fulfill({ json: { action: saved.actions[0] } });
+  });
+  await page.goto("/chat");
+  const card = page.locator("#agent-conversation");
+  await card.getByLabel("질문", { exact: true }).fill(queued.prompt);
+  await card.getByRole("button", { name: "질문 보내기" }).click();
+  await expect(card.getByText(progress.progress.draftText, { exact: true })).toBeVisible();
+  await expect(card.getByText("작성 중인 답변 · 아직 완료되지 않았습니다.")).toBeVisible();
+  expect(subscriptions).toBeGreaterThan(0);
+  completed = true;
+  await expect(card.getByText(saved.result!.summary, { exact: true })).toBeVisible();
+  await card.getByRole("button", { name: "실행 정보 펼치기" }).click();
+  await expect(card.getByText("gpt-6.1-sol", { exact: true })).toBeVisible();
+  await expect(card.getByText(/입력 120 · 출력 30 · 합계 150/)).toBeVisible();
+  await expect(card.getByText(/300분 한도: 18% 사용/)).toBeVisible();
+  await card.getByRole("button", { name: "참고 자료 1개" }).click();
+  await expect(card.getByRole("link", { name: "회의 정리 노트", exact: true })).toHaveAttribute("href", saved.sources[0].url);
+  await card.getByRole("button", { name: "변경 전 전체 내용 확인" }).click();
+  await expect(card.getByText("현재 저장된 전체 내용입니다.", { exact: true })).toBeVisible();
+  await expect(card.getByText("승인 후 반영할 내용입니다.\n<script>window.unsafe=true</script>", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => (window as Window & { unsafe?: boolean }).unsafe)).toBeUndefined();
+  expect(approvals).toBe(0);
+  await card.getByRole("button", { name: "확인하고 반영" }).click();
+  await expect(card.getByRole("link", { name: "변경한 회의 노트" })).toBeVisible();
+  expect(approvals).toBe(1);
+  expect(sends).toBe(1);
+  await expect(card.getByRole("button", { name: "확인하고 반영" })).toHaveCount(0);
+});
+
+test("loads older messages and conversation pages, restores a scoped draft after reload", async ({ page }) => {
+  const current = conversation();
+  const olderConversation = { ...conversation(), title: "이전 페이지의 대화" };
+  const history = Array.from({ length: 25 }, (_, index) => run(randomUUID(), current.id, `이전 질문 ${index + 1}`, "cancelled"));
+  const oldest = run(randomUUID(), current.id, "가장 오래된 질문", "cancelled");
+  await page.route("**/api/v1/agent/conversations*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname !== "/api/v1/agent/conversations") return route.fallback();
+    return route.fulfill({ json: { conversations: url.searchParams.has("cursor") ? [olderConversation] : [current], enabled: true, nextCursor: url.searchParams.has("cursor") ? null : "next-page" } });
+  });
+  await page.route(`**/api/v1/agent/conversations/${current.id}*`, (route) => route.fulfill({ json: { conversation: current, runs: new URL(route.request().url()).searchParams.has("before") ? [oldest, history[0]] : history, olderCursor: new URL(route.request().url()).searchParams.has("before") ? null : "older-page" } }));
+  await page.route(`**/api/v1/agent/conversations/${olderConversation.id}`, (route) => route.fulfill({ json: { conversation: olderConversation, runs: [], olderCursor: null } }));
+  await page.goto("/chat");
+  const card = page.locator("#agent-conversation");
+  await card.getByLabel("질문", { exact: true }).fill("질문 수와 무관하게 이어서 작성합니다.");
+  await expect(card.getByRole("button", { name: "질문 보내기" })).toBeEnabled();
+  await card.getByRole("button", { name: "이전 대화 더 보기" }).click();
+  await expect(card.getByText("가장 오래된 질문", { exact: true })).toBeAttached();
+  await expect(card.getByText("이전 질문 1", { exact: true })).toHaveCount(1);
+  await card.getByRole("button", { name: "대화 목록 더 보기" }).click();
+  await card.getByRole("combobox", { name: "대화", exact: true }).click();
+  await page.getByRole("option", { name: new RegExp(olderConversation.title) }).click();
+  await card.getByLabel("질문", { exact: true }).fill("새로고침 후에도 남을 초안");
+  await page.reload();
+  await expect(card.getByRole("combobox", { name: "대화", exact: true })).toContainText(olderConversation.title);
+  await expect(card.getByLabel("질문", { exact: true })).toHaveValue("새로고침 후에도 남을 초안");
 });

@@ -22,7 +22,7 @@ function useAgentChat() {
   return state;
 }
 
-export function AgentChatProvider({ children }: { children?: ReactNode }) {
+export function AgentChatProvider({ children, userId }: { children?: ReactNode; userId?: string }) {
   const pathname = usePathname();
   const [panel, setPanel] = useState({ pathname, open: false });
   if (panel.pathname !== pathname) setPanel({ pathname, open: false });
@@ -30,7 +30,7 @@ export function AgentChatProvider({ children }: { children?: ReactNode }) {
   // Bind an open panel to its route, so ordinary navigation closes the surface
   // without unmounting the conversation controller or losing an in-flight send.
   const panelOpen = !page && panel.pathname === pathname && panel.open;
-  const controller = useAgentConversation(page || panelOpen);
+  const controller = useAgentConversation(page || panelOpen, userId);
   function setPanelOpen(open: boolean) { setPanel({ pathname, open }); }
 
   return <AgentChatContext.Provider value={{ controller, page, panelOpen, setPanelOpen }}>{children}</AgentChatContext.Provider>;
@@ -49,7 +49,7 @@ export function AgentChatLauncher() {
       <SheetContent side="right" showCloseButton={false} className="h-dvh max-h-dvh gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
         <SheetHeader className="shrink-0 border-b pr-14">
           <SheetTitle>BASE와 대화</SheetTitle>
-          <SheetDescription>할 일과 일정을 함께 살펴보고 이야기하세요.</SheetDescription>
+          <SheetDescription>저장된 자료를 찾고 변경 내용을 확인하며 이야기하세요.</SheetDescription>
           <Button asChild size="content" variant="link" className="mt-1 justify-start self-start px-0">
             <Link href="/chat" onClick={() => setPanelOpen(false)}><ExpandIcon />전체 화면으로 열기</Link>
           </Button>

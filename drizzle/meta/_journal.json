@@ -218,6 +218,13 @@
       "when": 1792295438512,
       "tag": "0030_agent_conversations",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1792635012410,
+      "tag": "0031_global_agent_assistant",
+      "breakpoints": true
     }
   ]
 }

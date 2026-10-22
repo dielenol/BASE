@@ -39,9 +39,9 @@ pnpm agent:login:status
 
 API 키 모드의 app-server는 키 전용 프로필에 `account/login/start`로 인증하며 해당 프로필의 인증 캐시에 키가 저장될 수 있다. 이 경로도 소유자 전용 영속 볼륨으로 보호한다. 인증 모드나 프로필을 바꿀 때 기존 대화의 네이티브 이력이 새 프로필에 있다고 가정하지 말고 새 대화를 시작한다. `agent:login`, `agent:login:status`, `agent:logout`은 ChatGPT 전용 프로필을 관리한다.
 
-웹 서버에서 `LIFE_OS_AGENT_CHAT_ENABLED=true`를 설정하면 오늘 화면에 BASE 대화를 표시한다. 실행기 ID와 영속 프로필은 같은 호스트·볼륨에 연결해 유지한다. 대화 이력은 BASE에 저장하며 네이티브 thread/turn ID는 브라우저에 제공하지 않는다. 작업마다 app-server를 새로 시작하고 마지막 성공 turn에서 분기하므로 실패·취소·임대 만료된 분기를 다음 답변의 출발점으로 사용하지 않는다. 프로필 볼륨이 유실되면 기존 네이티브 대화를 이어갈 수 없으므로 새 대화를 시작한다.
+웹 서버에서 `LIFE_OS_AGENT_CHAT_ENABLED=true`를 설정하면 소유자에게 전역 대화 패널과 `/chat`을 제공한다. 실행기 ID와 영속 프로필은 같은 호스트·볼륨에 연결해 유지한다. 대화 이력은 BASE에 저장하며 네이티브 thread/turn ID는 브라우저에 제공하지 않는다. 작업마다 app-server를 새로 시작하고 마지막 성공 turn에서 분기하므로 실패·취소·임대 만료된 분기를 다음 답변의 출발점으로 사용하지 않는다. 성공 anchor와 누적 사용량 baseline을 함께 저장한다. 프로필 볼륨이 유실되면 기존 네이티브 대화를 이어갈 수 없으므로 새 대화를 시작한다.
 
-진행 상태와 최종 검증된 답변을 조회하는 방식이며 구조화 출력의 JSON 조각이나 내부 추론을 실시간 답변으로 표시하지 않는다. 대화마다 한 번에 한 실행을 허용하고 최대 20회 대화와 일일 실행 한도를 적용한다. 대화에서 나온 추천도 사용자의 별도 일정 승인 없이 반영되지 않는다.
+진행 상태는 generation·증가 revision이 있는 누적 스냅샷으로 저장하고 SSE로 전달한다. 구조화 JSON에서 안전하게 해독한 `summary` 문자열만 작성 중 답변으로 표시하며, 원시 JSON이나 내부 추론은 보내지 않는다. 대화마다 한 번에 한 실행을 허용하며 개인 사용 횟수·대화 보관 개수 제한은 없다. 긴 이력은 커서로 나눠 조회한다. 추천·지식 저장·할 일 변경은 별도의 브라우저 승인 없이 반영되지 않는다. 사용자별 초안과 선택 대화는 로컬 저장소에 복원한다.
 
 ## 현재 Codex에서 BASE 연결
 
@@ -57,7 +57,7 @@ codex mcp add base --url https://YOUR_BASE_HOST/api/agent/mcp --bearer-token-env
 
 ## 제어와 실행 수명
 
-제어 요청은 `POST /api/internal/agent-worker`로 보낸다. JSON body의 `action`은 `claim`, `heartbeat`, `complete`, `fail`이며 모든 요청에 고정 `workerId`를 포함한다. 확보 후 요청에는 `id`, `generation`을 포함하고 완료는 `result`, 실패는 허용된 `errorCode`만 보낸다.
+제어 요청은 `POST /api/internal/agent-worker`로 보낸다. JSON body의 `action`은 `claim`, `heartbeat`, `progress`, `complete`, `fail`이며 모든 요청에 고정 `workerId`를 포함한다. 확보 후 요청에는 `id`, `generation`을 포함하고 진행은 `progress`, 완료는 `result`와 선택적 최종 `progress`, 실패는 허용된 `errorCode`와 선택적 최종 `progress`를 보낸다.
 
 각 요청마다 새 UUID를 만들고 다음 헤더로 인증한다.
 
@@ -79,11 +79,11 @@ supervisor가 직접 모델 실행을 하지 않고 별도 Node 자식을 새로
 
 작업마다 새 임시 HOME과 빈 작업 디렉터리를 만들고 종료 후 삭제한다. BASE 전용 CODEX_HOME은 로그인 갱신과 대화 연속성을 위해 유지한다. Codex는 read-only sandbox, `approvalPolicy:never`, shell tool 및 web search 비활성화를 사용한다. 개인 AGENTS/skills/plugin 설정을 복제하지 않는다. MCP는 `required:true`와 `enabled_tools`로 다음 도구만 노출한다.
 
-`get_today_context`, `propose_plan` 두 개다. 실행 토큰은 고정된 run snapshot만 읽으며, `list_tasks`, `list_goals`, `search_workspace` 상세 탐색은 개인 연동 토큰을 쓰는 외부 CLI/MCP 경로에 남긴다.
+Today 정리는 `get_today_context`, `propose_plan` 두 도구와 고정 snapshot을 사용한다. 전역 대화는 여기에 `list_tasks`, `list_goals`, `search_workspace`, `read_source`, `propose_action`을 허용한다. 질문에 필요한 저장 자료만 조회하고 실행별 불변 출처·revision 참조를 남긴다. 기존 개인 연동 PAT는 tasks/goals 읽기·추천 범위를 유지하며 경력·지식 조회나 변경안 생성 권한을 자동 부여하지 않는다. MCP 제안은 실행 generation에 묶인 초안만 만들고 도메인을 수정하지 않는다.
 
-성공에는 SDK `turn.completed`, `get_today_context`와 `propose_plan`의 성공, schema에 맞는 최종 JSON이 모두 필요하다. 도구 실패, 미허용 도구/서버, command/file/web 이벤트, 20회 초과 도구 호출, 비정상 프로세스 종료와 잘못된 JSON은 실패로 처리한다. 추천은 최대 세 개이고 task ID 중복을 거부한다. 서버가 소유권, snapshot 소속, 최신성과 결과 내용을 다시 검증한다. 모델 입력의 제목/메모/설명은 명시적으로 신뢰하지 않는 데이터로 다룬다.
+Today 성공에는 `turn.completed`, 필수 두 도구의 성공, schema에 맞는 최종 JSON이 모두 필요하다. 일반 대화는 도구 없이 답할 수 있으며 일정 최신성을 대화 생성 조건으로 삼지 않는다. 도구 실패, 미허용 도구/서버, command/file/web 이벤트, 20회 초과 도구 호출, 비정상 프로세스 종료와 잘못된 JSON은 실패로 처리한다. 추천은 최대 세 개이고 task ID 중복을 거부한다. 서버는 출처·변경안의 소유권과 같은 실행·generation 소속을 다시 검증한다. 모델 입력의 제목/메모/설명은 명시적으로 신뢰하지 않는 데이터로 다룬다.
 
-자식 stdout에는 검증한 최종 JSON과 필요한 대화 anchor만 출력한다. stderr는 폐기하고 raw stdout, reasoning, 도구 응답, provider 오류를 서버 DB·로그로 전송하지 않는다. supervisor는 크기를 제한하고 알려진 모델 키/제어 비밀값/도구 토큰이 결과 문자열에 포함되면 제출하지 않는다. 실패는 정해진 코드만 전송한다. 테스트 fixture는 코드에서만 주입하며 환경변수로 가짜 모델을 활성화하는 운영 경로는 없다.
+자식 stdout에는 검증한 진행 스냅샷과 최종 결과·필요한 대화 anchor를 typed JSONL로 출력한다. stderr는 폐기하고 raw stdout, reasoning, 도구 응답, provider 오류를 서버 DB·로그로 전송하지 않는다. supervisor는 크기를 제한하고 알려진 모델 키/제어 비밀값/도구 토큰이 결과 문자열에 포함되면 제출하지 않는다. 실패는 정해진 코드와 허용된 최종 계측값만 전송한다. 모델·추론 수준은 실제 app-server 응답, 턴 사용량은 누적값과 확정 baseline의 차이로 기록한다. SDK의 실제 모델 정보와 기존 대화의 baseline이 없는 경우는 미측정이다. 계정 전체 한도에는 관측 시각을 포함한다. 테스트 fixture는 코드에서만 주입하며 환경변수로 가짜 모델을 활성화하는 운영 경로는 없다.
 
 영속 CODEX_HOME에는 Codex 자체의 인증 캐시와 대화 파일이 저장된다. 이 런타임 파일에는 모델 입력과 도구 응답 등 개인 정보가 포함될 수 있다. 소유자 전용 권한으로 보호하고 웹 공개 경로·일반 앱 백업·운영 데이터 복제 대상에서 제외한다. 서버 DB에 내부 추론을 저장하지 않는 것과 런타임의 자체 이력 저장은 별개다. 자동 이력 정리 정책은 인증 파일과 재개에 필요한 anchor의 보존을 고려해 운영 전에 확정한다.
 
@@ -95,6 +95,6 @@ supervisor가 직접 모델 실행을 하지 않고 별도 Node 자식을 새로
 
 배포 이미지에는 빌드된 실행 파일이 있으므로 컨테이너의 같은 사용자·환경·영속 볼륨에서 `node dist/auth-entry.js login --device-auth`로 로그인하고 `node dist/auth-entry.js status`로 확인한다. 브라우저 승인은 운영자가 완료한다. worker를 재시작해도 해당 볼륨의 인증과 대화 파일을 유지한다.
 
-macOS 로컬 검사에서는 HMAC/URL/환경 계약, SDK 옵션과 이벤트 검증, 실제 Node 자식 및 손자 프로세스의 취소/timeout/종료를 모델 호출 없이 검증한다. 고정 CLI의 설정 파싱과 빈 프로필의 app-server 초기화·계정 조회도 별도로 확인한다. Docker 빌드, 실제 Linux 컨테이너 sandbox/파일/셸/네트워크 접근과 SIGTERM, ChatGPT 로그인 후 실제 모델→MCP 답변은 이 검사만으로 검증되지 않는다. 배포 전 해당 환경에서 확인해야 한다. app-server 대화 어댑터는 feature flag 아래 개인 실험 범위이며 토큰 단위 출력 스트리밍이나 Codex 앱 채팅 공유를 제공하지 않는다.
+macOS 로컬 검사에서는 HMAC/URL/환경 계약, SDK 옵션과 이벤트 검증, 실제 Node 자식 및 손자 프로세스의 취소/timeout/종료를 모델 호출 없이 검증한다. 고정 CLI의 설정 파싱과 빈 프로필의 app-server 초기화·계정 조회도 별도로 확인한다. Docker 빌드, 실제 Linux 컨테이너 sandbox/파일/셸/네트워크 접근과 SIGTERM, ChatGPT 로그인 후 실제 모델→MCP 답변은 이 검사만으로 검증되지 않는다. 배포 전 해당 환경에서 확인해야 한다. 전역 대화는 독립적인 BASE 이력을 사용하며 Codex 앱 채팅을 공유하지 않는다. 새 웹의 migration·배포 검사·운영 별칭 연결을 확인한 뒤 새 진행 제어 계약을 사용하는 worker를 교체한다.
 
 공식 근거: [Codex 인증](https://learn.chatgpt.com/docs/auth), [Codex SDK](https://learn.chatgpt.com/docs/codex-sdk), [Codex app-server](https://learn.chatgpt.com/docs/app-server), [Codex configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference). 실제 지원 옵션과 JSON-RPC 계약은 설치된 SDK/CLI `0.163.0` 선언·schema generator와 대조한다.

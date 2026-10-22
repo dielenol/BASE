@@ -29,4 +29,5 @@ export type TodayContext = {
   goals: AgentGoal[];
   events: AgentEvent[];
 };
-export type AgentToolContext = { userId: string; allowedTools?: readonly string[] };
+export type { AgentSource } from "@life-os/db-schema";
+export type AgentToolContext = { userId: string; allowedTools?: readonly string[]; runId?: string; generation?: number; workerId?: string };

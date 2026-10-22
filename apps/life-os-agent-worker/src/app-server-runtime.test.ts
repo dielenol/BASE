@@ -9,12 +9,13 @@ import { ensureAppCodexHome } from "./codex-home.js";
 import { resolveCodexCli } from "./codex-cli.js";
 import { runSupervisor, type SupervisorState } from "./supervisor.js";
 import type { ControlClient } from "./control-client.js";
+import type { RuntimeProgress } from "./progress.js";
 import type { RuntimeInput } from "./sdk-runtime.js";
 
 const roots: string[] = [];
 async function workspace() { const root = await mkdtemp(join(tmpdir(), "appserver-test-")); roots.push(root); return root; }
 afterEach(async () => { vi.unstubAllEnvs(); await Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true }))); });
-const output = { summary: "오늘의 추천", recommendations: [], safetyWarnings: [] };
+const output = { summary: "오늘의 추천", recommendations: [], safetyWarnings: [], sourceIds: [], actionIds: [] };
 const input: RuntimeInput = { authMode: "chatgpt", kind: "chat_turn", workerId: "worker-a", conversationId: "conversation-a", prompt: "오늘 계획을 설명해줘", context: { tasks: [] }, mcpUrl: "https://base.example/api/agent/mcp" };
 
 function fixture(log: string, mode = "success") {
@@ -28,10 +29,11 @@ function fixture(log: string, mode = "success") {
     if(r.method==='initialize')res({userAgent:'fixture'});
     else if(r.method==='account/read')res({account:mode==='unauthenticated'||mode==='api'?null:{type:'chatgpt',email:'private@example.test',planType:'plus'},requiresOpenaiAuth:true});
     else if(r.method==='account/login/start')res({type:'apiKey'});
+    else if(r.method==='account/rateLimits/read')res({rateLimits:{limitId:'codex',primary:{usedPercent:0,windowDurationMins:300,resetsAt:1800000000},secondary:null,credits:{balance:'private-credit'},planType:'plus'},accountId:'private-account'});
     else if(r.method==='thread/start'||r.method==='thread/fork'){
       if(r.method==='thread/fork'&&r.params.excludeTurns!==true){send({id:r.id,error:{code:-32602,message:'Fork responses must exclude historical turns'}});return;}
       const history=mode==='populated'?[{id:'old-turn',items:[{text:'historical snapshot'.repeat(150000)}]}]:[];
-      res({thread:{id:r.method==='thread/fork'?'forked-thread':'new-thread',turns:r.params.excludeTurns?[]:history}});
+      res({thread:{id:r.method==='thread/fork'?'forked-thread':'new-thread',turns:r.params.excludeTurns?[]:history},...(mode==='unknown-metadata'?{}:{model:'actual-model',reasoningEffort:'high'})});
     }
     else if(r.method==='turn/start'){
       const threadId=r.params.threadId,turnId='new-turn';res({turn:{id:turnId,status:'inProgress'}});notify('turn/started',{threadId,turn:{id:turnId,status:'inProgress'}});
@@ -39,9 +41,17 @@ function fixture(log: string, mode = "success") {
       if(mode==='bad-exit'){process.stderr.write('raw secret');process.exit(3)}
       if(mode==='invalid-json'){process.stdout.write('raw invalid secret\\n');return;}
       if(mode==='approval'){send({id:500,method:'item/commandExecution/requestApproval',params:{threadId,turnId}});return;}
-      for(const name of ['get_today_context','propose_plan'])notify('item/completed',{threadId,turnId,item:{id:name,type:'mcpToolCall',server:'base',tool:name,status:mode==='tool-failure'?'failed':'completed',arguments:{},result:{content:[],structuredContent:{ok:true}},error:mode==='tool-failure'?{message:'raw secret'}:null}});
+      if(mode==='telemetry') {
+        notify('item/reasoning/textDelta',{threadId,turnId,delta:'private reasoning'});
+        notify('item/agentMessage/delta',{threadId,turnId,itemId:'message',delta:'{"summary":"부분'});
+        notify('item/agentMessage/delta',{threadId,turnId,itemId:'message',delta:' 응답'});
+        const total={inputTokens:1030,cachedInputTokens:100,outputTokens:107,reasoningOutputTokens:7,totalTokens:1137};
+        const last={inputTokens:20,cachedInputTokens:0,outputTokens:5,reasoningOutputTokens:1,totalTokens:25};
+        notify('thread/tokenUsage/updated',{threadId,turnId,tokenUsage:{total,last,modelContextWindow:200000}});
+      }
+      for(const name of mode==='ordinary'?[]:['get_today_context','propose_plan'])notify('item/completed',{threadId,turnId,item:{id:name,type:'mcpToolCall',server:'base',tool:name,status:mode==='tool-failure'?'failed':'completed',arguments:{},result:{content:[],structuredContent:{ok:true}},error:mode==='tool-failure'?{message:'raw secret'}:null}});
       notify('item/completed',{threadId,turnId,item:{id:'message',type:'agentMessage',text:${JSON.stringify(JSON.stringify(output))}}});
-      notify('turn/completed',{threadId,turn:{id:turnId,status:mode==='interrupted'?'interrupted':'completed',error:null}});
+      notify('turn/completed',{threadId,turn:{id:turnId,status:mode==='interrupted'?'interrupted':'completed',error:null,startedAt:1800000000,completedAt:1800000001,durationMs:1234}});
     }else if(r.method==='turn/interrupt'){res({});}
   });`;
   return { command: process.execPath, args: ["-e", script], timeoutMs: 1000 };
@@ -58,14 +68,35 @@ describe("app-server chat adapter", () => {
   it("starts a new thread, enforces policy, and submits only the validated result and binding", async () => {
     const root = await workspace(); await environment(root); const log = join(root, "requests");
     const result = await runAppServer(input, new AbortController().signal, fixture(log));
-    expect(result).toEqual({ result: output, runtimeBinding: { threadId: "new-thread", turnId: "new-turn" } });
+    expect(result).toMatchObject({ result: output, runtimeBinding: { threadId: "new-thread", turnId: "new-turn" } });
     const sent = await requests(log);
-    expect(sent.map((item) => item.method)).toEqual(["initialize", "initialized", "account/read", "thread/start", "turn/start"]);
+    expect(sent.map((item) => item.method)).toEqual(["initialize", "initialized", "account/read", "account/rateLimits/read", "thread/start", "turn/start"]);
     expect(sent.find((item) => item.method === "thread/start")?.params).toMatchObject({ sandbox: "read-only", approvalPolicy: "never", ephemeral: false });
     expect(sent.find((item) => item.method === "turn/start")?.params).toMatchObject({ sandboxPolicy: { type: "readOnly", networkAccess: false }, approvalPolicy: "never" });
     expect(JSON.stringify(sent)).not.toContain("parent-key-must-not-select");
     expect(JSON.stringify(result)).not.toContain("private@example.test");
-    expect(runtimeConfigArgs(input)).toContain('mcp_servers.base.enabled_tools=["get_today_context","propose_plan"]');
+    expect(runtimeConfigArgs(input)).toContain('mcp_servers.base.enabled_tools=["get_today_context","list_tasks","list_goals","search_workspace","read_source","propose_plan","propose_action"]');
+  });
+  it("supports ordinary conversation without tool calls and never labels configured defaults as observed metadata", async () => {
+    const root = await workspace(); await environment(root);
+    const general = await runAppServer(input, new AbortController().signal, fixture(join(root, "ordinary"), "ordinary"));
+    expect(general.result).toEqual(output);
+    const unknown = await runAppServer({ ...input, model: "requested-model" }, new AbortController().signal, fixture(join(root, "unknown"), "unknown-metadata"));
+    expect(unknown.progress?.telemetry).toMatchObject({ model: null, reasoningEffort: null });
+  });
+  it("streams only answer summaries and measures cumulative total against the committed fork anchor", async () => {
+    const root = await workspace(); await environment(root); const snapshots: RuntimeProgress[] = [];
+    const baseline = { inputTokens: 1000, cachedInputTokens: 80, outputTokens: 100, reasoningOutputTokens: 5, totalTokens: 1100 };
+    const anchored = { ...input, runtimeHostId: "worker-a", runtimeThreadId: "committed-thread", lastCommittedTurnId: "committed-turn", runtimeUsageBaseline: baseline };
+    const result = await runAppServer(anchored, new AbortController().signal, fixture(join(root, "telemetry"), "telemetry"), (progress) => snapshots.push(progress));
+    expect(snapshots.some((snapshot) => snapshot.draftText === "부분 응답")).toBe(true);
+    expect(result.progress?.telemetry).toMatchObject({ model: "actual-model", reasoningEffort: "high", elapsedMs: 1234,
+      usage: { inputTokens: 30, cachedInputTokens: 20, outputTokens: 7, reasoningOutputTokens: 2, totalTokens: 37 },
+      rateLimits: { windows: [{ id: "codex:primary", usedPercent: 0, windowMinutes: 300, resetsAt: new Date(1800000000000).toISOString() }] } });
+    expect(result.runtimeBinding.usageTotal).toEqual({ inputTokens: 1030, cachedInputTokens: 100, outputTokens: 107, reasoningOutputTokens: 7, totalTokens: 1137 });
+    expect(JSON.stringify(snapshots)).not.toMatch(/private|credits|arguments|reasoningText/);
+    const legacy = await runAppServer({ ...anchored, runtimeUsageBaseline: null }, new AbortController().signal, fixture(join(root, "legacy"), "telemetry"));
+    expect(Object.values(legacy.progress!.telemetry.usage)).toEqual([null, null, null, null, null]);
   });
   it("uses API login only after explicit selection and refuses to overwrite a ChatGPT profile", async () => {
     const root = await workspace(); await environment(root); const log = join(root, "api-requests");
@@ -89,7 +120,7 @@ describe("app-server chat adapter", () => {
   it("continues a populated thread using a metadata-only fork response", async () => {
     const root = await workspace(); await environment(root); const log = join(root, "populated-requests");
     const anchored = { ...input, runtimeHostId: "worker-a", runtimeThreadId: "populated-thread", lastCommittedTurnId: "committed-turn" };
-    await expect(runAppServer(anchored, new AbortController().signal, fixture(log, "populated"))).resolves.toEqual({
+    await expect(runAppServer(anchored, new AbortController().signal, fixture(log, "populated"))).resolves.toMatchObject({
       result: output, runtimeBinding: { threadId: "forked-thread", turnId: "new-turn" },
     });
     expect((await requests(log)).find((request) => request.method === "thread/fork")?.params).toMatchObject({ excludeTurns: true });

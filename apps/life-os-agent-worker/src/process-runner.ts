@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { WorkerConfig } from "./config.js";
 import { ensureAppCodexHome } from "./codex-home.js";
 import { authEnvironment } from "./codex-cli.js";
+import { parseProgress, type ProgressCallback } from "./progress.js";
 import { parseRuntimeResult, WorkerError, type AgentJob, type RuntimeResult } from "./contracts.js";
 
 export function childEnvironment(config: WorkerConfig, job: AgentJob, home: string): NodeJS.ProcessEnv {
@@ -24,7 +25,9 @@ export interface ProcessOptions {
   onSpawn?: (pid: number) => void;
 }
 
-export async function runIsolatedProcess(config: WorkerConfig, job: AgentJob, signal: AbortSignal, options: ProcessOptions = {}): Promise<RuntimeResult> {
+export async function runIsolatedProcess(config: WorkerConfig, job: AgentJob, signal: AbortSignal, onProgressOrOptions: ProgressCallback | ProcessOptions = {}, fixtureOptions: ProcessOptions = {}): Promise<RuntimeResult> {
+  const options = typeof onProgressOrOptions === "function" ? fixtureOptions : onProgressOrOptions;
+  const onProgress = typeof onProgressOrOptions === "function" ? onProgressOrOptions : undefined;
   await ensureAppCodexHome(config.codexHome);
   const home = await mkdtemp(join(tmpdir(), "life-os-agent-"));
   try {
@@ -34,7 +37,9 @@ export async function runIsolatedProcess(config: WorkerConfig, job: AgentJob, si
       const child = spawn(options.command ?? process.execPath, options.args ?? [fileURLToPath(new URL("./runtime-entry.js", import.meta.url))], {
         cwd: join(home, "work"), env: childEnvironment(config, job, home), detached: true, stdio: ["pipe", "pipe", "ignore"],
       });
-      const output: Buffer[] = [];
+      let buffer = Buffer.alloc(0);
+      let output: RuntimeResult | undefined;
+      let lastRevision = 0;
       let bytes = 0;
       let failure: unknown;
       let killTimer: NodeJS.Timeout | undefined;
@@ -51,10 +56,33 @@ export async function runIsolatedProcess(config: WorkerConfig, job: AgentJob, si
       };
       const abort = () => stop(signal.reason instanceof WorkerError ? signal.reason : new WorkerError("WORKER_SHUTDOWN"));
       signal.addEventListener("abort", abort, { once: true });
+      const line = (data: Buffer) => {
+        if (data.length > 128 * 1024 || output) throw new WorkerError("INVALID_RESULT");
+        const value: unknown = JSON.parse(data.toString("utf8"));
+        if (value && typeof value === "object" && "type" in value) {
+          if (value.type === "progress" && "progress" in value && Object.keys(value).length === 2) {
+            const progress = parseProgress(value.progress);
+            if (progress.revision <= lastRevision) throw new WorkerError("INVALID_RESULT");
+            lastRevision = progress.revision;
+            onProgress?.(progress);
+          } else if (value.type === "result" && "output" in value && Object.keys(value).length === 2) output = parseRuntimeResult(value.output);
+          else throw new WorkerError("INVALID_RESULT");
+        } else output = parseRuntimeResult(value);
+      };
       child.stdout.on("data", (data: Buffer) => {
+        if (failure || signal.aborted) return;
         bytes += data.length;
-        if (bytes > 64 * 1024) { stop(new WorkerError("INVALID_RESULT")); return; }
-        output.push(data);
+        if (bytes > 4 * 1024 * 1024) { stop(new WorkerError("INVALID_RESULT")); return; }
+        buffer = Buffer.concat([buffer, data]);
+        try {
+          for (;;) {
+            const newline = buffer.indexOf(10);
+            if (newline < 0) break;
+            line(buffer.subarray(0, newline));
+            buffer = buffer.subarray(newline + 1);
+          }
+          if (buffer.length > 128 * 1024) throw new WorkerError("INVALID_RESULT");
+        } catch { stop(new WorkerError("INVALID_RESULT")); }
       });
       child.on("error", () => { failure = new WorkerError("RUNTIME_FAILED"); });
       child.on("exit", () => killGroup("SIGKILL"));
@@ -66,11 +94,15 @@ export async function runIsolatedProcess(config: WorkerConfig, job: AgentJob, si
         killGroup("SIGKILL");
         if (failure) { reject(failure); return; }
         if (code !== 0) { reject(new WorkerError("RUNTIME_FAILED")); return; }
-        try { resolve(parseRuntimeResult(JSON.parse(Buffer.concat(output).toString("utf8")) as unknown)); }
+        try {
+          if (buffer.length) line(buffer);
+          if (!output) throw new WorkerError("INVALID_RESULT");
+          resolve(output);
+        }
         catch { reject(new WorkerError("INVALID_RESULT")); }
       });
       if (child.pid) options.onSpawn?.(child.pid);
-      child.stdin.end(JSON.stringify({ authMode: config.authMode, workerId: config.workerId, context: job.context, mcpUrl: job.mcpUrl, kind: job.kind ?? "today_digest", prompt: job.prompt, conversationId: job.conversationId, runtimeThreadId: job.runtimeThreadId, lastCommittedTurnId: job.lastCommittedTurnId, runtimeHostId: job.runtimeHostId, ...(config.model ? { model: config.model } : {}) }));
+      child.stdin.end(JSON.stringify({ authMode: config.authMode, workerId: config.workerId, context: job.context, mcpUrl: job.mcpUrl, kind: job.kind ?? "today_digest", prompt: job.prompt, conversationId: job.conversationId, runtimeThreadId: job.runtimeThreadId, lastCommittedTurnId: job.lastCommittedTurnId, runtimeHostId: job.runtimeHostId, runtimeUsageBaseline: job.runtimeUsageBaseline, ...(config.model ? { model: config.model } : {}) }));
       if (signal.aborted) abort();
     });
   } finally {

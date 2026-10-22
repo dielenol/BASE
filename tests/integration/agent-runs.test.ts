@@ -81,7 +81,7 @@ describe("durable agent run state", () => {
     }
     expect((await getAgentRun(user.id, run.id, now)).result).toBeNull();
   });
-  it("bounds attempts, TTL and daily creation while replaying prior requests", async () => {
+  it("bounds attempts and TTL without limiting daily creation, and replays prior requests", async () => {
     const { user } = await fixture();
     const requestId = randomUUID();
     const run = await createAgentRun(user.id, { requestId }, now);
@@ -90,8 +90,8 @@ describe("durable agent run state", () => {
     claimed = (await claimAgentRun("worker", user.id, now))!;
     expect((await failAgentRun("worker", run.id, claimed.generation, "runtime_failed", now)).status).toBe("failed");
     expect(await claimAgentRun("worker", user.id, now)).toBeNull();
-    for (let i = 1; i < AGENT_LIMITS.dailyRuns; i++) await createAgentRun(user.id, { requestId: randomUUID() }, now);
-    await expect(createAgentRun(user.id, { requestId: randomUUID() }, now)).rejects.toMatchObject({ code: "AGENT_DAILY_LIMIT" });
+    for (let i = 1; i < 12; i++) await createAgentRun(user.id, { requestId: randomUUID() }, now);
+    expect((await createAgentRun(user.id, { requestId: randomUUID() }, now)).status).toBe("queued");
     expect((await createAgentRun(user.id, { requestId }, now)).id).toBe(run.id);
     expect(await claimAgentRun("worker", user.id, new Date(now.getTime() + AGENT_LIMITS.ttlMs + 1))).toBeNull();
     expect((await getDb().select().from(agentRuns).where(eq(agentRuns.userId, user.id))).every((item) => !["running", "queued"].includes(item.status))).toBe(true);

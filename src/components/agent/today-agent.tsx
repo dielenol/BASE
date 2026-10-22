@@ -94,7 +94,7 @@ export function TodayAgent() {
   </CardContent></Card>;
 }
 
-function AgentPlan({ runId }: { runId: string }) {
+export function AgentPlan({ runId }: { runId: string }) {
   const router = useRouter();
   const [proposal, setProposal] = useState<AgentPlanDto | null>(null);
   const [selected, setSelected] = useState<string[]>([]);

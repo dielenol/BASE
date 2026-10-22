@@ -10,7 +10,9 @@ import { startOfZonedDay } from "@/lib/time-zone";
 import { getDateKey } from "@/modules/tasks/domain";
 import { getNextSeriesOccurrence } from "@/modules/tasks/recurrence-rule";
 import { searchPattern } from "@/modules/search/types";
-import { agentToolSchemas, type AgentToolName } from "./schemas";
+import { agentSearchDomains, agentToolSchemas, type AgentToolName } from "./schemas";
+import { readAgentSource, recordAgentTaskSources, searchAgentSources } from "./retrieval";
+import { proposeAgentAction } from "@/modules/agent-actions/repository";
 import type { AgentFreshness, AgentGoal, AgentTask, AgentToolContext, TodayContext } from "./types";
 
 type Database = ReturnType<typeof getDb>;
@@ -152,20 +154,32 @@ export async function callAgentTool(context: AgentToolContext, name: string, arg
   const parsed = agentToolSchemas[toolName].safeParse(args);
   if (!parsed.success) throw new PublicHttpError(400, "INVALID_AGENT_TOOL_ARGUMENTS", "도구 입력이 올바르지 않습니다.");
   const userId = context.userId;
-  if (toolName === "get_today_context") return getTodayContext(userId);
+  const runBound = Boolean(context.runId && context.generation !== undefined);
+  if (!runBound && (toolName === "read_source" || toolName === "propose_action")) throw new PublicHttpError(403, "AGENT_CHAT_RUN_REQUIRED", "이 도구는 BASE 대화에서만 사용할 수 있습니다.");
+  if (toolName === "read_source") return readAgentSource(context, agentToolSchemas.read_source.parse(args).sourceId);
+  if (toolName === "propose_action") return proposeAgentAction(context, args);
+  if (toolName === "get_today_context") {
+    const snapshot = await getTodayContext(userId);
+    if (!runBound) return snapshot;
+    const sources = await recordAgentTaskSources(context, snapshot.tasks.map(({ id }) => id));
+    return assertPayload({ ...snapshot, sources: sources.map(({ sourceId, kind, id }) => ({ sourceId, kind, id })) });
+  }
   await getUser(getDb(), userId);
   switch (toolName) {
     case "list_tasks": {
       const input = agentToolSchemas.list_tasks.parse(args);
+      const pageSize = runBound ? Math.min(30, input.limit) : input.limit;
       const rows = await getDb().select(taskProjection).from(tasks).where(and(eq(tasks.userId, userId), isNull(tasks.deletedAt),
         input.status ? eq(tasks.status, input.status) : undefined,
         input.from && input.to ? or(and(gte(tasks.plannedOn, input.from), lte(tasks.plannedOn, input.to)), and(gte(tasks.dueOn, input.from), lte(tasks.dueOn, input.to))) : undefined,
-      )).orderBy(desc(tasks.priority), asc(tasks.id)).limit(input.limit + 1).offset(input.offset);
+      )).orderBy(desc(tasks.priority), asc(tasks.id)).limit(pageSize + 1).offset(input.offset);
       const warnings = await recurringWarnings(getDb(), userId, new Date());
-      if (rows.length > input.limit) warnings.push("조회 한도로 일부 항목이 생략되었습니다.");
+      if (rows.length > pageSize) warnings.push("조회 한도로 일부 항목이 생략되었습니다.");
       if (rows.some((row) => row.title.length > MAX_TITLE_LENGTH)) warnings.push("긴 제목 일부가 생략되었습니다.");
-      return assertPayload({ tasks: rows.slice(0, input.limit).map(taskDto), nextOffset: rows.length > input.limit ? input.offset + input.limit : null,
-        freshness: { complete: warnings.length === 0, warnings } satisfies AgentFreshness });
+      const page = rows.slice(0, pageSize);
+      return assertPayload({ tasks: page.map(taskDto), nextOffset: rows.length > pageSize ? input.offset + pageSize : null,
+        freshness: { complete: warnings.length === 0, warnings } satisfies AgentFreshness,
+        ...(runBound ? { sources: (await recordAgentTaskSources(context, page.map(({ id }) => id))).map(({ sourceId, kind, id }) => ({ sourceId, kind, id })) } : {}) });
     }
     case "list_goals": {
       const input = agentToolSchemas.list_goals.parse(args);
@@ -175,6 +189,8 @@ export async function callAgentTool(context: AgentToolContext, name: string, arg
     }
     case "search_workspace": {
       const input = agentToolSchemas.search_workspace.parse(args);
+      if (runBound) return assertPayload(await searchAgentSources(context, { ...input, domains: args && typeof args === "object" && Object.hasOwn(args, "domains") ? input.domains : [...agentSearchDomains] }));
+      if (input.domains.some((domain) => domain !== "tasks" && domain !== "goals")) throw new PublicHttpError(400, "INVALID_AGENT_TOOL_ARGUMENTS", "외부 연동에서 허용되지 않은 검색 영역입니다.");
       const pattern = searchPattern(input.query);
       const taskRows = input.domains.includes("tasks") ? await getDb().select({ id: tasks.id, title: tasks.title }).from(tasks)
         .where(and(eq(tasks.userId, userId), isNull(tasks.deletedAt), ilike(tasks.title, pattern))).orderBy(asc(tasks.id)).limit(input.limit + 1) : [];
@@ -198,6 +214,7 @@ export async function callAgentTool(context: AgentToolContext, name: string, arg
       if (input.recommendations.some(({ taskId }) => !snapshot.tasks.some((task) => task.id === taskId && JSON.stringify(task) === JSON.stringify(taskDto(byId.get(taskId)!))))) {
         throw new PublicHttpError(400, "INVALID_AGENT_PLAN_EVIDENCE", "오늘 조회한 작업만 추천할 수 있습니다.");
       }
+      if (runBound) await recordAgentTaskSources(context, input.recommendations.map(({ taskId }) => taskId));
       return assertPayload({ asOf: snapshot.asOf, fingerprint: snapshot.fingerprint, freshness: snapshot.freshness,
         recommendations: input.recommendations.map(({ taskId, reason }) => ({ task: taskDto(byId.get(taskId)!), reason })), deferred: false });
     }

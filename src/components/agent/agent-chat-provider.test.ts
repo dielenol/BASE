@@ -161,6 +161,7 @@ describe("global BASE conversation surfaces", () => {
     render(app());
     fireEvent.click(screen.getByRole("button", { name: "BASE와 대화 열기" }));
     await screen.findByRole("status");
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     const signal = fetch.mock.calls[0][1].signal as AbortSignal;
     await closeChat();
     expect(signal.aborted).toBe(true);

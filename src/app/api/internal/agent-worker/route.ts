@@ -4,8 +4,8 @@ import { jsonError, PublicHttpError } from "@/lib/http";
 import { readAgentBody } from "@/modules/agent-auth/http";
 import { signAgentRunToken } from "@/modules/agent-auth/run-token";
 import { authenticateAgentWorker } from "@/modules/agent-auth/worker";
-import { claimAgentRun, completeAgentRun, failAgentRun, getAgentRun, heartbeatAgentRun } from "@/modules/agent-runs/repository";
-import { agentFailureCodeSchema, agentRunResultSchema, agentRuntimeBindingSchema } from "@/modules/agent-runs/schemas";
+import { claimAgentRun, completeAgentRun, failAgentRun, getAgentRun, heartbeatAgentRun, updateAgentProgress } from "@/modules/agent-runs/repository";
+import { agentFailureCodeSchema, agentProgressSchema, agentRunResultSchema, agentRuntimeBindingSchema } from "@/modules/agent-runs/schemas";
 
 export const runtime = "nodejs";
 const workerId = z.string().min(1).max(100);
@@ -13,8 +13,9 @@ const lease = { workerId, id: z.uuid(), generation: z.number().int().positive() 
 const requestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("claim"), workerId }).strict(),
   z.object({ action: z.literal("heartbeat"), ...lease }).strict(),
-  z.object({ action: z.literal("complete"), ...lease, result: agentRunResultSchema, runtimeBinding: agentRuntimeBindingSchema.optional() }).strict(),
-  z.object({ action: z.literal("fail"), ...lease, errorCode: agentFailureCodeSchema }).strict(),
+  z.object({ action: z.literal("progress"), ...lease, progress: agentProgressSchema }).strict(),
+  z.object({ action: z.literal("complete"), ...lease, result: agentRunResultSchema, runtimeBinding: agentRuntimeBindingSchema.optional(), progress: agentProgressSchema.optional() }).strict(),
+  z.object({ action: z.literal("fail"), ...lease, errorCode: agentFailureCodeSchema, progress: agentProgressSchema.optional() }).strict(),
 ]);
 export async function POST(request: Request) {
   try {
@@ -28,9 +29,10 @@ export async function POST(request: Request) {
     }
     await getAgentRun(principal.userId, input.id);
     if (input.action === "heartbeat") return Response.json({ continue: await heartbeatAgentRun(principal.workerId, input.id, input.generation) });
+    if (input.action === "progress") return Response.json({ ...await updateAgentProgress(principal.workerId, input.id, input.generation, input.progress), run: { id: input.id, generation: input.generation, status: "running" } }, { headers: { "cache-control": "no-store" } });
     const run = input.action === "complete"
-      ? await completeAgentRun(principal.workerId, input.id, input.generation, input.result, new Date(), input.runtimeBinding)
-      : await failAgentRun(principal.workerId, input.id, input.generation, input.errorCode);
+      ? await completeAgentRun(principal.workerId, input.id, input.generation, input.result, new Date(), input.runtimeBinding, input.progress)
+      : await failAgentRun(principal.workerId, input.id, input.generation, input.errorCode, new Date(), input.progress);
     return Response.json({ run }, { headers: { "cache-control": "no-store" } });
   } catch (error) { return jsonError(error); }
 }
