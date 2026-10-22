@@ -19,7 +19,8 @@ const requestSchema = z.discriminatedUnion("action", [
 ]);
 export async function POST(request: Request) {
   try {
-    const raw = await readAgentBody(request, 70_000);
+    // A valid result and its final progress snapshot share this envelope.
+    const raw = await readAgentBody(request, 262_144);
     const principal = await authenticateAgentWorker(request, raw);
     const input = requestSchema.parse(JSON.parse(raw));
     if (input.workerId !== principal.workerId) throw new PublicHttpError(403, "AGENT_WORKER_FORBIDDEN", "등록된 실행기만 사용할 수 있습니다.");
@@ -33,6 +34,6 @@ export async function POST(request: Request) {
     const run = input.action === "complete"
       ? await completeAgentRun(principal.workerId, input.id, input.generation, input.result, new Date(), input.runtimeBinding, input.progress)
       : await failAgentRun(principal.workerId, input.id, input.generation, input.errorCode, new Date(), input.progress);
-    return Response.json({ run }, { headers: { "cache-control": "no-store" } });
+    return Response.json({ run: { id: run.id, generation: run.generation, status: run.status } }, { headers: { "cache-control": "no-store" } });
   } catch (error) { return jsonError(error); }
 }

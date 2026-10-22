@@ -118,6 +118,45 @@ describe("global chat progress, telemetry and unlimited paged history", () => {
     expect((await getAgentRun(user.id, run.id)).result).toEqual(answer);
   });
 
+  it.each(["large progress", "large draft collection"])("keeps the worker completion transport bounded with %s", async (scenario) => {
+    const { user, run, job } = await fixture();
+    const actionIds: string[] = [];
+    if (scenario === "large draft collection") {
+      for (let index = 0; index < 8; index++) {
+        const draft = await callAgentTool({ userId: user.id, runId: run.id, generation: job.generation, workerId: worker }, "propose_action", { kind: "knowledge_create", title: `승인 대기 ${index}`, contentMarkdown: "가".repeat(7600) });
+        actionIds.push((draft as { actionId: string }).actionId);
+      }
+    }
+    const snapshot = progress(2);
+    const result = scenario === "large progress" ? { summary: "가".repeat(4000), recommendations: [], safetyWarnings: Array.from({ length: 10 }, () => "나".repeat(1000)) } : answer;
+    snapshot.draftText = result.summary;
+    if (scenario === "large progress") snapshot.telemetry.rateLimits!.windows = Array.from({ length: 64 }, (_, index) => ({ id: `codex-${index}-` + "a".repeat(175), usedPercent: 25, windowMinutes: 300, resetsAt: "2026-10-22T05:00:00.000Z" }));
+    let requestBytes = 0;
+    let responseBytes = 0;
+    let responseKeys: string[] = [];
+    const control = createControlClient({ baseUrl: "https://life-os.test", workerId: worker, port: 3003, authMode: "chatgpt", codexHome: "/tmp/synthetic-unused-codex", secret: process.env.LIFE_OS_AGENT_WORKER_SECRET! }, async (url, init) => {
+      nonces.push(new Headers(init?.headers).get("x-agent-request-id")!);
+      requestBytes = Buffer.byteLength(String(init?.body));
+      const response = await controlPost(new Request(String(url), init));
+      const text = await response.clone().text();
+      responseBytes = Buffer.byteLength(text);
+      responseKeys = Object.keys(JSON.parse(text).run ?? {});
+      return response;
+    });
+    await control.complete({ ...job, mcpUrl: "https://life-os.test/api/agent/mcp", toolToken: "unused-fixture-token" }, { ...result, actionIds }, { threadId: "bounded-completion", turnId: "one" }, snapshot);
+    expect(requestBytes).toBeLessThan(262_144);
+    if (scenario === "large progress") expect(requestBytes).toBeGreaterThan(70_000);
+    expect(responseBytes).toBeLessThan(1024);
+    expect(responseKeys.sort()).toEqual(["generation", "id", "status"]);
+    const completed = await getAgentRun(user.id, run.id);
+    expect(completed.status).toBe("succeeded");
+    if (actionIds.length) {
+      expect(Buffer.byteLength(JSON.stringify(completed))).toBeGreaterThan(262_144);
+      expect(completed.actions).toHaveLength(8);
+      expect(await getDb().select({ id: documents.id }).from(documents).where(eq(documents.userId, user.id))).toEqual([]);
+    }
+  });
+
   it("persists monotonic snapshots, rejects stale generations and commits usage with the conversation anchor", async () => {
     const { user, run, job, conversation } = await fixture();
     expect(await updateAgentProgress(worker, run.id, job.generation, progress(2))).toEqual({ accepted: true });

@@ -65,7 +65,7 @@ codex mcp add base --url https://YOUR_BASE_HOST/api/agent/mcp --bearer-token-env
 - `x-agent-request-id`: 새 UUID.
 - `x-agent-signature`: `HMAC_SHA256(secret, timestamp + "\n" + requestId + "\n" + rawBody)`의 hex.
 
-HTTP redirect는 거부하고 TLS 검증을 유지한다. 제어 요청 전체는 5초로 제한하며 응답은 256KiB를 넘기지 않는다. 인증/재전송/잘못된 응답은 실패로 처리한다. 확보 응답의 `mcpUrl`은 같은 서버 origin의 `/api/agent/mcp`여야 한다.
+HTTP redirect는 거부하고 TLS 검증을 유지한다. 제어 요청 전체는 5초로 제한하며 요청 본문과 응답은 각각 256KiB를 넘기지 않는다. 완료·실패 응답은 실행 ID·generation·상태만 돌려주고, 큰 출처·변경안은 브라우저 조회에서 받는다. 인증/재전송/잘못된 응답은 실패로 처리한다. 확보 응답의 `mcpUrl`은 같은 서버 origin의 `/api/agent/mcp`여야 한다.
 
 동시 실행은 프로세스당 하나, 조회 간격은 5초다. 실행은 서버 deadline과 180초 중 먼저 도달하는 시간까지 허용한다. 10초마다 heartbeat를 보내며 서버 임대의 기본 30초보다 짧게 유지한다. heartbeat가 실패하거나 `continue:false`이면 자식을 중단한다. 빠른 실행도 완료 제출 직전에 heartbeat로 소유권을 확인한다. 완료 저장과 취소/generation의 최종 판정은 서버가 담당한다.
 
