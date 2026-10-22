@@ -83,6 +83,28 @@ describe("durable agent run state", () => {
     expect(events.map((item) => item.code)).toEqual(["queued", "claimed", "retrying", "claimed", "succeeded"]);
     expect(new Set(events.map((item) => item.sequence)).size).toBe(events.length);
   });
+  it.each([
+    { status: "queued" as const, expiresAt: now },
+    { status: "running" as const, leaseUntil: now },
+    { status: "running" as const, leaseUntil: null },
+    { status: "running" as const, deadlineAt: now },
+    { status: "running" as const, deadlineAt: null },
+    { status: "running" as const, leaseUntil: now, attempts: 2 },
+  ])("status reads recover due runs once after checking ownership: %o", async (overrides) => {
+    const { user } = await fixture();
+    const run = await createAgentRun(user.id, { requestId: randomUUID() }, now);
+    if (overrides.status === "running") await claimAgentRun("worker", user.id, now);
+    await getDb().update(agentRuns).set(overrides).where(eq(agentRuns.id, run.id));
+    await expect(getAgentRun(randomUUID(), run.id, now)).rejects.toMatchObject({ status: 404 });
+    const [before] = await getDb().select().from(agentRuns).where(eq(agentRuns.id, run.id));
+    expect(before.status).toBe(overrides.status);
+    const expected = "expiresAt" in overrides || "attempts" in overrides ? "interrupted" : "queued";
+    expect((await getAgentRun(user.id, run.id, now)).status).toBe(expected);
+    const events = await getAgentEvents(user.id, run.id);
+    expect(events.at(-1)?.code).toBe(expected === "queued" ? "retrying" : "interrupted");
+    expect((await getAgentRun(user.id, run.id, now)).status).toBe(expected);
+    expect(await getAgentEvents(user.id, run.id)).toEqual(events);
+  });
   it("serializes a cancel versus complete race to one terminal outcome", async () => {
     const { user, task } = await fixture();
     const run = await createAgentRun(user.id, { requestId: randomUUID() }, now);

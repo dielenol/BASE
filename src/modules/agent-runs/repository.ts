@@ -10,6 +10,7 @@ import { encodeAgentCursor } from "@/modules/agent-conversations/cursor";
 import { agentFailureCodeSchema, agentProgressSchema, agentRuntimeBindingSchema, agentRunResultSchema, createAgentRunSchema, createAgentChatTurnSchema } from "./schemas";
 
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+type ReadDatabase = Pick<Transaction, "select">;
 type Run = typeof agentRuns.$inferSelect;
 export const AGENT_LIMITS = { attempts: 2, attemptMs: 180_000, leaseMs: 30_000, ttlMs: 600_000, resultBytes: 65_536 } as const;
 export type AgentRunDto = ReturnType<typeof dto>;
@@ -18,7 +19,7 @@ type ActionRow = typeof agentActions.$inferSelect;
 function dto(run: Run, sources: AgentSource[] = [], actions: ActionRow[] = []) {
   return { id: run.id, kind: run.kind, conversationId: run.conversationId, prompt: run.prompt, status: run.status, generation: run.generation, attempts: run.attempts, result: run.status === "succeeded" ? run.result : null, errorCode: run.errorCode, createdAt: run.createdAt.toISOString(), updatedAt: run.updatedAt.toISOString(), startedAt: run.startedAt?.toISOString() ?? null, finishedAt: run.finishedAt?.toISOString() ?? null, expiresAt: run.expiresAt.toISOString(), context: run.context as TodayContext, progress: run.progress, sources, actions: actions.map((action) => ({ id: action.id, kind: action.kind, payload: action.payload, payloadHash: action.payloadHash, status: action.status, applicationResult: action.applicationResult, createdAt: action.createdAt.toISOString(), appliedAt: action.appliedAt?.toISOString() ?? null })) };
 }
-async function hydrated(tx: Transaction, run: Run): Promise<AgentRunDto> {
+async function hydrated(tx: ReadDatabase, run: Run): Promise<AgentRunDto> {
   if (run.status !== "succeeded") return dto(run);
   const sourceIds = run.result?.sourceIds ?? [];
   const actionIds = run.result?.actionIds ?? [];
@@ -40,7 +41,7 @@ async function event(tx: Transaction, run: Run, code: AgentEventCode, now: Date)
   await tx.insert(agentEvents).values({ runId: run.id, sequence, generation: run.generation, code, createdAt: now });
   await tx.update(agentRuns).set({ eventSequence: sequence }).where(eq(agentRuns.id, run.id));
 }
-async function owned(tx: Transaction, userId: string, id: string) {
+async function owned(tx: ReadDatabase, userId: string, id: string) {
   const [run] = await tx.select().from(agentRuns).where(and(eq(agentRuns.id, id), eq(agentRuns.userId, userId)));
   if (!run) throw new PublicHttpError(404, "AGENT_RUN_NOT_FOUND", "실행을 찾을 수 없습니다.");
   return run;
@@ -58,12 +59,15 @@ async function claimDto(tx: Transaction, run: Run): Promise<ClaimedAgentRun> {
   if (run.kind === "chat_turn" && (!conversation || (conversation.runtimeHostId && conversation.runtimeHostId !== run.workerId))) throw new PublicHttpError(409, "AGENT_RUNTIME_HOST_MISMATCH", "이 대화의 실행기와 영구 저장소 연결을 확인해주세요.");
   return { id: run.id, userId: run.userId, generation: run.generation, deadlineAt: (run.deadlineAt ?? run.expiresAt).toISOString(), context: run.context as TodayContext, kind: run.kind, conversationId: run.conversationId, prompt: run.prompt, runtimeHostId: conversation?.runtimeHostId ?? null, runtimeThreadId: conversation?.runtimeThreadId ?? null, lastCommittedTurnId: conversation?.lastCommittedTurnId ?? null, runtimeUsageBaseline: conversation?.runtimeUsageTotal ?? null };
 }
+function needsRecovery(run: Run, now: Date) {
+  return (run.status === "queued" || run.status === "running") &&
+    (run.expiresAt <= now || (run.status === "running" && (!run.leaseUntil || run.leaseUntil <= now || !run.deadlineAt || run.deadlineAt <= now)));
+}
 async function recover(tx: Transaction, now: Date) {
   const runs = await tx.select().from(agentRuns).where(inArray(agentRuns.status, ["queued", "running"]));
   for (const run of runs) {
     const expired = run.expiresAt <= now;
-    const lost = run.status === "running" && (!run.leaseUntil || run.leaseUntil <= now || !run.deadlineAt || run.deadlineAt <= now);
-    if (!expired && !lost) continue;
+    if (!needsRecovery(run, now)) continue;
     const retry = !expired && run.attempts < AGENT_LIMITS.attempts;
     const [updated] = await tx.update(agentRuns).set({ status: retry ? "queued" : "interrupted", workerId: null, leaseUntil: null, deadlineAt: null, finishedAt: retry ? null : now, errorCode: retry ? null : "execution_expired", updatedAt: now }).where(eq(agentRuns.id, run.id)).returning();
     await event(tx, updated, retry ? "retrying" : "interrupted", now);
@@ -116,6 +120,11 @@ export async function listAgentRuns(userId: string, now = new Date()) {
   });
 }
 export async function getAgentRun(userId: string, id: string, now = new Date()) {
+  const db = getDb();
+  const run = await owned(db, userId, id);
+  // Most status polls only read a live or terminal run. Keep ownership in SQL
+  // on every read; only recovery needs the global queue transition lock.
+  if (!needsRecovery(run, now)) return hydrated(db, run);
   return locked(async (tx) => {
     await recover(tx, now);
     return hydrated(tx, await owned(tx, userId, id));
