@@ -189,6 +189,69 @@ test("keeps the selected conversation and its draft across panel close and app n
   await expect(input).toHaveValue("첫 대화에 남긴 초안");
 });
 
+test("keeps study content interactive behind the compact chat and separates a new topic", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Study coexistence uses a desktop viewport; Fold layouts have dedicated coverage");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const first = { ...conversation(), title: "이전 일정 이야기" };
+  const fresh = { ...conversation(), title: "새 공부 질문" };
+  const saved = run(randomUUID(), first.id, "이번 주 일정을 정리해줘", "succeeded");
+  saved.result = { summary: "이전에 나눈 일정 이야기입니다.", recommendations: [], safetyWarnings: [] };
+  let created = false;
+  let submitted: ReturnType<typeof run> | undefined;
+  const sends: Array<{ conversationId: string; prompt: string }> = [];
+  await page.route("**/api/v1/agent/conversations", async (route) => {
+    if (route.request().method() === "POST") {
+      created = true;
+      await route.fulfill({ status: 201, json: { conversation: fresh } });
+    } else await route.fulfill({ json: { conversations: created ? [fresh, first] : [first], enabled: true } });
+  });
+  await page.route(`**/api/v1/agent/conversations/${first.id}`, (route) => route.fulfill({ json: { conversation: first, runs: [saved] } }));
+  await page.route(`**/api/v1/agent/conversations/${fresh.id}`, (route) => route.fulfill({ json: { conversation: fresh, runs: submitted ? [submitted] : [] } }));
+  await page.route(`**/api/v1/agent/conversations/${fresh.id}/turns`, async (route) => {
+    const { prompt } = route.request().postDataJSON() as { prompt: string };
+    sends.push({ conversationId: fresh.id, prompt });
+    submitted = run(randomUUID(), fresh.id, prompt, "succeeded");
+    submitted.result = { summary: "새 공부 대화의 답변입니다.", recommendations: [], safetyWarnings: [] };
+    await route.fulfill({ status: 202, json: { run: submitted } });
+  });
+  await page.goto("/learning/coding-tests");
+  const heading = page.getByRole("heading", { name: "개념을 풀이 증거로 바꾸는 코딩 테스트", exact: true });
+  await expect(heading).toBeVisible();
+  const panel = await openPanel(page);
+  await expect(panel.getByText(saved.result.summary, { exact: true })).toBeVisible();
+  const input = panel.getByLabel("질문", { exact: true });
+  await input.fill("이전 대화에 보관할 초안");
+  const bounds = (await panel.boundingBox())!;
+  expect(bounds.width).toBeLessThanOrEqual(440);
+  expect(bounds.height).toBeLessThan(780);
+  // A modal sheet would intercept this click or hide the study page from AT.
+  await heading.click();
+  await expect(panel).toBeVisible();
+  await expect(input).toHaveValue("이전 대화에 보관할 초안");
+  await page.mouse.move(300, 400);
+  await page.mouse.wheel(0, 400);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await expect(panel).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("conversation-study-coexistence.png"), scale: "css" });
+  await panel.getByRole("button", { name: "새 대화", exact: true }).click();
+  await expect(input).toHaveValue("");
+  await expect(panel.getByText(saved.prompt, { exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("combobox", { name: "대화", exact: true })).toContainText(fresh.title);
+  const question = "BFS와 DFS의 차이를 내가 제대로 이해했는지 확인해줘";
+  await input.fill(question);
+  await panel.getByRole("button", { name: "질문 보내기", exact: true }).click();
+  await expect(input).toHaveValue("");
+  expect(sends).toEqual([{ conversationId: fresh.id, prompt: question }]);
+  await panel.getByRole("combobox", { name: "대화", exact: true }).click();
+  await page.getByRole("option", { name: new RegExp(first.title) }).click();
+  await expect(input).toHaveValue("이전 대화에 보관할 초안");
+  await expect(panel.getByText(saved.result.summary, { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/learning\/coding-tests$/);
+  await panel.getByRole("link", { name: "전체 화면으로 열기", exact: true }).click();
+  await expect(page).toHaveURL(/\/chat$/);
+  await expect(page.locator("#agent-conversation").getByLabel("질문", { exact: true })).toHaveValue("이전 대화에 보관할 초안");
+});
+
 test("accepts a send once while switching from the panel to the full page and back", async ({ page }) => {
   const current = conversation();
   const prompt = "페이지를 이동하는 동안에도 이 질문의 답변을 이어주세요.";
@@ -286,6 +349,28 @@ test("loads lazily and polls only while the conversation and document are visibl
   const completedPolls = polls;
   await page.clock.runFor(4_500);
   expect(polls).toBe(completedPolls);
+});
+
+test("keeps the popup contained across the launcher breakpoint and in a short window", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Measured desktop viewport cases");
+  const current = conversation();
+  await page.route("**/api/v1/agent/conversations", (route) => route.fulfill({ json: { conversations: [current], enabled: true } }));
+  await page.route(`**/api/v1/agent/conversations/${current.id}`, (route) => route.fulfill({ json: { conversation: current, runs: [] } }));
+  for (const viewport of [{ width: 1023, height: 900 }, { width: 1024, height: 900 }, { width: 1280, height: 600 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/today");
+    const panel = await openPanel(page);
+    await expect(panel.getByText("이 대화의 첫 질문을 남겨보세요.", { exact: false })).toBeVisible();
+    await capture(page, testInfo, `popup-${viewport.width}x${viewport.height}-empty`);
+    const bounds = (await panel.boundingBox())!;
+    expect(bounds.x).toBeGreaterThanOrEqual(8);
+    expect(bounds.y).toBeGreaterThanOrEqual(8);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width - 8);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height - 8);
+    await assertClear(panel.getByRole("button", { name: "대화 닫기", exact: true }));
+    await assertClear(panel.getByRole("link", { name: "전체 화면으로 열기", exact: true }));
+    await panel.getByRole("button", { name: "대화 닫기", exact: true }).click();
+  }
 });
 
 test("keeps dedicated and panel controls readable on desktop and Galaxy Fold screens", async ({ browser, page }, testInfo) => {

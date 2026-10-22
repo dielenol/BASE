@@ -115,6 +115,19 @@ describe("durable scoped conversations and committed runtime anchors", () => {
     await failAgentRun(workerId, next.id, nextClaim.generation, "invalid_result", later);
     expect(await anchor(conversation.id)).toMatchObject({ runtimeThreadId: "base-thread", lastCommittedTurnId: "base-turn" });
   });
+  it("starts a new conversation without another conversation's committed context", async () => {
+    const { user, conversation, now } = await fixture();
+    await getDb().update(agentConversations).set({ runtimeHostId: workerId, runtimeThreadId: "previous-topic-thread", lastCommittedTurnId: "previous-topic-turn" }).where(eq(agentConversations.id, conversation.id));
+    const study = await createAgentConversation(user.id, { title: "새 공부 주제" }, now);
+    const studyRun = await createAgentConversationTurn(user.id, study.id, { requestId: randomUUID(), prompt: "BFS와 DFS의 차이를 설명해줘" }, now);
+    const claimed = (await claimAgentRun(workerId, user.id, now))!;
+    expect(claimed).toMatchObject({ id: studyRun.id, conversationId: study.id, runtimeHostId: null, runtimeThreadId: null, lastCommittedTurnId: null });
+    await completeAgentRun(workerId, studyRun.id, claimed.generation, { summary: "공부 질문에 대한 답변", recommendations: [], safetyWarnings: [] }, now, { threadId: "study-thread", turnId: "study-turn" });
+    expect(await anchor(study.id)).toMatchObject({ runtimeThreadId: "study-thread", lastCommittedTurnId: "study-turn" });
+    expect(await anchor(conversation.id)).toMatchObject({ runtimeThreadId: "previous-topic-thread", lastCommittedTurnId: "previous-topic-turn" });
+    await createAgentConversationTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "이전 이야기를 이어서 해줘" }, now);
+    expect(await claimAgentRun(workerId, user.id, now)).toMatchObject({ conversationId: conversation.id, runtimeThreadId: "previous-topic-thread", lastCommittedTurnId: "previous-topic-turn" });
+  });
   it("fails an incompatible runtime host without blocking later today work or changing its anchor", async () => {
     const { user, conversation, task, now } = await fixture();
     await getDb().update(agentConversations).set({ runtimeHostId: "other-host", runtimeThreadId: "thread", lastCommittedTurnId: "turn" }).where(eq(agentConversations.id, conversation.id));

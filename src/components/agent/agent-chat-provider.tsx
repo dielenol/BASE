@@ -1,11 +1,11 @@
 "use client";
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ExpandIcon, MessageCircleIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { ConversationAgent } from "./conversation-agent";
 import { useAgentConversation, type AgentConversationController } from "./use-agent-conversation";
 
@@ -38,28 +38,38 @@ export function AgentChatProvider({ children, userId }: { children?: ReactNode; 
 
 export function AgentChatLauncher() {
   const { controller, page, panelOpen, setPanelOpen } = useAgentChat();
+  const titleId = useId();
   if (page) return null;
   return (
-    <Sheet open={panelOpen} onOpenChange={setPanelOpen}>
-      <SheetTrigger asChild>
+    <Popover open={panelOpen} onOpenChange={setPanelOpen} modal={false}>
+      <PopoverTrigger asChild>
         <Button aria-label="BASE와 대화 열기" size="content" className="fixed right-20 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 size-12 rounded-full p-0 shadow-lg lg:right-6 lg:bottom-6">
           <MessageCircleIcon className="size-5" />
         </Button>
-      </SheetTrigger>
-      <SheetContent side="right" showCloseButton={false} className="h-dvh max-h-dvh gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
-        <SheetHeader className="shrink-0 border-b pr-14">
-          <SheetTitle>BASE와 대화</SheetTitle>
-          <SheetDescription>저장된 자료를 찾고 변경 내용을 확인하며 이야기하세요.</SheetDescription>
-          <Button asChild size="content" variant="link" className="mt-1 justify-start self-start px-0">
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align="end"
+        sideOffset={12}
+        collisionPadding={8}
+        aria-labelledby={titleId}
+        // Keep the conversation open while the user reads or interacts with the
+        // page, including a nested conversation selector rendered in a portal.
+        onInteractOutside={(event) => event.preventDefault()}
+        className="h-[min(38rem,var(--radix-popover-content-available-height))] max-h-[calc(100dvh-1rem)] w-[min(26.25rem,calc(100vw-1rem))] gap-0 overflow-hidden rounded-2xl p-0 shadow-xl"
+      >
+        <PopoverHeader className="shrink-0 border-b p-3 pr-14">
+          <PopoverTitle id={titleId}>BASE와 대화</PopoverTitle>
+          <Button asChild size="content" variant="link" className="justify-start self-start px-0 py-1 text-xs">
             <Link href="/chat" onClick={() => setPanelOpen(false)}><ExpandIcon />전체 화면으로 열기</Link>
           </Button>
-        </SheetHeader>
-        <SheetClose asChild><Button aria-label="대화 닫기" size="icon-sm" variant="ghost" className="absolute top-3 right-3"><XIcon /></Button></SheetClose>
-        <div className="flex min-h-0 flex-1 flex-col p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        </PopoverHeader>
+        <Button aria-label="대화 닫기" size="icon-sm" variant="ghost" className="absolute top-3 right-3" onClick={() => setPanelOpen(false)}><XIcon /></Button>
+        <div className="flex min-h-0 flex-1 flex-col p-3">
           <ConversationAgent controller={controller} onNavigate={() => setPanelOpen(false)} />
         </div>
-      </SheetContent>
-    </Sheet>
+      </PopoverContent>
+    </Popover>
   );
 }
 

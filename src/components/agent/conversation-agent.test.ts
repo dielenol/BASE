@@ -12,6 +12,21 @@ const second = { ...first, id: "conversation-2", title: "다른 대화" };
 const queued = { id: "run-1", status: "queued", prompt: "내 질문", result: null, context: { tasks: [] } };
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe("conversation request lifecycle", () => {
+  it("explains shared conversation history and the separate context of a fresh conversation", async () => {
+    const fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => Promise.resolve(Response.json(
+      init?.method === "POST" ? { conversation: second } : url.endsWith("/conversations") ? { conversations: [first], enabled: true } : { conversation: url.endsWith(second.id) ? second : first, runs: url.endsWith(second.id) ? [] : [{ ...queued, status: "cancelled" }] },
+    )));
+    vi.stubGlobal("fetch", fetch);
+    render(createElement(TestConversationAgent));
+    await screen.findByText("내 질문", { selector: "p.whitespace-pre-wrap" });
+    expect(screen.getByText("페이지를 이동해도 같은 대화의 이전 내용을 이어갑니다. 주제가 바뀌면 새 대화를 시작하세요.")).toBeVisible();
+    expect(screen.queryByText(/다른 대화의 이전 내용은 포함되지 않습니다/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "새 대화" }));
+    expect(await screen.findByText("이 대화의 첫 질문을 남겨보세요. 다른 대화의 이전 내용은 포함되지 않습니다.")).toBeVisible();
+    expect(screen.queryByText("내 질문", { selector: "p.whitespace-pre-wrap" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("대화", { exact: true })).toHaveValue(second.id);
+  });
+
   it("retains an unaccepted prompt and idempotency key across a failed send, then clears after acceptance", async () => {
     const bodies: Array<{ requestId: string; prompt: string }> = [];
     let resolveSend: (response: Response) => void = () => {};

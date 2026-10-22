@@ -27,12 +27,15 @@ export function ConversationAgent({ controller, onNavigate }: { controller: Agen
         <p role="status" className="p-1 text-sm text-muted-foreground">대화 기능을 준비하고 있습니다. 설정에서 실행 연결을 확인해주세요.</p>
       ) : (
         <>
-          <div className="flex shrink-0 flex-wrap items-end gap-2">
-            <div className="min-w-0 flex-1 space-y-1.5">
-              <Label htmlFor="agent-conversation-select">대화</Label>
-              <SearchableSelect id="agent-conversation-select" value={selectedId} disabled={pending || !conversations.length} onValueChange={choose} placeholder="새 대화를 시작하세요" options={conversations.map((item) => ({ value: item.id, label: `${item.title} · ${new Intl.DateTimeFormat("ko-KR", { dateStyle: "short", timeStyle: "short" }).format(new Date(item.createdAt))}` }))} />
+          <div className="shrink-0 space-y-1.5">
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <Label htmlFor="agent-conversation-select">대화</Label>
+                <SearchableSelect id="agent-conversation-select" value={selectedId} disabled={pending || !conversations.length} onValueChange={choose} placeholder="새 대화를 시작하세요" options={conversations.map((item) => ({ value: item.id, label: `${item.title} · ${new Intl.DateTimeFormat("ko-KR", { dateStyle: "short", timeStyle: "short" }).format(new Date(item.createdAt))}` }))} />
+              </div>
+              <Button size="content" variant="outline" disabled={pending} onClick={() => void change("create")}>새 대화</Button>
             </div>
-            <Button size="content" variant="outline" disabled={pending} onClick={() => void change("create")}>새 대화</Button>
+            <p className="text-xs leading-relaxed text-muted-foreground">페이지를 이동해도 같은 대화의 이전 내용을 이어갑니다. 주제가 바뀌면 새 대화를 시작하세요.</p>
           </div>
           {nextCursor ? <Button size="content" variant="ghost" className="self-start" disabled={loadingMore} onClick={() => void loadMoreConversations()}>대화 목록 더 보기</Button> : null}
           <div ref={messages} className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl bg-muted/25 p-3" aria-label="대화 내용">
@@ -52,7 +55,7 @@ export function ConversationAgent({ controller, onNavigate }: { controller: Agen
                     </li>
                   ))}
                 </ol>
-                {!detail.runs.length ? <p className="text-sm text-muted-foreground">이 대화의 첫 질문을 남겨보세요.</p> : null}
+                {!detail.runs.length ? <p className="text-sm leading-relaxed text-muted-foreground">이 대화의 첫 질문을 남겨보세요. 다른 대화의 이전 내용은 포함되지 않습니다.</p> : null}
               </>
             )}
           </div>

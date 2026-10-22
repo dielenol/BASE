@@ -1,14 +1,18 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createElement, Fragment, type ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentChatLauncher, AgentChatPage, AgentChatProvider } from "./agent-chat-provider";
 
-const route = vi.hoisted(() => ({ pathname: "/tasks" }));
+const route = vi.hoisted(() => ({ pathname: "/tasks", realSelect: false }));
 vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));
 vi.mock("next/link", () => ({ default: ({ children, onClick, ...props }: ComponentProps<"a">) => createElement("a", { ...props, onClick: (event) => { event.preventDefault(); onClick?.(event); } }, children) }));
-vi.mock("@/components/ui/searchable-select", () => ({ SearchableSelect: (props: { id: string; value: string; disabled: boolean; onValueChange: (value: string) => void; options: Array<{ value: string; label: string }> }) => createElement("select", { id: props.id, value: props.value, disabled: props.disabled, onChange: (event: { target: { value: string } }) => props.onValueChange(event.target.value) }, props.options.map((option) => createElement("option", { key: option.value, value: option.value }, option.label))) }));
+vi.mock("@/components/ui/searchable-select", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/ui/searchable-select")>();
+  return { SearchableSelect: (props: { id: string; value: string; disabled: boolean; onValueChange: (value: string) => void; options: Array<{ value: string; label: string }> }) => route.realSelect ? createElement(actual.SearchableSelect, props) : createElement("select", { id: props.id, value: props.value, disabled: props.disabled, onChange: (event: { target: { value: string } }) => props.onValueChange(event.target.value) }, props.options.map((option) => createElement("option", { key: option.value, value: option.value }, option.label))) };
+});
 
 const first = { id: "conversation-1", title: "첫 대화", createdAt: "2026-10-18", updatedAt: "2026-10-18" };
 const second = { ...first, id: "conversation-2", title: "다른 대화" };
@@ -28,9 +32,52 @@ async function closeChat() {
   fireEvent.click(screen.getByRole("button", { name: "대화 닫기" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 }
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); route.pathname = "/tasks"; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); route.pathname = "/tasks"; route.realSelect = false; });
 
 describe("global BASE conversation surfaces", () => {
+  it("keeps the nonmodal popup open during background interaction and closes with Escape or the launcher", async () => {
+    vi.stubGlobal("fetch", mockConversations());
+    const user = userEvent.setup();
+    render(createElement(Fragment, null, createElement("button", null, "배경 자료 읽기"), app()));
+    await openChat();
+    const dialog = screen.getByRole("dialog", { name: "BASE와 대화" });
+    expect(dialog).toHaveAttribute("data-slot", "popover-content");
+    expect(dialog).not.toHaveAttribute("aria-modal", "true");
+    expect(document.querySelector('[data-slot="sheet-overlay"]')).not.toBeInTheDocument();
+    const background = screen.getByRole("button", { name: "배경 자료 읽기" });
+    await user.click(background);
+    expect(background).toHaveFocus();
+    fireEvent.wheel(background, { deltaY: 300 });
+    expect(dialog).toBeVisible();
+    expect(document.body.style.pointerEvents).not.toBe("none");
+    await user.click(screen.getByRole("textbox", { name: "질문" }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "BASE와 대화 열기" })).toHaveFocus();
+    await openChat();
+    await user.click(screen.getByRole("button", { name: "BASE와 대화 열기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("lets a nested searchable conversation selector change conversations without dismissing the popup", async () => {
+    route.realSelect = true;
+    vi.stubGlobal("ResizeObserver", class ResizeObserver { observe() {} unobserve() {} disconnect() {} });
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
+    vi.stubGlobal("fetch", mockConversations());
+    const user = userEvent.setup();
+    render(app());
+    await openChat();
+    await user.click(screen.getByRole("combobox", { name: "대화" }));
+    await user.click(await screen.findByRole("option", { name: /다른 대화/ }));
+    expect(screen.getByRole("dialog", { name: "BASE와 대화" })).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "대화" })).toHaveTextContent("다른 대화");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await user.click(screen.getByRole("combobox", { name: "대화" }));
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "BASE와 대화" })).toBeVisible();
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+  });
+
   it("loads lazily, retains per-conversation drafts on navigation, and hands off to one page surface", async () => {
     const fetch = mockConversations();
     vi.stubGlobal("fetch", fetch);
@@ -64,7 +111,7 @@ describe("global BASE conversation surfaces", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
-  it("keeps a pending send and retry idempotency key through close and full-page handoff", async () => {
+  it("keeps a pending send and retry idempotency key through explicit full-page handoff and hidden surfaces", async () => {
     const bodies: unknown[] = [];
     let resolveSend: (response: Response) => void = () => {};
     const reads = mockConversations();
@@ -79,7 +126,8 @@ describe("global BASE conversation surfaces", () => {
     fireEvent.change(await openChat(), { target: { value: "  내 질문  " } });
     fireEvent.click(screen.getByRole("button", { name: "질문 보내기" }));
     expect(bodies).toHaveLength(1);
-    await closeChat();
+    fireEvent.click(screen.getByRole("link", { name: "전체 화면으로 열기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     route.pathname = "/chat";
     view.rerender(app());
     const input = await screen.findByRole("textbox", { name: "질문" });
@@ -146,7 +194,7 @@ describe("global BASE conversation surfaces", () => {
     await openChat();
     expect(await screen.findByText("완성된 답변")).toBeVisible();
     expect(screen.queryByRole("button", { name: "답변 취소" })).not.toBeInTheDocument();
-    // A recommendation for the current route still dismisses the modal.
+    // A recommendation for the current route still dismisses the popup.
     fireEvent.click(screen.getByRole("link", { name: "작업 원본 확인" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
