@@ -49,6 +49,8 @@ describe("signed worker wake receiver", () => {
   });
   it("rejects absent, malformed, tampered, stale and foreign-worker requests without waking", async () => {
     const { post, wake } = await fixture();
+    // HTTP processing must not move the future timestamp inside the allowed window.
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
     const valid = signedHeaders(body, config.secret);
     const badHeaders = [
       {},

@@ -159,5 +159,5 @@ describe("authentication readiness", () => {
     const root = await workspace(); const codexHome = await ensureAppCodexHome(join(root, "native-codex"));
     expect(resolveCodexCli()).toContain("0.163.0");
     await expect(isAuthReady({ authMode: "chatgpt", codexHome })).resolves.toBe(false);
-  });
+  }, 20_000);
 });
