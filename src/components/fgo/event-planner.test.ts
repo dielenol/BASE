@@ -2,7 +2,10 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createElement as h } from "react";
+import { createElement as h, useState, type ComponentProps } from "react";
+import { createFgoEventDraft, createFgoEventPlanDraft, fgoEventDraftSchema, type FgoEventDraft } from "@/modules/fgo/event-draft";
+import { emptyFgoCalculatorDrafts, type FgoCalculatorDrafts } from "@/modules/fgo/calculator-drafts";
+import { FgoCalculatorDraftProvider } from "./calculator-drafts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FgoEventData, FgoQuestData } from "@/modules/fgo/event-types";
 import type { FgoCatalog } from "@/modules/fgo/types";
@@ -15,6 +18,16 @@ const event: FgoEventData = { region: "KR", id: 1, name: "가을 행사", startA
 const quest: FgoQuestData = { region: "KR", sourceRegion: "JP", id: 20, phase: 1, name: "행사 노드", ap: 40, recommendLevel: "90", waves: [], drops: [{ type: "item", itemId: 100, quantity: 3, expectedStacks: 11, samples: 100 }], sourceUrl: "https://api.atlasacademy.io/nice/JP/quest/20/1", notice: "일본 서버 표본입니다." };
 Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+function SavedPlanner({ initial, onUpdate }: { initial: FgoEventDraft; onUpdate: (draft: FgoEventDraft) => void }) {
+  const [drafts, setDrafts] = useState<FgoCalculatorDrafts>(() => ({ ...emptyFgoCalculatorDrafts(), event: initial }));
+  const update: ComponentProps<typeof FgoCalculatorDraftProvider>["update"] = (tool, updater) => setDrafts((current) => {
+    const next = { ...current, [tool]: updater(current[tool]) };
+    if (next.event) onUpdate(next.event);
+    return next;
+  });
+  return h(FgoCalculatorDraftProvider, { drafts, update, children: h(FgoEventPlanner, { region: "KR", catalog }) });
+}
 
 describe("FgoEventPlanner", () => {
   it("calculates real shop purchases, applies a verified MLB CE, and hides results for invalid raw inputs", async () => {
@@ -66,4 +79,91 @@ describe("FgoEventPlanner", () => {
     await waitFor(() => expect(screen.queryByText("가을 행사")).not.toBeInTheDocument());
     expect(within(screen.getByLabelText("이벤트 ID 직접 입력").closest("label")!).getByRole("textbox")).toHaveValue("0");
   });
+  it("keeps separate event plans and restores raw inputs from an account save", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => json(url.includes("/calendar?") ? { entries: [] } : { ...event, id: url.includes("id=2") ? 2 : 1, name: url.includes("id=2") ? "겨울 행사" : "가을 행사" })));
+    const user = userEvent.setup();
+    let saved = { ...createFgoEventDraft(), eventId: 1, draftId: 1 };
+    const onUpdate = (draft: FgoEventDraft) => { saved = draft; };
+    const view = render(h(SavedPlanner, { initial: saved, onUpdate }));
+    await screen.findByText("가을 행사");
+    const purchase = () => screen.getByLabelText("재료 교환 횟수 (11)");
+    await user.clear(purchase()); await user.type(purchase(), "3");
+    await user.clear(purchase()); await user.type(purchase(), "-3");
+    await user.clear(screen.getByLabelText("이벤트 ID 직접 입력")); await user.type(screen.getByLabelText("이벤트 ID 직접 입력"), "2");
+    await user.click(screen.getByRole("button", { name: "불러오기" })); await screen.findByText("겨울 행사");
+    expect(purchase()).toHaveValue("0");
+    await user.clear(purchase()); await user.type(purchase(), "5");
+    await user.clear(screen.getByLabelText("이벤트 ID 직접 입력")); await user.type(screen.getByLabelText("이벤트 ID 직접 입력"), "1");
+    await user.click(screen.getByRole("button", { name: "불러오기" })); await screen.findByText("가을 행사");
+    expect(purchase()).toHaveValue("-3");
+    expect(screen.queryByRole("region", { name: "이벤트 파밍 계산 결과" })).not.toBeInTheDocument();
+    expect(saved.plans["2"].purchases["11"]).toBe(5);
+    expect(fgoEventDraftSchema.safeParse(saved).success).toBe(true);
+    view.unmount();
+    const hydrated = fgoEventDraftSchema.parse(JSON.parse(JSON.stringify(saved)));
+    render(h(SavedPlanner, { initial: hydrated, onUpdate }));
+    await screen.findByText("가을 행사");
+    expect(purchase()).toHaveValue("-3");
+    expect(purchase()).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByRole("region", { name: "이벤트 파밍 계산 결과" })).not.toBeInTheDocument();
+  }, 15000);
+
+  it("does not publish changes while mounting or fetching defaults, including invalid saved drafts", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => json(url.includes("/calendar?") ? { entries: [] } : event)));
+    const onUpdate = vi.fn();
+    const initial = { ...createFgoEventDraft(), eventId: 1, draftId: 1 };
+    const view = render(h(SavedPlanner, { initial, onUpdate }));
+    await screen.findByText("가을 행사");
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(initial.plans).toEqual({});
+    view.unmount();
+    const plan = createFgoEventPlanDraft(10);
+    plan.purchases["11"] = 3;
+    plan.rawInputs["purchase:11"] = { value: 3, text: "-3" };
+    render(h(SavedPlanner, { initial: { ...initial, plans: { "1": plan } }, onUpdate }));
+    await screen.findByText("가을 행사");
+    expect(screen.getByLabelText("재료 교환 횟수 (11)")).toHaveValue("-3");
+    expect(screen.queryByRole("region", { name: "이벤트 파밍 계산 결과" })).not.toBeInTheDocument();
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it("restores invalid direct IDs and CE configuration without enabling stale actions", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => json(url.includes("/calendar?") ? { entries: [] } : url.includes("equipId=") ? { bonuses: [{ equipId: 9407560, itemId: 100, name: "보너스 예장", face: icon, normal: 1, maxLimitBreak: 2 }], notice: "개수 보너스만 제공" } : event)));
+    const plan = { ...createFgoEventPlanDraft(12), ceSearch: "1966", equipId: 9407560, copies: 2, limitBreak: "mlb" as const, rawInputs: { copies: { value: 2, text: "-2" } } };
+    const initial = { ...createFgoEventDraft(), eventId: 1, draftId: 1, rawInputs: { draftId: { value: 1, text: "-1" } }, plans: { "1": plan } };
+    const onUpdate = vi.fn();
+    render(h(SavedPlanner, { initial, onUpdate }));
+    await screen.findByText(/일반 \+1 \/ 최대해방 \+2/);
+    expect(screen.getByLabelText("이벤트 ID 직접 입력")).toHaveValue("-1");
+    expect(screen.getByRole("button", { name: "불러오기" })).toBeDisabled();
+    expect(screen.getByLabelText("보너스 예장 이름 또는 도감번호")).toHaveValue("1966");
+    expect(screen.getByRole("combobox", { name: "보너스 예장 해방 상태" })).toHaveTextContent("최대해방");
+    expect(screen.getByLabelText("같은 보너스 예장 장착 수")).toHaveValue("-2");
+    expect(screen.getByRole("button", { name: "이 예장 구성으로 보너스 설정" })).toBeDisabled();
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it("snapshots remaining hours on the first edit rather than marking fetched defaults dirty", async () => {
+    const end = Date.parse(event.endAt);
+    const now = vi.spyOn(Date, "now").mockReturnValue(end - 5 * 3_600_000);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => json(url.includes("/calendar?") ? { entries: [] } : event)));
+    const onUpdate = vi.fn();
+    render(h(SavedPlanner, { initial: { ...createFgoEventDraft(), eventId: 1, draftId: 1 }, onUpdate }));
+    await screen.findByText("가을 행사");
+    expect(screen.getByLabelText("앞으로 자연 회복할 시간")).toHaveValue("5");
+    expect(onUpdate).not.toHaveBeenCalled();
+    now.mockReturnValue(end - 4 * 3_600_000);
+    const user = userEvent.setup();
+    await user.clear(screen.getByLabelText("현재 사용 가능한 AP"));
+    await user.type(screen.getByLabelText("현재 사용 가능한 AP"), "1");
+    const saved = onUpdate.mock.lastCall?.[0] as FgoEventDraft;
+    expect(saved.plans["1"].hours).toBe(4);
+  });
+
+  it("rejects unexpected runtime fields and excessive plan entries without dropping data", () => {
+    expect(fgoEventDraftSchema.safeParse({ ...createFgoEventDraft(), loading: true }).success).toBe(false);
+    expect(fgoEventDraftSchema.safeParse({ ...createFgoEventDraft(), plans: Object.fromEntries(Array.from({ length: 101 }, (_, index) => [String(index), createFgoEventPlanDraft(0)])) }).success).toBe(false);
+    expect(fgoEventDraftSchema.safeParse({ ...createFgoEventDraft(), rawInputs: { draftId: { value: 1, text: "x".repeat(65) } } }).success).toBe(false);
+  });
+
 });

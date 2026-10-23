@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addFgoGauge, calculateFgoNp, fgoAttributeAffinity, fgoBattleAttack, fgoClassAffinity, simulateFgoThreeTurns } from "./battle-engine";
+import { addFgoGauge, calculateFgoNp, fgoAttributeAffinity, fgoBattleAttack, fgoClassAffinity, fgoInstantDeathChance, simulateFgoThreeTurns } from "./battle-engine";
 import { emptyBattleBuffs, newBattleEnemy, type FgoBattleSetup, type FgoBattleTurn } from "./battle-types";
 
 export function battleFixture(): FgoBattleSetup {
@@ -80,5 +80,71 @@ describe("FGO ordinary NP battle engine", () => {
     const damage = calculateFgoNp(setup, { ...newBattleEnemy(), hp: 1 }, emptyBattleBuffs()).damage;
     expect(calculateFgoNp(setup, { ...newBattleEnemy(), hp: damage }, emptyBattleBuffs()).overkillHits).toBe(0);
     np.supported = false; expect(() => calculateFgoNp(setup, newBattleEnemy(), emptyBattleBuffs())).toThrow(/특수/);
+  });
+  it("breaks only the current bar, preserves overkill refund, and blocks wave progression", () => {
+    const setup = battleFixture(); setup.data.servant.noblePhantasms[0].card = "arts";
+    const enemy = { ...newBattleEnemy(), hp: 1, breakBars: [5000, 9000] };
+    const ordinary = calculateFgoNp(setup, { ...enemy, breakBars: [] }, emptyBattleBuffs());
+    const result = calculateFgoNp(setup, enemy, emptyBattleBuffs());
+    expect(result).toMatchObject({ killed: false, breakTriggered: true, remainingHp: 0, nextBarHp: 5000, remainingBars: 2, clearChance: 0, refund: ordinary.refund, overkillHits: ordinary.overkillHits });
+    expect(enemy.breakBars).toEqual([5000, 9000]);
+    expect(calculateFgoNp(setup, { ...enemy, hp: 0 }, emptyBattleBuffs())).toMatchObject({ killed: false, refund: 0, nextBarHp: 5000 });
+    const simulation = simulateFgoThreeTurns(setup, [{ ...turn(), enemies: [enemy] }, { ...turn(), charge: 100 }, { ...turn(), charge: 100 }], 100);
+    expect(simulation.ready).toBe(false); expect(simulation.turns[0].reason).toContain("브레이크"); expect(simulation.turns[1].fired).toBe(false);
+    expect(() => calculateFgoNp(setup, { ...enemy, breakBars: [0] }, emptyBattleBuffs())).toThrow(/브레이크 후 HP/);
+    expect(() => calculateFgoNp(setup, { ...enemy, hp: 0, breakBars: [0] }, emptyBattleBuffs())).toThrow(/브레이크 후 HP/);
+  });
+  it("never treats a zero-HP untargeted enemy with a remaining break bar as defeated", () => {
+    const setup = battleFixture(); setup.data.servant.noblePhantasms[0].target = "single";
+    const turns = Array.from({ length: 3 }, () => ({ ...turn(), charge: 100, target: 1, enemies: [{ ...newBattleEnemy(), hp: 0, breakBars: [5000] }, { ...newBattleEnemy(), hp: 1 }] }));
+    const result = simulateFgoThreeTurns(setup, turns, 100);
+    expect(result.ready).toBe(false);
+    expect(result.turns[0].enemies[0]).toMatchObject({ killed: false, remainingBars: 1, nextBarHp: 5000, clearChance: 0, refund: 0 });
+    expect(result.turns[0].cleared).toBe(false);
+    expect(result.turns[1].fired).toBe(false);
+  });
+  it("keeps trait NP correction multiplicative and applies defense piercing separately", () => {
+    const setup = battleFixture(); const np = setup.data.servant.noblePhantasms[0];
+    np.specialDamage = { trait: 2019, multipliers: Array.from({ length: 5 }, () => Array(5).fill(1.5)) };
+    const enemy = { ...newBattleEnemy(), hp: 999999 };
+    expect(calculateFgoNp(setup, enemy, emptyBattleBuffs()).damage).toBe(10350);
+    expect(calculateFgoNp(setup, { ...enemy, conditionalNp: true }, emptyBattleBuffs()).damage).toBe(15525);
+    expect(calculateFgoNp(setup, { ...enemy, conditionalNp: true }, { ...emptyBattleBuffs(), power: 50 }).damage).toBe(23287);
+    np.ignoresDefense = true;
+    expect(calculateFgoNp(setup, enemy, { ...emptyBattleBuffs(), defense: 100 }).damage).toBe(10350);
+  });
+  it("calculates source rates with deathrate, net resistance, immunity and unknown inputs", () => {
+    const setup = battleFixture(); setup.data.servant.noblePhantasms[0].instantDeath = { timing: "after", rates: Array.from({ length: 5 }, (_, oc) => Array(5).fill(50 + oc * 25)), ignoresDeathRate: false };
+    const enemy = { ...newBattleEnemy(), deathRate: 80, deathResist: 20 };
+    expect(fgoInstantDeathChance(setup, enemy, { ...emptyBattleBuffs(), deathSuccess: 50 })).toBe(52);
+    expect(fgoInstantDeathChance(setup, { ...enemy, deathRate: 0.1 }, emptyBattleBuffs())).toBe(0);
+    expect(fgoInstantDeathChance(setup, { ...enemy, deathRate: null }, emptyBattleBuffs())).toBeNull();
+    expect(fgoInstantDeathChance(setup, { ...enemy, deathRate: null, deathImmune: true }, { ...emptyBattleBuffs(), deathSuccess: 1000 })).toBe(0);
+    setup.overcharge = 5;
+    expect(fgoInstantDeathChance(setup, { ...enemy, deathResist: 0 }, emptyBattleBuffs())).toBe(100);
+    setup.data.servant.noblePhantasms[0].instantDeath!.ignoresDeathRate = true;
+    expect(fgoInstantDeathChance(setup, { ...enemy, deathRate: null, deathResist: 0 }, emptyBattleBuffs())).toBe(100);
+  });
+  it("removes hits on guaranteed before-damage death but preserves after-damage refund", () => {
+    const setup = battleFixture(); const np = setup.data.servant.noblePhantasms[0]; np.card = "arts";
+    np.instantDeath = { timing: "before", rates: Array.from({ length: 5 }, () => Array(5).fill(100)), ignoresDeathRate: false };
+    const enemy = { ...newBattleEnemy(), hp: 999999, deathRate: 100 };
+    expect(calculateFgoNp(setup, enemy, emptyBattleBuffs())).toMatchObject({ damage: 0, killed: true, refund: 0, hits: [], instantDeathChance: 100 });
+    expect(calculateFgoNp(setup, { ...enemy, breakBars: [42] }, emptyBattleBuffs())).toMatchObject({ killed: false, breakTriggered: true, nextBarHp: 42 });
+    np.instantDeath.timing = "after";
+    expect(calculateFgoNp(setup, enemy, emptyBattleBuffs())).toMatchObject({ killed: true, refund: 2.58, instantDeathChance: 100 });
+  });
+  it("never counts a possible death as guaranteed and budgets uncertain pre-damage refund at zero", () => {
+    const setup = battleFixture(); const np = setup.data.servant.noblePhantasms[0]; np.card = "arts";
+    np.instantDeath = { timing: "before", rates: Array.from({ length: 5 }, () => Array(5).fill(50)), ignoresDeathRate: false };
+    const enemy = { ...newBattleEnemy(), hp: 999999, deathRate: 100 };
+    expect(calculateFgoNp(setup, enemy, emptyBattleBuffs())).toMatchObject({ killed: false, refund: 0, refundMax: 2.58, clearChance: 50 });
+    expect(calculateFgoNp(setup, { ...enemy, deathRate: null }, emptyBattleBuffs())).toMatchObject({ killed: false, refund: 0, instantDeathChance: null, clearChance: null });
+    const first = { ...turn(), enemies: [{ ...enemy, hp: 1 }] };
+    const result = simulateFgoThreeTurns(setup, [first, turn(), turn()], 100);
+    expect(result.turns[0]).toMatchObject({ cleared: true, gaugeAfter: 0, refund: 0 }); expect(result.ready).toBe(false);
+    np.instantDeath.timing = "after";
+    const uncertain = simulateFgoThreeTurns(setup, [{ ...turn(), enemies: [enemy] }], 100);
+    expect(uncertain.turns[0].cleared).toBe(false); expect(uncertain.turns[0].reason).toContain("즉사");
   });
 });

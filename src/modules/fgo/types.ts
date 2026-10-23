@@ -1,4 +1,5 @@
 import { emptyFgoSummonPlanning, type FgoSummonPlanning } from "./summon-types";
+import { emptyFgoCalculatorDrafts, type FgoCalculatorDrafts } from "./calculator-drafts";
 
 export const FGO_REGIONS = ["KR", "JP"] as const;
 export type FgoRegion = (typeof FGO_REGIONS)[number];
@@ -31,7 +32,7 @@ export type FgoCatalog = { region: FgoRegion; fetchedAt: string; servants: FgoEn
 export type FgoLevels = { ascension: number; skills: number[]; appendSkills: number[] };
 export type FgoOwnedServant = { id: number; level: number; npLevel: number; current: FgoLevels; target: FgoLevels };
 export type FgoOwnedEquip = { id: number; level: number; copies: number; limitBreak: boolean };
-export type FgoAccountData = { servants: FgoOwnedServant[]; equips: FgoOwnedEquip[]; inventory: Record<string, number>; qp: number; summonPlanning: FgoSummonPlanning };
+export type FgoAccountData = { servants: FgoOwnedServant[]; equips: FgoOwnedEquip[]; inventory: Record<string, number>; qp: number; summonPlanning: FgoSummonPlanning; calculators: FgoCalculatorDrafts };
 export type FgoAccount = { region: FgoRegion; updatedAt: string | null; data: FgoAccountData };
 export type FgoMaterialNeed = { item: FgoItem; required: number; owned: number; missing: number };
 export type FgoPlan = { materials: FgoMaterialNeed[]; qp: number; ownedQp: number; missingQp: number; incompleteIds: number[] };
@@ -39,7 +40,7 @@ export type FgoFarmQuest = { id: number; name: string; location: string; ap: num
 export type FgoFarmData = { region: FgoRegion; sourceRegion: FgoRegion; fetchedAt: string; quests: FgoFarmQuest[]; notice: string };
 
 export function emptyFgoAccount(region: FgoRegion): FgoAccount {
-  return { region, updatedAt: null, data: { servants: [], equips: [], inventory: {}, qp: 0, summonPlanning: emptyFgoSummonPlanning() } };
+  return { region, updatedAt: null, data: { servants: [], equips: [], inventory: {}, qp: 0, summonPlanning: emptyFgoSummonPlanning(), calculators: emptyFgoCalculatorDrafts() } };
 }
 
 export function newOwnedServant(id: number): FgoOwnedServant {

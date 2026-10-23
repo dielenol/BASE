@@ -6,6 +6,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import { getDb, getPool } from "@/db/client";
 import { collectionRecords, collections, documents, games, users } from "@/db/schema";
 import { buildBackupEnvelope } from "@/modules/backups/service";
+import { createFgoProbabilityDraft } from "@/modules/fgo/probability-draft";
+import { createFgoBattleDraft } from "@/modules/fgo/battle-draft";
+import { createFgoEventDraft, createFgoEventPlanDraft } from "@/modules/fgo/event-draft";
 import { getFgoAccount, saveFgoAccount } from "@/modules/fgo/repository";
 import { emptyFgoAccount, newOwnedServant, type FgoAccountData } from "@/modules/fgo/types";
 import { createEmptyGameRecord, getGameProfile } from "@/modules/game-hub/catalog";
@@ -75,7 +78,7 @@ describe("FGO account snapshots", () => {
     const [record] = await getDb().insert(collectionRecords).values({ userId: owner, collectionId: collection.id, title: "계정 스냅샷", values: legacyData }).returning();
 
     const loaded = await getFgoAccount(owner, "KR");
-    expect(loaded).toEqual({ region: "KR", updatedAt: record.updatedAt.toISOString(), data: { ...legacyData, summonPlanning: emptyFgoAccount("KR").data.summonPlanning } });
+    expect(loaded).toEqual({ region: "KR", updatedAt: record.updatedAt.toISOString(), data: { ...emptyFgoAccount("KR").data, ...legacyData } });
     expect(await getDb().select().from(collectionRecords).where(eq(collectionRecords.userId, owner))).toEqual([record]);
     expect(await getDb().select().from(collections).where(eq(collections.userId, owner))).toEqual([collection]);
     expect(await getFgoAccount(owner, "JP")).toEqual(emptyFgoAccount("JP"));
@@ -111,6 +114,30 @@ describe("FGO account snapshots", () => {
     const records = await getDb().select().from(collectionRecords).where(eq(collectionRecords.userId, owner));
     expect(records).toHaveLength(2);
     expect(records.map((record) => record.values)).toEqual(expect.arrayContaining([changed, jpData]));
+  });
+
+
+  it("round-trips calculator inputs including unfinished text with regional and conflict isolation", async () => {
+    const owner = await createUser();
+    const stranger = await createUser();
+    const snapshot = data();
+    const probability = createFgoProbabilityDraft("KR");
+    probability.rawInputs["ordinary:quartz"] = { value: 300, text: "-" };
+    probability.mode = "eleven";
+    const battle = createFgoBattleDraft(100100);
+    battle.turns[0].enemies[0].breakBars = [200000, 300000];
+    const event = createFgoEventDraft();
+    event.eventId = 80520;
+    event.plans["80520"] = { ...createFgoEventPlanDraft(48), purchases: { "1": 7 } };
+    snapshot.calculators = { battle, event, probability };
+    const saved = await saveFgoAccount(owner, "KR", snapshot, null);
+    expect((await getFgoAccount(owner, "KR")).data.calculators).toEqual(snapshot.calculators);
+    expect((await getFgoAccount(owner, "JP")).data.calculators).toEqual(emptyFgoAccount("JP").data.calculators);
+    expect((await getFgoAccount(stranger, "KR")).data.calculators).toEqual(emptyFgoAccount("KR").data.calculators);
+    await expect(saveFgoAccount(owner, "KR", data(), null)).rejects.toMatchObject({ status: 409 });
+    expect(await getFgoAccount(owner, "KR")).toEqual(saved);
+    const backup = await buildBackupEnvelope(owner);
+    expect(backup.data.collectionRecords).toContainEqual(expect.objectContaining({ values: snapshot }));
   });
 
   it("serializes simultaneous first saves into one snapshot and rejects stale tokens", async () => {

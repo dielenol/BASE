@@ -12,10 +12,34 @@ describe("FGO battle external boundary", () => {
     expect(data.servant.noblePhantasms[0].multipliers[0]).toEqual([3, 4, 4.5, 4.75, 5]); expect(data.servant.noblePhantasms[0].warnings[0]).toContain("gainNp");
   });
   it("marks special NPs unsupported instead of silently applying ordinary formula", () => {
-    const special = raw(); special.noblePhantasms[0].functions[0].funcType = "damageNpIndividual";
+    const special = raw(); special.noblePhantasms[0].functions[0].funcType = "damageNpIndividualSum";
     expect(normalizeFgoBattle("KR", special).servant.noblePhantasms[0].supported).toBe(false);
     const invalid = raw(); invalid.noblePhantasms[0].npDistribution = [1, 1];
     expect(normalizeFgoBattle("KR", invalid).servant.noblePhantasms[0].supported).toBe(false);
+    const chanceDamage = raw();
+    Object.assign(chanceDamage.noblePhantasms[0].functions[0], { svals: Array(5).fill({ Value: 3000, Rate: 500 }) });
+    expect(normalizeFgoBattle("JP", chanceDamage).servant.noblePhantasms[0].supported).toBe(false);
+  });
+  it("extracts trait correction independently from damage and rejects absent correction", () => {
+    const special = raw();
+    const damage = special.noblePhantasms[0].functions[0]; damage.funcType = "damageNpIndividual";
+    for (const key of ["svals", "svals2", "svals3", "svals4", "svals5"]) Object.assign(damage, { [key]: [3000, 4000, 4500, 4750, 5000].map((Value) => ({ Value, Target: 2019, Correction: 1500 })) });
+    expect(normalizeFgoBattle("JP", special).servant.noblePhantasms[0]).toMatchObject({ supported: true, specialDamage: { trait: 2019, multipliers: Array.from({ length: 5 }, () => [1.5, 1.5, 1.5, 1.5, 1.5]) } });
+    const absent = raw(); absent.noblePhantasms[0].functions[0].funcType = "damageNpIndividual";
+    expect(normalizeFgoBattle("JP", absent).servant.noblePhantasms[0].supported).toBe(false);
+  });
+  it("reads instant-death OC/NP rates and effect order without treating it as a manual buff", () => {
+    for (const timing of ["before", "after"] as const) {
+      const source = raw();
+      const death = { funcType: "instantDeath", funcTargetType: "enemyAll", ...Object.fromEntries(["svals", "svals2", "svals3", "svals4", "svals5"].map((key, oc) => [key, Array(5).fill({ Rate: 500 + oc * 125 })])) };
+      source.noblePhantasms[0].functions.splice(timing === "before" ? 0 : 1, 0, death);
+      const result = normalizeFgoBattle("JP", source).servant.noblePhantasms[0];
+      expect(result).toMatchObject({ supported: true, instantDeath: { timing, ignoresDeathRate: false } });
+      expect(result.instantDeath?.rates[4]).toEqual([100, 100, 100, 100, 100]);
+      expect(result.warnings.some((warning) => warning.includes("자동 적용하지 않는 보구 효과: instantDeath"))).toBe(false);
+      death.funcType = "forceInstantDeath";
+      expect(normalizeFgoBattle("JP", source).servant.noblePhantasms[0].supported).toBe(false);
+    }
   });
   it("rejects malformed, oversized upstream arrays and invalid entity type", () => {
     expect(() => normalizeFgoBattle("JP", { ...raw(), atkGrowth: Array(121).fill(1) })).toThrow(/전투 데이터/);

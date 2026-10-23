@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { fgoAccountDataSchema, saveFgoAccountSchema } from "@/modules/fgo/schemas";
+import { createFgoProbabilityDraft } from "./probability-draft";
+import { createFgoBattleDraft } from "./battle-draft";
 import { emptyFgoAccount, newOwnedServant } from "@/modules/fgo/types";
 
 const data = () => ({ ...emptyFgoAccount("KR").data, servants: [newOwnedServant(100100)], equips: [{ id: 930001, level: 1, copies: 1, limitBreak: false }], inventory: { "6501": 10 } });
@@ -101,4 +103,19 @@ describe("FGO account validation", () => {
     expect(saveFgoAccountSchema.safeParse({ data: input, expectedUpdatedAt: null, userId: "forged" }).success).toBe(false);
     expect(saveFgoAccountSchema.safeParse({ data: input, expectedUpdatedAt: "bad-token" }).success).toBe(false);
   });
+  it("persists bounded unfinished calculator inputs and rejects malformed nested state", () => {
+    const snapshot = data();
+    snapshot.calculators.probability = createFgoProbabilityDraft("KR");
+    snapshot.calculators.probability.rawInputs["ordinary:quartz"] = { value: 300, text: "-" };
+    snapshot.calculators.battle = createFgoBattleDraft(100100);
+    expect(fgoAccountDataSchema.parse(snapshot)).toEqual(snapshot);
+    const malformed = structuredClone(snapshot);
+    malformed.calculators.probability!.rawInputs["ordinary:quartz"].text = "0".repeat(65);
+    expect(fgoAccountDataSchema.safeParse(malformed).success).toBe(false);
+    malformed.calculators = structuredClone(snapshot.calculators);
+    malformed.calculators.battle!.turns[0].enemies[0].breakBars = [-1];
+    expect(fgoAccountDataSchema.safeParse(malformed).success).toBe(false);
+    expect(fgoAccountDataSchema.safeParse({ ...snapshot, calculators: { ...snapshot.calculators, owner: "forged" } }).success).toBe(false);
+  });
+
 });

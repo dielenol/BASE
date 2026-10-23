@@ -39,3 +39,34 @@ describe("FgoNumber editable validation", () => {
     expect(change).not.toHaveBeenCalled();
   });
 });
+
+describe("persistent FGO numeric inputs", () => {
+  it("reports restored invalid text and resets only when the canonical number changes", () => {
+    const validity = vi.fn();
+    const change = vi.fn();
+    const inputChange = vi.fn();
+    const props = { label: "보유량", value: 7, max: 100, input: { value: 7, text: "-" }, onChange: change, onInputChange: inputChange, onValidityChange: validity };
+    const view = render(h(FgoNumber, props));
+    expect(screen.getByLabelText("보유량")).toHaveValue("-");
+    expect(validity).toHaveBeenLastCalledWith(false);
+    expect(change).not.toHaveBeenCalled();
+    expect(inputChange).not.toHaveBeenCalled();
+    view.rerender(h(FgoNumber, { ...props, value: 9 }));
+    expect(screen.getByLabelText("보유량")).toHaveValue("9");
+    expect(validity).toHaveBeenLastCalledWith(true);
+  });
+
+  it("keeps a bounded raw edit without converting unfinished text to zero", () => {
+    const change = vi.fn();
+    const inputChange = vi.fn();
+    render(h(FgoNumber, { label: "수량", value: 7, max: 100, onChange: change, onInputChange: inputChange }));
+    fireEvent.change(screen.getByLabelText("수량"), { target: { value: "" } });
+    expect(inputChange).toHaveBeenLastCalledWith({ value: 7, text: "" });
+    expect(change).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("수량"), { target: { value: "1".repeat(100) } });
+    expect(inputChange.mock.lastCall?.[0].text).toHaveLength(64);
+    fireEvent.change(screen.getByLabelText("수량"), { target: { value: "99" } });
+    expect(inputChange).toHaveBeenLastCalledWith({ value: 99, text: "99" });
+    expect(change).toHaveBeenLastCalledWith(99);
+  });
+});

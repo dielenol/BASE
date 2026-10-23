@@ -5,7 +5,9 @@ import userEvent from "@testing-library/user-event";
 import { createElement as h } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FgoSummonProbability } from "./summon-probability";
-import type { FgoCatalog } from "@/modules/fgo/types";
+import { FgoCalculatorDraftProvider } from "./calculator-drafts";
+import { createFgoProbabilityDraft } from "@/modules/fgo/probability-draft";
+import type { FgoCatalog, FgoEntity } from "@/modules/fgo/types";
 Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
 beforeEach(() => { vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} }); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -31,7 +33,7 @@ describe("FgoSummonProbability", () => {
     expect(screen.getByLabelText("호부 예산")).toHaveValue("-1");
     expect(screen.queryByLabelText("복수 획득 확률 결과")).not.toBeInTheDocument();
   });
-  it("clears discarded numeric validity when switching modes but preserves the visible probability draft", async () => {
+  it("restores invalid numeric and probability drafts when switching modes", async () => {
     render(h(FgoSummonProbability, { region: "KR", catalog }));
     fireEvent.change(screen.getByLabelText("일반 성정석 예산"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("대상 개별 확률 (%)"), { target: { value: "0.1234567" } });
@@ -42,11 +44,11 @@ describe("FgoSummonProbability", () => {
     fireEvent.change(screen.getByLabelText("대상 개별 확률 (%)"), { target: { value: "0.8" } });
     expect(screen.getByLabelText("복수 획득 확률 결과")).toBeVisible();
     await mode(0);
-    expect(screen.getByLabelText("일반 성정석 예산")).toHaveValue("300");
-    expect(screen.getByLabelText("일반 성정석 예산")).toHaveAttribute("aria-invalid", "false");
-    expect(screen.getByLabelText("복수 획득 확률 결과")).toHaveTextContent("110회");
+    expect(screen.getByLabelText("일반 성정석 예산")).toHaveValue("");
+    expect(screen.getByLabelText("일반 성정석 예산")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByLabelText("복수 획득 확률 결과")).not.toBeInTheDocument();
   });
-  it("clears a discarded pity draft when toggled without clearing another visible invalid input", async () => {
+  it("restores an invalid pity draft when toggled without clearing another visible invalid input", async () => {
     render(h(FgoSummonProbability, { region: "KR", catalog }));
     const user = userEvent.setup();
     const toggle = screen.getByRole("checkbox", { name: "반복 330회 확정 소환 적용" });
@@ -57,10 +59,12 @@ describe("FgoSummonProbability", () => {
     expect(screen.getByLabelText("일반 성정석 예산")).toHaveValue("");
     expect(screen.queryByLabelText("복수 획득 확률 결과")).not.toBeInTheDocument();
     await user.click(toggle);
-    expect(screen.getByLabelText("현재 픽업 미획득 천장 진행 (0~329)")).toHaveValue("0");
+    expect(screen.getByLabelText("현재 픽업 미획득 천장 진행 (0~329)")).toHaveValue("");
     expect(screen.getByLabelText("일반 성정석 예산")).toHaveValue("");
     expect(screen.queryByLabelText("복수 획득 확률 결과")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("일반 성정석 예산"), { target: { value: "300" } });
+    expect(screen.queryByLabelText("복수 획득 확률 결과")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("현재 픽업 미획득 천장 진행 (0~329)"), { target: { value: "0" } });
     expect(screen.getByLabelText("복수 획득 확률 결과")).toHaveTextContent("110회");
   });
   it("caps daily paid pulls by days and quartz and gives no bonus", async () => {
@@ -93,5 +97,63 @@ describe("FgoSummonProbability", () => {
     await user.click(screen.getByRole("button", { name: "참고 확률 적용" }));
     expect(screen.getByLabelText("대상 개별 확률 (%)")).toHaveValue("2.8");
     expect(within(screen.getByLabelText("복수 획득 확률 결과")).getByText("최소 5장 추가 획득")).toBeVisible();
+  });
+  it("requires explicit eleven-pull slot rates and excludes CE from servant slots", async () => {
+    const ce: FgoEntity = { id: 900100, collectionNo: 2599, name: "확률 대상 예장", kind: "equip", rarity: 5, face: "https://static.atlasacademy.io/JP/Equip/900100.png", className: "", atkMax: 0, hpMax: 0 };
+    render(h(FgoSummonProbability, { region: "KR", catalog: { ...catalog, equips: [ce] } }));
+    await mode(3);
+    expect(screen.queryByLabelText("복수 획득 확률 결과")).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("combobox", { name: "확률 계산 대상" }));
+    await user.click(screen.getByRole("option", { name: /확률 대상 예장/ }));
+    const rarity = screen.getByLabelText("★4 이상 보장 슬롯의 대상 확률 (%)");
+    expect(rarity).toHaveValue("");
+    expect(screen.getByLabelText("서번트 보장 슬롯의 대상 확률 (%)")).toBeDisabled();
+    expect(screen.getByLabelText("서번트 보장 슬롯의 대상 확률 (%)")).toHaveValue("0");
+    expect(screen.getByRole("checkbox", { name: "반복 330회 확정 소환 적용" })).toBeDisabled();
+    expect(screen.queryByLabelText("복수 획득 확률 결과")).not.toBeInTheDocument();
+    fireEvent.change(rarity, { target: { value: "50" } });
+    fireEvent.change(screen.getByLabelText("대상 개별 확률 (%)"), { target: { value: "0" } });
+    fireEvent.change(screen.getByLabelText("11연 성정석 예산"), { target: { value: "32" } });
+    const result = screen.getByLabelText("복수 획득 확률 결과");
+    expect(result).toHaveTextContent("1묶음 · 11회 · 성정석 30개 사용 · 남은 성정석 2개");
+    expect(within(result).getByText("최소 1장 추가 획득").nextElementSibling).toHaveTextContent("50%");
+    expect(within(result).getByText("최소 2장 추가 획득").nextElementSibling).toHaveTextContent("0%");
+    fireEvent.change(rarity, { target: { value: "" } });
+    expect(screen.queryByLabelText("복수 획득 확률 결과")).not.toBeInTheDocument();
+  });
+  it("applies the specified eleven-pull order when combining slot rates with pity", async () => {
+    const servant: FgoEntity = { id: 100100, collectionNo: 1, name: "확률 대상 서번트", kind: "servant", rarity: 5, face: "https://static.atlasacademy.io/JP/100100.png", className: "Saber", atkMax: 0, hpMax: 0 };
+    render(h(FgoSummonProbability, { region: "KR", catalog: { ...catalog, servants: [servant] } }));
+    await mode(3);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("combobox", { name: "확률 계산 대상" }));
+    await user.click(screen.getByRole("option", { name: /확률 대상 서번트/ }));
+    fireEvent.change(screen.getByLabelText("11연 성정석 예산"), { target: { value: "30" } });
+    fireEvent.change(screen.getByLabelText("대상 개별 확률 (%)"), { target: { value: "0" } });
+    fireEvent.change(screen.getByLabelText("★4 이상 보장 슬롯의 대상 확률 (%)"), { target: { value: "100" } });
+    fireEvent.change(screen.getByLabelText("서번트 보장 슬롯의 대상 확률 (%)"), { target: { value: "0" } });
+    await user.click(screen.getByRole("checkbox", { name: "반복 330회 확정 소환 적용" }));
+    fireEvent.change(screen.getByLabelText("현재 픽업 미획득 천장 진행 (0~329)"), { target: { value: "329" } });
+    expect(within(screen.getByLabelText("복수 획득 확률 결과")).getByText("최소 2개 추가 획득").nextElementSibling).toHaveTextContent("100%");
+    screen.getByRole("combobox", { name: "11연 슬롯 진행 순서" }).focus();
+    await user.keyboard("{ArrowDown}{Home}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
+    expect(within(screen.getByLabelText("복수 획득 확률 결과")).getByText("최소 2개 추가 획득").nextElementSibling).toHaveTextContent("0%");
+    expect(screen.getByText(/실제 게임의 비공개 배치를 재현하지 않습니다/)).toBeVisible();
+  });
+  it("restores saved slot choices and incomplete inputs without publishing a draft on mount", () => {
+    const servant: FgoEntity = { id: 100100, collectionNo: 1, name: "저장된 대상", kind: "servant", rarity: 5, face: "https://static.atlasacademy.io/JP/100100.png", className: "Saber", atkMax: 0, hpMax: 0 };
+    const draft = createFgoProbabilityDraft("KR");
+    draft.mode = "eleven"; draft.targetId = "servant:100100"; draft.rarityRateText = "1.2"; draft.servantRateText = "0.9"; draft.slotOrder = "rarity-servant-ordinary"; draft.pity = true;
+    draft.rawInputs["eleven:quartz"] = { value: 300, text: "" };
+    const update = vi.fn();
+    render(h(FgoCalculatorDraftProvider, { drafts: { battle: null, event: null, probability: draft }, update, children: h(FgoSummonProbability, { region: "KR", catalog: { ...catalog, servants: [servant] } }) }));
+    expect(screen.getByLabelText("11연 성정석 예산")).toHaveValue("");
+    expect(screen.getByLabelText("★4 이상 보장 슬롯의 대상 확률 (%)")).toHaveValue("1.2");
+    expect(screen.getByLabelText("서번트 보장 슬롯의 대상 확률 (%)")).toHaveValue("0.9");
+    expect(screen.getByRole("combobox", { name: "11연 슬롯 진행 순서" })).toHaveTextContent("★4+ → 서번트 → 일반");
+    expect(screen.getByRole("checkbox", { name: "반복 330회 확정 소환 적용" })).toBeChecked();
+    expect(screen.queryByLabelText("복수 획득 확률 결과")).not.toBeInTheDocument();
+    expect(update).not.toHaveBeenCalled();
   });
 });

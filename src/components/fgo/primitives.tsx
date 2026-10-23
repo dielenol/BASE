@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { ImageOff, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -138,6 +138,8 @@ export function FgoNumber({
   max = 2_000_000_000,
   disabled,
   onValidityChange,
+  input,
+  onInputChange,
 }: {
   label: string;
   value: number;
@@ -145,8 +147,10 @@ export function FgoNumber({
   max?: number;
   disabled?: boolean;
   onValidityChange?: (valid: boolean) => void;
+  input?: { value: number; text: string };
+  onInputChange?: (input: { value: number; text: string }) => void;
 }) {
-  if (onValidityChange) return <FgoEditableNumber label={label} value={value} onChange={onChange} max={max} disabled={disabled} onValidityChange={onValidityChange} />;
+  if (onValidityChange || onInputChange) return <FgoEditableNumber label={label} value={value} onChange={onChange} max={max} disabled={disabled} onValidityChange={onValidityChange} input={input} onInputChange={onInputChange} />;
   return (
     <label className="grid min-w-0 gap-1.5 text-xs text-muted-foreground">
       <span>{label}</span>
@@ -169,22 +173,31 @@ export function FgoNumber({
   );
 }
 
-function FgoEditableNumber({ label, value, onChange, max, disabled, onValidityChange }: {
-  label: string; value: number; onChange: (value: number) => void; max: number; disabled?: boolean; onValidityChange: (valid: boolean) => void;
-}) {
-  const [input, setInput] = useState({ value, text: String(value) });
-  const text = input.value === value ? input.text : String(value);
+export function isFgoNumberTextValid(text: string, max = 2_000_000_000) {
   const raw = text.replaceAll(",", "");
-  const valid = /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)) && Number(raw) <= max;
+  return /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)) && Number(raw) <= max;
+}
+
+function FgoEditableNumber({ label, value, onChange, max, disabled, onValidityChange, input: controlledInput, onInputChange }: {
+  label: string; value: number; onChange: (value: number) => void; max: number; disabled?: boolean; onValidityChange?: (valid: boolean) => void;
+  input?: { value: number; text: string }; onInputChange?: (input: { value: number; text: string }) => void;
+}) {
+  const [localInput, setInput] = useState({ value, text: String(value) });
+  const input = onInputChange ? controlledInput : localInput;
+  const text = input?.value === value ? input.text : String(value);
+  const valid = isFgoNumberTextValid(text, max);
+  const reportValidity = useEffectEvent((next: boolean) => onValidityChange?.(next));
+  useEffect(() => { reportValidity(valid); }, [valid, value, max]);
   return <label className="grid min-w-0 gap-1.5 text-xs text-muted-foreground">
     <span>{label}</span>
-    <Input aria-label={label} aria-invalid={!valid} value={text} inputMode="numeric" disabled={disabled} className="text-foreground" onChange={(event) => {
-      const nextText = event.target.value;
+    <Input aria-label={label} aria-invalid={!valid} value={text} maxLength={64} inputMode="numeric" disabled={disabled} className="text-foreground" onChange={(event) => {
+      const nextText = event.target.value.slice(0, 64);
       const nextRaw = nextText.replaceAll(",", "");
       const next = Number(nextRaw);
-      const nextValid = /^\d+$/.test(nextRaw) && Number.isSafeInteger(next) && next <= max;
-      setInput({ value: nextValid ? next : value, text: nextText });
-      onValidityChange(nextValid);
+      const nextValid = isFgoNumberTextValid(nextText, max);
+      const nextInput = { value: nextValid ? next : value, text: nextText };
+      if (onInputChange) onInputChange(nextInput); else setInput(nextInput);
+      onValidityChange?.(nextValid);
       if (nextValid && next !== value) onChange(next);
     }} />
     {!valid && <span role="alert" className="text-destructive">0~{max.toLocaleString("ko-KR")} 사이의 정수를 입력하세요.</span>}

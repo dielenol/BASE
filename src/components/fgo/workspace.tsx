@@ -39,6 +39,8 @@ import {
 } from "@/modules/fgo/types";
 import { newFgoSummonTarget, fgoDateKey } from "@/modules/fgo/summon-types";
 import { fgoSummonPlanningSchema } from "@/modules/fgo/summon-schemas";
+import { emptyFgoCalculatorDrafts } from "@/modules/fgo/calculator-drafts";
+import { FgoCalculatorDraftProvider } from "./calculator-drafts";
 import type { FgoScheduleEntry } from "@/modules/fgo/calendar-types";
 import { FgoCalendarPanel } from "./calendar";
 import { FgoSummonPlanner } from "./summon-planner";
@@ -90,6 +92,11 @@ function RegionWorkspace({
   const [account, setAccount] = useState<FgoAccount>(() =>
     emptyFgoAccount(region),
   );
+  const accountRef = useRef(account);
+  function setCurrentAccount(next: FgoAccount) {
+    accountRef.current = next;
+    setAccount(next);
+  }
   const [loaded, setLoaded] = useState(false);
   const [accountError, setAccountError] = useState("");
   const [accountAttempt, setAccountAttempt] = useState(0);
@@ -159,7 +166,7 @@ function RegionWorkspace({
         );
       }
       if (draft) {
-        setAccount(draft);
+        setCurrentAccount(draft);
         setLoaded(true);
         setDirty(true);
         setRestored(true);
@@ -171,7 +178,7 @@ function RegionWorkspace({
         );
         if (!controller.signal.aborted) {
           if (!draft) {
-            setAccount(value);
+            setCurrentAccount(value);
             setLoaded(true);
             setDirty(false);
             setRestored(false);
@@ -246,10 +253,12 @@ function RegionWorkspace({
     () => calculateFgoPlan(account.data, details),
     [account.data, details],
   );
-  function changeData(data: FgoAccountData) {
+  function changeData(change: FgoAccountData | ((previous: FgoAccountData) => FgoAccountData)) {
     if (!loaded || saveFlight.current) return;
-    const next = { ...account, data };
-    setAccount(next);
+    const data = typeof change === "function" ? change(accountRef.current.data) : change;
+    const next = { ...accountRef.current, data };
+    // Multiple input setters in one event must all merge into the latest snapshot.
+    setCurrentAccount(next);
     try {
       if (fgoSummonPlanningSchema.safeParse(data.summonPlanning).success) {
         writeFgoDraft(userId, next);
@@ -300,7 +309,7 @@ function RegionWorkspace({
         },
       );
       if (!signal?.aborted) {
-        setAccount(response);
+        setCurrentAccount(response);
         setDirty(false);
         setSaved(true);
         setConflict(false);
@@ -525,6 +534,10 @@ function RegionWorkspace({
           )}
         </div>
       )}
+      <FgoCalculatorDraftProvider disabled={disabled} drafts={account.data.calculators ?? emptyFgoCalculatorDrafts()} update={(tool, updater) => changeData((previous) => {
+        const calculators = previous.calculators ?? emptyFgoCalculatorDrafts();
+        return { ...previous, calculators: { ...calculators, [tool]: updater(calculators[tool]) } };
+      })}>
       <Tabs value={tab} onValueChange={(value) => { setTab(value); if (["battle", "event", "probability"].includes(value)) setVisitedTools((current) => current.includes(value) ? current : [...current, value]); }} className="gap-5">
         <TabsList
           className="grid w-full grid-cols-2 gap-1 group-data-horizontal/tabs:h-auto sm:grid-cols-3 xl:grid-cols-5"
@@ -642,18 +655,19 @@ function RegionWorkspace({
           <FgoSummonPlanner key={accountAttempt} planning={account.data.summonPlanning} disabled={disabled} onChange={(summonPlanning) => changeData({ ...account.data, summonPlanning })} onInputValidityChange={setSummonInputValid} />
         </TabsContent>
         <TabsContent value="battle" forceMount className={tab === "battle" ? undefined : "hidden"}>
-          <p className="mb-4 text-xs text-muted-foreground">계산 입력은 현재 페이지에서 유지됩니다. 새로고침하거나 서버를 바꾸면 초기화됩니다.</p>
-          {catalog && visitedTools.includes("battle") && <FgoBattlePlanner region={region} catalog={catalog} />}
+          <p className="mb-4 text-xs text-muted-foreground">계산 입력도 ‘변경 저장’으로 계정에 보관됩니다. 서버별로 구분되며 입력 오류가 있는 원문도 저장할 수 있습니다.</p>
+          {catalog && loaded && visitedTools.includes("battle") && <fieldset disabled={disabled} className="min-w-0" key={accountAttempt}><FgoBattlePlanner region={region} catalog={catalog} /></fieldset>}
         </TabsContent>
         <TabsContent value="event" forceMount className={tab === "event" ? undefined : "hidden"}>
-          <p className="mb-4 text-xs text-muted-foreground">계산 입력은 현재 페이지에서 유지됩니다. 새로고침하거나 서버를 바꾸면 초기화됩니다.</p>
-          {catalog && visitedTools.includes("event") && <FgoEventPlanner region={region} catalog={catalog} />}
+          <p className="mb-4 text-xs text-muted-foreground">계산 입력도 ‘변경 저장’으로 계정에 보관됩니다. 서버별로 구분되며 입력 오류가 있는 원문도 저장할 수 있습니다.</p>
+          {catalog && loaded && visitedTools.includes("event") && <fieldset disabled={disabled} className="min-w-0" key={accountAttempt}><FgoEventPlanner region={region} catalog={catalog} /></fieldset>}
         </TabsContent>
         <TabsContent value="probability" forceMount className={tab === "probability" ? undefined : "hidden"}>
-          <p className="mb-4 text-xs text-muted-foreground">계산 입력은 현재 페이지에서 유지됩니다. 새로고침하거나 서버를 바꾸면 초기화됩니다.</p>
-          {catalog && visitedTools.includes("probability") && <FgoSummonProbability region={region} catalog={catalog} />}
+          <p className="mb-4 text-xs text-muted-foreground">계산 입력도 ‘변경 저장’으로 계정에 보관됩니다. 서버별로 구분되며 입력 오류가 있는 원문도 저장할 수 있습니다.</p>
+          {catalog && loaded && visitedTools.includes("probability") && <fieldset disabled={disabled} className="min-w-0" key={accountAttempt}><FgoSummonProbability region={region} catalog={catalog} /></fieldset>}
         </TabsContent>
       </Tabs>
+      </FgoCalculatorDraftProvider>
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-xs text-muted-foreground">
         <div className="space-y-1">
           <p>

@@ -9,3 +9,12 @@ export type FgoSummonBanner = {
 };
 export type FgoSummonBannerData = { sourceRegion: "JP"; fetchedAt: string; banners: FgoSummonBanner[]; sourceUrl: string };
 export type FgoCopyDistribution = { exactly: number[]; atLeast: number[] };
+export type FgoSummonPity = { enabled: boolean; progress: number };
+export type FgoElevenSlotKind = "ordinary" | "rarity" | "servant";
+/** User-specified probabilities and order; not a claim about the game's hidden implementation. */
+export type FgoElevenSlotModel = {
+  ordinaryRate: number;
+  rarityRate: number;
+  servantRate: number;
+  order: readonly FgoElevenSlotKind[];
+};

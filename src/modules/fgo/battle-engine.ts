@@ -33,12 +33,39 @@ export function fgoBattleAttack(setup: FgoBattleSetup) {
   if (!Number.isInteger(setup.level) || !Number.isInteger(setup.ceLevel) || servant === undefined || ce === undefined) throw new Error("실제 ATK 성장표 범위의 레벨을 선택하세요.");
   return servant + setup.fou + ce + setup.attackBonus;
 }
+export function fgoInstantDeathChance(setup: FgoBattleSetup, enemy: FgoBattleEnemy, buffs: FgoBattleBuffs): number | null {
+  const effect = selectedNp(setup).instantDeath;
+  if (!effect || enemy.deathImmune) return 0;
+  const modifier = Math.max(0, 1 + ((buffs.deathSuccess ?? 0) - (enemy.deathResist ?? 0)) / 100);
+  if (modifier === 0) return 0;
+  if (!effect.ignoresDeathRate && (enemy.deathRate === undefined || enemy.deathRate === null)) return null;
+  const rate = effect.rates[setup.overcharge - 1][setup.npLevel - 1];
+  const deathRate = effect.ignoresDeathRate ? 100 : enemy.deathRate!;
+  // Chaldea truncates the activation rate in per-mille units before rolling.
+  return Math.min(100, Math.max(0, Math.floor(rate * 10 * deathRate / 100 * modifier) / 10));
+}
+function validateEnemyHp(enemy: FgoBattleEnemy) {
+  if (!Number.isFinite(enemy.hp) || enemy.hp < 0) throw new Error("적 HP는 0 이상의 숫자여야 합니다.");
+  if ((enemy.breakBars ?? []).some((hp) => !Number.isSafeInteger(hp) || hp <= 0)) throw new Error("브레이크 후 HP는 1 이상의 정수여야 합니다.");
+}
+function unattackedEnemy(enemy: FgoBattleEnemy): FgoBattleEnemyResult {
+  validateEnemyHp(enemy);
+  const remainingBars = enemy.breakBars?.length ?? 0;
+  const killed = enemy.hp === 0 && remainingBars === 0;
+  return { name: enemy.name, damage: 0, remainingHp: enemy.hp, killed, refund: 0, hits: [], overkillHits: 0, clearChance: killed ? 100 : 0, remainingBars, breakTriggered: enemy.hp === 0 && remainingBars > 0, nextBarHp: enemy.hp === 0 ? enemy.breakBars?.[0] : undefined };
+}
 export function calculateFgoNp(setup: FgoBattleSetup, enemy: FgoBattleEnemy, buffs: FgoBattleBuffs, random = 1000): FgoBattleEnemyResult {
   const np = selectedNp(setup);
   if (!Number.isInteger(random) || random < 900 || random > 1099) throw new Error("피해 난수는 900~1099입니다.");
-  if (!Number.isFinite(enemy.hp) || enemy.hp <= 0) return { name: enemy.name, damage: 0, remainingHp: 0, killed: true, refund: 0, hits: [], overkillHits: 0 };
+  const remainingBars = enemy.breakBars?.length ?? 0;
+  validateEnemyHp(enemy);
+  if (enemy.hp === 0) return unattackedEnemy(enemy);
+  const instantDeathChance = fgoInstantDeathChance(setup, enemy, buffs);
+  const deathBefore = np.instantDeath?.timing === "before";
+  if (deathBefore && instantDeathChance === 100) return { name: enemy.name, damage: 0, remainingHp: 0, killed: remainingBars === 0, refund: 0, refundMax: 0, hits: [], overkillHits: 0, instantDeathChance, clearChance: remainingBars ? 0 : 100, breakTriggered: remainingBars > 0, remainingBars, nextBarHp: enemy.breakBars?.[0] };
   const multiplier = np.multipliers[setup.overcharge - 1][setup.npLevel - 1];
-  const damage = Math.floor(Math.max(0, f(multiply(fgoBattleAttack(setup), multiplier, multiply(({ arts: 1, buster: 1.5, quick: 0.8 })[np.card], netBuff(buffs.card, buffs.cardResist)), classAtk[setup.data.servant.className] ?? 1, fgoClassAffinity(setup.data.servant.className, enemy.className), fgoAttributeAffinity(setup.data.servant.attribute, enemy.attribute), random / 1000, 0.23, netBuff(buffs.attack, buffs.defense), Math.max(0.001, f(f(f(1) + f(buffs.power / 100)) + f(buffs.npDamage / 100)))) + buffs.flatDamage)));
+  const specialMultiplier = enemy.conditionalNp && np.specialDamage ? np.specialDamage.multipliers[setup.overcharge - 1][setup.npLevel - 1] : 1;
+  const damage = Math.floor(Math.max(0, f(multiply(fgoBattleAttack(setup), multiplier, multiply(({ arts: 1, buster: 1.5, quick: 0.8 })[np.card], netBuff(buffs.card, buffs.cardResist)), classAtk[setup.data.servant.className] ?? 1, fgoClassAffinity(setup.data.servant.className, enemy.className), fgoAttributeAffinity(setup.data.servant.attribute, enemy.attribute), random / 1000, 0.23, netBuff(buffs.attack, np.ignoresDefense ? 0 : buffs.defense), Math.max(0.001, f(f(f(1) + f(buffs.power / 100)) + f(buffs.npDamage / 100))), specialMultiplier) + buffs.flatDamage)));
   const totalWeight = np.distribution.reduce((sum, value) => sum + value, 0);
   let assigned = 0;
   const hits = np.distribution.map((weight, index) => { const hit = index === np.distribution.length - 1 ? damage - assigned : Math.floor(damage * weight / totalWeight); assigned += hit; return hit; });
@@ -51,7 +78,11 @@ export function calculateFgoNp(setup: FgoBattleSetup, enemy: FgoBattleEnemy, buf
     if (overkill) overkillHits += 1;
     refundUnits += overkill ? Math.floor(f(baseRefund * f(1.5))) : baseRefund;
   }
-  return { name: enemy.name, damage, remainingHp: Math.max(0, enemy.hp - damage), killed: damage >= enemy.hp, refund: refundUnits / 100, hits, overkillHits };
+  const guaranteedBarClear = damage >= enemy.hp || instantDeathChance === 100;
+  const clearChance = remainingBars ? 0 : damage >= enemy.hp ? 100 : instantDeathChance;
+  // Before-damage death removes all NP hits on success; never budget that branch's missing refund.
+  const uncertainBeforeDeath = deathBefore && instantDeathChance !== 0;
+  return { name: enemy.name, damage, remainingHp: guaranteedBarClear ? 0 : Math.max(0, enemy.hp - damage), killed: guaranteedBarClear && remainingBars === 0, refund: uncertainBeforeDeath ? 0 : refundUnits / 100, refundMax: refundUnits / 100, hits, overkillHits, instantDeathChance, clearChance, breakTriggered: guaranteedBarClear && remainingBars > 0, remainingBars, nextBarHp: guaranteedBarClear ? enemy.breakBars?.[0] : undefined };
 }
 export function addFgoGauge(gauge: number, charge: number, npLevel: number): number {
   const cap = npLevel === 1 ? 10000 : npLevel === 5 ? 30000 : 20000;
@@ -68,12 +99,14 @@ export function simulateFgoThreeTurns(setup: FgoBattleSetup, turns: FgoBattleTur
     const gaugeBefore = gauge;
     const fired = !blocked && gauge >= 100 && turn.enemies.length > 0 && turn.enemies.length <= 3;
     const reason = blocked ? "이전 웨이브를 클리어하지 못했습니다." : gauge < 100 ? "NP 부족" : turn.enemies.length < 1 || turn.enemies.length > 3 ? "웨이브는 적 1~3명만 지원합니다." : "";
-    const enemies = fired ? turn.enemies.map((enemy, enemyIndex) => np.target === "all" || enemyIndex === turn.target ? calculateFgoNp(setup, enemy, turn.buffs, random) : { name: enemy.name, damage: 0, remainingHp: enemy.hp, killed: enemy.hp <= 0, refund: 0, hits: [], overkillHits: 0 }) : [];
+    const enemies = fired ? turn.enemies.map((enemy, enemyIndex) => np.target === "all" || enemyIndex === turn.target ? calculateFgoNp(setup, enemy, turn.buffs, random) : unattackedEnemy(enemy)) : [];
     const refund = enemies.reduce((sum, enemy) => sum + Math.round(enemy.refund * 100), 0) / 100;
     if (fired) {
       gauge = 0; // NP consumes the entire gauge, including excess over 100%.
       // Each hit grants gauge independently; apply the 99% rule at every gain.
       for (const result of enemies) {
+        // The conservative route must survive a successful/unknown before-damage death roll.
+        if (np.instantDeath?.timing === "before" && result.instantDeathChance !== 0) continue;
         const enemy = turn.enemies[enemies.indexOf(result)];
         let dealt = 0;
         for (const hit of result.hits) {
@@ -86,7 +119,8 @@ export function simulateFgoThreeTurns(setup: FgoBattleSetup, turns: FgoBattleTur
     }
     const cleared = fired && enemies.every((enemy) => enemy.killed);
     blocked = !cleared;
-    return { turn: index + 1, gaugeBefore, gaugeAfter: gauge, fired, cleared, refund, enemies, reason };
+    const outcomeReason = reason || (enemies.some((enemy) => enemy.remainingBars && !enemy.killed) ? "브레이크 게이지가 남아 있습니다. 다음 HP는 다음 행동에서 처리해야 합니다." : enemies.some((enemy) => !enemy.killed && enemy.instantDeathChance !== undefined && enemy.instantDeathChance !== 0) ? "즉사 실패 가능성 또는 미확인 즉사율로 클리어를 보장할 수 없습니다." : "");
+    return { turn: index + 1, gaugeBefore, gaugeAfter: gauge, fired, cleared, refund, enemies, reason: outcomeReason };
   });
   return { ready: turns.length === 3 && results.every((turn) => turn.cleared), turns: results };
 }

@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FgoWorkspace } from "./workspace";
 import { fgoDraftKey, writeFgoDraft } from "./drafts";
 import { emptyFgoSummonPlanning, newFgoSummonTarget } from "@/modules/fgo/summon-types";
-import { newOwnedServant } from "@/modules/fgo/types";
+import { emptyFgoAccount, newOwnedServant } from "@/modules/fgo/types";
 import { FgoImage } from "./primitives";
 import type { FgoCatalog, FgoEntity } from "@/modules/fgo/types";
 
@@ -47,7 +47,7 @@ const catalog: FgoCatalog = {
   equips: [],
   items: [],
 };
-const data = { servants: [], equips: [], inventory: {}, qp: 0, summonPlanning: emptyFgoSummonPlanning() };
+const data = emptyFgoAccount("KR").data;
 const json = (payload: unknown, status = 200) =>
   new Response(JSON.stringify(payload), {
     status,
@@ -488,4 +488,57 @@ describe("FgoWorkspace", () => {
       ).toBeInTheDocument(),
     );
   });
+  it("saves calculator raw input atomically, restores it from the server and does not dirty on mount", async () => {
+    let server = { region: "KR", updatedAt: null as string | null, data: structuredClone(data) };
+    let finishSave: (() => void) | undefined;
+    const fetcher = setupFetch((init) => new Promise<Response>((resolve) => {
+      const request = JSON.parse(String(init?.body));
+      finishSave = () => { server = { ...server, updatedAt: "2026-10-24T01:00:00.000Z", data: request.data }; resolve(json(server)); };
+    }));
+    const base = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation((url, init) => url.includes("/account") && init?.method !== "PUT" ? Promise.resolve(json(server)) : base(url, init));
+    const user = userEvent.setup();
+    let view = render(h(FgoWorkspace, { userId: "calculator-user", legacyRecordCount: 0 }));
+    await screen.findByRole("button", { name: "칼데아에 등록" });
+    await user.click(screen.getByRole("tab", { name: "소환 확률" }));
+    expect(screen.getByRole("button", { name: "변경 저장" })).toBeDisabled();
+    expect(sessionStorage.getItem(fgoDraftKey("calculator-user", "KR"))).toBeNull();
+    fireEvent.change(screen.getByLabelText("일반 성정석 예산"), { target: { value: "777" } });
+    fireEvent.change(screen.getByLabelText("호부 예산"), { target: { value: "-" } });
+    expect(screen.queryByLabelText("복수 획득 확률 결과")).not.toBeInTheDocument();
+    const draft = JSON.parse(sessionStorage.getItem(fgoDraftKey("calculator-user", "KR"))!);
+    expect(draft.payload.data.calculators.probability).toMatchObject({ values: { quartz: 777, tickets: 0 }, rawInputs: { "ordinary:quartz": { value: 777, text: "777" }, "ordinary:tickets": { value: 0, text: "-" } } });
+    await user.click(screen.getByRole("button", { name: "변경 저장" }));
+    expect(screen.getByLabelText("일반 성정석 예산")).toBeDisabled();
+    finishSave!();
+    await screen.findByText("변경 사항을 저장했어요");
+    expect(sessionStorage.getItem(fgoDraftKey("calculator-user", "KR"))).toBeNull();
+    view.unmount();
+    view = render(h(FgoWorkspace, { userId: "calculator-user", legacyRecordCount: 0 }));
+    await screen.findByRole("button", { name: "칼데아에 등록" });
+    await user.click(screen.getByRole("tab", { name: "소환 확률" }));
+    expect(screen.getByLabelText("일반 성정석 예산")).toHaveValue("777");
+    expect(screen.getByLabelText("호부 예산")).toHaveValue("-");
+    expect(screen.queryByLabelText("복수 획득 확률 결과")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "변경 저장" })).toBeDisabled();
+    view.unmount();
+  });
+
+  it("keeps calculator edits and raw text after a stale save and clears them only on confirmed reload", async () => {
+    setupFetch(async () => json({ message: "계산기 기록 충돌" }, 409));
+    const user = userEvent.setup();
+    render(h(FgoWorkspace, { userId: "calculator-conflict", legacyRecordCount: 0 }));
+    await screen.findByRole("button", { name: "칼데아에 등록" });
+    await user.click(screen.getByRole("tab", { name: "소환 확률" }));
+    fireEvent.change(screen.getByLabelText("일반 성정석 예산"), { target: { value: "" } });
+    await user.click(screen.getByRole("button", { name: "변경 저장" }));
+    await screen.findByText("계산기 기록 충돌");
+    expect(screen.getByLabelText("일반 성정석 예산")).toHaveValue("");
+    expect(sessionStorage.getItem(fgoDraftKey("calculator-conflict", "KR"))).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: /서버 최신 정보 다시 불러오기/ }));
+    await user.click(screen.getByRole("button", { name: "계속" }));
+    await waitFor(() => expect(screen.getByLabelText("일반 성정석 예산")).toHaveValue("300"));
+    expect(screen.getByRole("button", { name: "변경 저장" })).toBeDisabled();
+  });
+
 });

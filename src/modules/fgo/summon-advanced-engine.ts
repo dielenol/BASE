@@ -1,4 +1,4 @@
-import type { FgoCopyDistribution, FgoSummonProbabilityGroup } from "./summon-advanced-types";
+import type { FgoCopyDistribution, FgoElevenSlotModel, FgoSummonPity, FgoSummonProbabilityGroup } from "./summon-advanced-types";
 
 export const FGO_SUMMON_MAX_DRAWS = 10_000;
 function integer(value: number, max: number) {
@@ -12,11 +12,17 @@ function distribution(exactly: number[]): FgoCopyDistribution {
   return { exactly, atLeast: atLeast.map((value) => Math.min(1, Math.max(0, value))) };
 }
 /** Slot 5 includes five or more copies. Individual draws are independent except explicit pity. */
-export function fgoCopyDistribution(draws: number, rate: number, pity: { enabled: boolean; progress: number } = { enabled: false, progress: 0 }): FgoCopyDistribution {
+export function fgoCopyDistribution(draws: number, rate: number, pity: FgoSummonPity = { enabled: false, progress: 0 }): FgoCopyDistribution {
   integer(draws, FGO_SUMMON_MAX_DRAWS); probability(rate); integer(pity.progress, 329);
+  return fgoOrderedCopyDistribution(Array<number>(draws).fill(rate), pity);
+}
+/** Exact distribution for the specified ordered, independent slot rates and repeating pity. */
+export function fgoOrderedCopyDistribution(rates: readonly number[], pity: FgoSummonPity = { enabled: false, progress: 0 }): FgoCopyDistribution {
+  integer(rates.length, FGO_SUMMON_MAX_DRAWS); integer(pity.progress, 329);
+  rates.forEach(probability);
   const result = [1, 0, 0, 0, 0, 0];
   if (!pity.enabled) {
-    for (let draw = 0; draw < draws; draw++) {
+    for (const rate of rates) {
       result[5] += result[4] * rate;
       for (let copies = 4; copies > 0; copies--) result[copies] = result[copies] * (1 - rate) + result[copies - 1] * rate;
       result[0] *= 1 - rate;
@@ -24,11 +30,11 @@ export function fgoCopyDistribution(draws: number, rate: number, pity: { enabled
     return distribution(result);
   }
   // Even zero natural probability reaches five copies after this many guaranteed draws.
-  if (draws >= 1650 - pity.progress) return distribution([0, 0, 0, 0, 0, 1]);
+  if (rates.length >= 1650 - pity.progress) return distribution([0, 0, 0, 0, 0, 1]);
   let states = new Float64Array(5 * 330);
   states[pity.progress] = 1;
   let absorbed = 0;
-  for (let draw = 0; draw < draws; draw++) {
+  for (const rate of rates) {
     const next = new Float64Array(states.length);
     for (let copies = 0; copies < 5; copies++) for (let progress = 0; progress < 330; progress++) {
       const mass = states[copies * 330 + progress];
@@ -44,6 +50,15 @@ export function fgoCopyDistribution(draws: number, rate: number, pity: { enabled
   for (let copies = 0; copies < 5; copies++) for (let progress = 0; progress < 330; progress++) result[copies] += states[copies * 330 + progress];
   result[5] = absorbed;
   return distribution(result);
+}
+
+/** Nine ordinary slots, one rarity slot, one servant slot in each user-modeled eleven-pull. */
+export function fgoElevenPullDistribution(batches: number, model: FgoElevenSlotModel, pity: FgoSummonPity = { enabled: false, progress: 0 }): FgoCopyDistribution {
+  integer(batches, Math.floor(FGO_SUMMON_MAX_DRAWS / 11));
+  probability(model.ordinaryRate); probability(model.rarityRate); probability(model.servantRate);
+  if (model.order.length !== 3 || new Set(model.order).size !== 3 || !model.order.every((kind) => kind === "ordinary" || kind === "rarity" || kind === "servant")) throw new RangeError("11연 슬롯 순서를 확인하세요.");
+  const batch = model.order.flatMap((kind) => kind === "ordinary" ? Array<number>(9).fill(model.ordinaryRate) : [kind === "rarity" ? model.rarityRate : model.servantRate]);
+  return fgoOrderedCopyDistribution(Array.from({ length: batches }, () => batch).flat(), pity);
 }
 
 export function fgoOrdinaryDraws(quartz: number, tickets: number, bonusProgress: number) {
