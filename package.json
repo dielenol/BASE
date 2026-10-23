@@ -11,7 +11,7 @@
     "lint": "pnpm shared:build && pnpm lint:app",
     "lint:app": "eslint . --max-warnings=0",
     "typecheck": "pnpm shared:build && pnpm typecheck:app",
-    "typecheck:app": "next typegen && tsc --noEmit",
+    "typecheck:app": "next typegen && node --max-old-space-size=4096 ./node_modules/typescript/bin/tsc --noEmit",
     "test": "pnpm shared:build && pnpm test:app",
     "test:app": "vitest run",
     "test:watch": "vitest",
