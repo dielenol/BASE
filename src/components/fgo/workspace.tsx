@@ -42,6 +42,9 @@ import { fgoSummonPlanningSchema } from "@/modules/fgo/summon-schemas";
 import type { FgoScheduleEntry } from "@/modules/fgo/calendar-types";
 import { FgoCalendarPanel } from "./calendar";
 import { FgoSummonPlanner } from "./summon-planner";
+import { FgoBattlePlanner } from "./battle-planner";
+import { FgoEventPlanner } from "./event-planner";
+import { FgoSummonProbability } from "./summon-probability";
 import { clearFgoDraft, readFgoDraft, writeFgoDraft } from "./drafts";
 import { FgoCatalogPanel } from "./catalog";
 import { FgoDetailDialog } from "./detail";
@@ -98,6 +101,7 @@ function RegionWorkspace({
   const [saveError, setSaveError] = useState("");
   const [conflict, setConflict] = useState(false);
   const [tab, setTab] = useState("catalog");
+  const [visitedTools, setVisitedTools] = useState<string[]>([]);
   const [summonInputValid, setSummonInputValid] = useState(true);
   const [summonNotice, setSummonNotice] = useState("");
   const [selected, setSelected] = useState<FgoEntity | null>(null);
@@ -521,9 +525,9 @@ function RegionWorkspace({
           )}
         </div>
       )}
-      <Tabs value={tab} onValueChange={setTab} className="gap-5">
+      <Tabs value={tab} onValueChange={(value) => { setTab(value); if (["battle", "event", "probability"].includes(value)) setVisitedTools((current) => current.includes(value) ? current : [...current, value]); }} className="gap-5">
         <TabsList
-          className="grid w-full grid-cols-2 gap-1 group-data-horizontal/tabs:h-auto sm:grid-cols-3 xl:grid-cols-6"
+          className="grid w-full grid-cols-2 gap-1 group-data-horizontal/tabs:h-auto sm:grid-cols-3 xl:grid-cols-5"
           aria-label="칼데아 메뉴"
         >
           <TabsTrigger className="min-h-11" value="catalog">
@@ -543,8 +547,11 @@ function RegionWorkspace({
           </TabsTrigger>
           <TabsTrigger className="min-h-11" value="calendar"><CalendarDays />일정</TabsTrigger>
           <TabsTrigger className="min-h-11" value="summon"><WandSparkles />소환 계획</TabsTrigger>
+          <TabsTrigger className="min-h-11" value="battle"><Swords />전투·3턴</TabsTrigger>
+          <TabsTrigger className="min-h-11" value="event"><Package />이벤트 파밍</TabsTrigger>
+          <TabsTrigger className="min-h-11" value="probability"><Sparkles />소환 확률</TabsTrigger>
         </TabsList>
-        <TabsContent value="catalog">
+        <TabsContent value="catalog" forceMount className={tab === "catalog" ? undefined : "hidden"}>
           {catalog ? (
             <FgoCatalogPanel
               catalog={catalog}
@@ -633,6 +640,18 @@ function RegionWorkspace({
         <TabsContent value="summon" forceMount className={tab === "summon" ? undefined : "hidden"}>
           {summonNotice && <p role="status" className="mb-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-950/40 dark:text-blue-200">{summonNotice}</p>}
           <FgoSummonPlanner key={accountAttempt} planning={account.data.summonPlanning} disabled={disabled} onChange={(summonPlanning) => changeData({ ...account.data, summonPlanning })} onInputValidityChange={setSummonInputValid} />
+        </TabsContent>
+        <TabsContent value="battle" forceMount className={tab === "battle" ? undefined : "hidden"}>
+          <p className="mb-4 text-xs text-muted-foreground">계산 입력은 현재 페이지에서 유지됩니다. 새로고침하거나 서버를 바꾸면 초기화됩니다.</p>
+          {catalog && visitedTools.includes("battle") && <FgoBattlePlanner region={region} catalog={catalog} />}
+        </TabsContent>
+        <TabsContent value="event" forceMount className={tab === "event" ? undefined : "hidden"}>
+          <p className="mb-4 text-xs text-muted-foreground">계산 입력은 현재 페이지에서 유지됩니다. 새로고침하거나 서버를 바꾸면 초기화됩니다.</p>
+          {catalog && visitedTools.includes("event") && <FgoEventPlanner region={region} catalog={catalog} />}
+        </TabsContent>
+        <TabsContent value="probability" forceMount className={tab === "probability" ? undefined : "hidden"}>
+          <p className="mb-4 text-xs text-muted-foreground">계산 입력은 현재 페이지에서 유지됩니다. 새로고침하거나 서버를 바꾸면 초기화됩니다.</p>
+          {catalog && visitedTools.includes("probability") && <FgoSummonProbability region={region} catalog={catalog} />}
         </TabsContent>
       </Tabs>
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-xs text-muted-foreground">

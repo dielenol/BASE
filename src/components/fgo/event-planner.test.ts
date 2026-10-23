@@ -1,0 +1,69 @@
+/** @vitest-environment jsdom */
+import "@testing-library/jest-dom/vitest";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createElement as h } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { FgoEventData, FgoQuestData } from "@/modules/fgo/event-types";
+import type { FgoCatalog } from "@/modules/fgo/types";
+import { FgoEventPlanner } from "./event-planner";
+vi.mock("next/image", () => ({ default: (props: Record<string, unknown>) => { const attrs = { ...props }; delete attrs.fill; delete attrs.unoptimized; return h("img", attrs); } }));
+const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { "Content-Type": "application/json" } });
+const icon = "https://static.atlasacademy.io/KR/Items/100.png";
+const catalog: FgoCatalog = { region: "KR", fetchedAt: "", servants: [], equips: [{ id: 9407560, collectionNo: 1966, name: "보너스 예장", kind: "equip", rarity: 5, className: "", face: icon, atkMax: 1000, hpMax: 1000 }], items: [{ id: 6501, name: "재료", icon }] };
+const event: FgoEventData = { region: "KR", id: 1, name: "가을 행사", startAt: "2026-10-01T00:00:00Z", endAt: "2026-10-31T00:00:00Z", sourceUrl: "https://api.atlasacademy.io/nice/KR/event/1", notice: "공개 상점", currencies: [{ id: 100, name: "행사 화폐", icon, traits: [11016] }], shop: [{ id: 11, name: "재료", detail: "", currencyId: 100, unitCost: 44, quantity: 2, limit: 10, rewardType: "item", rewardIds: [6501], rewardIcon: null, conditions: [] }], quests: [{ id: 20, name: "행사 노드", location: "장소", ap: 40, recommendLevel: "90", phases: [1], openedAt: "2026-10-01", closedAt: "2026-10-31" }] };
+const quest: FgoQuestData = { region: "KR", sourceRegion: "JP", id: 20, phase: 1, name: "행사 노드", ap: 40, recommendLevel: "90", waves: [], drops: [{ type: "item", itemId: 100, quantity: 3, expectedStacks: 11, samples: 100 }], sourceUrl: "https://api.atlasacademy.io/nice/JP/quest/20/1", notice: "일본 서버 표본입니다." };
+Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+describe("FgoEventPlanner", () => {
+  it("calculates real shop purchases, applies a verified MLB CE, and hides results for invalid raw inputs", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => json(url.includes("/calendar?") ? { entries: [] } : url.includes("equipId=") ? { bonuses: [{ equipId: 9407560, itemId: 100, name: "보너스 예장", face: icon, normal: 1, maxLimitBreak: 2 }], notice: "개수 보너스만 제공" } : url.includes("/quest?") ? quest : event)));
+    const user = userEvent.setup(); render(h(FgoEventPlanner, { region: "KR", catalog }));
+    await user.clear(screen.getByLabelText("이벤트 ID 직접 입력")); await user.type(screen.getByLabelText("이벤트 ID 직접 입력"), "1"); await user.click(screen.getByRole("button", { name: "불러오기" }));
+    expect(await screen.findByText("가을 행사")).toBeVisible(); expect(screen.getByRole("img", { name: "재료" })).toHaveAttribute("src", icon);
+    await user.clear(screen.getByLabelText("재료 교환 횟수 (11)")); await user.type(screen.getByLabelText("재료 교환 횟수 (11)"), "3");
+    screen.getByRole("combobox", { name: "이벤트 주회 퀘스트" }).focus(); await user.keyboard("{ArrowDown}{End}{Enter}");
+    expect(await screen.findByText(/통계 출처: JP/)).toBeVisible(); expect(screen.getByText("필요 4회 · 160AP")).toBeVisible();
+    await user.type(screen.getByLabelText("보너스 예장 이름 또는 도감번호"), "1966"); await user.click(screen.getByRole("button", { name: /보너스 예장/ }));
+    expect(await screen.findByText(/일반 \+1 \/ 최대해방 \+2/)).toBeVisible();
+    screen.getByRole("combobox", { name: "보너스 예장 해방 상태" }).focus(); await user.keyboard("{ArrowDown}{End}{Enter}"); await user.click(screen.getByRole("button", { name: "이 예장 구성으로 보너스 설정" }));
+    expect(screen.getByLabelText("행사 화폐 묶음당 추가 개수")).toHaveValue("2"); expect(screen.getByText("필요 3회 · 120AP")).toBeVisible();
+    await user.clear(screen.getByLabelText("행사 화폐 묶음당 추가 개수")); await user.type(screen.getByLabelText("행사 화폐 묶음당 추가 개수"), "-2");
+    expect(screen.queryByRole("region", { name: "이벤트 파밍 계산 결과" })).not.toBeInTheDocument(); expect(screen.getByText(/올바른 입력 전에는 결과를 표시하지 않습니다/)).toBeVisible();
+    await user.clear(screen.getByLabelText("행사 화폐 묶음당 추가 개수")); await user.type(screen.getByLabelText("행사 화폐 묶음당 추가 개수"), "0");
+    await user.clear(screen.getByLabelText("금사과 1개 회복 AP (최대 AP)")); await user.type(screen.getByLabelText("금사과 1개 회복 AP (최대 AP)"), "0");
+    expect(screen.queryByRole("region", { name: "이벤트 파밍 계산 결과" })).not.toBeInTheDocument();
+  }, 15000);
+
+  it("replaces only the CE's bonus draft and validity while preserving another currency's invalid input", async () => {
+    const twoCurrencies = { ...event, currencies: [...event.currencies, { id: 101, name: "다른 화폐", icon, traits: [11017] }] };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => json(url.includes("/calendar?") ? { entries: [] } : url.includes("equipId=") ? { bonuses: [{ equipId: 9407560, itemId: 100, name: "보너스 예장", face: icon, normal: 1, maxLimitBreak: 2 }], notice: "개수 보너스만 제공" } : twoCurrencies)));
+    const user = userEvent.setup(); render(h(FgoEventPlanner, { region: "KR", catalog }));
+    await user.clear(screen.getByLabelText("이벤트 ID 직접 입력")); await user.type(screen.getByLabelText("이벤트 ID 직접 입력"), "1"); await user.click(screen.getByRole("button", { name: "불러오기" }));
+    await screen.findByText("가을 행사");
+    const bonusLabel = "행사 화폐 묶음당 추가 개수";
+    await user.clear(screen.getByLabelText(bonusLabel)); await user.type(screen.getByLabelText(bonusLabel), "1");
+    // The CE applies the same valid numeric value (1), so a prop value change alone cannot clear this draft.
+    await user.clear(screen.getByLabelText(bonusLabel)); await user.type(screen.getByLabelText(bonusLabel), "-1");
+    await user.clear(screen.getByLabelText("다른 화폐 묶음당 추가 개수")); await user.type(screen.getByLabelText("다른 화폐 묶음당 추가 개수"), "-2");
+    await user.type(screen.getByLabelText("보너스 예장 이름 또는 도감번호"), "1966"); await user.click(screen.getByRole("button", { name: /보너스 예장/ }));
+    await screen.findByText(/일반 \+1 \/ 최대해방 \+2/); await user.click(screen.getByRole("button", { name: "이 예장 구성으로 보너스 설정" }));
+    expect(screen.getByLabelText(bonusLabel)).toHaveValue("1"); expect(screen.getByLabelText(bonusLabel)).toHaveAttribute("aria-invalid", "false");
+    expect(screen.getByLabelText("다른 화폐 묶음당 추가 개수")).toHaveValue("-2"); expect(screen.getByLabelText("다른 화폐 묶음당 추가 개수")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByRole("region", { name: "이벤트 파밍 계산 결과" })).not.toBeInTheDocument();
+    await user.clear(screen.getByLabelText("다른 화폐 묶음당 추가 개수")); await user.type(screen.getByLabelText("다른 화폐 묶음당 추가 개수"), "0");
+    expect(screen.getByRole("region", { name: "이벤트 파밍 계산 결과" })).toBeVisible();
+  });
+
+  it("aborts old region requests and never displays the late event payload", async () => {
+    const pending: Array<{ url: string; signal?: AbortSignal | null; finish: (value: Response) => void }> = [];
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => url.includes("/calendar?") ? Promise.resolve(json({ entries: [] })) : new Promise<Response>((finish) => pending.push({ url, signal: init?.signal, finish }))));
+    const user = userEvent.setup(); const view = render(h(FgoEventPlanner, { region: "KR", catalog }));
+    await user.clear(screen.getByLabelText("이벤트 ID 직접 입력")); await user.type(screen.getByLabelText("이벤트 ID 직접 입력"), "1"); await user.click(screen.getByRole("button", { name: "불러오기" }));
+    await waitFor(() => expect(pending).toHaveLength(1)); view.rerender(h(FgoEventPlanner, { region: "JP", catalog: { ...catalog, region: "JP" } }));
+    expect(pending[0].signal?.aborted).toBe(true); pending[0].finish(json(event));
+    await waitFor(() => expect(screen.queryByText("가을 행사")).not.toBeInTheDocument());
+    expect(within(screen.getByLabelText("이벤트 ID 직접 입력").closest("label")!).getByRole("textbox")).toHaveValue("0");
+  });
+});
