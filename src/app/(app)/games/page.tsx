@@ -38,16 +38,17 @@ export default async function GamesPage() {
       <div className="mb-4 flex items-end justify-between gap-3"><h2 className="text-lg font-semibold tracking-tight">내 게임 공간</h2><span className="font-mono text-xs text-muted-foreground">게임 6개</span></div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {GAME_PROFILES.map((game, index) => {
+          const isFgo = game.key === "fate-grand-order";
           return (
             <Link key={game.key} href={`/games/workspaces/${game.key}`} className="group flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card transition-all hover:-translate-y-0.5 hover:border-foreground/30 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-4" aria-label={`${game.name} 전용 페이지`}>
               <div className={cn("relative flex h-40 items-center justify-center border-b px-6 pb-4 pt-10", gameLogoSurfaces[game.key])}>
-                <p className="absolute left-5 top-4 font-mono text-[10px] tracking-[0.15em] opacity-65">{String(index + 1).padStart(2, "0")} / {game.category}</p>
+                <p className="absolute left-5 top-4 font-mono text-[10px] tracking-[0.15em] opacity-65">{String(index + 1).padStart(2, "0")} / {isFgo ? "도감 · 육성 · 주회" : game.category}</p>
                 <GameLogo gameKey={game.key} className="h-24 w-56 max-w-full" sizes="224px" />
                 <ArrowRight className="absolute right-5 top-4 size-4 opacity-65 transition-transform group-hover:translate-x-1" />
               </div>
-              <div className="flex flex-1 flex-col p-5"><p className="font-mono text-[9px] uppercase tracking-widest text-muted-foreground">{game.englishName}</p><h3 className="mt-1.5 text-lg font-semibold tracking-tight">{game.name}</h3><p className="mt-2 flex-1 text-sm leading-6 text-muted-foreground">{game.description}</p>
-                <div className="mt-5 flex flex-wrap gap-1.5">{game.tables.slice(0, 3).map((table) => <Badge key={table.key} variant="secondary" className="font-normal">{table.label}</Badge>)}</div>
-                <div className="mt-5 flex items-center justify-between gap-3 border-t pt-3 text-xs"><span className="text-muted-foreground">{game.recordPlural} <span className="ml-1 font-medium tabular-nums text-foreground">{counts[game.key] ?? 0}</span></span><span className="font-medium">공간 열기</span></div>
+              <div className="flex flex-1 flex-col p-5"><p className="font-mono text-[9px] uppercase tracking-widest text-muted-foreground">{game.englishName}</p><h3 className="mt-1.5 text-lg font-semibold tracking-tight">{game.name}</h3><p className="mt-2 flex-1 text-sm leading-6 text-muted-foreground">{isFgo ? "서번트와 예장을 살펴보고, 내 칼데아의 육성 목표와 재료 주회를 계획합니다." : game.description}</p>
+                <div className="mt-5 flex flex-wrap gap-1.5">{(isFgo ? ["서번트 · 예장 도감", "내 칼데아", "육성 · 주회"] : game.tables.slice(0, 3).map((table) => table.label)).map((label) => <Badge key={label} variant="secondary" className="font-normal">{label}</Badge>)}</div>
+                <div className="mt-5 flex items-center justify-between gap-3 border-t pt-3 text-xs"><span className="text-muted-foreground">{isFgo ? "이전 파티 기록" : game.recordPlural} <span className="ml-1 font-medium tabular-nums text-foreground">{counts[game.key] ?? 0}</span></span><span className="font-medium">공간 열기</span></div>
               </div>
             </Link>
           );

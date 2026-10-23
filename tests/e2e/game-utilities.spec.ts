@@ -36,7 +36,7 @@ async function cleanupRecords(request: APIRequestContext, key: GameKey, marker: 
 }
 
 async function openUtility(page: Page, key: GameKey, title: string) {
-  await page.goto(`/games/workspaces/${key}${["arknights", "limbus-company"].includes(key) ? "?view=records" : ""}`);
+  await page.goto(`/games/workspaces/${key}${["fate-grand-order", "arknights", "limbus-company"].includes(key) ? "?view=records" : ""}`);
   await page.getByRole("button", { name: "전용 유틸", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: `${profileFor(key).name} 전용 유틸`, exact: true });
   await dialog.getByRole("button", { name: `${title} 유틸 열기`, exact: true }).click();

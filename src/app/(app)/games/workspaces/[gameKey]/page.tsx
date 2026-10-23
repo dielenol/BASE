@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 
 import { ArknightsHub } from "@/components/arknights-hub";
+import { FgoWorkspace } from "@/components/fgo/workspace";
 import { GameWorkspace } from "@/components/game-workspace";
 import { LimbusWorkspace } from "@/components/limbus/workspace";
 import { limbusCatalog } from "@/modules/limbus/catalog";
@@ -31,6 +32,9 @@ export default async function GameWorkspacePage({ params, searchParams }: { para
     const initial = await getLimbusWorkspace(user.id);
     return <LimbusWorkspace userId={user.id} catalog={limbusCatalog} initial={initial} legacyRecords={records} initialTab={typeof query.tab === "string" ? query.tab : undefined} currentWeek={limbusWeekKey()} />;
   }
+  if (profile.key === "fate-grand-order" && query.view !== "records" && !query.recordId) {
+    return <FgoWorkspace userId={user.id} legacyRecordCount={records.length} />;
+  }
   const requested = typeof query.recordId === "string" ? query.recordId : undefined;
   const selectedId = requested ? records.find((record) => record.id === requested)?.id : records[0]?.id;
   const initialDetail = selectedId ? await getGameRecord(user.id, profile.key, selectedId) : undefined;
@@ -38,5 +42,5 @@ export default async function GameWorkspacePage({ params, searchParams }: { para
     const [account, legacyRecords] = await Promise.all([getArknightsAccount(user.id), listGameRecords(user.id, profile.key)]);
     return <ArknightsHub initialAccount={account} catalog={ARKNIGHTS_CATALOG} legacyRecords={legacyRecords} initialTab={requested ? "notes" : "today"} notes={<GameWorkspace key="arknights-notes" profile={profile} initialRecords={records} initialDetail={initialDetail} references={[]} controls={[]} embedded />} />;
   }
-  return <>{profile.key === "limbus-company" && <Link href="/games/workspaces/limbus-company" className="mb-4 inline-flex min-h-11 items-center text-sm underline underline-offset-4">림버스 관리실로 돌아가기</Link>}<GameWorkspace key={profile.key} profile={profile} initialRecords={records} initialDetail={initialDetail} references={profile.key === "monster-hunter" ? MONSTER_HUNTER_REFERENCES : []} controls={profile.key === "monster-hunter" ? MONSTER_HUNTER_CONTROLS : []} /></>;
+  return <>{profile.key === "limbus-company" && <Link href="/games/workspaces/limbus-company" className="mb-4 inline-flex min-h-11 items-center text-sm underline underline-offset-4">림버스 관리실로 돌아가기</Link>}{profile.key === "fate-grand-order" && <Link href="/games/workspaces/fate-grand-order" className="mb-4 inline-flex min-h-11 items-center text-sm underline underline-offset-4">내 칼데아로 돌아가기</Link>}<GameWorkspace key={profile.key} profile={profile} initialRecords={records} initialDetail={initialDetail} references={profile.key === "monster-hunter" ? MONSTER_HUNTER_REFERENCES : []} controls={profile.key === "monster-hunter" ? MONSTER_HUNTER_CONTROLS : []} /></>;
 }

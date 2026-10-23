@@ -1,0 +1,414 @@
+/** @vitest-environment jsdom */
+import "@testing-library/jest-dom/vitest";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  fireEvent,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Activity, createElement as h } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FgoWorkspace } from "./workspace";
+import { fgoDraftKey, writeFgoDraft } from "./drafts";
+import { newOwnedServant } from "@/modules/fgo/types";
+import { FgoImage } from "./primitives";
+import type { FgoCatalog, FgoEntity } from "@/modules/fgo/types";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/image", () => ({
+  default: (props: Record<string, unknown>) => {
+    const attrs = { ...props };
+    delete attrs.fill;
+    delete attrs.unoptimized;
+    return h("img", attrs);
+  },
+}));
+vi.mock("@/components/game-notebook-button", () => ({
+  GameNotebookButton: () => h("a", { href: "/notes" }, "자유 페이지"),
+}));
+const servant: FgoEntity = {
+  id: 100100,
+  collectionNo: 1,
+  name: "마슈 키리에라이트",
+  kind: "servant",
+  rarity: 3,
+  className: "shielder",
+  face: "https://example.test/mash.png",
+  atkMax: 1000,
+  hpMax: 2000,
+};
+const catalog: FgoCatalog = {
+  region: "KR",
+  fetchedAt: "2026-10-23",
+  servants: [servant],
+  equips: [],
+  items: [],
+};
+const data = { servants: [], equips: [], inventory: {}, qp: 0 };
+const json = (payload: unknown, status = 200) =>
+  new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+afterEach(() => {
+  cleanup();
+  sessionStorage.clear();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function setupFetch(
+  save: (init?: RequestInit) => Promise<Response> = async () =>
+    json({ region: "KR", updatedAt: "saved", data }),
+  farming?: (init?: RequestInit) => Promise<Response>,
+) {
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "PUT") return save(init);
+    if (url.includes("/farming") && farming) return farming(init);
+    const region = url.includes("region=JP") ? "JP" : "KR";
+    if (url.includes("/catalog")) return json({ ...catalog, region });
+    if (url.includes("/detail"))
+      return json({
+        ...servant,
+        illustrations: [
+          { label: "영기재림 1", url: "https://example.test/full.png" },
+        ],
+        skills: [],
+        noblePhantasms: [],
+        ascensionMaterials: {},
+        skillMaterials: {},
+        appendSkillMaterials: {},
+      });
+    return json({ region, updatedAt: null, data });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  return fetcher;
+}
+
+describe("FgoWorkspace", () => {
+  it("registers a servant and keeps edits pending until the save succeeds", async () => {
+    let finish!: (response: Response) => void;
+    const fetcher = setupFetch(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const user = userEvent.setup();
+    render(h(FgoWorkspace, { userId: "test-user", legacyRecordCount: 2 }));
+    await user.click(
+      await screen.findByRole("button", { name: "칼데아에 등록" }),
+    );
+    expect(screen.getByText("저장하지 않은 변경이 있어요")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "변경 저장" }));
+    expect(screen.getByRole("button", { name: "저장 중…" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "게임 서버" })).toBeDisabled();
+    const request = fetcher.mock.calls.find(
+      ([, init]) => init?.method === "PUT",
+    );
+    expect(JSON.parse(String(request?.[1]?.body)).data.servants[0].id).toBe(
+      servant.id,
+    );
+    expect(
+      sessionStorage.getItem(fgoDraftKey("test-user", "KR")),
+    ).not.toBeNull();
+    finish(
+      json({
+        region: "KR",
+        updatedAt: "saved",
+        data: {
+          ...data,
+          servants: [
+            {
+              id: servant.id,
+              level: 1,
+              npLevel: 1,
+              current: {
+                ascension: 0,
+                skills: [1, 1, 1],
+                appendSkills: [0, 0, 0, 0, 0],
+              },
+              target: {
+                ascension: 0,
+                skills: [1, 1, 1],
+                appendSkills: [0, 0, 0, 0, 0],
+              },
+            },
+          ],
+        },
+      }),
+    );
+    await screen.findByText("변경 사항을 저장했어요");
+    expect(sessionStorage.getItem(fgoDraftKey("test-user", "KR"))).toBeNull();
+    expect(screen.getByRole("button", { name: "변경 저장" })).toBeDisabled();
+  });
+
+  it("retains local registration after a conflict and offers confirmed reload", async () => {
+    setupFetch(async () =>
+      json({ message: "다른 화면에서 변경되었습니다." }, 409),
+    );
+    const user = userEvent.setup();
+    render(h(FgoWorkspace, { userId: "test-user", legacyRecordCount: 0 }));
+    await user.click(
+      await screen.findByRole("button", { name: "칼데아에 등록" }),
+    );
+    await user.click(screen.getByRole("button", { name: "변경 저장" }));
+    expect(
+      await screen.findByText("다른 화면에서 변경되었습니다."),
+    ).toBeVisible();
+    expect(screen.getByText("저장하지 않은 변경이 있어요")).toBeVisible();
+    expect(
+      sessionStorage.getItem(fgoDraftKey("test-user", "KR")),
+    ).not.toBeNull();
+    expect(screen.getByRole("button", { name: "보유 중" })).toBeDisabled();
+    await user.click(
+      screen.getByRole("button", { name: /서버 최신 정보 다시 불러오기/ }),
+    );
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "취소" }));
+    expect(screen.getByRole("button", { name: "보유 중" })).toBeDisabled();
+  });
+
+  it("shows complete portrait art in detail and does not load farming eagerly", async () => {
+    const fetcher = setupFetch();
+    const user = userEvent.setup();
+    render(h(FgoWorkspace, { userId: "test-user", legacyRecordCount: 0 }));
+    await user.click(
+      await screen.findByRole("button", { name: `${servant.name} 상세 보기` }),
+    );
+    const full = await screen.findByRole("img", {
+      name: `${servant.name} 영기재림 1`,
+    });
+    expect(full).toHaveAttribute("src", "https://example.test/full.png");
+    expect(full).toHaveClass("object-contain");
+    expect(fetcher.mock.calls.some(([url]) => url.includes("/farming"))).toBe(
+      false,
+    );
+  });
+
+  it("restores a draft after leaving and returning through SPA navigation", async () => {
+    setupFetch();
+    const user = userEvent.setup();
+    const view = render(
+      h(FgoWorkspace, { userId: "test-user", legacyRecordCount: 0 }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "칼데아에 등록" }),
+    );
+    view.unmount();
+    render(h(FgoWorkspace, { userId: "test-user", legacyRecordCount: 0 }));
+    expect(await screen.findByText(/미저장 변경을 복원했어요/)).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "보유 중" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "변경 저장" })).toBeEnabled();
+  });
+
+  it("keeps the original revision in a recovered draft so conflicts retain edits", async () => {
+    const originalRevision = "2026-10-20T12:00:00.000Z";
+    writeFgoDraft("test-user", {
+      region: "KR",
+      updatedAt: originalRevision,
+      data: { ...data, servants: [newOwnedServant(servant.id)] },
+    });
+    const fetcher = setupFetch(async () =>
+      json({ message: "서버 기록이 변경되었습니다." }, 409),
+    );
+    const user = userEvent.setup();
+    render(h(FgoWorkspace, { userId: "test-user", legacyRecordCount: 0 }));
+    await screen.findByText(/미저장 변경을 복원했어요/);
+    await user.click(screen.getByRole("button", { name: "변경 저장" }));
+    expect(
+      await screen.findByText("서버 기록이 변경되었습니다."),
+    ).toBeVisible();
+    const request = fetcher.mock.calls.find(
+      ([, init]) => init?.method === "PUT",
+    );
+    expect(JSON.parse(String(request?.[1]?.body)).expectedUpdatedAt).toBe(
+      originalRevision,
+    );
+    expect(
+      sessionStorage.getItem(fgoDraftKey("test-user", "KR")),
+    ).not.toBeNull();
+  });
+
+  it("isolates recovered drafts by user and region", async () => {
+    writeFgoDraft("owner", {
+      region: "KR",
+      updatedAt: null,
+      data: { ...data, servants: [newOwnedServant(servant.id)] },
+    });
+    setupFetch();
+    const user = userEvent.setup();
+    const view = render(
+      h(FgoWorkspace, { userId: "other-user", legacyRecordCount: 0 }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "칼데아에 등록" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByText(/미저장 변경을 복원했어요/),
+    ).not.toBeInTheDocument();
+    view.unmount();
+    render(h(FgoWorkspace, { userId: "owner", legacyRecordCount: 0 }));
+    await screen.findByText(/미저장 변경을 복원했어요/);
+    const selector = screen.getByRole("combobox", { name: "게임 서버" });
+    selector.focus();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    await user.keyboard("{ArrowDown}");
+    await user.click(await screen.findByRole("option", { name: "일본 · JP" }));
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "계속" }));
+    expect(
+      await screen.findByRole("button", { name: "칼데아에 등록" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByText(/미저장 변경을 복원했어요/),
+    ).not.toBeInTheDocument();
+    expect(sessionStorage.getItem(fgoDraftKey("owner", "KR"))).toBeNull();
+    expect(
+      screen.getByRole("combobox", { name: "게임 서버" }),
+    ).toHaveTextContent("일본 · JP");
+  });
+
+  it("clears a draft only after an explicit discard is confirmed", async () => {
+    setupFetch();
+    const user = userEvent.setup();
+    render(h(FgoWorkspace, { userId: "test-user", legacyRecordCount: 0 }));
+    await user.click(
+      await screen.findByRole("button", { name: "칼데아에 등록" }),
+    );
+    await user.click(screen.getByRole("button", { name: "변경 버리기" }));
+    expect(
+      sessionStorage.getItem(fgoDraftKey("test-user", "KR")),
+    ).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "계속" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "칼데아에 등록" }),
+      ).toBeEnabled(),
+    );
+    expect(sessionStorage.getItem(fgoDraftKey("test-user", "KR"))).toBeNull();
+  });
+
+  it("rejects invalid draft data and warns when browser draft storage is unavailable", async () => {
+    sessionStorage.setItem(
+      fgoDraftKey("test-user", "KR"),
+      JSON.stringify({
+        version: 1,
+        userId: "test-user",
+        region: "KR",
+        payload: { data: { ...data, qp: -1 }, expectedUpdatedAt: null },
+      }),
+    );
+    setupFetch();
+    const user = userEvent.setup();
+    render(h(FgoWorkspace, { userId: "test-user", legacyRecordCount: 0 }));
+    expect(
+      await screen.findByText(/탭 임시 기록을 확인하지 못했어요/),
+    ).toBeVisible();
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "칼데아에 등록" }),
+    );
+    expect(screen.getByText(/임시 기록을 보관하지 못했어요/)).toBeVisible();
+    expect(screen.getByText("저장하지 않은 변경이 있어요")).toBeVisible();
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+  });
+
+  it("releases an aborted save when an Activity-hidden route returns", async () => {
+    let pendingSignal: AbortSignal | undefined;
+    setupFetch(
+      (init) =>
+        new Promise<Response>((_resolve, reject) => {
+          pendingSignal = init?.signal ?? undefined;
+          pendingSignal?.addEventListener(
+            "abort",
+            () => reject(new DOMException("aborted", "AbortError")),
+            { once: true },
+          );
+        }),
+    );
+    const user = userEvent.setup();
+    const workspace = h(FgoWorkspace, {
+      userId: "test-user",
+      legacyRecordCount: 0,
+    });
+    const view = render(h(Activity, { mode: "visible", children: workspace }));
+    await user.click(
+      await screen.findByRole("button", { name: "칼데아에 등록" }),
+    );
+    await user.click(screen.getByRole("button", { name: "변경 저장" }));
+    expect(screen.getByRole("button", { name: "저장 중…" })).toBeDisabled();
+    view.rerender(h(Activity, { mode: "hidden", children: workspace }));
+    await waitFor(() => expect(pendingSignal?.aborted).toBe(true));
+    view.rerender(h(Activity, { mode: "visible", children: workspace }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "변경 저장" })).toBeEnabled(),
+    );
+    expect(screen.getByRole("combobox", { name: "게임 서버" })).toBeEnabled();
+    expect(
+      sessionStorage.getItem(fgoDraftKey("test-user", "KR")),
+    ).not.toBeNull();
+  });
+
+  it("releases an aborted farming load when an Activity-hidden route returns", async () => {
+    let pendingSignal: AbortSignal | undefined;
+    setupFetch(
+      undefined,
+      (init) =>
+        new Promise<Response>((_resolve, reject) => {
+          pendingSignal = init?.signal ?? undefined;
+          pendingSignal?.addEventListener(
+            "abort",
+            () => reject(new DOMException("aborted", "AbortError")),
+            { once: true },
+          );
+        }),
+    );
+    const user = userEvent.setup();
+    const workspace = h(FgoWorkspace, {
+      userId: "test-user",
+      legacyRecordCount: 0,
+    });
+    const view = render(h(Activity, { mode: "visible", children: workspace }));
+    await screen.findByRole("button", { name: "칼데아에 등록" });
+    await user.click(screen.getByRole("tab", { name: "재료·주회" }));
+    await user.click(
+      screen.getByRole("button", { name: "주회 통계 불러오기" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "통계 불러오는 중…" }),
+    ).toBeDisabled();
+    view.rerender(h(Activity, { mode: "hidden", children: workspace }));
+    await waitFor(() => expect(pendingSignal?.aborted).toBe(true));
+    view.rerender(h(Activity, { mode: "visible", children: workspace }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "주회 통계 불러오기" }),
+      ).toBeEnabled(),
+    );
+  });
+
+  it("offers a retry when a thumbnail fails", async () => {
+    const user = userEvent.setup();
+    render(h(FgoImage, { src: servant.face, alt: servant.name }));
+    fireEvent.error(screen.getByRole("img", { name: servant.name }));
+    expect(screen.getByText(`${servant.name} · 이미지 없음`)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "이미지 재시도" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("img", { name: servant.name }),
+      ).toBeInTheDocument(),
+    );
+  });
+});

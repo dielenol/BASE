@@ -257,7 +257,7 @@ for (const profile of GAME_PROFILES.filter((profile) => profile.key !== "monster
     const input = populatedFixture(profile, marker);
     try {
       await createRecord(page.request, profile, input);
-      await page.goto(`/games/workspaces/${profile.key}${["arknights", "limbus-company"].includes(profile.key) ? "?view=records" : ""}`);
+      await page.goto(`/games/workspaces/${profile.key}${["fate-grand-order", "arknights", "limbus-company"].includes(profile.key) ? "?view=records" : ""}`);
       await expect(page.getByRole("heading", { level: 1, name: profile.name, exact: true })).toBeVisible();
       await selectRecord(page, profile, marker);
       const details = detailsFor(page);
@@ -285,7 +285,7 @@ test("creates an FGO party and adds servant and turn rows through the editor", a
   const profile = profileFor("fate-grand-order");
   const marker = markerFor(testInfo.project.name, "FGO FORM");
   try {
-    await page.goto(`/games/workspaces/${profile.key}`);
+    await page.goto(`/games/workspaces/${profile.key}?view=records`);
     await page.getByRole("button", { name: `새 ${profile.recordLabel}`, exact: true }).click();
     const editor = page.getByRole("dialog", { name: `${profile.recordLabel} 만들기` });
     await expect(editor.getByRole("button", { name: "저장", exact: true })).toBeDisabled();
