@@ -1,0 +1,3 @@
+Arknights game images and text © Hypergryph and/or its affiliates. Local game artwork is used to illustrate this unofficial personal fan tool.
+Compressed image source: https://github.com/arkntools/arknights-toolbox-data/tree/49595118ce0226c3ac779016f8b0968f8f1b2220/assets/img
+The Toolbox project's MIT license covers its code; game artwork retains the original rights holders. See TOOLBOX-LICENSE.txt.
