@@ -49,6 +49,17 @@ describe("revision-pinned Limbus catalog", () => {
     expect(limbusCatalog.growth.threadLux.find(l => l.level === 60)).toMatchObject({ thread: 6, bonusThread: 12, skipThread: 18, modules: 2 });
   });
 
+  it("retains every source stage and rejects partial or mislabeled stage snapshots", () => {
+    expect(limbusCatalog.identities.every(identity => identity.stages?.map(stage => stage.stage).join(",") === "1,2,3,4")).toBe(true);
+    expect(limbusCatalog.egos.filter(ego => ego.stages?.length === 5).map(ego => ego.id)).toEqual(["20102", "20205", "20304", "20402", "20405", "20902", "21003"]);
+    const incomplete = structuredClone(limbusCatalog);
+    incomplete.egos[0].stages!.pop();
+    expect(() => validateLimbusCatalog(incomplete)).toThrow("incomplete stages");
+    const mislabeled = structuredClone(limbusCatalog);
+    mislabeled.identities[0].stages![0].skills[0].uptie = 4;
+    expect(() => validateLimbusCatalog(mislabeled)).toThrow("unlabeled skill stage");
+  });
+
   it("rejects corrupt XP, missing image links and broken recipes before replacing a snapshot", () => {
     const corrupt = structuredClone(limbusCatalog);
     corrupt.growth.xp[1].cumulative += 1;

@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { LimbusCatalog, LimbusChoiceEvent, LimbusEgo, LimbusGift, LimbusIdentity, LimbusSin, LimbusSkill, LimbusThemePack } from "../src/modules/limbus/types";
+import { resolveStageFields } from "../src/modules/limbus/stages";
 import { sinnerName } from "../src/modules/limbus/types";
 import { validateLimbusCatalog } from "../src/modules/limbus/data/validate";
 
@@ -83,9 +84,7 @@ function image(folder: string, id: string, candidates: string[], width: number):
   return destination;
 }
 function mergeStage(v: Json | undefined, stage = 4): Row {
-  const result: Row = {};
-  for (const part of list(v)) if (num(row(part).uptie) <= stage) Object.assign(result, row(part));
-  return result;
+  return resolveStageFields(list(v).map(row), stage) ?? {};
 }
 function skillText(value: Row): string {
   return [str(value.desc), ...list(value.coins).flatMap((coin, i) => strings(row(coin).descs).map(s => `코인 ${i + 1}: ${s}`))].filter(Boolean).join("\n");
@@ -94,18 +93,23 @@ function koreanSkillText(value: Row, language: "en" | "ko"): string {
   return [str(value[language === "ko" ? "descKo" : "desc"]), ...list(value[language === "ko" ? "coinsKo" : "coins"]).flatMap((coin, i) => strings(coin).map(s => `코인 ${i + 1}: ${s}`))].filter(Boolean).join("\n");
 }
 let koreanSkills: Record<string, Row> = {};
-function normalizeSkill(id: string, definition: Row, count?: number): LimbusSkill {
-  const s = mergeStage(definition.data);
+function normalizeSkill(id: string, definition: Row, count?: number, stage = 4): LimbusSkill {
+  const s = mergeStage(definition.data, stage);
+  if (!Object.keys(s).length) throw new Error(`Skill ${id} is locked at stage ${stage}`);
   const localized = koreanSkills[id];
-  const ko = localized ? list(localized.levels).map(row).filter(v => num(v.level) <= 4).at(-1) : undefined;
+  const ko = localized ? list(localized.levels).map(row).filter(v => num(v.level) <= stage).at(-1) : undefined;
   const currentText = skillText(s);
   return {
-    id, name: str(ko?.nameKo) || str(s.name),
-    ...(s.affinity ? { sin: str(s.affinity) as LimbusSin } : {}),
+    id, name: ko && comparable(str(ko.name)) === comparable(str(s.name)) ? str(ko.nameKo) || str(s.name) : str(s.name) || `${str(s.defType) || "스킬"} (원본 이름 미제공)`,
+    ...(["wrath", "lust", "sloth", "gluttony", "gloom", "pride", "envy"].includes(str(s.affinity)) ? { sin: str(s.affinity) as LimbusSin } : {}),
     ...(s.atkType ? { attackType: str(s.atkType) } : {}),
     basePower: num(s.baseValue), coinPower: num(s.coinValue), coins: list(s.coins).length,
     description: ko ? localizedEffect(currentText, koreanSkillText(ko, "en"), koreanSkillText(ko, "ko")) : clean(currentText),
-    tier: num(definition.tier), ...(count !== undefined ? { count } : {}), uptie: 4,
+    tier: num(definition.tier), ...(count !== undefined ? { count } : {}), uptie: stage,
+    attackWeight: num(s.atkWeight, 1), levelCorrection: num(s.levelCorrection), defenseType: str(s.defType), coinTypes: list(s.coins).map(coin => str(row(coin).type)),
+    ...(typeof s.spCost === "number" ? { sanityCost: num(s.spCost) } : {}),
+    ...(typeof definition.noClash === "boolean" ? { noClash: definition.noClash } : {}),
+    effectsLocalization: ko && comparable(currentText) === comparable(koreanSkillText(ko, "en")) ? "ko" : "en",
   };
 }
 let koreanPassives: Record<string, Row> = {};
@@ -116,9 +120,13 @@ function passiveText(value: Row, id?: string): string {
   const label = str(condition.type) === "owned" ? "보유" : str(condition.type) === "res" ? "공명" : "";
   return [str(ko?.nameKo) || str(value.name), required ? `${label}: ${required}` : "", localizedEffect(str(value.desc), ko?.desc, ko?.descKo)].filter(Boolean).join(" · ");
 }
-function selectedPassives(detail: Row, key: string): string {
-  const selection = list(detail[key]).map(row).filter(p => num(p.uptie) <= 4).at(-1);
-  return strings(selection?.passives).map(id => passiveText(row(row(detail.passiveData)[id]), id)).join("\n");
+function selectedPassives(detail: Row, key: string, stage = 4): string {
+  const selection = list(detail[key]).map(row).filter(p => num(p.uptie) <= stage).at(-1);
+  return strings(selection?.passives).map(id => {
+    const passive = row(row(detail.passiveData)[id]);
+    const conditionSource = Object.values(row(detail.passiveData)).map(row).find(value => str(value.name) === str(passive.name) && value.condition);
+    return passiveText(passive.condition || !conditionSource ? passive : { ...passive, condition: conditionSource.condition }, id);
+  }).join("\n");
 }
 function floorNumbers(key: string): number[] {
   const [start, end] = key.split("-").map(Number);
@@ -167,7 +175,15 @@ async function run() {
   const identities: LimbusIdentity[] = identityEntries.map(([id, value]) => {
     const s = row(value), ko = koIdentities[id], detail = detailById[id];
     const titleKo = str(ko?.titleKo);
-    return { id, sinnerId: num(s.sinnerId), name: titleKo || str(s.name), nameEn: str(s.name), localization: titleKo ? "ko" : "en", rarity: num(s.rank), season: String(s.season), keywords: strings(s.skillKeywordList),
+    const counts = Object.fromEntries([...list(s.skillTypes), ...list(s.defenseSkillTypes)].map(value => [str(row(value).id), typeof row(value).num === "number" ? num(row(value).num) : undefined]));
+    const stages = Array.from({ length: 4 }, (_, index) => {
+      const stage = index + 1;
+      return { stage, skills: Object.entries(row(detail.skills)).filter(([, value]) => Object.keys(mergeStage(row(value).data, stage)).length).map(([skillId, value]) => normalizeSkill(skillId, row(value), counts[skillId], stage)),
+        passive: selectedPassives(detail, "combatPassives", stage), supportPassive: selectedPassives(detail, "supportPassives", stage),
+        hp: { base: num(row(s.hp).base), level: num(row(s.hp).level) }, speed: list(list(s.speedList)[index]).map(value => num(value)),
+        resistances: row(s.resists) as Record<string, number>, defenseCorrection: num(s.defCorrection), staggerThresholds: list(s.breakSection).map(value => num(value)) };
+    });
+    return { id, stages, sinnerId: num(s.sinnerId), name: titleKo || str(s.name), nameEn: str(s.name), localization: titleKo ? "ko" : "en", rarity: num(s.rank), season: String(s.season), keywords: strings(s.skillKeywordList),
       image: image("identities", id, [`assets/identities/${id}_gacksung_profile.webp`], 240),
       skills: [...list(s.skillTypes), ...list(s.defenseSkillTypes)].map(v => {
         const skill = row(v), skillId = str(skill.id); const definition = row(row(detail.skills)[skillId]);
@@ -178,12 +194,21 @@ async function run() {
   identityNames = Object.fromEntries(identities.map(i => [i.id, `${i.name} ${sinnerName(i.sinnerId)}`]));
   const egos: LimbusEgo[] = egoEntries.map(([id, value]) => {
     const s = row(value), ko = koEgos[id], detail = detailById[id];
+    const maxThreadspin = num(s.maxThreadspin, 4);
+    const stages = Array.from({ length: maxThreadspin }, (_, index) => {
+      const stage = index + 1;
+      const skills = (key: string) => list(detail[key]).map(row).filter(definition => Object.keys(mergeStage(definition.data, stage)).length).map(definition => normalizeSkill(str(mergeStage(definition.data, stage).id), definition, undefined, stage));
+      const awakeningSkills = skills("awakeningSkills"), corrosionSkills = skills("corrosionSkills");
+      const passives = list(detail.passiveList);
+      const passive = stage < 2 ? "" : passiveText(row(passives[stage >= 5 && passives.length > 1 ? 1 : 0]));
+      return { stage, awakeningSkills, corrosionSkills, passive, resistances: row(s.resists) as Partial<Record<LimbusSin, number>>, resourceCost: row(s.cost) as Partial<Record<LimbusSin, number>>, sanityCost: num(mergeStage(row(list(detail.awakeningSkills)[0]).data, stage).spCost) };
+    });
     const awakeningDefinition = row(list(detail.awakeningSkills)[0]);
     const awakening = normalizeSkill(str(mergeStage(awakeningDefinition.data).id), awakeningDefinition);
     const corrosionDefinition = row(list(detail.corrosionSkills)[0]);
     const corrosion = list(corrosionDefinition.data).length ? normalizeSkill(str(mergeStage(corrosionDefinition.data).id), corrosionDefinition) : undefined;
-    return { id, sinnerId: num(s.sinnerId), name: str(ko?.nameKo) || str(s.name), nameEn: str(s.name), localization: str(ko?.nameKo) ? "ko" : "en", rank: str(s.rank),
-      image: image("egos", id, [`assets/egos/${id}_awaken_profile.webp`], 240), keywords: [...new Set(strings(s.statuses).map(status => ({ Combustion: "Burn", Laceration: "Bleed", Vibration: "Tremor", Burst: "Rupture", Sinking: "Sinking", Breath: "Poise", Charge: "Charge" }[status])).filter((keyword): keyword is string => Boolean(keyword)))], resourceCost: row(s.cost) as Partial<Record<LimbusSin, number>>, sanityCost: num(mergeStage(awakeningDefinition.data).spCost), awakening, ...(corrosion ? { corrosion } : {}), passive: list(detail.passiveList).map(v => passiveText(row(v))).join("\n"), releaseDate: str(s.date), maxThreadspin: num(s.maxThreadspin, 4) };
+    return { id, stages, sinnerId: num(s.sinnerId), name: str(ko?.nameKo) || str(s.name), nameEn: str(s.name), localization: str(ko?.nameKo) ? "ko" : "en", rank: str(s.rank),
+      image: image("egos", id, [`assets/egos/${id}_awaken_profile.webp`], 240), keywords: [...new Set(strings(s.statuses).map(status => ({ Combustion: "Burn", Laceration: "Bleed", Vibration: "Tremor", Burst: "Rupture", Sinking: "Sinking", Breath: "Poise", Charge: "Charge" }[status])).filter((keyword): keyword is string => Boolean(keyword)))], resourceCost: row(s.cost) as Partial<Record<LimbusSin, number>>, sanityCost: num(mergeStage(awakeningDefinition.data).spCost), awakening, ...(corrosion ? { corrosion } : {}), passive: stages[3].passive, releaseDate: str(s.date), maxThreadspin };
   });
   const gifts: LimbusGift[] = Object.entries(giftSource).map(([id, value]) => {
     const s = row(value), ko = koGifts[id], koDetail = row(row(koGiftDetailRaw)[id]);
@@ -215,7 +240,7 @@ async function run() {
       { name: "Limbus Assets · 원본 데이터·이미지", url: `https://github.com/eldritchtools/limbus-assets/tree/${ASSET_REVISION}`, revision: ASSET_REVISION },
       { name: "Limbus Data · 한국어 현지화 (2026-07-27)", url: `https://github.com/monthofjune/limbus_data/tree/${KOREAN_REVISION}`, revision: KOREAN_REVISION },
       { name: "Limbus Tools · 성장·채광 수치", url: `https://github.com/eldritchtools/limbus/blob/${TOOLS_REVISION}/src/app/lib/training.js`, revision: TOOLS_REVISION },
-    ], localizationNote: "2026-10-23 공개 카탈로그 기준. 한국어 이름은 2026-07-27 현지화 자료와 병합했으며 이후 항목·변경된 효과·이벤트는 영어 원문을 표시합니다. 스킬 수치는 동기화·해석 4단계 기준입니다. EX 기프트는 별도 등급으로 표시합니다." }, identities, egos, gifts, themePacks, choiceEvents,
+    ], localizationNote: "2026-10-23 공개 카탈로그 기준. 한국어 이름은 2026-07-27 현지화 자료와 병합했으며 이후 항목·변경된 효과·이벤트는 영어 원문을 표시합니다. 상세 비교는 원본에 있는 단계별 변경을 누적 적용하며 기본 스킬 필드는 4단계 기준입니다. 인격 3스킬은 3단계부터, E.G.O 패시브는 2단계부터 표시합니다. 5단계 E.G.O 효과는 검증된 한국어 번역이 없으면 영문 원문을 표시합니다. EX 기프트는 별도 등급으로 표시합니다." }, identities, egos, gifts, themePacks, choiceEvents,
     growth: { levelCap: 65, xp: list(xp).filter(v => num(list(v)[0]) > 0).map(v => ({ level: num(list(v)[0]), required: num(list(v)[1]), cumulative: num(list(v)[2]) })),
       uptie: Object.fromEntries(Object.entries(row(extractLiteral(training, "uptie"))).map(([rank, costs]) => [rank, list(costs).map(cost => ({ thread: num(list(cost)[0]), shard: num(list(cost)[1]), spinchain: num(list(cost)[2]) }))])),
       xpLux: Object.entries(row(extractLiteral(training, "xpLux"))).map(([tier, value]) => ({ level: num(list(value)[0]), experience: num(list(value)[1]), skipExperience: num(list(value)[2]), modules: Number(tier) <= 3 ? 2 : 3 })),
@@ -223,19 +248,23 @@ async function run() {
       sourceNote: "Limbus Tools 2026-10-23 자료. xp.required는 해당 레벨에 도달하는 경험치, cumulative는 1레벨부터의 누적 경험치입니다. uptie[0]는 정가, [1]은 1→2, [2]는 2→3, [3]은 3→4, [4]는 4→5 비용입니다. 5단계는 개별 E.G.O의 maxThreadspin이 허용할 때만 사용합니다. 끈 bonusThread는 일일 보너스 포함 수동 전투 보상, skipThread는 일일 보너스 포함 건너뛰기 보상입니다. 건너뛰기는 모듈 2배를 소비합니다." },
   };
   validateLimbusCatalog(catalog);
-  console.log(`Optimizing ${assetJobs.length} actual game thumbnails…`);
-  await parallel(assetJobs, async job => {
-    const bytes = await download(sourceUrl("eldritchtools/limbus-assets", ASSET_REVISION, job.source));
-    const destination = path.join(root, "public", job.destination);
-    await mkdir(path.dirname(destination), { recursive: true });
-    const output = await sharp(bytes).resize({ width: job.width, height: job.width, fit: "inside", withoutEnlargement: true }).webp({ quality: 76 }).toBuffer();
-    await writeFile(`${destination}.tmp`, output); await rename(`${destination}.tmp`, destination);
-  });
+  if (!process.argv.includes("--data-only")) {
+    console.log(`Optimizing ${assetJobs.length} actual game thumbnails…`);
+    await parallel(assetJobs, async job => {
+      const bytes = await download(sourceUrl("eldritchtools/limbus-assets", ASSET_REVISION, job.source));
+      const destination = path.join(root, "public", job.destination);
+      await mkdir(path.dirname(destination), { recursive: true });
+      const output = await sharp(bytes).resize({ width: job.width, height: job.width, fit: "inside", withoutEnlargement: true }).webp({ quality: 76 }).toBuffer();
+      await writeFile(`${destination}.tmp`, output); await rename(`${destination}.tmp`, destination);
+    });
+  }
   await mkdir(path.dirname(snapshotPath), { recursive: true });
   await writeFile(`${snapshotPath}.tmp`, `${JSON.stringify(catalog, null, 2)}\n`);
   await rename(`${snapshotPath}.tmp`, snapshotPath);
-  const manifest = { sourceRevision: ASSET_REVISION, images: assetJobs.map(job => ({ path: job.destination, source: sourceUrl("eldritchtools/limbus-assets", ASSET_REVISION, job.source), width: job.width })) };
-  await writeFile(path.join(root, "src/modules/limbus/data/image-manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  if (!process.argv.includes("--data-only")) {
+    const manifest = { sourceRevision: ASSET_REVISION, images: assetJobs.map(job => ({ path: job.destination, source: sourceUrl("eldritchtools/limbus-assets", ASSET_REVISION, job.source), width: job.width })) };
+    await writeFile(path.join(root, "src/modules/limbus/data/image-manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  }
   console.log(`Imported ${identities.length} identities, ${egos.length} E.G.O, ${gifts.length} gifts, ${themePacks.length} packs, ${choiceEvents.length} events.`);
 }
 

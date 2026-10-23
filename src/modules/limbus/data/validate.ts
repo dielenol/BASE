@@ -10,12 +10,12 @@ export function validateLimbusCatalog(catalog: LimbusCatalog): void {
     expect(new Set(entries.map(e => e.id)).size === entries.length, `duplicate IDs in group ${i}`);
     entries.forEach(entry => expect(/^\d+$/.test(entry.id) && entry.name.trim(), `invalid ID/name ${entry.id}`));
   });
-  const checkSkill = (skill: LimbusSkill) => {
-    expect(skill.id && skill.name, "missing skill identity");
+  const checkSkill = (skill: LimbusSkill, stage = 4) => {
+    expect(skill.id && skill.name, `missing skill identity ${skill.id} at ${stage}`);
     expect([skill.basePower, skill.coinPower, skill.coins].every(Number.isFinite), `invalid power ${skill.id}`);
     expect(skill.coins >= 0 && Number.isInteger(skill.coins), `invalid coin count ${skill.id}`);
     expect(!skill.sin || LIMBUS_SINS.includes(skill.sin), `invalid sin ${skill.id}`);
-    expect(skill.uptie === 4, `unlabeled skill stage ${skill.id}`);
+    expect(skill.uptie === stage, `unlabeled skill stage ${skill.id}`);
   };
   [...catalog.identities, ...catalog.egos, ...catalog.gifts].forEach(entry => expect(/^\/images\/limbus\/[a-z]+\/\d+\.webp$/.test(entry.image), `missing local image ${entry.id}`));
   [...catalog.identities, ...catalog.egos].forEach(entry => {
@@ -24,9 +24,20 @@ export function validateLimbusCatalog(catalog: LimbusCatalog): void {
   });
   catalog.identities.forEach(identity => {
     expect(identity.rarity >= 1 && identity.rarity <= 3 && identity.skills.length >= 3, `incomplete identity ${identity.id}`);
-    identity.skills.forEach(checkSkill);
+    identity.skills.forEach(skill => checkSkill(skill));
+    expect(identity.stages?.length === (identity.maxUptie ?? 4), `incomplete stages ${identity.id}`);
+    identity.stages?.forEach((stage, index) => {
+      expect(stage.stage === index + 1 && stage.skills.length > 0 && stage.speed.length === 2 && stage.speed.every(Number.isFinite), `invalid identity stage ${identity.id}/${stage.stage}`);
+      stage.skills.forEach(skill => checkSkill(skill, stage.stage));
+    });
   });
   catalog.egos.forEach(ego => {
+    expect(ego.stages?.length === (ego.maxThreadspin ?? 4), `incomplete stages ${ego.id}`);
+    ego.stages?.forEach((stage, index) => {
+      expect(stage.stage === index + 1 && stage.awakeningSkills.length > 0, `invalid EGO stage ${ego.id}/${stage.stage}`);
+      [...stage.awakeningSkills, ...stage.corrosionSkills].forEach(skill => checkSkill(skill, stage.stage));
+      expect(Number.isFinite(stage.sanityCost) && Object.values(stage.resourceCost).every(cost => Number.isInteger(cost) && cost! >= 0), `invalid stage cost ${ego.id}/${stage.stage}`);
+    });
     checkSkill(ego.awakening);
     if (ego.corrosion) checkSkill(ego.corrosion);
     expect(Object.entries(ego.resourceCost).every(([sin, n]) => LIMBUS_SINS.includes(sin as (typeof LIMBUS_SINS)[number]) && Number.isInteger(n) && n! >= 0), `invalid resource cost ${ego.id}`);

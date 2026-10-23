@@ -13,6 +13,13 @@ export type LimbusSkill = {
   tier?: number;
   count?: number;
   uptie?: number;
+  attackWeight?: number;
+  levelCorrection?: number;
+  defenseType?: string;
+  coinTypes?: string[];
+  noClash?: boolean;
+  sanityCost?: number;
+  effectsLocalization?: "ko" | "en";
 };
 
 type CatalogEntry = {
@@ -23,7 +30,30 @@ type CatalogEntry = {
   localization: "ko" | "en";
 };
 
+export type LimbusIdentityStage = {
+  stage: number;
+  skills: LimbusSkill[];
+  passive: string;
+  supportPassive: string;
+  hp: { base: number; level: number };
+  speed: number[];
+  resistances: Record<string, number>;
+  defenseCorrection: number;
+  staggerThresholds: number[];
+};
+
+export type LimbusEgoStage = {
+  stage: number;
+  resistances?: Partial<Record<LimbusSin, number>>;
+  awakeningSkills: LimbusSkill[];
+  corrosionSkills: LimbusSkill[];
+  passive: string;
+  resourceCost: Partial<Record<LimbusSin, number>>;
+  sanityCost: number;
+};
+
 export type LimbusIdentity = CatalogEntry & {
+  stages?: LimbusIdentityStage[];
   sinnerId: number;
   rarity: number;
   season: string;
@@ -39,6 +69,7 @@ export type LimbusIdentity = CatalogEntry & {
 };
 
 export type LimbusEgo = CatalogEntry & {
+  stages?: LimbusEgoStage[];
   sinnerId: number;
   rank: string;
   keywords: string[];
