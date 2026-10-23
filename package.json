@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "pnpm shared:build && next dev --hostname 127.0.0.1 --port 43117",
     "build": "pnpm shared:build && pnpm build:app",
-    "build:app": "pnpm learning:validate && next build",
+    "build:app": "pnpm learning:validate && NODE_OPTIONS=\"${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=4096\" next build",
     "start": "next start --hostname 127.0.0.1 --port 43117",
     "lint": "pnpm shared:build && pnpm lint:app",
     "lint:app": "eslint . --max-warnings=0",
