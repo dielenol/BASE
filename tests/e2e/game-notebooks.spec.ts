@@ -5,6 +5,9 @@ import type { GameProfile } from "../../src/modules/game-hub/types";
 
 async function openNotebook(page: Page, profile: GameProfile) {
   await page.goto(`/games/workspaces/${profile.key}`);
+  if (profile.key === "arknights") {
+    await page.getByRole("tablist", { name: "명일방주 작업 공간" }).getByRole("tab", { name: "공략노트", exact: true }).click();
+  }
   const entry = page.getByRole("button", { name: "자유 페이지", exact: true });
   await expect(entry).toBeEnabled();
   const opened = page.waitForResponse((response) => response.request().method() === "POST"
@@ -94,7 +97,7 @@ test("writes a child page, autosaves, reopens it and keeps it out of another gam
 
 async function verifyEntryLayout(page: Page, screenshotPath: (name: string) => string, label: string) {
   const profile = GAME_PROFILES.find((item) => item.key === "limbus-company")!;
-  await page.goto(`/games/workspaces/${profile.key}`);
+  await page.goto(`/games/workspaces/${profile.key}?view=records`);
   const entry = page.getByRole("button", { name: "자유 페이지", exact: true });
   await expect(entry).toBeEnabled();
   await entry.focus();
@@ -110,7 +113,7 @@ async function verifyEntryLayout(page: Page, screenshotPath: (name: string) => s
   await page.screenshot({ path: screenshotPath(`game-freeform-editor-${label}.png`) });
 }
 
-test("fits the freeform entry and editor at general web widths and Galaxy Fold screens", async ({ browser, page }, testInfo) => {
+test("fits the legacy record entry and freeform editor at general web widths and Galaxy Fold screens", async ({ browser, page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "General widths and Fold profiles run once");
   test.setTimeout(120_000);
   for (const width of [360, 768, 1440]) {
