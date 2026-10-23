@@ -160,29 +160,49 @@ export function calculateBannerExtraction(input: BannerExtractionInput): BannerE
     return targetEgo.featured ? (f ? featuredRate / f : 0) : (o ? otherRate / o : 0);
   };
   let directProbability = 0;
-  if (!alreadyOwned) {
+  if (!alreadyOwned && draws === 1) {
+    directProbability = targetRate(featured, other, false);
+  } else if (!alreadyOwned && draws > 1) {
     const width = other + 1;
     let current = new Float64Array((featured + 1) * width);
     let next = new Float64Array(current.length);
-    current[featured * width + other] = 1;
-    for (let draw = 1; draw <= draws; draw++) {
-      next.fill(0);
-      const guaranteed = mode === "deca" && banner.guaranteeTenth && draw % 10 === 0;
-      for (let f = 0; f <= featured; f++) for (let o = 0; o <= other; o++) {
+    // A state's probabilities depend on the remaining pool and tenth-pull rule,
+    // never on the draw number. Keep these allocations outside the DP hot loop.
+    const transitions = (guaranteed: boolean) => {
+      const success = new Float64Array(current.length);
+      const nextFeatured = new Float64Array(current.length);
+      const nextOther = new Float64Array(current.length);
+      const stay = new Float64Array(current.length);
+      // Only prepare states reachable before the last draw.
+      for (let f = Math.max(0, featured - draws + 1); f <= featured; f++) for (let o = Math.max(0, featured + other - f - draws + 1); o <= other; o++) {
         const index = f * width + o;
-        const mass = current[index];
-        if (!mass) continue;
         const rates = f + o ? banner.rates : banner.depletedRates;
         const [featuredRate, otherRate] = groupRates(rates.ego, f, o, banner.featuredShare);
         const successRate = targetRate(f, o, guaranteed);
         const featuredSuccess = targetEgo?.featured ? successRate : 0;
         const otherSuccess = targetEgo && !targetEgo.featured ? successRate : 0;
-        const nextFeatured = featuredRate - featuredSuccess;
-        const nextOther = otherRate - otherSuccess;
-        directProbability += mass * successRate;
-        if (f && nextFeatured > 0) next[(f - 1) * width + o] += mass * nextFeatured;
-        if (o && nextOther > 0) next[f * width + o - 1] += mass * nextOther;
-        next[index] += mass * Math.max(0, 1 - successRate - nextFeatured - nextOther);
+        success[index] = successRate;
+        nextFeatured[index] = featuredRate - featuredSuccess;
+        nextOther[index] = otherRate - otherSuccess;
+        stay[index] = Math.max(0, 1 - successRate - nextFeatured[index] - nextOther[index]);
+      }
+      return { success, nextFeatured, nextOther, stay };
+    };
+    const normal = transitions(false);
+    // Only create a second table if the guarantee can change the target rate.
+    const guaranteed = mode === "deca" && banner.guaranteeTenth && draws >= 10 && identityRates.some(([normalRate, guaranteedRate]) => normalRate !== guaranteedRate) ? transitions(true) : normal;
+    current[featured * width + other] = 1;
+    for (let draw = 1; draw <= draws; draw++) {
+      next.fill(0);
+      const rates = draw % 10 === 0 ? guaranteed : normal;
+      for (let f = 0; f <= featured; f++) for (let o = 0; o <= other; o++) {
+        const index = f * width + o;
+        const mass = current[index];
+        if (!mass) continue;
+        directProbability += mass * rates.success[index];
+        if (f && rates.nextFeatured[index] > 0) next[(f - 1) * width + o] += mass * rates.nextFeatured[index];
+        if (o && rates.nextOther[index] > 0) next[f * width + o - 1] += mass * rates.nextOther[index];
+        next[index] += mass * rates.stay[index];
       }
       [current, next] = [next, current];
     }

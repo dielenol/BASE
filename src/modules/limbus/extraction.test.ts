@@ -106,6 +106,26 @@ describe("banner-aware extraction", () => {
     expect(result(config).successProbability).toBeCloseTo(bruteForce(config), 12);
   });
 
+  it("matches individual outcomes across repeated guarantees and featured-share boundaries", () => {
+    const targets: ExtractionTarget[] = [{ kind: "identity", id: "id0" }, { kind: "identity", id: "id00" }, { kind: "ego", id: "f1" }, { kind: "ego", id: "o1" }];
+    for (const target of targets) for (const featuredShare of [0, 0.5, 1]) for (const guaranteeTenth of [false, true]) {
+      const config = input({
+        banner: banner({ egos: [{ id: "f1", featured: true }, { id: "o1", featured: false }], featuredShare, guaranteeTenth }),
+        target, draws: 20, mode: "deca",
+      });
+      expect(result(config).directProbability).toBeCloseTo(bruteForce(config), 12);
+    }
+  });
+
+  it("accepts the E.G.O pool limit for zero and one draw and rejects the next entry", () => {
+    const egos = Array.from({ length: 200 }, (_, index) => ({ id: `ego-${index}`, featured: index < 100 }));
+    const config = banner({ egos });
+    const target: ExtractionTarget = { kind: "ego", id: "ego-0" };
+    expect(result({ banner: config, target, draws: 0 })).toMatchObject({ directProbability: 0, initialTargetRate: 0.001, remainingEgos: 200 });
+    expect(result({ banner: config, target, draws: 1 }).directProbability).toBe(0.001);
+    expect(calculateBannerExtraction(input({ banner: banner({ egos: [...egos, { id: "overflow", featured: false }] }), target })).valid).toBe(false);
+  });
+
   it("counts an owned E.G.O as already acquired without assigning new draw/exchange probability", () => {
     const calculated = result({ target: { kind: "ego", id: "f1" }, ownedEgoIds: ["f1"], draws: 0, useExchange: true, initialIdeality: 200 });
     expect(calculated).toMatchObject({ alreadyOwned: true, successProbability: 1, directProbability: 0, exchangeProbability: 0, remainingEgos: 2 });
