@@ -1,9 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Plus, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SearchableSelect } from "@/components/ui/searchable-select";
+import { getClientRequestMessage, requestJson } from "@/lib/client-request";
+import { FGO_EFFECT_LABELS, type FgoAdvancedData } from "@/modules/fgo/advanced-types";
 import type {
   FgoAccountData,
   FgoCatalog,
@@ -36,6 +39,24 @@ export function FgoCatalogPanel({
   const [rarity, setRarity] = useState("all");
   const [className, setClassName] = useState("all");
   const [page, setPage] = useState(0);
+  const [advancedEnabled, setAdvancedEnabled] = useState(false);
+  const [advanced, setAdvanced] = useState<FgoAdvancedData | null>(null);
+  const [advancedError, setAdvancedError] = useState("");
+  const [advancedAttempt, setAdvancedAttempt] = useState(0);
+  const [npCard, setNpCard] = useState("all");
+  const [trait, setTrait] = useState("all");
+  const [effect, setEffect] = useState("all");
+  useEffect(() => {
+    if (!advancedEnabled) return;
+    const controller = new AbortController();
+    requestJson<FgoAdvancedData>(`/api/v1/fgo/advanced?region=${catalog.region}`, { signal: controller.signal })
+      .then((value) => { if (!controller.signal.aborted) { setAdvanced(value); setAdvancedError(""); } })
+      .catch((error) => { if (!controller.signal.aborted) setAdvancedError(getClientRequestMessage(error, "고급 검색 데이터를 불러오지 못했어요.")); });
+    return () => controller.abort();
+  }, [advancedEnabled, advancedAttempt, catalog.region]);
+  const advancedMap = useMemo(() => new Map(advanced?.entries.map((entry) => [`${entry.kind}:${entry.id}`, entry])), [advanced]);
+  const traitOptions = useMemo(() => [...new Map(advanced?.entries.filter((entry) => entry.kind === "servant").flatMap((entry) => entry.traits.map((value) => [String(value.id), value.name] as const))).entries()].sort((a, b) => a[1].localeCompare(b[1])), [advanced]);
+  const effectOptions = useMemo(() => [...new Set(advanced?.entries.filter((entry) => entry.kind === kind).flatMap((entry) => entry.effects))].sort(), [advanced, kind]);
   const entries = kind === "servant" ? catalog.servants : catalog.equips;
   const classes = useMemo(
     () => [...new Set(catalog.servants.map((item) => item.className))].sort(),
@@ -49,7 +70,12 @@ export function FgoCatalogPanel({
       (rarity === "all" || entity.rarity === Number(rarity)) &&
       (kind === "equip" ||
         className === "all" ||
-        entity.className === className),
+        entity.className === className) &&
+      (!advanced || (
+        (kind === "equip" || npCard === "all" || advancedMap.get(`servant:${entity.id}`)?.npCards.includes(npCard)) &&
+        (kind === "equip" || trait === "all" || advancedMap.get(`servant:${entity.id}`)?.traits.some((value) => String(value.id) === trait)) &&
+        (effect === "all" || advancedMap.get(`${kind}:${entity.id}`)?.effects.includes(effect))
+      )),
   );
   const pageCount = Math.max(1, Math.ceil(results.length / 24));
   const currentPage = Math.min(page, pageCount - 1);
@@ -69,6 +95,7 @@ export function FgoCatalogPanel({
           value={kind}
           onValueChange={(value) => {
             setKind(value as FgoKind);
+            setEffect("all");
             setPage(0);
           }}
         >
@@ -117,6 +144,21 @@ export function FgoCatalogPanel({
           />
         )}
       </div>
+      <div className="space-y-3 rounded-xl border p-3">
+        {!advanced ? <Button variant="outline" size="content" disabled={advancedEnabled && !advancedError} onClick={() => { setAdvancedEnabled(true); setAdvancedError(""); setAdvancedAttempt((value) => value + 1); }}>
+          {advancedEnabled && !advancedError ? "상세 데이터에서 검색 색인을 준비하는 중…" : "보구·특성·스킬 효과 고급 검색"}
+        </Button> : <>
+          <div className="grid min-w-0 gap-3 sm:grid-cols-3">
+            {kind === "servant" && <>
+              <FgoSelect label="보구 카드" value={npCard} onChange={(value) => { setNpCard(value); setPage(0); }} options={[{ value: "all", label: "모든 보구 카드" }, ...["Arts", "Buster", "Quick"].map((value) => ({ value, label: value }))]} />
+              <div className="min-w-0 space-y-1"><p className="text-xs text-muted-foreground">특성</p><SearchableSelect ariaLabel="특성" value={trait} onValueChange={(value) => { setTrait(value); setPage(0); }} options={[{ value: "all", label: "모든 특성" }, ...traitOptions.map(([value, label]) => ({ value, label, keywords: [value] }))]} /></div>
+            </>}
+            <div className="min-w-0 space-y-1"><p className="text-xs text-muted-foreground">스킬·보구 효과</p><SearchableSelect ariaLabel="스킬·보구 효과" value={effect} onValueChange={(value) => { setEffect(value); setPage(0); }} options={[{ value: "all", label: "모든 효과" }, ...effectOptions.map((value) => ({ value, label: FGO_EFFECT_LABELS[value] ?? value, keywords: [value] }))]} /></div>
+          </div>
+          <p className="text-xs leading-relaxed text-muted-foreground">{advanced.notice}</p>
+        </>}
+        {advancedError && <p role="alert" className="text-sm text-destructive">{advancedError}</p>}
+      </div>
       <p className="text-xs text-muted-foreground">
         {fgoNumber(results.length)}개 · 일러스트를 누르면 전체 보기
       </p>
@@ -161,6 +203,10 @@ export function FgoCatalogPanel({
                     <p className="truncate text-xs text-muted-foreground">
                       {kind === "equip" ? "개념예장" : entity.className}
                     </p>
+                    {kind === "equip" && advanced && <div className="space-y-1 text-xs font-normal text-muted-foreground">
+                      <p className="line-clamp-3 whitespace-normal">일반: {advancedMap.get(`equip:${entity.id}`)?.normalEffect || "자료 없음"}</p>
+                      <p className="line-clamp-3 whitespace-normal">최대해방: {advancedMap.get(`equip:${entity.id}`)?.mlbEffect || "자료 없음"}</p>
+                    </div>}
                   </div>
                 </Button>
                 <div className="px-3 pb-3">
