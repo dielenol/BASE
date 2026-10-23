@@ -91,28 +91,14 @@ describe("Limbus growth planning interactions", () => {
     expect(screen.getByRole("button", { name: "목표 추가" })).toBeDisabled();
   });
 
-  it("supports negative coin/sanity input drafts and shows certain ties separately", async () => {
-    setup();
+  it("opens the detailed calculators and persisted lunacy planner from the shared tabs", async () => {
+    const changed = setup();
     await userEvent.click(screen.getByRole("tab", { name: "합 계산" }));
-    fireEvent.change(screen.getByLabelText("아군 코인 위력"), { target: { value: "-3" } });
-    expect(screen.getByLabelText("아군 코인 위력")).toHaveValue(-3);
-    fireEvent.change(screen.getByLabelText("아군 정신력"), { target: { value: "-45" } });
-    expect(screen.getByLabelText("아군 정신력")).toHaveValue(-45);
-    for (const name of ["아군 코인 위력", "상대 코인 위력"]) fireEvent.change(screen.getByLabelText(name), { target: { value: "0" } });
-    const result = screen.getByText("99회 무효").parentElement!;
-    expect(within(result).getByText("100.00%")).toBeVisible();
-    expect(screen.getByText(/파괴 불가/)).toBeVisible();
-  });
-
-  it("handles zero probability and invalid extraction drafts without displaying nonfinite output", async () => {
-    setup();
+    expect(screen.getByLabelText("아군 정신력")).toBeVisible();
     await userEvent.click(screen.getByRole("tab", { name: "추출 계획" }));
-    fireEvent.change(screen.getByLabelText("1회 성공 확률 (%)"), { target: { value: "0" } });
-    expect(screen.getByText("성공 불가")).toBeVisible();
-    expect(screen.getByText("0.00%")).toBeVisible();
-    fireEvent.change(screen.getByLabelText("추출 횟수"), { target: { value: "" } });
-    expect(screen.getByRole("alert")).toHaveTextContent("확률은 0~100%");
-    expect(document.body).not.toHaveTextContent("NaN");
-    expect(document.body).not.toHaveTextContent("Infinity");
+    expect(screen.getByRole("region", { name: "배너 추출 결과" })).toBeVisible();
+    await userEvent.click(screen.getByRole("tab", { name: "광기 계획" }));
+    fireEvent.click(screen.getByRole("button", { name: "광기 계획 만들기" }));
+    expect(changed.mock.lastCall?.[0].lunacyPlan).toMatchObject({ startingBalance: 0, targetDraws: 200, entries: [] });
   });
 });

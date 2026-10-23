@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { lunacyPlanSchema } from "@/modules/limbus/lunacy";
+
 const idSchema = z.string().min(1).max(160).refine((value) => !/[\u0000-\u001f]/.test(value) && !["__proto__", "prototype", "constructor"].includes(value), "올바른 식별자가 필요합니다.");
 const countSchema = z.number().int().min(0).max(1_000_000_000);
 const tierSchema = z.number().int().min(1).max(4);
@@ -57,6 +59,7 @@ export const limbusWorkspaceSchema = z.object({
     spinchains: countSchema,
   }).strict(),
   goals: z.array(limbusGoalSchema).max(100),
+  lunacyPlan: lunacyPlanSchema.nullable().default(null),
   weekly: z.object({ weekKey: z.string().max(32), mirrorRuns: countSchema, threadRuns: countSchema }).strict(),
   selectedDeckId: idSchema.nullable(),
 }).strict().superRefine((state, context) => {
@@ -80,6 +83,6 @@ export function createEmptyLimbusWorkspace(): LimbusWorkspace {
   return {
     version: 1, ownedIdentities: {}, ownedEgos: {}, decks: [], run: null,
     resources: { thread: 0, shards: {}, crates: 0, exp: 0, modules: 0, lunacy: 0, spinchains: 0 },
-    goals: [], weekly: { weekKey: "", mirrorRuns: 0, threadRuns: 0 }, selectedDeckId: null,
+    goals: [], lunacyPlan: null, weekly: { weekKey: "", mirrorRuns: 0, threadRuns: 0 }, selectedDeckId: null,
   };
 }

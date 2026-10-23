@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { expect, test as base, type APIRequestContext, type Page } from "@playwright/test";
 
 import { sinnerName, type LimbusCatalog } from "../../src/modules/limbus/types";
+import { createLunacyPlan } from "../../src/modules/limbus/lunacy";
 import { createEmptyLimbusWorkspace, type LimbusDeck, type LimbusWorkspace, type LimbusWorkspaceSnapshot } from "../../src/modules/limbus/workspace";
 
 const path = "/games/workspaces/limbus-company";
@@ -216,8 +217,100 @@ test("plans deck growth, subtracts shared resources once and persists the person
   await expect(manager(page).getByLabel("아군 코인 위력", { exact: true })).toHaveValue("-3");
   await expect(manager(page).getByText("99회 무효", { exact: true })).toBeVisible();
   await manager(page).getByRole("tab", { name: "추출 계획", exact: true }).click();
-  await manager(page).getByLabel("1회 성공 확률 (%)", { exact: true }).fill("0");
-  await expect(manager(page).getByText("성공 불가", { exact: true })).toBeVisible();
+  await manager(page).getByLabel("추출 횟수", { exact: true }).fill("0");
+  await expect(manager(page).getByRole("region", { name: "배너 추출 결과" })).toContainText("0.00%");
+});
+
+test("saves dated recurring lunacy plans and retains them through reload", async ({ page, limbus }) => {
+  const state = createEmptyLimbusWorkspace();
+  state.resources.lunacy = 1300;
+  state.lunacyPlan = { ...createLunacyPlan("2026-10-23", 1300), targetDate: "2026-11-05", targetDraws: 20 };
+  await limbus.seed(state);
+  await page.goto(`${path}?tab=growth`);
+  await manager(page).getByRole("tab", { name: "광기 계획", exact: true }).click();
+  await manager(page).getByRole("button", { name: "주간 보너스 예시", exact: true }).click();
+  await manager(page).getByRole("button", { name: "최초 수령·지출일", exact: true }).click();
+  await page.getByRole("button", { name: "2026년 10월 29일 선택", exact: true }).click();
+  await manager(page).getByRole("button", { name: "일정 추가", exact: true }).click();
+  const forecast = manager(page).getByRole("region", { name: "광기 예상 잔액" });
+  await expect(forecast).toContainText("2,800");
+  await expect(forecast).toContainText("21회");
+  const saved = await save(page);
+  expect(saved.state.lunacyPlan).toMatchObject({ startingBalance: 1300, targetDraws: 20, entries: [expect.objectContaining({ amount: 750, frequency: "weekly", startDate: "2026-10-29" })] });
+  expect(saved.state.resources.lunacy).toBe(1300);
+  await page.reload();
+  await manager(page).getByRole("tab", { name: "광기 계획", exact: true }).click();
+  await manager(page).getByRole("button", { name: /날짜별 잔액 보기/ }).click();
+  await expect(manager(page).getByRole("region", { name: "날짜별 광기 잔액" })).toContainText("잔액 2,800");
+  await manager(page).getByRole("button", { name: "주간 보너스 (750 가정) 수정", exact: true }).click();
+  await manager(page).getByLabel("일정 광기 금액", { exact: true }).fill("600");
+  await manager(page).getByRole("button", { name: "일정 수정 적용", exact: true }).click();
+  const edited = await save(page);
+  expect(edited.state.lunacyPlan?.entries[0].amount).toBe(600);
+  await expect(forecast).toContainText("2,500");
+});
+
+test("compares actual identity and fifth-stage EGO skills without changing ownership", async ({ page, limbus }) => {
+  await limbus.seed(createEmptyLimbusWorkspace());
+  await page.goto(`${path}?tab=collection`);
+  await manager(page).getByLabel("이름 검색", { exact: true }).fill(identity.name);
+  const card = manager(page).locator("article").filter({ has: page.getByRole("heading", { name: identity.name, exact: true }) }).first();
+  await card.getByRole("button", { name: "상세 보기", exact: true }).click();
+  let dialog = page.getByRole("dialog");
+  await expect.poll(() => dialog.evaluate((element) => {
+    const image = element.querySelector("img")?.getBoundingClientRect();
+    const controls = element.querySelector('[data-testid="limbus-stage-comparison"]')?.getBoundingClientRect();
+    return Boolean(image && controls && image.bottom <= controls.top);
+  }), { message: "detail image must not overlap stage selectors" }).toBe(true);
+  await dialog.getByRole("combobox", { name: "비교 전 단계", exact: true }).click();
+  await page.getByRole("option", { name: "1단계", exact: true }).click();
+  await expect(dialog).toContainText("동기화 1단계 → 4단계");
+  await expect(dialog.getByTestId("limbus-stage-comparison")).toContainText(identity.skills[0].name);
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  const fifth = catalog.egos.find((entry) => entry.maxThreadspin === 5)!;
+  await manager(page).getByRole("tab", { name: /^E\.G\.O \d+$/ }).click();
+  await manager(page).getByLabel("이름 검색", { exact: true }).fill(fifth.name);
+  await manager(page).getByRole("combobox", { name: "수감자", exact: true }).click();
+  await page.getByRole("option", { name: sinnerName(fifth.sinnerId), exact: true }).click();
+  await manager(page).getByRole("button", { name: "상세 보기", exact: true }).first().click();
+  dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox", { name: "비교 전 단계", exact: true }).click();
+  await page.getByRole("option", { name: "3단계", exact: true }).click();
+  await dialog.getByRole("combobox", { name: "비교 후 단계", exact: true }).click();
+  await page.getByRole("option", { name: "5단계", exact: true }).click();
+  await expect(dialog).toContainText("해석 3단계 → 5단계");
+  expect((await read(page.request)).state.ownedEgos).toEqual({});
+  expect((await read(page.request)).state.ownedIdentities).toEqual({});
+});
+
+test("uses real skill stages, paralysis and explicit banner exchange in the detailed calculators", async ({ page, limbus }) => {
+  await limbus.seed(createEmptyLimbusWorkspace());
+  await page.goto(`${path}?tab=growth`);
+  await manager(page).getByRole("tab", { name: "합 계산", exact: true }).click();
+  await manager(page).getByRole("combobox", { name: "아군 가져올 스킬", exact: true }).click();
+  await page.getByPlaceholder("수감자 · 인격 · 스킬 · 단계 검색", { exact: true }).fill(identity.name);
+  const option = page.getByRole("option").filter({ hasText: "동기화 4단계" }).first();
+  await option.click();
+  await manager(page).getByRole("button", { name: "아군 스킬 불러오기", exact: true }).click();
+  await expect(manager(page).getByText(/불러온 기본값:/)).toContainText("4단계");
+  await manager(page).getByLabel("아군 공격 레벨", { exact: true }).fill("68");
+  await manager(page).getByLabel("상대 공격 레벨", { exact: true }).fill("65");
+  await manager(page).getByLabel("아군 마비 횟수", { exact: true }).fill("2");
+  await expect(manager(page).getByText(/첫 합 위력:/)).toContainText("공격 레벨 보정: 아군 +1 · 상대 +0");
+  await manager(page).getByRole("button", { name: "아군 보정 · 코인별 설정", exact: true }).click();
+  await manager(page).getByRole("combobox", { name: "아군 코인 1 종류", exact: true }).click();
+  await page.getByRole("option", { name: "파괴 불가 (붉은) 코인", exact: true }).click();
+  await expect(manager(page).getByTestId("limbus-clash-model-comparison")).toBeVisible();
+  await manager(page).getByRole("tab", { name: "추출 계획", exact: true }).click();
+  await manager(page).getByLabel("추출 횟수", { exact: true }).fill("0");
+  await manager(page).getByLabel("이 배너의 기존 이상", { exact: true }).fill("200");
+  await manager(page).getByRole("switch", { name: /목표가 이 배너의 이상 교환 목록에 있음/ }).check();
+  const result = manager(page).getByRole("region", { name: "배너 추출 결과", exact: true });
+  await expect(result.getByText("교환 포함 획득", { exact: true }).locator("..")).toContainText("100.00%");
+  await expect(result.getByText("추출로 직접 획득", { exact: true }).locator("..")).toContainText("0.00%");
+  await manager(page).getByRole("button", { name: "배너 확률표·보장 규칙 편집", exact: true }).click();
+  await manager(page).getByLabel("일반 E.G.O (%)", { exact: true }).fill("2");
+  await expect(result.getByRole("alert")).toContainText("확률 합계는 100%");
 });
 
 test("rejects real stale API saves and preserves the local draft until explicit reload", async ({ page, limbus }) => {

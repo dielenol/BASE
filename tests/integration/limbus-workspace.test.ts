@@ -9,6 +9,7 @@ import { buildBackupEnvelope } from "@/modules/backups/service";
 import { createEmptyGameRecord, getGameProfile } from "@/modules/game-hub/catalog";
 import { createGameRecord, listGameRecords } from "@/modules/game-hub/repository";
 import { migrateKnowledgePages } from "@/modules/knowledge/migration";
+import { createLunacyPlan } from "@/modules/limbus/lunacy";
 import { getLimbusWorkspace, saveLimbusWorkspace } from "@/modules/limbus/repository";
 import { createEmptyLimbusWorkspace } from "@/modules/limbus/workspace";
 
@@ -140,5 +141,21 @@ describe("Limbus typed personal workspace persistence", () => {
     expect(ownerBackup.data.collections).toContainEqual(expect.objectContaining({ schema: { ...marker, version: 1 } }));
     expect(ownerBackup.data.collections).toContainEqual(expect.objectContaining({ schema: marker }));
     expect(await listGameRecords(owner, "limbus-company")).toHaveLength(2);
+  });
+
+  it("upgrades stored pre-planner JSON and persists the date schedule in backups", async () => {
+    const current = await getLimbusWorkspace(concurrentOwner);
+    const collection = await typedCollection(concurrentOwner);
+    const oldValues: Partial<typeof current.state> = { ...current.state };
+    delete oldValues.lunacyPlan;
+    await getDb().update(collectionRecords).set({ values: oldValues }).where(and(eq(collectionRecords.collectionId, collection.id), eq(collectionRecords.userId, concurrentOwner)));
+    const legacy = await getLimbusWorkspace(concurrentOwner);
+    expect(legacy.state.lunacyPlan).toBeNull();
+    const plan = { ...createLunacyPlan("2026-10-23", 1300), entries: [{ id: "weekly", name: "주간 수입", kind: "income" as const, amount: 750, frequency: "weekly" as const, startDate: "2026-10-29", endDate: null }] };
+    const saved = await saveLimbusWorkspace(concurrentOwner, { ...legacy.state, lunacyPlan: plan }, legacy.updatedAt);
+    expect((await getLimbusWorkspace(concurrentOwner)).state.lunacyPlan).toEqual(plan);
+    expect(saved.state.resources).toEqual(legacy.state.resources);
+    const backup = await buildBackupEnvelope(concurrentOwner);
+    expect(backup.data.collectionRecords).toContainEqual(expect.objectContaining({ collectionId: collection.id, values: saved.state }));
   });
 });

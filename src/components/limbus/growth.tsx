@@ -2,6 +2,9 @@
 
 import { useId, useMemo, useState } from "react";
 
+import { LimbusClashCalculator } from "@/components/limbus/clash-calculator";
+import { LimbusExtractionCalculator } from "@/components/limbus/extraction-calculator";
+import { LimbusLunacyPlanner } from "@/components/limbus/lunacy-planner";
 import { CatalogImage } from "@/components/limbus/catalog-image";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -10,13 +13,12 @@ import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { addSelectedDeckGoals, calculateClashProbability, calculateExtractionChance, calculateGoalCost, calculateGrowthPlan, estimateLuxRuns, type LimbusClashSide } from "@/modules/limbus/calculations";
+import { addSelectedDeckGoals, calculateGoalCost, calculateGrowthPlan, estimateLuxRuns } from "@/modules/limbus/calculations";
 import { LIMBUS_SINNERS, sinnerName, type LimbusCatalog } from "@/modules/limbus/types";
 import type { LimbusWorkspace } from "@/modules/limbus/workspace";
 
 type Props = { catalog: LimbusCatalog; state: LimbusWorkspace; onChange: (next: LimbusWorkspace) => void; disabled: boolean };
 const format = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
-const percentage = (value: number) => `${(value * 100).toFixed(2)}%`;
 const panel = "min-w-0 space-y-4 rounded-xl border bg-card p-4";
 
 function NumberField({ label, value, onChange, min = 0, max = 1_000_000_000, disabled = false }: { label: string; value: number; onChange: (value: number) => void; min?: number; max?: number; disabled?: boolean }) {
@@ -35,10 +37,11 @@ function NumberField({ label, value, onChange, min = 0, max = 1_000_000_000, dis
 
 export function LimbusGrowth({ catalog, state, onChange, disabled }: Props) {
   return <Tabs defaultValue="growth" className="min-w-0 space-y-4">
-    <TabsList className="grid w-full grid-cols-3"><TabsTrigger value="growth">육성 계획</TabsTrigger><TabsTrigger value="clash">합 계산</TabsTrigger><TabsTrigger value="extraction">추출 계획</TabsTrigger></TabsList>
+    <TabsList aria-label="육성·계산 메뉴" className="grid h-auto w-full grid-cols-2 sm:grid-cols-4"><TabsTrigger value="growth">육성 계획</TabsTrigger><TabsTrigger value="clash">합 계산</TabsTrigger><TabsTrigger value="extraction">추출 계획</TabsTrigger><TabsTrigger value="lunacy">광기 계획</TabsTrigger></TabsList>
     <TabsContent value="growth"><GrowthPlan catalog={catalog} state={state} onChange={onChange} disabled={disabled} /></TabsContent>
-    <TabsContent value="clash"><ClashCalculator /></TabsContent>
-    <TabsContent value="extraction"><ExtractionCalculator lunacy={state.resources.lunacy} /></TabsContent>
+    <TabsContent value="clash"><LimbusClashCalculator catalog={catalog} /></TabsContent>
+    <TabsContent value="lunacy"><LimbusLunacyPlanner state={state} onChange={onChange} disabled={disabled} /></TabsContent>
+    <TabsContent value="extraction"><LimbusExtractionCalculator catalog={catalog} ownedEgos={state.ownedEgos} lunacy={state.resources.lunacy} /></TabsContent>
   </Tabs>;
 }
 
@@ -113,23 +116,4 @@ function GrowthPlan({ catalog, state, onChange, disabled }: Props) {
 
     <section className={panel} aria-label="거던 외 채광 계획"><h3 className="font-semibold">채광 소요량</h3><div className="grid min-w-0 gap-4 sm:grid-cols-2"><div className="space-y-3"><Label>경험치 채광</Label><SearchableSelect options={catalog.growth.xpLux.map((row) => ({ value: String(row.level), label: `권장 레벨 ${row.level} · ${format(row.experience)} XP` }))} value={xpLevel} onValueChange={setXpLevel} ariaLabel="경험치 채광 단계" disabled={catalog.growth.xpLux.length === 0} /><div className="flex items-center gap-3"><Switch id="limbus-skip-xp" checked={skipXp} onCheckedChange={setSkipXp} /><Label htmlFor="limbus-skip-xp">경험치 건너뛰기</Label></div><p className="text-sm">{xpRuns ? `${format(xpRuns.runs)}회 · 모듈 ${format(xpRuns.modules)}` : "채광 자료가 없어 계산할 수 없습니다."}</p></div><div className="space-y-3"><Label>끈 채광</Label><SearchableSelect options={catalog.growth.threadLux.map((row) => ({ value: String(row.level), label: `권장 레벨 ${row.level} · 기본 끈 ${format(row.thread)}` }))} value={threadLevel} onValueChange={setThreadLevel} ariaLabel="끈 채광 단계" disabled={catalog.growth.threadLux.length === 0} /><div className="flex flex-wrap gap-4"><div className="flex items-center gap-2"><Switch id="limbus-thread-bonus" checked={threadBonus} onCheckedChange={setThreadBonus} /><Label htmlFor="limbus-thread-bonus">일일 보너스</Label></div><div className="flex items-center gap-2"><Switch id="limbus-skip-thread" checked={skipThread} onCheckedChange={setSkipThread} /><Label htmlFor="limbus-skip-thread">끈 건너뛰기</Label></div></div><p className="text-sm">{threadRuns ? `${format(threadRuns.runs)}회 · 모듈 ${format(threadRuns.modules)}` : "채광 자료가 없어 계산할 수 없습니다."}</p></div></div><p className="rounded-lg bg-muted/50 p-3 text-sm">총 모듈 {format(farmingModules)} · 보유 차감 후 부족 {format(missingModules)}{threadBonus && threadRuns && threadRuns.runs > 0 ? ` · 끈 보너스 하루 3회 가정: 최소 ${format(Math.ceil(threadRuns.runs / 3))}일` : ""}</p><p className="text-xs leading-relaxed text-muted-foreground">XP와 끈 채광 모듈을 합친 뒤 보유 모듈을 한 번 차감합니다. 건너뛰기는 모듈 2배를 사용합니다. 실타래·파편 수급은 포함하지 않습니다.</p><Collapsible className="text-xs leading-relaxed text-muted-foreground"><CollapsibleTrigger asChild><Button type="button" variant="ghost" size="content">비용 자료 기준</Button></CollapsibleTrigger><CollapsibleContent><p className="mt-2">{catalog.growth.sourceNote}</p></CollapsibleContent></Collapsible></section>
   </div>;
-}
-
-function ClashCalculator() {
-  const initial = { basePower: 4, coinPower: 3, coins: 3, sanity: 0, modifier: 0 };
-  const [left, setLeft] = useState<LimbusClashSide>({ ...initial });
-  const [right, setRight] = useState<LimbusClashSide>({ ...initial });
-  const result = calculateClashProbability(left, right);
-  return <section className={panel} aria-label="합 확률 계산"><div><h3 className="font-semibold">일반 코인 합 확률</h3><p className="mt-1 text-sm text-muted-foreground">양수·음수 코인의 모든 앞면 조합을 계산합니다. 정신력에 따른 앞면 확률은 5~95%, 무승부는 다시 굴리며 99회까지 결판이 나지 않으면 무효입니다.</p></div><div className="grid min-w-0 gap-4 lg:grid-cols-2">{([{ label: "아군", side: left, setSide: setLeft }, { label: "상대", side: right, setSide: setRight }]).map(({ label, side, setSide }) => <div key={label} className="min-w-0 space-y-3 rounded-lg border p-3"><h4 className="font-medium">{label}</h4><div className="grid grid-cols-2 gap-3"><NumberField label={`${label} 기본 위력`} value={side.basePower} min={0} max={1_000} onChange={(basePower) => setSide({ ...side, basePower })} /><NumberField label={`${label} 코인 위력`} value={side.coinPower} min={-100} max={100} onChange={(coinPower) => setSide({ ...side, coinPower })} /><NumberField label={`${label} 코인 수`} value={side.coins} min={1} max={7} onChange={(coins) => setSide({ ...side, coins })} /><NumberField label={`${label} 정신력`} value={side.sanity} min={-45} max={45} onChange={(sanity) => setSide({ ...side, sanity })} /><NumberField label={`${label} 위력 보정`} value={side.modifier ?? 0} min={-100} max={100} onChange={(modifier) => setSide({ ...side, modifier })} /></div></div>)}</div><dl aria-live="polite" className="grid grid-cols-3 gap-2">{[["아군 승리", result.win], ["상대 승리", result.lose], ["99회 무효", result.void]].map(([name, chance]) => <div key={name} className="min-w-0 rounded-lg bg-muted/50 p-3"><dt className="text-xs text-muted-foreground">{name}</dt><dd className="mt-1 break-words text-lg font-semibold tabular-nums">{percentage(Number(chance))}</dd></div>)}</dl><p className="text-xs leading-relaxed text-muted-foreground">스킬마다 동일한 위력의 일반 코인을 가정합니다. 특수·재사용·파괴 불가(붉은) 코인, 조건부 효과, 마비, 자동 공격 레벨 보정은 지원하지 않습니다. 필요한 확정 위력 보정만 직접 입력하세요. <a href="https://limbuscompany.wiki.gg/wiki/Battles" target="_blank" rel="noreferrer" className="underline">합 규칙 참고</a></p></section>;
-}
-
-function ExtractionCalculator({ lunacy }: { lunacy: number }) {
-  const [probability, setProbability] = useState("1");
-  const [draws, setDraws] = useState("100");
-  const id = useId();
-  const p = probability.trim() === "" ? NaN : Number(probability);
-  const n = draws.trim() === "" ? NaN : Number(draws);
-  let result: ReturnType<typeof calculateExtractionChance> | null = null;
-  try { result = calculateExtractionChance(p, n); } catch { /* Invalid drafts remain visible for correction. */ }
-  return <section className={panel} aria-label="독립 추출 확률 계산"><div><h3 className="font-semibold">원하는 대상 1개 이상 얻을 확률</h3><p className="mt-1 text-sm text-muted-foreground">매회 같은 확률로 독립 시행한다는 가정의 추정입니다. 입력한 확률을 사용하며 게임의 공식 추출 확률을 뜻하지 않습니다.</p></div><div className="grid grid-cols-2 gap-4"><div className="space-y-2"><Label htmlFor={`${id}-probability`}>1회 성공 확률 (%)</Label><Input id={`${id}-probability`} type="number" min={0} max={100} step="any" value={probability} onChange={(event) => setProbability(event.target.value)} aria-invalid={!result} /></div><div className="space-y-2"><Label htmlFor={`${id}-draws`}>추출 횟수</Label><Input id={`${id}-draws`} type="number" min={0} max={1_000_000} value={draws} onChange={(event) => setDraws(event.target.value)} aria-invalid={!result} /></div></div>{result ? <dl aria-live="polite" className="grid grid-cols-2 gap-3">{[["1개 이상 성공", percentage(result.atLeastOne)], ["첫 성공까지 평균", result.expectedDraws === null ? p === 0 ? "성공 불가" : "수치 범위 초과" : `${format(result.expectedDraws)}회`], ["성공 확률 90% 도달", result.draws90 === null ? p === 0 ? "도달 불가" : "수치 범위 초과" : `${format(result.draws90)}회`], ["성공 확률 95% 도달", result.draws95 === null ? p === 0 ? "도달 불가" : "수치 범위 초과" : `${format(result.draws95)}회`]].map(([name, value]) => <div key={name} className="min-w-0 rounded-lg bg-muted/50 p-3"><dt className="text-xs text-muted-foreground">{name}</dt><dd className="mt-1 break-words font-semibold tabular-nums">{value}</dd></div>)}</dl> : <p role="alert" className="text-sm text-destructive">확률은 0~100%, 횟수는 0~1,000,000의 정수로 입력하세요.</p>}<p className="text-sm text-muted-foreground">기록한 보유 광기: {format(lunacy)}. 추출 재화 소모는 자동 반영하지 않습니다.</p><p className="text-xs leading-relaxed text-muted-foreground">확률식 1−(1−p)ⁿ. 이미 보유한 E.G.O의 추출 풀 제거, 확정 추출, 천장·이상, 이벤트 및 확률 변화는 반영하지 않습니다. 평균 횟수는 성공을 보장하는 횟수가 아닙니다.</p></section>;
 }
