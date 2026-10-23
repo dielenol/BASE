@@ -27,12 +27,13 @@ const GameUtilitiesDialog = dynamic(() => import("@/components/game-utilities-di
 
 type EditorState = { initialValue: GameRecordInput; existing?: GameRecord };
 
-export function GameWorkspace({ profile, initialRecords, initialDetail, references, controls }: {
+export function GameWorkspace({ profile, initialRecords, initialDetail, references, controls, embedded = false }: {
   profile: GameProfile;
   initialRecords: GameRecordSummary[];
   initialDetail?: GameRecord;
   references: readonly GameReference[];
   controls: readonly { input: string; action: string }[];
+  embedded?: boolean;
 }) {
   const router = useRouter();
   const [records, setRecords] = useState(initialRecords);
@@ -139,6 +140,7 @@ export function GameWorkspace({ profile, initialRecords, initialDetail, referenc
 
   return (
     <div data-game-workspace={profile.key}>
+      {embedded ? <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">내 공략노트</h2><div className="flex flex-wrap gap-2"><GameNotebookButton gameKey={profile.key} disabled={pending} /><Button variant="outline" onClick={() => setUtilitiesOpen(true)} disabled={pending}><Wrench />기록별 유틸</Button><Button onClick={create} disabled={pending}><Plus />새 {profile.recordLabel}</Button></div></div> : <>
       <Link href="/games" className="mb-5 inline-flex min-h-9 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" />게임 허브</Link>
       <PageHeader eyebrow={profile.englishName} title={profile.name} description={profile.description} leading={<GameLogo gameKey={profile.key} framed className="h-16 w-20 sm:w-28" sizes="(min-width: 640px) 112px, 80px" />} actions={<><GameNotebookButton gameKey={profile.key} disabled={pending} /><Button variant="outline" onClick={() => setUtilitiesOpen(true)} disabled={pending}><Wrench />전용 유틸</Button><Button onClick={create} disabled={pending}><Plus />새 {profile.recordLabel}</Button></>} />
       <div className="mb-6 grid grid-cols-3 gap-2 sm:gap-4">
@@ -146,6 +148,7 @@ export function GameWorkspace({ profile, initialRecords, initialDetail, referenc
         <Metric label="사용 중" value={String(active.length)} detail="현재 플레이" />
         <Metric label="준비 완료" value={`${goalRecords.reduce((sum, record) => sum + record.completedGoalCount, 0)} / ${goalRecords.reduce((sum, record) => sum + record.goalCount, 0)}`} detail="보관 기록 제외" />
       </div>
+      </>}
       <div className="grid items-start gap-5 xl:grid-cols-[260px_minmax(0,1fr)]">
         <aside className="min-w-0 space-y-4" aria-label={`${profile.name} 기록 목록`}>
           <div className="rounded-xl border bg-card p-4">

@@ -257,7 +257,7 @@ for (const profile of GAME_PROFILES.filter((profile) => profile.key !== "monster
     const input = populatedFixture(profile, marker);
     try {
       await createRecord(page.request, profile, input);
-      await page.goto(`/games/workspaces/${profile.key}${profile.key === "limbus-company" ? "?view=records" : ""}`);
+      await page.goto(`/games/workspaces/${profile.key}${["arknights", "limbus-company"].includes(profile.key) ? "?view=records" : ""}`);
       await expect(page.getByRole("heading", { level: 1, name: profile.name, exact: true })).toBeVisible();
       await selectRecord(page, profile, marker);
       const details = detailsFor(page);
@@ -326,7 +326,7 @@ test("preserves a local draft after a concurrent edit conflict and refreshes the
   const input = populatedFixture(profile, `${marker} 원본`);
   try {
     const created = await createRecord(page.request, profile, input);
-    await page.goto(`/games/workspaces/${profile.key}`);
+    await page.goto(`/games/workspaces/${profile.key}?view=records`);
     await selectRecord(page, profile, input.title);
     await detailsFor(page).getByRole("button", { name: "수정", exact: true }).click();
     const editor = page.getByRole("dialog", { name: `${profile.recordLabel} 수정` });
