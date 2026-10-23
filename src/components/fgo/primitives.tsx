@@ -137,13 +137,16 @@ export function FgoNumber({
   onChange,
   max = 2_000_000_000,
   disabled,
+  onValidityChange,
 }: {
   label: string;
   value: number;
   onChange: (value: number) => void;
   max?: number;
   disabled?: boolean;
+  onValidityChange?: (valid: boolean) => void;
 }) {
+  if (onValidityChange) return <FgoEditableNumber label={label} value={value} onChange={onChange} max={max} disabled={disabled} onValidityChange={onValidityChange} />;
   return (
     <label className="grid min-w-0 gap-1.5 text-xs text-muted-foreground">
       <span>{label}</span>
@@ -164,6 +167,28 @@ export function FgoNumber({
       />
     </label>
   );
+}
+
+function FgoEditableNumber({ label, value, onChange, max, disabled, onValidityChange }: {
+  label: string; value: number; onChange: (value: number) => void; max: number; disabled?: boolean; onValidityChange: (valid: boolean) => void;
+}) {
+  const [input, setInput] = useState({ value, text: String(value) });
+  const text = input.value === value ? input.text : String(value);
+  const raw = text.replaceAll(",", "");
+  const valid = /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)) && Number(raw) <= max;
+  return <label className="grid min-w-0 gap-1.5 text-xs text-muted-foreground">
+    <span>{label}</span>
+    <Input aria-label={label} aria-invalid={!valid} value={text} inputMode="numeric" disabled={disabled} className="text-foreground" onChange={(event) => {
+      const nextText = event.target.value;
+      const nextRaw = nextText.replaceAll(",", "");
+      const next = Number(nextRaw);
+      const nextValid = /^\d+$/.test(nextRaw) && Number.isSafeInteger(next) && next <= max;
+      setInput({ value: nextValid ? next : value, text: nextText });
+      onValidityChange(nextValid);
+      if (nextValid && next !== value) onChange(next);
+    }} />
+    {!valid && <span role="alert" className="text-destructive">0~{max.toLocaleString("ko-KR")} 사이의 정수를 입력하세요.</span>}
+  </label>;
 }
 
 export function FgoError({

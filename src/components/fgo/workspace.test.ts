@@ -12,6 +12,7 @@ import { Activity, createElement as h } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FgoWorkspace } from "./workspace";
 import { fgoDraftKey, writeFgoDraft } from "./drafts";
+import { emptyFgoSummonPlanning, newFgoSummonTarget } from "@/modules/fgo/summon-types";
 import { newOwnedServant } from "@/modules/fgo/types";
 import { FgoImage } from "./primitives";
 import type { FgoCatalog, FgoEntity } from "@/modules/fgo/types";
@@ -46,7 +47,7 @@ const catalog: FgoCatalog = {
   equips: [],
   items: [],
 };
-const data = { servants: [], equips: [], inventory: {}, qp: 0 };
+const data = { servants: [], equips: [], inventory: {}, qp: 0, summonPlanning: emptyFgoSummonPlanning() };
 const json = (payload: unknown, status = 200) =>
   new Response(JSON.stringify(payload), {
     status,
@@ -397,6 +398,82 @@ describe("FgoWorkspace", () => {
         screen.getByRole("button", { name: "주회 통계 불러오기" }),
       ).toBeEnabled(),
     );
+  });
+
+  it("restores an ongoing manual estimated schedule, defaults its goal to today and saves the linked plan", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-26T00:00:00Z"));
+    const planning = emptyFgoSummonPlanning();
+    const scheduleId = crypto.randomUUID();
+    planning.schedules.push({ id: scheduleId, title: "직접 예상 픽업", kind: "pickup", startDate: "2026-10-25", endDate: "2026-10-30", confidence: "estimated", sourceUrl: "", note: "변경 가능" });
+    writeFgoDraft("summon-user", { region: "KR", updatedAt: null, data: { ...data, summonPlanning: planning } });
+    const fetcher = setupFetch(async (init) => json({ region: "KR", updatedAt: "saved", data: JSON.parse(String(init?.body)).data }));
+    const base = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation((url, init) => url.includes("/calendar") ? Promise.resolve(json({ region: "KR", month: "2026-10", entries: [], notice: "", fetchedAt: "2026-10-01" })) : base(url, init));
+    const user = userEvent.setup();
+    render(h(FgoWorkspace, { userId: "summon-user", legacyRecordCount: 0 }));
+    expect(await screen.findByText(/미저장 변경을 복원했어요/)).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "일정" }));
+    expect(screen.getByText("직접 등록 · 예상")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "소환 목표로 추가" }));
+    expect(screen.getByRole("tab", { name: "소환 계획" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByLabelText("목표 1 이름")).toHaveValue("직접 예상 픽업");
+    fireEvent.change(screen.getByLabelText("목표 1 성정석 예산"), { target: { value: "300" } });
+    await user.click(screen.getByRole("tab", { name: "일정" }));
+    await user.click(screen.getByRole("button", { name: "연결된 소환 목표 보기" }));
+    expect(screen.getByText(/이미 소환 목표에 연결되어/)).toBeVisible();
+    expect(screen.queryByLabelText("목표 2 이름")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "변경 저장" }));
+    await screen.findByText("변경 사항을 저장했어요");
+    const request = fetcher.mock.calls.find(([, init]) => init?.method === "PUT");
+    const savedPlan = JSON.parse(String(request?.[1]?.body)).data.summonPlanning;
+    expect(savedPlan.schedules).toEqual(planning.schedules);
+    expect(savedPlan.targets).toHaveLength(1);
+    expect(savedPlan.targets[0]).toMatchObject({ sourceId: `manual:${scheduleId}`, date: "2026-10-26", quartz: 300, ratePercent: 0.8, guarantee: false });
+    expect(sessionStorage.getItem(fgoDraftKey("summon-user", "KR"))).toBeNull();
+  });
+
+  it("preserves invalid summon fields across tabs and blocks the shared save action", async () => {
+    const planning = emptyFgoSummonPlanning();
+    planning.targets = [newFgoSummonTarget(crypto.randomUUID(), "2026-10-25")];
+    writeFgoDraft("summon-user", { region: "KR", updatedAt: null, data: { ...data, summonPlanning: planning } });
+    setupFetch();
+    const user = userEvent.setup();
+    render(h(FgoWorkspace, { userId: "summon-user", legacyRecordCount: 0 }));
+    await screen.findByText(/미저장 변경을 복원했어요/);
+    await user.click(screen.getByRole("tab", { name: "소환 계획" }));
+    fireEvent.change(screen.getByLabelText("목표 1 픽업 확률 (%)"), { target: { value: "0.12345" } });
+    expect(screen.getByRole("button", { name: "변경 저장" })).toBeDisabled();
+    await user.click(screen.getByRole("tab", { name: "도감" }));
+    expect(screen.getByRole("button", { name: "변경 저장" })).toBeDisabled();
+    await user.click(screen.getByRole("tab", { name: "소환 계획" }));
+    expect(screen.getByLabelText("목표 1 픽업 확률 (%)")).toHaveValue("0.12345");
+    fireEvent.change(screen.getByLabelText("목표 1 픽업 확률 (%)"), { target: { value: "0.1234" } });
+    expect(screen.getByRole("button", { name: "변경 저장" })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("현재 성정석"), { target: { value: "-1" } });
+    expect(screen.getByRole("button", { name: "변경 저장" })).toBeDisabled();
+    expect(screen.getByLabelText("현재 성정석")).toHaveValue("-1");
+  });
+
+  it("warns before leaving when only an unfinished numeric input changed", async () => {
+    setupFetch();
+    const user = userEvent.setup();
+    render(h(FgoWorkspace, { userId: "unfinished-user", legacyRecordCount: 0 }));
+    await screen.findByRole("button", { name: "칼데아에 등록" });
+    await user.click(screen.getByRole("tab", { name: "소환 계획" }));
+    fireEvent.change(screen.getByLabelText("현재 성정석"), { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "변경 저장" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "변경 버리기" })).toBeVisible();
+    fireEvent.change(screen.getByLabelText("현재 성정석"), { target: { value: "0" } });
+    expect(screen.queryByRole("button", { name: "변경 버리기" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("현재 성정석"), { target: { value: "" } });
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+    await user.click(screen.getByRole("button", { name: "변경 버리기" }));
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "계속" }));
+    await waitFor(() => expect(screen.getByLabelText("현재 성정석")).toHaveValue("0"));
+    expect(screen.getByRole("button", { name: "변경 저장" })).toBeDisabled();
   });
 
   it("offers a retry when a thumbnail fails", async () => {

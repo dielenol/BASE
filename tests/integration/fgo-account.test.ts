@@ -19,7 +19,16 @@ async function createUser() {
   userIds.push(id);
   return id;
 }
-const data = (): FgoAccountData => ({ servants: [newOwnedServant(100100)], equips: [{ id: 930001, level: 30, copies: 2, limitBreak: false }], inventory: { "6501": 12 }, qp: 10_000_000 });
+const data = (): FgoAccountData => ({ ...emptyFgoAccount("KR").data, servants: [newOwnedServant(100100)], equips: [{ id: 930001, level: 30, copies: 2, limitBreak: false }], inventory: { "6501": 12 }, qp: 10_000_000 });
+const plannedData = (): FgoAccountData => ({
+  ...data(),
+  summonPlanning: {
+    wallet: { asOfDate: "2026-10-23", quartz: 870, tickets: 12, fragments: 6 },
+    income: [{ id: "00000000-0000-4000-8000-000000000001", title: "매주 로그인", date: "2026-10-24", frequency: "weekly", until: "2026-12-31", quartz: 3, tickets: 1, fragments: 7 }],
+    targets: [{ id: "00000000-0000-4000-8000-000000000002", title: "단테 목표", date: "2026-11-01", sourceId: "pickup:50030851", quartz: 900, tickets: 10, bonusProgress: 9, pityProgress: 17, ratePercent: 0.8, guarantee: true }],
+    schedules: [{ id: "00000000-0000-4000-8000-000000000003", title: "직접 입력한 예상 픽업", kind: "pickup", startDate: "2026-11-01", endDate: "2026-11-07", confidence: "estimated", sourceUrl: "https://api.atlasacademy.io/nice/JP/gacha/50044001", note: "JP 공개 일정을 참고한 개인 예상이며 KR 확정 일정이 아닙니다." }],
+  },
+});
 const marker = (region: string) => ({ kind: "game-workspace", version: 2, gameKey: "fate-grand-order", region });
 
 afterAll(async () => {
@@ -57,6 +66,51 @@ describe("FGO account snapshots", () => {
     expect(rows.map((row) => row.schema)).toEqual(expect.arrayContaining([marker("KR"), marker("JP")]));
     expect(await listGameRecords(owner, "fate-grand-order")).toEqual([]);
     expect(await listGameRecordCounts(owner)).toEqual({});
+  });
+
+  it("defaults legacy raw snapshots on read without rewriting them and upgrades the same snapshot on save", async () => {
+    const owner = await createUser();
+    const legacyData = { servants: [newOwnedServant(100100)], equips: [], inventory: { "6501": 8 }, qp: 23 };
+    const [collection] = await getDb().insert(collections).values({ userId: owner, name: "기존 FGO 계정", schema: marker("KR") }).returning();
+    const [record] = await getDb().insert(collectionRecords).values({ userId: owner, collectionId: collection.id, title: "계정 스냅샷", values: legacyData }).returning();
+
+    const loaded = await getFgoAccount(owner, "KR");
+    expect(loaded).toEqual({ region: "KR", updatedAt: record.updatedAt.toISOString(), data: { ...legacyData, summonPlanning: emptyFgoAccount("KR").data.summonPlanning } });
+    expect(await getDb().select().from(collectionRecords).where(eq(collectionRecords.userId, owner))).toEqual([record]);
+    expect(await getDb().select().from(collections).where(eq(collections.userId, owner))).toEqual([collection]);
+    expect(await getFgoAccount(owner, "JP")).toEqual(emptyFgoAccount("JP"));
+
+    const upgradedData = { ...loaded.data, summonPlanning: plannedData().summonPlanning };
+    const saved = await saveFgoAccount(owner, "KR", upgradedData, loaded.updatedAt);
+    expect(saved.data).toEqual(upgradedData);
+    expect(saved.updatedAt! > loaded.updatedAt!).toBe(true);
+    expect(await getFgoAccount(owner, "KR")).toEqual(saved);
+    const records = await getDb().select().from(collectionRecords).where(eq(collectionRecords.userId, owner));
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ id: record.id, collectionId: collection.id, values: upgradedData });
+  });
+
+  it("persists complete summon plans per region and preserves them after a stale planning save", async () => {
+    const owner = await createUser();
+    const krData = plannedData();
+    const jpData = plannedData();
+    jpData.summonPlanning.wallet = { asOfDate: "2026-10-24", quartz: 42, tickets: 1, fragments: 0 };
+    jpData.summonPlanning.income = [];
+    jpData.summonPlanning.targets[0] = { ...jpData.summonPlanning.targets[0], title: "일본 계정 목표", bonusProgress: 0, pityProgress: 329, guarantee: false };
+    jpData.summonPlanning.schedules[0] = { ...jpData.summonPlanning.schedules[0], title: "일본 개인 메모", confidence: "confirmed" };
+    const kr = await saveFgoAccount(owner, "KR", krData, null);
+    const jp = await saveFgoAccount(owner, "JP", jpData, null);
+    expect((await getFgoAccount(owner, "KR")).data.summonPlanning).toEqual(krData.summonPlanning);
+    expect((await getFgoAccount(owner, "JP")).data.summonPlanning).toEqual(jpData.summonPlanning);
+
+    const changed = { ...krData, summonPlanning: { ...krData.summonPlanning, wallet: { ...krData.summonPlanning.wallet, quartz: 903 } } };
+    const latest = await saveFgoAccount(owner, "KR", changed, kr.updatedAt);
+    await expect(saveFgoAccount(owner, "KR", krData, kr.updatedAt)).rejects.toMatchObject({ status: 409, code: "FGO_ACCOUNT_CONFLICT" });
+    expect(await getFgoAccount(owner, "KR")).toEqual(latest);
+    expect(await getFgoAccount(owner, "JP")).toEqual(jp);
+    const records = await getDb().select().from(collectionRecords).where(eq(collectionRecords.userId, owner));
+    expect(records).toHaveLength(2);
+    expect(records.map((record) => record.values)).toEqual(expect.arrayContaining([changed, jpData]));
   });
 
   it("serializes simultaneous first saves into one snapshot and rejects stale tokens", async () => {
@@ -120,19 +174,20 @@ describe("FGO account snapshots", () => {
     const profile = getGameProfile("fate-grand-order")!;
     const legacy = await createGameRecord(owner, profile.key, { ...createEmptyGameRecord(profile), title: "기존 파티", notes: "오래된 파티와 메모를 유지합니다." });
     const before = await getDb().select().from(collectionRecords).where(eq(collectionRecords.userId, owner));
-    const saved = await saveFgoAccount(owner, "KR", data(), null);
-    await saveFgoAccount(owner, "KR", { ...data(), qp: 100 }, saved.updatedAt);
+    const accountData = plannedData();
+    const saved = await saveFgoAccount(owner, "KR", accountData, null);
+    await saveFgoAccount(owner, "KR", { ...accountData, qp: 100 }, saved.updatedAt);
     expect(await listGameRecords(owner, profile.key)).toEqual([legacy]);
     expect(await listGameRecordCounts(owner)).toEqual({ "fate-grand-order": 1 });
     const [unchanged] = await getDb().select().from(collectionRecords).where(eq(collectionRecords.id, before[0].id));
     expect(unchanged).toEqual(before[0]);
     expect(await migrateKnowledgePages({ apply: false, userId: owner })).toMatchObject({ collectionsToConvert: 0, recordsToConvert: 0 });
     await migrateKnowledgePages({ apply: true, userId: owner });
-    expect(await getFgoAccount(owner, "KR")).toMatchObject({ data: { qp: 100 } });
+    expect(await getFgoAccount(owner, "KR")).toMatchObject({ data: { qp: 100, summonPlanning: accountData.summonPlanning } });
     const [accountCollection] = await getDb().select().from(collections).where(and(eq(collections.userId, owner), sql`${collections.schema} = ${JSON.stringify(marker("KR"))}::jsonb`));
     const backup = await buildBackupEnvelope(owner);
     expect(backup.data.collections).toContainEqual(expect.objectContaining({ id: accountCollection.id, schema: marker("KR") }));
-    expect(backup.data.collectionRecords).toContainEqual(expect.objectContaining({ collectionId: accountCollection.id, values: { ...data(), qp: 100 } }));
+    expect(backup.data.collectionRecords).toContainEqual(expect.objectContaining({ collectionId: accountCollection.id, values: { ...accountData, qp: 100 } }));
     expect(await listGameRecords(owner, profile.key)).toEqual([legacy]);
   });
 });

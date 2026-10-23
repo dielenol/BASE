@@ -47,7 +47,7 @@ export function parseFgoDetailQuery(params: URLSearchParams) {
 }
 
 /** Every caller constructs a fixed origin/path; redirects are rejected, never proxied. */
-async function fetchJson(url: string, maxBytes = 4_000_000, cache = true): Promise<unknown> {
+export async function fetchJson(url: string, maxBytes = 4_000_000, cache = true): Promise<unknown> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {

@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
+  CalendarDays,
+  WandSparkles,
   Check,
   Library,
   Loader2,
@@ -35,6 +37,11 @@ import {
   type FgoMaterialNeed,
   type FgoRegion,
 } from "@/modules/fgo/types";
+import { newFgoSummonTarget, fgoDateKey } from "@/modules/fgo/summon-types";
+import { fgoSummonPlanningSchema } from "@/modules/fgo/summon-schemas";
+import type { FgoScheduleEntry } from "@/modules/fgo/calendar-types";
+import { FgoCalendarPanel } from "./calendar";
+import { FgoSummonPlanner } from "./summon-planner";
 import { clearFgoDraft, readFgoDraft, writeFgoDraft } from "./drafts";
 import { FgoCatalogPanel } from "./catalog";
 import { FgoDetailDialog } from "./detail";
@@ -91,6 +98,8 @@ function RegionWorkspace({
   const [saveError, setSaveError] = useState("");
   const [conflict, setConflict] = useState(false);
   const [tab, setTab] = useState("catalog");
+  const [summonInputValid, setSummonInputValid] = useState(true);
+  const [summonNotice, setSummonNotice] = useState("");
   const [selected, setSelected] = useState<FgoEntity | null>(null);
   const [details, setDetails] = useState<FgoDetail[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -100,6 +109,7 @@ function RegionWorkspace({
   const [farmLoading, setFarmLoading] = useState(false);
   const [farmError, setFarmError] = useState("");
   const [farmNeed, setFarmNeed] = useState<FgoMaterialNeed | null>(null);
+  const pending = dirty || !summonInputValid;
   const saveFlight = useRef(false);
   const farmFlight = useRef(false);
   const lifecycle = useRef<AbortController | null>(null);
@@ -180,14 +190,14 @@ function RegionWorkspace({
     return () => controller.abort();
   }, [accountAttempt, region, userId]);
   useEffect(() => {
-    if (!dirty) return;
+    if (!pending) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [pending]);
   useEffect(() => {
     if (!needsCosts || !ownedIds) return;
     const controller = new AbortController();
@@ -237,8 +247,10 @@ function RegionWorkspace({
     const next = { ...account, data };
     setAccount(next);
     try {
-      writeFgoDraft(userId, next);
-      setStorageError("");
+      if (fgoSummonPlanningSchema.safeParse(data.summonPlanning).success) {
+        writeFgoDraft(userId, next);
+        setStorageError("");
+      }
     } catch {
       setStorageError(
         "탭에 임시 기록을 보관하지 못했어요. 페이지를 떠나기 전에 변경 사항을 저장해 주세요.",
@@ -265,7 +277,7 @@ function RegionWorkspace({
       });
   }
   async function save() {
-    if (saveFlight.current || !dirty || !loaded) return;
+    if (saveFlight.current || !dirty || !loaded || !summonInputValid || !fgoSummonPlanningSchema.safeParse(account.data.summonPlanning).success) return;
     saveFlight.current = true;
     setSaving(true);
     setSaveError("");
@@ -309,6 +321,16 @@ function RegionWorkspace({
       setSaving(false);
     }
   }
+  function addSummonTarget(entry: FgoScheduleEntry) {
+    if (account.data.summonPlanning.targets.some((target) => target.sourceId === entry.id)) {
+      setSummonNotice("이 일정은 이미 소환 목표에 연결되어 있어요. 기존 목표를 확인하세요.");
+    } else {
+      const target = { ...newFgoSummonTarget(crypto.randomUUID(), [fgoDateKey(), fgoDateKey(entry.startAt)].sort().at(-1)!, entry.title), sourceId: entry.id };
+      changeData({ ...account.data, summonPlanning: { ...account.data.summonPlanning, targets: [...account.data.summonPlanning.targets, target] } });
+      setSummonNotice(`${entry.confidence === "estimated" ? "예상 일정" : "일정"}에서 소환 목표를 추가했어요. 목표일과 배너 규칙을 확인하세요.`);
+    }
+    setTab("summon");
+  }
   function clearDraft() {
     try {
       clearFgoDraft(userId, region);
@@ -334,7 +356,7 @@ function RegionWorkspace({
       setAccountError("");
       setAccountAttempt((value) => value + 1);
     };
-    if (dirty)
+    if (pending)
       ask(
         "저장하지 않은 변경을 버리고 서버의 최신 보유 정보를 불러올까요?",
         reload,
@@ -364,6 +386,7 @@ function RegionWorkspace({
     }
   }
   const disabled = !loaded || saving;
+  const summonValid = summonInputValid && fgoSummonPlanningSchema.safeParse(account.data.summonPlanning).success;
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 pb-8" data-fgo-workspace>
       <header className="relative overflow-hidden rounded-2xl border border-blue-200/60 bg-gradient-to-br from-blue-50 via-background to-indigo-50 p-5 dark:border-blue-900/60 dark:from-blue-950/40 dark:to-indigo-950/20 sm:p-7">
@@ -391,7 +414,7 @@ function RegionWorkspace({
                 value={region}
                 disabled={saving}
                 onChange={(value) => {
-                  if (dirty)
+                  if (pending)
                     ask("저장하지 않은 변경을 버리고 서버를 전환할까요?", () =>
                       discardAndNavigate(() =>
                         onRegionChange(value as FgoRegion),
@@ -407,7 +430,7 @@ function RegionWorkspace({
             </div>
             <GameNotebookButton
               gameKey="fate-grand-order"
-              disabled={dirty || saving}
+              disabled={pending || saving}
             />
           </div>
         </div>
@@ -435,7 +458,7 @@ function RegionWorkspace({
         >
           {saving ? (
             <Loader2 className="size-4 shrink-0 animate-spin" />
-          ) : dirty ? (
+          ) : pending ? (
             <Sparkles className="size-4 shrink-0 text-amber-600" />
           ) : (
             <Check className="size-4 shrink-0" />
@@ -444,24 +467,25 @@ function RegionWorkspace({
             ? "보유 정보를 불러오는 중…"
             : saving
               ? "칼데아 기록을 저장하는 중…"
-              : dirty
+              : pending
                 ? "저장하지 않은 변경이 있어요"
                 : saved
                   ? "변경 사항을 저장했어요"
                   : "서버별 보유 정보가 따로 저장됩니다"}
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          {dirty && (
+          {pending && (
             <Button variant="ghost" disabled={saving} onClick={reloadAccount}>
               변경 버리기
             </Button>
           )}
-          <Button disabled={!dirty || disabled} onClick={() => void save()}>
+          <Button disabled={!dirty || disabled || !summonValid} onClick={() => void save()}>
             <Save />
             {saving ? "저장 중…" : "변경 저장"}
           </Button>
         </div>
       </div>
+      {!summonValid && <p role="alert" className="text-sm text-destructive">소환 계획의 입력 오류를 수정하면 변경 사항을 저장할 수 있어요.</p>}
       {restored && (
         <p
           role="status"
@@ -499,7 +523,7 @@ function RegionWorkspace({
       )}
       <Tabs value={tab} onValueChange={setTab} className="gap-5">
         <TabsList
-          className="grid w-full grid-cols-2 gap-1 group-data-horizontal/tabs:h-auto sm:grid-cols-4"
+          className="grid w-full grid-cols-2 gap-1 group-data-horizontal/tabs:h-auto sm:grid-cols-3 xl:grid-cols-6"
           aria-label="칼데아 메뉴"
         >
           <TabsTrigger className="min-h-11" value="catalog">
@@ -517,6 +541,8 @@ function RegionWorkspace({
             <Package />
             재료·주회
           </TabsTrigger>
+          <TabsTrigger className="min-h-11" value="calendar"><CalendarDays />일정</TabsTrigger>
+          <TabsTrigger className="min-h-11" value="summon"><WandSparkles />소환 계획</TabsTrigger>
         </TabsList>
         <TabsContent value="catalog">
           {catalog ? (
@@ -601,6 +627,13 @@ function RegionWorkspace({
             </p>
           )}
         </TabsContent>
+        <TabsContent value="calendar" forceMount className={tab === "calendar" ? undefined : "hidden"}>
+          <FgoCalendarPanel region={region} catalog={catalog} planning={account.data.summonPlanning} disabled={disabled} active={tab === "calendar"} onChange={(summonPlanning) => changeData({ ...account.data, summonPlanning })} onAddTarget={addSummonTarget} />
+        </TabsContent>
+        <TabsContent value="summon" forceMount className={tab === "summon" ? undefined : "hidden"}>
+          {summonNotice && <p role="status" className="mb-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-950/40 dark:text-blue-200">{summonNotice}</p>}
+          <FgoSummonPlanner key={accountAttempt} planning={account.data.summonPlanning} disabled={disabled} onChange={(summonPlanning) => changeData({ ...account.data, summonPlanning })} onInputValidityChange={setSummonInputValid} />
+        </TabsContent>
       </Tabs>
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-xs text-muted-foreground">
         <div className="space-y-1">
@@ -638,7 +671,7 @@ function RegionWorkspace({
             href="/games"
             className="inline-block underline underline-offset-4"
             onClick={(event) => {
-              if (dirty) {
+              if (pending) {
                 event.preventDefault();
                 ask(
                   "저장하지 않은 변경을 버리고 게임 목록으로 이동할까요?",
@@ -654,7 +687,7 @@ function RegionWorkspace({
           href="/games/workspaces/fate-grand-order?view=records"
           className="underline underline-offset-4"
           onClick={(event) => {
-            if (dirty) {
+            if (pending) {
               event.preventDefault();
               ask("저장하지 않은 변경을 버리고 이전 기록으로 이동할까요?", () =>
                 discardAndNavigate(() =>

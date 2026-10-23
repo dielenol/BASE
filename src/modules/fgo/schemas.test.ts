@@ -6,6 +6,22 @@ import { emptyFgoAccount, newOwnedServant } from "@/modules/fgo/types";
 const data = () => ({ ...emptyFgoAccount("KR").data, servants: [newOwnedServant(100100)], equips: [{ id: 930001, level: 1, copies: 1, limitBreak: false }], inventory: { "6501": 10 } });
 
 describe("FGO account validation", () => {
+  it("loads old account and draft payloads with independent empty plans", () => {
+    const legacy = { servants: [], equips: [], inventory: {}, qp: 123 };
+    const first = saveFgoAccountSchema.parse({ data: legacy, expectedUpdatedAt: null });
+    const second = fgoAccountDataSchema.parse(legacy);
+    expect(first.data).toEqual({ ...emptyFgoAccount("KR").data, qp: 123 });
+    first.data.summonPlanning.wallet.quartz = 900;
+    expect(second.summonPlanning.wallet.quartz).toBe(0);
+    expect(legacy).not.toHaveProperty("summonPlanning");
+  });
+
+  it.each(["http://example.com", "javascript:alert(1)", "https://user:secret@example.com", "not a URL"])("rejects unsafe or malformed manual sources %s", (sourceUrl) => {
+    const input = data();
+    input.summonPlanning.schedules.push({ id: "00000000-0000-4000-8000-000000000001", title: "예상 픽업", kind: "pickup", startDate: "2026-10-23", endDate: "2026-10-30", confidence: "estimated", sourceUrl, note: "" });
+    expect(fgoAccountDataSchema.safeParse(input).success).toBe(false);
+  });
+
   it("accepts a complete snapshot and an explicit first-save token", () => {
     expect(saveFgoAccountSchema.parse({ data: data(), expectedUpdatedAt: null })).toEqual({ data: data(), expectedUpdatedAt: null });
     expect(saveFgoAccountSchema.safeParse({ data: data(), expectedUpdatedAt: "2026-10-23T00:00:00.001Z" }).success).toBe(true);

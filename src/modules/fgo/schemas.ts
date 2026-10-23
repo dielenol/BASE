@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 import { FGO_REGIONS, type FgoAccountData } from "@/modules/fgo/types";
+import { emptyFgoSummonPlanning } from "@/modules/fgo/summon-types";
+import { fgoSummonPlanningSchema } from "@/modules/fgo/summon-schemas";
 
 export const FGO_ACCOUNT_MAX_BYTES = 2 * 1024 * 1024;
 const MAX_VALUE = 2_000_000_000;
@@ -52,6 +54,7 @@ export const fgoAccountDataSchema: z.ZodType<FgoAccountData> = z.object({
   equips: z.array(equipSchema).max(5_000),
   inventory: inventorySchema,
   qp: amountSchema,
+  summonPlanning: fgoSummonPlanningSchema.default(emptyFgoSummonPlanning),
 }).strict().superRefine((data, context) => {
   for (const key of ["servants", "equips"] as const) {
     const seen = new Set<number>();

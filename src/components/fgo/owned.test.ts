@@ -6,7 +6,7 @@ import { createElement as h } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FgoOwnedPanel } from "./owned";
 import { FgoImage } from "./primitives";
-import { newOwnedServant, type FgoCatalog } from "@/modules/fgo/types";
+import { emptyFgoAccount, newOwnedServant, type FgoCatalog } from "@/modules/fgo/types";
 import { FgoInventoryPanel } from "./planning";
 
 vi.mock("next/image", () => ({
@@ -38,6 +38,7 @@ describe("FGO owned progression", () => {
       h(FgoOwnedPanel, {
         catalog,
         data: {
+          ...emptyFgoAccount("KR").data,
           servants: [newOwnedServant(1)],
           equips: [],
           inventory: {},
@@ -76,7 +77,7 @@ describe("FGO owned progression", () => {
     const { rerender } = render(
       h(FgoInventoryPanel, {
         catalog,
-        data: { servants: [], equips: [], inventory: {}, qp: 0 },
+        data: emptyFgoAccount("KR").data,
         disabled: false,
         onChange: vi.fn(),
         plan: {
@@ -113,7 +114,7 @@ describe("FGO owned progression", () => {
     rerender(
       h(FgoInventoryPanel, {
         catalog,
-        data: { servants: [], equips: [], inventory: { "1": 3 }, qp: 0 },
+        data: { ...emptyFgoAccount("KR").data, inventory: { "1": 3 } },
         disabled: false,
         onChange: vi.fn(),
         plan: {
