@@ -40,7 +40,7 @@ export default async function GameWorkspacePage({ params, searchParams }: { para
   const initialDetail = selectedId ? await getGameRecord(user.id, profile.key, selectedId) : undefined;
   if (profile.key === "arknights" && query.view !== "records") {
     const [account, legacyRecords] = await Promise.all([getArknightsAccount(user.id), listGameRecords(user.id, profile.key)]);
-    return <ArknightsHub initialAccount={account} catalog={ARKNIGHTS_CATALOG} legacyRecords={legacyRecords} initialTab={requested ? "notes" : "today"} notes={<GameWorkspace key="arknights-notes" profile={profile} initialRecords={records} initialDetail={initialDetail} references={[]} controls={[]} embedded />} />;
+    return <ArknightsHub userId={user.id} initialAccount={account} catalog={ARKNIGHTS_CATALOG} legacyRecords={legacyRecords} initialTab={requested ? "notes" : "today"} notes={<GameWorkspace key="arknights-notes" profile={profile} initialRecords={records} initialDetail={initialDetail} references={[]} controls={[]} embedded />} />;
   }
   return <>{profile.key === "limbus-company" && <Link href="/games/workspaces/limbus-company" className="mb-4 inline-flex min-h-11 items-center text-sm underline underline-offset-4">림버스 관리실로 돌아가기</Link>}{profile.key === "fate-grand-order" && <Link href="/games/workspaces/fate-grand-order" className="mb-4 inline-flex min-h-11 items-center text-sm underline underline-offset-4">내 칼데아로 돌아가기</Link>}<GameWorkspace key={profile.key} profile={profile} initialRecords={records} initialDetail={initialDetail} references={profile.key === "monster-hunter" ? MONSTER_HUNTER_REFERENCES : []} controls={profile.key === "monster-hunter" ? MONSTER_HUNTER_CONTROLS : []} /></>;
 }

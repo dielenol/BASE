@@ -4,6 +4,7 @@ import { ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Check, CircleAlert, F
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { FuturePanel } from "@/components/arknights/future";
+import { arknightsDraftKey, readArknightsDraft, removeArknightsDraft, type ArknightsSessionDraft } from "@/components/arknights/drafts";
 import { NotesPanel } from "@/components/arknights/notes";
 import { dayText, Empty, MaterialCost, numberText, OperatorAvatar, Panel } from "@/components/arknights/primitives";
 import { RecruitmentDialog } from "@/components/arknights/recruitment";
@@ -31,7 +32,13 @@ function readAccount(payload: unknown): ArknightsAccount {
   return { state, updatedAt: account.updatedAt as string | null };
 }
 
-export function ArknightsHub({ initialAccount, catalog, legacyRecords, notes, initialTab = "today" }: { initialAccount: ArknightsAccount; catalog: ArknightsCatalog; legacyRecords: GameRecord[]; notes: ReactNode; initialTab?: string }) {
+type ArknightsHubProps = { userId: string; initialAccount: ArknightsAccount; catalog: ArknightsCatalog; legacyRecords: GameRecord[]; notes: ReactNode; initialTab?: string };
+
+export function ArknightsHub(props: ArknightsHubProps) {
+  return <ArknightsAccountEditor key={props.userId} {...props} />;
+}
+
+function ArknightsAccountEditor({ userId, initialAccount, catalog, legacyRecords, notes, initialTab = "today" }: ArknightsHubProps) {
   const [state, setState] = useState(initialAccount.state);
   const [saved, setSaved] = useState(initialAccount);
   const [tab, setTab] = useState(initialTab);
@@ -42,50 +49,107 @@ export function ArknightsHub({ initialAccount, catalog, legacyRecords, notes, in
   const [reloadOpen, setReloadOpen] = useState(false);
   const [recruitment, setRecruitment] = useState(false);
   const [goal, setGoal] = useState<{ operator: ArknightsOperator; target?: OperatorProgress }>();
+  const [recovery, setRecovery] = useState<{ raw: string; draft: ArknightsSessionDraft | null } | null>(null);
+  const [draftNotice, setDraftNotice] = useState("");
   const inFlight = useRef(false);
+  const mounted = useRef(false);
+  const recoveryPending = useRef(false);
+  const storedDraft = useRef<string | null>(null);
+  const draftKey = arknightsDraftKey(userId);
+  const locked = saving || recovery !== null;
   const dirty = JSON.stringify(state) !== JSON.stringify(saved.state);
+  useEffect(() => {
+    mounted.current = true;
+    try {
+      const raw = window.sessionStorage.getItem(draftKey);
+      storedDraft.current = raw;
+      if (raw !== null) {
+        let draft: ArknightsSessionDraft | null = null;
+        try { draft = readArknightsDraft(raw); } catch { /* Preserve unreadable data until deliberate discard. */ }
+        recoveryPending.current = true;
+        // Browser-only recovery is read after hydration; no initial write can overwrite it.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setRecovery({ raw, draft });
+      }
+    } catch { setDraftNotice("이 브라우저에서는 임시 초안을 읽을 수 없습니다. 이동하거나 새로고침하기 전에 변경사항을 저장하세요."); }
+    return () => { mounted.current = false; };
+  }, [draftKey]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  function change(next: ArknightsAccountState) { if (inFlight.current) return; setState(next); setMessage(""); }
+  function change(next: ArknightsAccountState) {
+    if (inFlight.current || recoveryPending.current) return;
+    setState(next); setMessage("");
+    try {
+      const raw = JSON.stringify({ version: 1, id: crypto.randomUUID(), state: next, baseUpdatedAt: saved.updatedAt } satisfies ArknightsSessionDraft);
+      // Persist in the input event, before a following navigation can unmount the editor.
+      window.sessionStorage.setItem(draftKey, raw); storedDraft.current = raw; setDraftNotice("");
+    } catch { setDraftNotice("임시 초안을 보관하지 못했습니다. 이동하거나 새로고침하면 입력을 잃을 수 있으니 변경사항을 저장하세요."); }
+  }
+  function clearDraft(expected: string | null) {
+    try { removeArknightsDraft(window.sessionStorage, draftKey, expected); }
+    catch { if (mounted.current) setDraftNotice("임시 초안을 지우지 못했습니다. 다시 열면 이전 초안 복구 안내가 나타날 수 있습니다."); }
+  }
+  function recoverDraft() {
+    if (!recovery?.draft) return;
+    setState(recovery.draft.state);
+    // Preserve the original CAS token even when the server changed while away.
+    setSaved({ ...initialAccount, updatedAt: recovery.draft.baseUpdatedAt });
+    const changed = recovery.draft.baseUpdatedAt !== initialAccount.updatedAt;
+    setConflict(changed);
+    setError(changed ? "초안 작성 후 서버 계정이 바뀌었습니다. 복구한 입력을 확인하고 최신 계정을 불러와 다시 편집하세요." : "");
+    setMessage("이 탭에 보관된 초안을 복구했습니다.");
+    recoveryPending.current = false; setRecovery(null);
+  }
+  function discardDraft() {
+    if (!recovery) return;
+    clearDraft(recovery.raw); storedDraft.current = null;
+    recoveryPending.current = false; setRecovery(null);
+  }
   async function save() {
-    if (inFlight.current || !dirty) return;
+    if (inFlight.current || recoveryPending.current || !dirty) return;
     inFlight.current = true; setSaving(true); setError(""); setMessage("");
+    const submittedDraft = storedDraft.current;
     try {
       const account = readAccount(await requestJson<unknown>("/api/v1/arknights/account", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ state, expectedUpdatedAt: saved.updatedAt }) }, "변경사항을 저장하지 못했습니다."));
-      setState(account.state); setSaved(account); setConflict(false); setMessage("변경사항을 저장했습니다.");
-    } catch (cause) { setConflict(cause instanceof ClientRequestError && cause.status === 409); setError(getClientRequestMessage(cause, "저장 응답을 확인하지 못했습니다. 입력은 보존되어 있습니다. 다시 시도하세요.")); }
-    finally { inFlight.current = false; setSaving(false); }
+      clearDraft(submittedDraft);
+      if (!mounted.current) return;
+      storedDraft.current = null; setState(account.state); setSaved(account); setConflict(false); setMessage("변경사항을 저장했습니다.");
+    } catch (cause) { if (mounted.current) { setConflict(cause instanceof ClientRequestError && cause.status === 409); setError(getClientRequestMessage(cause, "저장 응답을 확인하지 못했습니다. 입력은 보존되어 있습니다. 다시 시도하세요.")); } }
+    finally { inFlight.current = false; if (mounted.current) setSaving(false); }
   }
   async function reload() {
-    if (inFlight.current) return;
+    if (inFlight.current || recoveryPending.current) return;
     inFlight.current = true; setSaving(true); setError("");
-    try { const account = readAccount(await requestJson<unknown>("/api/v1/arknights/account", { cache: "no-store" }, "최신 계정을 불러오지 못했습니다.")); setState(account.state); setSaved(account); setConflict(false); setMessage("최신 계정을 불러왔습니다."); setReloadOpen(false); }
-    catch (cause) { setError(getClientRequestMessage(cause, "최신 계정을 확인하지 못했습니다. 입력은 보존되어 있습니다.")); }
-    finally { inFlight.current = false; setSaving(false); }
+    const discardedDraft = storedDraft.current;
+    try { const account = readAccount(await requestJson<unknown>("/api/v1/arknights/account", { cache: "no-store" }, "최신 계정을 불러오지 못했습니다.")); clearDraft(discardedDraft); if (!mounted.current) return; storedDraft.current = null; setState(account.state); setSaved(account); setConflict(false); setMessage("최신 계정을 불러왔습니다."); setReloadOpen(false); }
+    catch (cause) { if (mounted.current) setError(getClientRequestMessage(cause, "최신 계정을 확인하지 못했습니다. 입력은 보존되어 있습니다.")); }
+    finally { inFlight.current = false; if (mounted.current) setSaving(false); }
   }
   function addGoal(operator: ArknightsOperator, target?: OperatorProgress) { setGoal({ operator, target }); }
   return <div className="mx-auto w-full max-w-[1440px] space-y-5 pb-8" data-arknights-hub>
     <div className="relative overflow-hidden rounded-2xl border border-cyan-600/20 bg-gradient-to-br from-cyan-950/95 to-slate-950 px-5 py-6 text-white sm:px-7 sm:py-7">
       <div className="pointer-events-none absolute -top-20 -right-12 size-64 rotate-12 rounded-[3rem] border-[30px] border-cyan-300/5" />
       <div className="relative flex flex-wrap items-start justify-between gap-5"><div className="min-w-0"><p className="mb-2 flex items-center gap-2 text-[10px] font-medium tracking-[0.2em] text-cyan-300"><span className="size-1.5 rounded-full bg-cyan-300" />RHODES ISLAND · PERSONAL TERMINAL</p><h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">명일방주 · 닥터의 작전실</h1><p className="mt-2 max-w-xl text-xs leading-relaxed text-slate-300 sm:text-sm">보유 오퍼레이터부터 다음 작전까지, 한국 서버의 나만의 준비 기록.</p></div><Badge variant="outline" className="border-white/20 bg-white/5 text-slate-200">KR · 한국 서버</Badge></div>
-      <div className="relative mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4"><div aria-live="polite" className="flex min-w-0 items-center gap-2 text-xs text-slate-300">{dirty ? <CircleAlert className="size-4 shrink-0 text-amber-300" /> : <Check className="size-4 shrink-0 text-cyan-300" />}<span>{dirty ? "저장하지 않은 변경사항" : message || (saved.updatedAt ? `마지막 저장 ${dayText(saved.updatedAt)}` : "계정 기록을 시작하세요")}</span></div><div className="flex flex-wrap gap-2"><Button variant="ghost" size="content" className="border-white/10 text-slate-300 hover:bg-white/10 hover:text-white" disabled={saving} onClick={() => setReloadOpen(true)}><RefreshCw />새로고침</Button><Button size="content" className="bg-cyan-400 text-slate-950 hover:bg-cyan-300" disabled={!dirty || saving} onClick={() => void save()}>{saving ? <Loader2 className="animate-spin" /> : <Save />}변경사항 저장</Button></div></div>
+      <div className="relative mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4"><div aria-live="polite" className="flex min-w-0 items-center gap-2 text-xs text-slate-300">{dirty ? <CircleAlert className="size-4 shrink-0 text-amber-300" /> : <Check className="size-4 shrink-0 text-cyan-300" />}<span>{dirty ? "저장하지 않은 변경사항" : message || (saved.updatedAt ? `마지막 저장 ${dayText(saved.updatedAt)}` : "계정 기록을 시작하세요")}</span></div><div className="flex flex-wrap gap-2"><Button variant="ghost" size="content" className="border-white/10 text-slate-300 hover:bg-white/10 hover:text-white" disabled={locked} onClick={() => setReloadOpen(true)}><RefreshCw />새로고침</Button><Button size="content" className="bg-cyan-400 text-slate-950 hover:bg-cyan-300" disabled={!dirty || locked} onClick={() => void save()}>{saving ? <Loader2 className="animate-spin" /> : <Save />}변경사항 저장</Button></div></div>
     </div>
-    {error && <div role="alert" className="rounded-xl border border-destructive/25 bg-destructive/5 p-4 text-sm"><p>{error}</p>{conflict && <div className="mt-2 flex flex-wrap items-center gap-3"><p className="text-xs text-muted-foreground">다른 화면에서 계정이 바뀌었습니다. 현재 입력을 보존했습니다. 최신 계정을 확인한 뒤 다시 편집하세요.</p><Button variant="outline" size="content" onClick={() => setReloadOpen(true)} disabled={saving}>최신 계정 불러오기</Button></div>}</div>}
+    {draftNotice && <p role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm">{draftNotice}</p>}
+    {error && <div role="alert" className="rounded-xl border border-destructive/25 bg-destructive/5 p-4 text-sm"><p>{error}</p>{conflict && <div className="mt-2 flex flex-wrap items-center gap-3"><p className="text-xs text-muted-foreground">다른 화면에서 계정이 바뀌었습니다. 현재 입력을 보존했습니다. 최신 계정을 확인한 뒤 다시 편집하세요.</p><Button variant="outline" size="content" onClick={() => setReloadOpen(true)} disabled={locked}>최신 계정 불러오기</Button></div>}</div>}
     <Tabs value={tab} onValueChange={setTab} className="gap-5"><TabsList aria-label="명일방주 작업 공간" variant="line" className="grid w-full grid-cols-3 gap-1 rounded-xl border border-border/60 bg-card p-1.5 group-data-horizontal/tabs:h-auto min-[480px]:grid-cols-5">{hubTabs.map(({ id, name, icon: Icon }) => <TabsTrigger key={id} value={id} className="h-auto min-h-11 gap-1.5 rounded-lg px-1.5 py-2.5 text-[11px] whitespace-normal after:hidden data-active:bg-cyan-500/10 data-active:text-cyan-700 sm:text-sm dark:data-active:text-cyan-300"><Icon className="size-3.5" /><span>{name}</span></TabsTrigger>)}</TabsList>
       <TabsContent value="today"><TodayPanel catalog={catalog} state={state} onTab={setTab} onRecruitment={() => setRecruitment(true)} /></TabsContent>
-      <TabsContent value="roster"><RosterPanel catalog={catalog} state={state} onChange={change} onGoal={addGoal} disabled={saving} /></TabsContent>
-      <TabsContent value="training"><TrainingPanel catalog={catalog} state={state} onChange={change} onGoal={addGoal} disabled={saving} /></TabsContent>
-      <TabsContent value="future"><FuturePanel state={state} onChange={change} disabled={saving} /></TabsContent>
-      <TabsContent value="notes"><NotesPanel catalog={catalog} state={state} records={legacyRecords} notes={notes} onChange={change} onGoal={addGoal} disabled={saving} /></TabsContent>
+      <TabsContent value="roster"><RosterPanel catalog={catalog} state={state} onChange={change} onGoal={addGoal} disabled={locked} /></TabsContent>
+      <TabsContent value="training"><TrainingPanel catalog={catalog} state={state} onChange={change} onGoal={addGoal} disabled={locked} /></TabsContent>
+      <TabsContent value="future"><FuturePanel state={state} onChange={change} disabled={locked} /></TabsContent>
+      <TabsContent value="notes"><NotesPanel catalog={catalog} state={state} records={legacyRecords} notes={notes} onChange={change} onGoal={addGoal} disabled={locked} /></TabsContent>
     </Tabs>
     <footer className="space-y-2 border-t border-border/60 pt-4 text-[10px] leading-relaxed text-muted-foreground"><p>게임 데이터 {dayText(catalog.fetchedAt)} 수집 · 드롭 통계 {dayText(catalog.farming.fetchedAt)} 수집 · KR 스냅샷 기준</p><div className="flex flex-wrap gap-x-4 gap-y-1">{catalog.sources.map((source) => <a key={source.id} href={source.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-foreground">{source.id}<ArrowUpRight className="size-3" /></a>)}</div>{catalog.limitations.map((limitation) => <p key={limitation}>{limitation}</p>)}</footer>
     {recruitment && <RecruitmentDialog catalog={catalog} state={state} onClose={() => setRecruitment(false)} />}
-    {goal && <GoalDialog key={goal.operator.id} operator={goal.operator} current={state.roster[goal.operator.id]} initialTarget={goal.target} operators={catalog.operators} onOperatorChange={(operator) => setGoal({ operator })} disabled={saving} onClose={() => setGoal(undefined)} onAdd={(target, priority) => change({ ...state, goals: [...state.goals, { id: crypto.randomUUID(), operatorId: goal.operator.id, target, priority }] })} />}
-    <AlertDialog open={reloadOpen} onOpenChange={setReloadOpen}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{dirty ? "변경사항을 버리고 다시 불러올까요?" : "최신 계정을 불러올까요?"}</AlertDialogTitle><AlertDialogDescription>{dirty ? "현재 저장하지 않은 오퍼레이터·재료·일정 변경사항이 사라집니다. 서버에 저장된 최신 계정을 불러옵니다." : "서버에 저장된 최신 계정 상태를 불러옵니다."}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={saving}>취소</AlertDialogCancel><AlertDialogAction disabled={saving} onClick={(event) => { event.preventDefault(); void reload(); }}>{saving ? "불러오는 중…" : "불러오기"}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
+    {goal && <GoalDialog key={goal.operator.id} operator={goal.operator} current={state.roster[goal.operator.id]} initialTarget={goal.target} operators={catalog.operators} onOperatorChange={(operator) => setGoal({ operator })} disabled={locked} onClose={() => setGoal(undefined)} onAdd={(target, priority) => change({ ...state, goals: [...state.goals, { id: crypto.randomUUID(), operatorId: goal.operator.id, target, priority }] })} />}
+    <AlertDialog open={recovery !== null}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{recovery?.draft ? "저장하지 않은 초안을 복구할까요?" : "임시 초안을 읽을 수 없습니다"}</AlertDialogTitle><AlertDialogDescription>{recovery?.draft ? (recovery.draft.baseUpdatedAt !== initialAccount.updatedAt ? "초안 작성 후 서버 계정이 바뀌었습니다. 초안을 복구해도 이전 저장 기준을 유지하므로 최신 계정을 덮어쓰지 않습니다. 입력을 확인한 뒤 최신 계정과 비교하세요." : "이 탭에서 저장하지 않은 오퍼레이터·재료·일정 입력을 찾았습니다. 초안을 복구하거나 버리고 서버 계정으로 시작하세요.") : "형식을 확인할 수 없는 초안은 자동으로 삭제하지 않았습니다. 버리기를 선택하면 이 탭의 초안을 지우고 서버 계정으로 시작합니다."}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel onClick={discardDraft}>초안 버리기</AlertDialogCancel>{recovery?.draft && <AlertDialogAction onClick={recoverDraft}>초안 복구</AlertDialogAction>}</AlertDialogFooter></AlertDialogContent></AlertDialog>
+    <AlertDialog open={reloadOpen} onOpenChange={setReloadOpen}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{dirty ? "변경사항을 버리고 다시 불러올까요?" : "최신 계정을 불러올까요?"}</AlertDialogTitle><AlertDialogDescription>{dirty ? "현재 저장하지 않은 오퍼레이터·재료·일정 변경사항이 사라집니다. 서버에 저장된 최신 계정을 불러옵니다." : "서버에 저장된 최신 계정 상태를 불러옵니다."}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={locked}>취소</AlertDialogCancel><AlertDialogAction disabled={locked} onClick={(event) => { event.preventDefault(); void reload(); }}>{saving ? "불러오는 중…" : "불러오기"}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
   </div>;
 }
 

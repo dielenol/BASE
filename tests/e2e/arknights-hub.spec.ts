@@ -170,6 +170,50 @@ test("persists Arknights roster, goals, inventory and budget while retaining a c
   } finally { await restoreAccount(request, original); }
 });
 
+test("recovers an Arknights draft after internal navigation and reload without bypassing a newer server revision", async ({ page, request }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Account behavior runs once without competing account writers");
+  test.setTimeout(120_000);
+  const original = await readAccount(request);
+  page.on("dialog", (dialog) => dialog.accept());
+  try {
+    await writeAccount(request, createEmptyArknightsAccount(), original.updatedAt);
+    await page.goto(workspaceUrl);
+    await openTab(page, "미래시");
+    await currentPanel(page).getByLabel("보유 합성옥", { exact: true }).fill("18600");
+    const documentOrigin = await page.evaluate(() => performance.timeOrigin);
+    await page.getByRole("navigation", { name: "주 내비게이션", exact: true }).getByRole("link", { name: "게임 허브", exact: true }).click();
+    await expect(page).toHaveURL(/\/games$/);
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentOrigin);
+    await page.locator("#app-main").getByRole("link", { name: "명일방주 전용 페이지", exact: true }).click();
+    const recovery = page.getByRole("alertdialog", { name: "저장하지 않은 초안을 복구할까요?" });
+    await expect(recovery).toBeVisible();
+    await recovery.getByRole("button", { name: "초안 복구", exact: true }).click();
+    await openTab(page, "미래시");
+    await expect(currentPanel(page).getByLabel("보유 합성옥", { exact: true })).toHaveValue("18,600");
+    expect((await readAccount(request)).state.budget.orundum).toBe(0);
+
+    const server = await readAccount(request);
+    await writeAccount(request, { ...server.state, budget: { ...server.state.budget, orundum: 19200 } }, server.updatedAt);
+    await page.reload();
+    await expect(recovery).toContainText("초안 작성 후 서버 계정이 바뀌었습니다");
+    const actual = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    testInfo.annotations.push({ type: "ui-evidence", description: `Arknights conflicting-draft recovery dialog: actual ${actual.width}×${actual.height}; screenshot requires visual inspection.` });
+    await capture(page, testInfo, "arknights-draft-recovery-conflict");
+    await recovery.getByRole("button", { name: "초안 복구", exact: true }).click();
+    await openTab(page, "미래시");
+    const response = page.waitForResponse((entry) => new URL(entry.url()).pathname === accountUrl && entry.request().method() === "PUT");
+    await hub(page).getByRole("button", { name: "변경사항 저장", exact: true }).click();
+    expect((await response).status()).toBe(409);
+    await expect(currentPanel(page).getByLabel("보유 합성옥", { exact: true })).toHaveValue("18,600");
+    await page.reload();
+    await expect(recovery).toBeVisible();
+    await recovery.getByRole("button", { name: "초안 버리기", exact: true }).click();
+    await openTab(page, "미래시");
+    await expect(currentPanel(page).getByLabel("보유 합성옥", { exact: true })).toHaveValue("19,200");
+    await expect(hub(page).getByRole("button", { name: "변경사항 저장", exact: true })).toBeDisabled();
+  } finally { await restoreAccount(request, original); }
+});
+
 function visualFixture(): ArknightsAccountState {
   const state = createEmptyArknightsAccount();
   const current = { ...createEmptyOperatorProgress(), elite: 1, level: 50, skillLevel: 7 };
