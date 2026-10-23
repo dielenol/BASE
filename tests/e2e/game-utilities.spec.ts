@@ -36,7 +36,7 @@ async function cleanupRecords(request: APIRequestContext, key: GameKey, marker: 
 }
 
 async function openUtility(page: Page, key: GameKey, title: string) {
-  await page.goto(`/games/workspaces/${key}`);
+  await page.goto(`/games/workspaces/${key}${key === "limbus-company" ? "?view=records" : ""}`);
   await page.getByRole("button", { name: "전용 유틸", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: `${profileFor(key).name} 전용 유틸`, exact: true });
   await dialog.getByRole("button", { name: `${title} 유틸 열기`, exact: true }).click();
@@ -158,7 +158,7 @@ test("Limbus creates a preset, filters favorites and copies and persists opaque 
   try {
     const ordinaryTitle = `${marker} 일반`;
     await createRecord(page.request, key, inputFor(key, ordinaryTitle, { fields: { keyword: "침잠", version: "테스트 시즌 B", favorite: "일반" } }));
-    await page.goto(`/games/workspaces/${key}`);
+    await page.goto(`/games/workspaces/${key}?view=records`);
     await page.getByRole("button", { name: "전용 유틸", exact: true }).click();
     let dialog = page.getByRole("dialog", { name: "림버스 컴퍼니 전용 유틸", exact: true });
     await expect(dialog.getByRole("button", { name: "만들기", exact: true })).toBeDisabled();
