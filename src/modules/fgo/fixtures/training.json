@@ -1,0 +1,1304 @@
+{
+  "source": "Atlas Academy KR /nice/KR/servant/100100, /nice/KR/equip/9400310, /export/KR/NiceSvtGrailCost.json; observed 2026-10-26",
+  "servant": {
+    "id": 100100,
+    "collectionNo": 2,
+    "name": "알트리아 펜드래곤",
+    "className": "saber",
+    "type": "normal",
+    "rarity": 5,
+    "lvMax": 90,
+    "extraAssets": {
+      "charaGraph": {
+        "ascension": {
+          "1": "https://static.atlasacademy.io/KR/CharaGraph/100100/100100a@1.png",
+          "2": "https://static.atlasacademy.io/KR/CharaGraph/100100/100100a@2.png",
+          "3": "https://static.atlasacademy.io/KR/CharaGraph/100100/100100b@1.png",
+          "4": "https://static.atlasacademy.io/KR/CharaGraph/100100/100100b@2.png"
+        },
+        "costume": {
+          "100130": "https://static.atlasacademy.io/KR/CharaGraph/100130/100130a.png"
+        }
+      },
+      "faces": {
+        "ascension": {
+          "1": "https://static.atlasacademy.io/KR/Faces/f_1001000.png",
+          "2": "https://static.atlasacademy.io/KR/Faces/f_1001001.png",
+          "3": "https://static.atlasacademy.io/KR/Faces/f_1001002.png",
+          "4": "https://static.atlasacademy.io/KR/Faces/f_1001003.png"
+        },
+        "costume": {
+          "100130": "https://static.atlasacademy.io/KR/Faces/f_1001300.png"
+        }
+      }
+    },
+    "atkMax": 11221,
+    "hpMax": 15150,
+    "expGrowth": [
+      0,
+      100,
+      400,
+      1000,
+      2000,
+      3500,
+      5600,
+      8400,
+      12000,
+      16500,
+      22000,
+      28600,
+      36400,
+      45500,
+      56000,
+      68000,
+      81600,
+      96900,
+      114000,
+      133000,
+      154000,
+      177100,
+      202400,
+      230000,
+      260000,
+      292500,
+      327600,
+      365400,
+      406000,
+      449500,
+      496000,
+      545600,
+      598400,
+      654500,
+      714000,
+      777000,
+      843600,
+      913900,
+      988000,
+      1066000,
+      1148000,
+      1234100,
+      1324400,
+      1419000,
+      1518000,
+      1621500,
+      1729600,
+      1842400,
+      1960000,
+      2082500,
+      2210000,
+      2342600,
+      2480400,
+      2623500,
+      2772000,
+      2926000,
+      3085600,
+      3250900,
+      3422000,
+      3599000,
+      3782000,
+      3971100,
+      4166400,
+      4368000,
+      4576000,
+      4790500,
+      5011600,
+      5239400,
+      5474000,
+      5715500,
+      5964000,
+      6219600,
+      6482400,
+      6752500,
+      7030000,
+      7315000,
+      7607600,
+      7907900,
+      8216000,
+      8532000,
+      8856000,
+      9188100,
+      9528400,
+      9877000,
+      10234000,
+      10599500,
+      10973600,
+      11356400,
+      11748000,
+      12148500,
+      12567000,
+      13021900,
+      13532000,
+      14116500,
+      14795000,
+      15587500,
+      16514400,
+      17596500,
+      18855000,
+      20311500,
+      40623000,
+      60934500,
+      81246000,
+      101557500,
+      121869000,
+      142180500,
+      162492000,
+      182803500,
+      203115000,
+      223426500,
+      243738000,
+      264049500,
+      284361000,
+      304672500,
+      324984000,
+      345295500,
+      365607000,
+      385918500,
+      406230000,
+      426541500
+    ],
+    "limits": [
+      {
+        "limitCount": 0,
+        "rarity": 5,
+        "lvMax": 50,
+        "hpBase": 2222,
+        "hpMax": 15150,
+        "atkBase": 1734,
+        "atkMax": 11221,
+        "criticalWeight": 102,
+        "strength": "B",
+        "endurance": "B",
+        "agility": "B",
+        "magic": "A",
+        "luck": "A+",
+        "np": "A++",
+        "deity": "None",
+        "policy": "lawful",
+        "personality": "good"
+      },
+      {
+        "limitCount": 1,
+        "rarity": 5,
+        "lvMax": 60,
+        "hpBase": 2222,
+        "hpMax": 15150,
+        "atkBase": 1734,
+        "atkMax": 11221,
+        "criticalWeight": 102,
+        "strength": "B",
+        "endurance": "B",
+        "agility": "B",
+        "magic": "A",
+        "luck": "A+",
+        "np": "A++",
+        "deity": "None",
+        "policy": "lawful",
+        "personality": "good"
+      },
+      {
+        "limitCount": 2,
+        "rarity": 5,
+        "lvMax": 70,
+        "hpBase": 2222,
+        "hpMax": 15150,
+        "atkBase": 1734,
+        "atkMax": 11221,
+        "criticalWeight": 102,
+        "strength": "B",
+        "endurance": "B",
+        "agility": "B",
+        "magic": "A",
+        "luck": "A+",
+        "np": "A++",
+        "deity": "None",
+        "policy": "lawful",
+        "personality": "good"
+      },
+      {
+        "limitCount": 3,
+        "rarity": 5,
+        "lvMax": 80,
+        "hpBase": 2222,
+        "hpMax": 15150,
+        "atkBase": 1734,
+        "atkMax": 11221,
+        "criticalWeight": 102,
+        "strength": "B",
+        "endurance": "B",
+        "agility": "B",
+        "magic": "A",
+        "luck": "A+",
+        "np": "A++",
+        "deity": "None",
+        "policy": "lawful",
+        "personality": "good"
+      },
+      {
+        "limitCount": 4,
+        "rarity": 5,
+        "lvMax": 90,
+        "hpBase": 2222,
+        "hpMax": 15150,
+        "atkBase": 1734,
+        "atkMax": 11221,
+        "criticalWeight": 102,
+        "strength": "B",
+        "endurance": "B",
+        "agility": "B",
+        "magic": "A",
+        "luck": "A+",
+        "np": "A++",
+        "deity": "None",
+        "policy": "lawful",
+        "personality": "good"
+      }
+    ],
+    "ascensionAdd": {
+      "lvMax": {
+        "ascension": {
+          "0": 50,
+          "1": 60,
+          "2": 70,
+          "3": 80,
+          "4": 90
+        },
+        "costume": {}
+      }
+    },
+    "ascensionMaterials": {
+      "0": {
+        "items": [
+          {
+            "item": {
+              "id": 7001,
+              "name": "세이버 피스",
+              "originalName": "세이버 피스",
+              "type": "tdLvUp",
+              "uses": [
+                "ascension"
+              ],
+              "detail": "【영기재림재료】\n\n세이버 클래스를 상징하는 조각.\n(클래스의 영기재림(한계돌파)에 사용되는 재료입니다.)",
+              "individuality": [
+                {
+                  "id": 20021,
+                  "name": "unknown"
+                }
+              ],
+              "icon": "https://static.atlasacademy.io/KR/Items/7001.png",
+              "background": "silver",
+              "value": 0,
+              "eventId": 0,
+              "eventGroupId": 0,
+              "priority": 300,
+              "dropPriority": 5200,
+              "startedAt": 946652400,
+              "endedAt": 1910876400,
+              "itemSelects": [],
+              "script": {}
+            },
+            "amount": 5
+          }
+        ],
+        "qp": 100000
+      },
+      "1": {
+        "items": [
+          {
+            "item": {
+              "id": 7001,
+              "name": "세이버 피스",
+              "originalName": "세이버 피스",
+              "type": "tdLvUp",
+              "uses": [
+                "ascension"
+              ],
+              "detail": "【영기재림재료】\n\n세이버 클래스를 상징하는 조각.\n(클래스의 영기재림(한계돌파)에 사용되는 재료입니다.)",
+              "individuality": [
+                {
+                  "id": 20021,
+                  "name": "unknown"
+                }
+              ],
+              "icon": "https://static.atlasacademy.io/KR/Items/7001.png",
+              "background": "silver",
+              "value": 0,
+              "eventId": 0,
+              "eventGroupId": 0,
+              "priority": 300,
+              "dropPriority": 5200,
+              "startedAt": 946652400,
+              "endedAt": 1910876400,
+              "itemSelects": [],
+              "script": {}
+            },
+            "amount": 12
+          },
+          {
+            "item": {
+              "id": 6512,
+              "name": "용의 송곳니",
+              "originalName": "용의 송곳니",
+              "type": "skillLvUp",
+              "uses": [
+                "skill",
+                "appendSkill",
+                "ascension",
+                "costume"
+              ],
+              "detail": "【스킬 강화＆영기재림재료】\n\n용종의 송곳니.\n용아병은 이 송곳니를 사용하여 만들어진다.\n\n(서번트의 스킬레벨 강화와 영기재림재료로 사용됩니다.)",
+              "individuality": [
+                {
+                  "id": 20043,
+                  "name": "unknown"
+                }
+              ],
+              "icon": "https://static.atlasacademy.io/KR/Items/6512.png",
+              "background": "bronze",
+              "value": 0,
+              "eventId": 0,
+              "eventGroupId": 0,
+              "priority": 142,
+              "dropPriority": 8200,
+              "startedAt": 946652400,
+              "endedAt": 1910876400,
+              "itemSelects": [],
+              "script": {}
+            },
+            "amount": 18
+          }
+        ],
+        "qp": 300000
+      },
+      "2": {
+        "items": [
+          {
+            "item": {
+              "id": 7101,
+              "name": "세이버 모뉴먼트",
+              "originalName": "세이버 모뉴먼트",
+              "type": "tdLvUp",
+              "uses": [
+                "ascension"
+              ],
+              "detail": "【영기재림재료】\n\n세이버 클래스를 기리는 기념비.\n(클래스의 영기재림(한계돌파)에 사용되는 재료입니다.)",
+              "individuality": [
+                {
+                  "id": 20028,
+                  "name": "unknown"
+                }
+              ],
+              "icon": "https://static.atlasacademy.io/KR/Items/7101.png",
+              "background": "gold",
+              "value": 0,
+              "eventId": 0,
+              "eventGroupId": 0,
+              "priority": 307,
+              "dropPriority": 5300,
+              "startedAt": 946652400,
+              "endedAt": 1910876400,
+              "itemSelects": [],
+              "script": {}
+            },
+            "amount": 5
+          },
+          {
+            "item": {
+              "id": 6503,
+              "name": "영웅의 증표",
+              "originalName": "영웅의 증표",
+              "type": "skillLvUp",
+              "uses": [
+                "skill",
+                "appendSkill",
+                "ascension",
+                "costume"
+              ],
+              "detail": "【스킬 강화＆영기재림재료】\n\n영웅으로 인정받은 증거. 많은 사람들이 가지고 있지만, \n자각하지 못하기 때문에 잊혀진다.\n\n(서번트의 스킬레벨 강화와 영기재림재료로 사용됩니다.)",
+              "individuality": [
+                {
+                  "id": 20035,
+                  "name": "unknown"
+                }
+              ],
+              "icon": "https://static.atlasacademy.io/KR/Items/6503.png",
+              "background": "bronze",
+              "value": 0,
+              "eventId": 0,
+              "eventGroupId": 0,
+              "priority": 140,
+              "dropPriority": 8100,
+              "startedAt": 946652400,
+              "endedAt": 1910876400,
+              "itemSelects": [],
+              "script": {}
+            },
+            "amount": 29
+          },
+          {
+            "item": {
+              "id": 6501,
+              "name": "봉황의 깃털",
+              "originalName": "봉황의 깃털",
+              "type": "skillLvUp",
+              "uses": [
+                "skill",
+                "appendSkill",
+                "ascension",
+                "costume"
+              ],
+              "detail": "【스킬 강화＆영기재림재료】\n\n동양의 신성한 새의 깃털.\n\n(서번트의 스킬레벨 강화와 영기재림재료로 사용됩니다.)",
+              "individuality": [
+                {
+                  "id": 20062,
+                  "name": "unknown"
+                }
+              ],
+              "icon": "https://static.atlasacademy.io/KR/Items/6501.png",
+              "background": "silver",
+              "value": 0,
+              "eventId": 0,
+              "eventGroupId": 0,
+              "priority": 217,
+              "dropPriority": 8306,
+              "startedAt": 946652400,
+              "endedAt": 1910876400,
+              "itemSelects": [],
+              "script": {}
+            },
+            "amount": 4
+          }
+        ],
+        "qp": 1000000
+      },
+      "3": {
+        "items": [
+          {
+            "item": {
+              "id": 7101,
+              "name": "세이버 모뉴먼트",
+              "originalName": "세이버 모뉴먼트",
+              "type": "tdLvUp",
+              "uses": [
+                "ascension"
+              ],
+              "detail": "【영기재림재료】\n\n세이버 클래스를 기리는 기념비.\n(클래스의 영기재림(한계돌파)에 사용되는 재료입니다.)",
+              "individuality": [
+                {
+                  "id": 20028,
+                  "name": "unknown"
+                }
+              ],
+              "icon": "https://static.atlasacademy.io/KR/Items/7101.png",
+              "background": "gold",
+              "value": 0,
+              "eventId": 0,
+              "eventGroupId": 0,
+              "priority": 307,
+              "dropPriority": 5300,
+              "startedAt": 946652400,
+              "endedAt": 1910876400,
+              "itemSelects": [],
+              "script": {}
+            },
+            "amount": 12
+          },
+          {
+            "item": {
+              "id": 6501,
+              "name": "봉황의 깃털",
+              "originalName": "봉황의 깃털",
+              "type": "skillLvUp",
+              "uses": [
+                "skill",
+                "appendSkill",
+                "ascension",
+                "costume"
+              ],
+              "detail": "【스킬 강화＆영기재림재료】\n\n동양의 신성한 새의 깃털.\n\n(서번트의 스킬레벨 강화와 영기재림재료로 사용됩니다.)",
+              "individuality": [
+                {
+                  "id": 20062,
+                  "name": "unknown"
+                }
+              ],
+              "icon": "https://static.atlasacademy.io/KR/Items/6501.png",
+              "background": "silver",
+              "value": 0,
+              "eventId": 0,
+              "eventGroupId": 0,
+              "priority": 217,
+              "dropPriority": 8306,
+              "startedAt": 946652400,
+              "endedAt": 1910876400,
+              "itemSelects": [],
+              "script": {}
+            },
+            "amount": 8
+          },
+          {
+            "item": {
+              "id": 6506,
+              "name": "용의 역린",
+              "originalName": "용의 역린",
+              "type": "skillLvUp",
+              "uses": [
+                "skill",
+                "appendSkill",
+                "ascension",
+                "costume"
+              ],
+              "detail": "【스킬 강화＆영기재림재료】\n\n용종의 턱 아래에 거꾸로 달려있는 비늘.\n\n(서번트의 스킬레벨 강화와 영기재림재료로 사용됩니다.)",
+              "individuality": [
+                {
+                  "id": 20073,
+                  "name": "unknown"
+                }
+              ],
+              "icon": "https://static.atlasacademy.io/KR/Items/6506.png",
+              "background": "gold",
+              "value": 0,
+              "eventId": 0,
+              "eventGroupId": 0,
+              "priority": 242,
+              "dropPriority": 8501,
+              "startedAt": 946652400,
+              "endedAt": 1910876400,
+              "itemSelects": [],
+              "script": {}
+            },
+            "amount": 5
+          }
+        ],
+        "qp": 3000000
+      }
+    },
+    "coin": {
+      "summonNum": 90,
+      "item": {
+        "id": 10010001,
+        "name": "서번트 코인",
+        "originalName": "서번트 코인",
+        "type": "svtCoin",
+        "uses": [],
+        "detail": "【서번트 강화 재료】\n\n서번트의 영기의 조각.",
+        "individuality": [],
+        "icon": "https://static.atlasacademy.io/KR/Coins/100100.png",
+        "background": "silver",
+        "value": 100100,
+        "eventId": 0,
+        "eventGroupId": 0,
+        "priority": 57,
+        "dropPriority": 1003,
+        "startedAt": 946652400,
+        "endedAt": 1910876400,
+        "itemSelects": [],
+        "script": {}
+      }
+    }
+  },
+  "equip": {
+    "id": 9400310,
+    "collectionNo": 31,
+    "name": "포멀 크래프트",
+    "type": "servantEquip",
+    "rarity": 5,
+    "lvMax": 100,
+    "extraAssets": {
+      "charaGraph": {
+        "equip": {
+          "9400310": "https://static.atlasacademy.io/KR/CharaGraph/9400310/9400310a.png"
+        }
+      },
+      "faces": {
+        "equip": {
+          "9400310": "https://static.atlasacademy.io/KR/Faces/f_94003100.png"
+        }
+      }
+    },
+    "atkMax": 2000,
+    "hpMax": 0,
+    "expGrowth": [
+      0,
+      100,
+      400,
+      1000,
+      2000,
+      3500,
+      5600,
+      8400,
+      12000,
+      16500,
+      22000,
+      28600,
+      36400,
+      45500,
+      56000,
+      68000,
+      81600,
+      96900,
+      114000,
+      133000,
+      154000,
+      177100,
+      202400,
+      230000,
+      260000,
+      292500,
+      327600,
+      365400,
+      406000,
+      449500,
+      496000,
+      545600,
+      598400,
+      654500,
+      714000,
+      777000,
+      843600,
+      913900,
+      988000,
+      1066000,
+      1148000,
+      1234100,
+      1324400,
+      1419000,
+      1518000,
+      1621500,
+      1729600,
+      1842400,
+      1960000,
+      2082500,
+      2210000,
+      2342600,
+      2480400,
+      2623500,
+      2772000,
+      2926000,
+      3085600,
+      3250900,
+      3422000,
+      3599000,
+      3782000,
+      3971100,
+      4166400,
+      4368000,
+      4576000,
+      4790500,
+      5011600,
+      5239400,
+      5474000,
+      5715500,
+      5964000,
+      6219600,
+      6482400,
+      6752500,
+      7030000,
+      7315000,
+      7607600,
+      7907900,
+      8216000,
+      8532000,
+      8856000,
+      9188100,
+      9528400,
+      9877000,
+      10234000,
+      10599500,
+      10973600,
+      11356400,
+      11748000,
+      12148500,
+      12558000,
+      12976600,
+      13404400,
+      13841500,
+      14288000,
+      14744000,
+      15209600,
+      15684900,
+      16170000,
+      16665000
+    ],
+    "ascensionAdd": {
+      "lvMax": {
+        "ascension": {
+          "0": 20,
+          "1": 40,
+          "2": 60,
+          "3": 80,
+          "4": 100
+        },
+        "costume": {}
+      }
+    }
+  },
+  "grailCosts": {
+    "0": {
+      "1": {
+        "qp": 600000,
+        "addLvMax": 5,
+        "frameType": "black"
+      },
+      "2": {
+        "qp": 800000,
+        "addLvMax": 10,
+        "frameType": "black"
+      },
+      "3": {
+        "qp": 1000000,
+        "addLvMax": 15,
+        "frameType": "black"
+      },
+      "4": {
+        "qp": 2000000,
+        "addLvMax": 20,
+        "frameType": "black"
+      },
+      "5": {
+        "qp": 3000000,
+        "addLvMax": 25,
+        "frameType": "black"
+      },
+      "6": {
+        "qp": 4000000,
+        "addLvMax": 27,
+        "frameType": "black"
+      },
+      "7": {
+        "qp": 5000000,
+        "addLvMax": 29,
+        "frameType": "black"
+      },
+      "8": {
+        "qp": 6000000,
+        "addLvMax": 31,
+        "frameType": "black"
+      },
+      "9": {
+        "qp": 7000000,
+        "addLvMax": 33,
+        "frameType": "black"
+      },
+      "10": {
+        "qp": 8000000,
+        "addLvMax": 35,
+        "frameType": "black"
+      },
+      "11": {
+        "qp": 9000000,
+        "addLvMax": 37,
+        "frameType": "goldBlack"
+      },
+      "12": {
+        "qp": 9000000,
+        "addLvMax": 39,
+        "frameType": "goldBlack"
+      },
+      "13": {
+        "qp": 9000000,
+        "addLvMax": 41,
+        "frameType": "goldBlack"
+      },
+      "14": {
+        "qp": 9000000,
+        "addLvMax": 43,
+        "frameType": "goldBlack"
+      },
+      "15": {
+        "qp": 9000000,
+        "addLvMax": 45,
+        "frameType": "goldBlack"
+      },
+      "16": {
+        "qp": 9000000,
+        "addLvMax": 47,
+        "frameType": "goldBlack"
+      },
+      "17": {
+        "qp": 9000000,
+        "addLvMax": 49,
+        "frameType": "goldBlack"
+      },
+      "18": {
+        "qp": 9000000,
+        "addLvMax": 51,
+        "frameType": "goldBlack"
+      },
+      "19": {
+        "qp": 9000000,
+        "addLvMax": 53,
+        "frameType": "goldBlack"
+      },
+      "20": {
+        "qp": 9000000,
+        "addLvMax": 55,
+        "frameType": "goldBlack"
+      }
+    },
+    "1": {
+      "1": {
+        "qp": 400000,
+        "addLvMax": 10,
+        "frameType": "silver"
+      },
+      "2": {
+        "qp": 600000,
+        "addLvMax": 15,
+        "frameType": "silver"
+      },
+      "3": {
+        "qp": 800000,
+        "addLvMax": 20,
+        "frameType": "gold"
+      },
+      "4": {
+        "qp": 1000000,
+        "addLvMax": 25,
+        "frameType": "gold"
+      },
+      "5": {
+        "qp": 2000000,
+        "addLvMax": 30,
+        "frameType": "gold"
+      },
+      "6": {
+        "qp": 3000000,
+        "addLvMax": 32,
+        "frameType": "gold"
+      },
+      "7": {
+        "qp": 4000000,
+        "addLvMax": 34,
+        "frameType": "gold"
+      },
+      "8": {
+        "qp": 5000000,
+        "addLvMax": 36,
+        "frameType": "gold"
+      },
+      "9": {
+        "qp": 6000000,
+        "addLvMax": 38,
+        "frameType": "gold"
+      },
+      "10": {
+        "qp": 7000000,
+        "addLvMax": 40,
+        "frameType": "gold"
+      },
+      "11": {
+        "qp": 8000000,
+        "addLvMax": 42,
+        "frameType": "goldRed"
+      },
+      "12": {
+        "qp": 8000000,
+        "addLvMax": 44,
+        "frameType": "goldRed"
+      },
+      "13": {
+        "qp": 8000000,
+        "addLvMax": 46,
+        "frameType": "goldRed"
+      },
+      "14": {
+        "qp": 8000000,
+        "addLvMax": 48,
+        "frameType": "goldRed"
+      },
+      "15": {
+        "qp": 8000000,
+        "addLvMax": 50,
+        "frameType": "goldRed"
+      },
+      "16": {
+        "qp": 8000000,
+        "addLvMax": 52,
+        "frameType": "goldRed"
+      },
+      "17": {
+        "qp": 8000000,
+        "addLvMax": 54,
+        "frameType": "goldRed"
+      },
+      "18": {
+        "qp": 8000000,
+        "addLvMax": 56,
+        "frameType": "goldRed"
+      },
+      "19": {
+        "qp": 8000000,
+        "addLvMax": 58,
+        "frameType": "goldRed"
+      },
+      "20": {
+        "qp": 8000000,
+        "addLvMax": 60,
+        "frameType": "goldRed"
+      }
+    },
+    "2": {
+      "1": {
+        "qp": 600000,
+        "addLvMax": 5,
+        "frameType": "silver"
+      },
+      "2": {
+        "qp": 800000,
+        "addLvMax": 10,
+        "frameType": "silver"
+      },
+      "3": {
+        "qp": 1000000,
+        "addLvMax": 15,
+        "frameType": "gold"
+      },
+      "4": {
+        "qp": 2000000,
+        "addLvMax": 20,
+        "frameType": "gold"
+      },
+      "5": {
+        "qp": 3000000,
+        "addLvMax": 25,
+        "frameType": "gold"
+      },
+      "6": {
+        "qp": 4000000,
+        "addLvMax": 27,
+        "frameType": "gold"
+      },
+      "7": {
+        "qp": 5000000,
+        "addLvMax": 29,
+        "frameType": "gold"
+      },
+      "8": {
+        "qp": 6000000,
+        "addLvMax": 31,
+        "frameType": "gold"
+      },
+      "9": {
+        "qp": 7000000,
+        "addLvMax": 33,
+        "frameType": "gold"
+      },
+      "10": {
+        "qp": 8000000,
+        "addLvMax": 35,
+        "frameType": "gold"
+      },
+      "11": {
+        "qp": 9000000,
+        "addLvMax": 37,
+        "frameType": "goldRed"
+      },
+      "12": {
+        "qp": 9000000,
+        "addLvMax": 39,
+        "frameType": "goldRed"
+      },
+      "13": {
+        "qp": 9000000,
+        "addLvMax": 41,
+        "frameType": "goldRed"
+      },
+      "14": {
+        "qp": 9000000,
+        "addLvMax": 43,
+        "frameType": "goldRed"
+      },
+      "15": {
+        "qp": 9000000,
+        "addLvMax": 45,
+        "frameType": "goldRed"
+      },
+      "16": {
+        "qp": 9000000,
+        "addLvMax": 47,
+        "frameType": "goldRed"
+      },
+      "17": {
+        "qp": 9000000,
+        "addLvMax": 49,
+        "frameType": "goldRed"
+      },
+      "18": {
+        "qp": 9000000,
+        "addLvMax": 51,
+        "frameType": "goldRed"
+      },
+      "19": {
+        "qp": 9000000,
+        "addLvMax": 53,
+        "frameType": "goldRed"
+      },
+      "20": {
+        "qp": 9000000,
+        "addLvMax": 55,
+        "frameType": "goldRed"
+      }
+    },
+    "3": {
+      "1": {
+        "qp": 1000000,
+        "addLvMax": 5,
+        "frameType": "silver"
+      },
+      "2": {
+        "qp": 2000000,
+        "addLvMax": 10,
+        "frameType": "gold"
+      },
+      "3": {
+        "qp": 3000000,
+        "addLvMax": 15,
+        "frameType": "gold"
+      },
+      "4": {
+        "qp": 4000000,
+        "addLvMax": 20,
+        "frameType": "gold"
+      },
+      "5": {
+        "qp": 5000000,
+        "addLvMax": 22,
+        "frameType": "gold"
+      },
+      "6": {
+        "qp": 6000000,
+        "addLvMax": 24,
+        "frameType": "gold"
+      },
+      "7": {
+        "qp": 7000000,
+        "addLvMax": 26,
+        "frameType": "gold"
+      },
+      "8": {
+        "qp": 8000000,
+        "addLvMax": 28,
+        "frameType": "gold"
+      },
+      "9": {
+        "qp": 9000000,
+        "addLvMax": 30,
+        "frameType": "gold"
+      },
+      "10": {
+        "qp": 10000000,
+        "addLvMax": 32,
+        "frameType": "goldRed"
+      },
+      "11": {
+        "qp": 10000000,
+        "addLvMax": 34,
+        "frameType": "goldRed"
+      },
+      "12": {
+        "qp": 10000000,
+        "addLvMax": 36,
+        "frameType": "goldRed"
+      },
+      "13": {
+        "qp": 10000000,
+        "addLvMax": 38,
+        "frameType": "goldRed"
+      },
+      "14": {
+        "qp": 10000000,
+        "addLvMax": 40,
+        "frameType": "goldRed"
+      },
+      "15": {
+        "qp": 10000000,
+        "addLvMax": 42,
+        "frameType": "goldRed"
+      },
+      "16": {
+        "qp": 10000000,
+        "addLvMax": 44,
+        "frameType": "goldRed"
+      },
+      "17": {
+        "qp": 10000000,
+        "addLvMax": 46,
+        "frameType": "goldRed"
+      },
+      "18": {
+        "qp": 10000000,
+        "addLvMax": 48,
+        "frameType": "goldRed"
+      },
+      "19": {
+        "qp": 10000000,
+        "addLvMax": 50,
+        "frameType": "goldRed"
+      }
+    },
+    "4": {
+      "1": {
+        "qp": 4000000,
+        "addLvMax": 5,
+        "frameType": "gold"
+      },
+      "2": {
+        "qp": 5000000,
+        "addLvMax": 10,
+        "frameType": "gold"
+      },
+      "3": {
+        "qp": 6000000,
+        "addLvMax": 12,
+        "frameType": "gold"
+      },
+      "4": {
+        "qp": 7000000,
+        "addLvMax": 14,
+        "frameType": "gold"
+      },
+      "5": {
+        "qp": 8000000,
+        "addLvMax": 16,
+        "frameType": "gold"
+      },
+      "6": {
+        "qp": 9000000,
+        "addLvMax": 18,
+        "frameType": "gold"
+      },
+      "7": {
+        "qp": 10000000,
+        "addLvMax": 20,
+        "frameType": "gold"
+      },
+      "8": {
+        "qp": 12000000,
+        "addLvMax": 22,
+        "frameType": "goldRed"
+      },
+      "9": {
+        "qp": 12000000,
+        "addLvMax": 24,
+        "frameType": "goldRed"
+      },
+      "10": {
+        "qp": 12000000,
+        "addLvMax": 26,
+        "frameType": "goldRed"
+      },
+      "11": {
+        "qp": 12000000,
+        "addLvMax": 28,
+        "frameType": "goldRed"
+      },
+      "12": {
+        "qp": 12000000,
+        "addLvMax": 30,
+        "frameType": "goldRed"
+      },
+      "13": {
+        "qp": 12000000,
+        "addLvMax": 32,
+        "frameType": "goldRed"
+      },
+      "14": {
+        "qp": 12000000,
+        "addLvMax": 34,
+        "frameType": "goldRed"
+      },
+      "15": {
+        "qp": 12000000,
+        "addLvMax": 36,
+        "frameType": "goldRed"
+      },
+      "16": {
+        "qp": 12000000,
+        "addLvMax": 38,
+        "frameType": "goldRed"
+      },
+      "17": {
+        "qp": 12000000,
+        "addLvMax": 40,
+        "frameType": "goldRed"
+      }
+    },
+    "5": {
+      "1": {
+        "qp": 9000000,
+        "addLvMax": 2,
+        "frameType": "gold"
+      },
+      "2": {
+        "qp": 10000000,
+        "addLvMax": 4,
+        "frameType": "gold"
+      },
+      "3": {
+        "qp": 11000000,
+        "addLvMax": 6,
+        "frameType": "gold"
+      },
+      "4": {
+        "qp": 12000000,
+        "addLvMax": 8,
+        "frameType": "gold"
+      },
+      "5": {
+        "qp": 13000000,
+        "addLvMax": 10,
+        "frameType": "gold"
+      },
+      "6": {
+        "qp": 15000000,
+        "addLvMax": 12,
+        "frameType": "goldRed"
+      },
+      "7": {
+        "qp": 15000000,
+        "addLvMax": 14,
+        "frameType": "goldRed"
+      },
+      "8": {
+        "qp": 15000000,
+        "addLvMax": 16,
+        "frameType": "goldRed"
+      },
+      "9": {
+        "qp": 15000000,
+        "addLvMax": 18,
+        "frameType": "goldRed"
+      },
+      "10": {
+        "qp": 15000000,
+        "addLvMax": 20,
+        "frameType": "goldRed"
+      },
+      "11": {
+        "qp": 15000000,
+        "addLvMax": 22,
+        "frameType": "goldRed"
+      },
+      "12": {
+        "qp": 15000000,
+        "addLvMax": 24,
+        "frameType": "goldRed"
+      },
+      "13": {
+        "qp": 15000000,
+        "addLvMax": 26,
+        "frameType": "goldRed"
+      },
+      "14": {
+        "qp": 15000000,
+        "addLvMax": 28,
+        "frameType": "goldRed"
+      },
+      "15": {
+        "qp": 15000000,
+        "addLvMax": 30,
+        "frameType": "goldRed"
+      }
+    }
+  }
+}

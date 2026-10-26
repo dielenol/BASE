@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { FgoEquipTrainingEditor, FgoServantTrainingEditor } from "./training";
 import type {
   FgoAccountData,
   FgoCatalog,
@@ -236,7 +236,7 @@ export function FgoOwnedPanel({
                         max={120}
                         disabled={disabled}
                         onChange={(level) =>
-                          update({ ...owned, level: Math.max(1, level) })
+                          update({ ...owned, level: Math.max(1, level), ...(owned.targetLevel === undefined ? {} : { targetLevel: Math.max(owned.targetLevel, level) }), ...(owned.training ? { training: { ...owned.training, expProgress: 0 } } : {}) })
                         }
                       />
                       <LevelSelect
@@ -247,6 +247,7 @@ export function FgoOwnedPanel({
                         onChange={(npLevel) => update({ ...owned, npLevel })}
                       />
                     </div>
+                    <FgoServantTrainingEditor owned={owned} disabled={disabled} onChange={update} />
                     <ProgressEditor
                       name="현재"
                       value={owned.current}
@@ -369,7 +370,7 @@ export function FgoOwnedPanel({
                     value={owned.level}
                     max={100}
                     disabled={disabled}
-                    onChange={(level) => change({ level: Math.max(1, level) })}
+                    onChange={(level) => change({ level: Math.max(1, level), ...(owned.targetLevel === undefined ? {} : { targetLevel: Math.max(owned.targetLevel, level) }), ...(owned.training ? { training: { ...owned.training, expProgress: 0 } } : {}) })}
                   />
                   <FgoNumber
                     label="보유 장수"
@@ -381,16 +382,7 @@ export function FgoOwnedPanel({
                     }
                   />
                 </div>
-                <label className="mt-4 flex items-center gap-3 text-sm">
-                  <Checkbox
-                    checked={owned.limitBreak}
-                    disabled={disabled}
-                    onCheckedChange={(checked) =>
-                      change({ limitBreak: checked === true })
-                    }
-                  />
-                  최대 해방 (MLB)
-                </label>
+                <FgoEquipTrainingEditor owned={owned} disabled={disabled} onChange={(next) => change(next)} />
               </article>
             );
           })}

@@ -24,6 +24,10 @@ const costMap = z.record(z.string().regex(/^\d{1,2}$/), costSchema).refine((valu
 const baseSchema = z.object({ id: positiveId, collectionNo: positiveId, name: text, type: z.string(), rarity: z.number().int().min(0).max(5), className: text.optional(), face: image, atkMax: amount, hpMax: amount });
 const skillSchema = z.object({ name: text, detail: z.string().max(20_000).optional(), icon: image.optional() });
 const detailSchema = baseSchema.extend({
+  lvMax: z.number().int().min(1).max(120).optional(),
+  expGrowth: z.array(amount).min(1).max(120).refine((rows) => rows[0] === 0 && rows.every((value, index) => index === 0 || value >= rows[index - 1])).optional(),
+  limits: z.array(z.object({ limitCount: z.number().int().min(0).max(4), lvMax: z.number().int().min(1).max(120) })).max(5).optional(),
+  ascensionAdd: z.object({ lvMax: z.object({ ascension: z.record(z.string().regex(/^[0-4]$/), z.number().int().min(1).max(120)) }).optional() }).optional(),
   face: image.optional(),
   extraAssets: z.object({ charaGraph: z.record(z.string(), z.record(z.string(), image)).optional(), faces: z.record(z.string(), z.record(z.string(), image)).optional() }),
   skills: z.array(skillSchema).max(200).optional(),
@@ -88,7 +92,7 @@ export function normalizeFgoCatalog(region: FgoRegion, servants: unknown, equips
     servants: servantRows.filter((row) => row.type === "normal" || row.type === "heroine").map((row) => entity(row, "servant")),
     equips: equipRows.filter((row) => row.type === "servantEquip").map((row) => entity(row, "equip")),
     items: parseExternal(z.array(itemSchema.extend({ uses: z.array(z.string()).max(50).optional() })).max(20_000), items)
-      .filter((item) => item.uses?.some((use) => ["ascension", "skill", "appendSkill"].includes(use)))
+      .filter((item) => item.id === 7999 || item.uses?.some((use) => ["ascension", "skill", "appendSkill"].includes(use)))
       .map(({ id, name, icon }) => ({ id, name, icon })),
   };
 }
@@ -99,7 +103,8 @@ export async function getFgoCatalog(region: FgoRegion): Promise<FgoCatalog> {
   ]);
   return normalizeFgoCatalog(region, servants, equips, items);
 }
-export function normalizeFgoDetail(raw: unknown, kind: FgoKind): FgoDetail {
+const grailCostsSchema = z.record(z.string().regex(/^[0-5]$/), z.record(z.string().regex(/^([1-9]|1\d|20)$/), z.object({ qp: amount, addLvMax: z.number().int().min(1).max(60) })));
+export function normalizeFgoDetail(raw: unknown, kind: FgoKind, rawGrailCosts?: unknown): FgoDetail {
   const value = parseExternal(detailSchema, raw);
   if (!(kind === "servant" ? ["normal", "heroine"].includes(value.type) : value.type === "servantEquip")) throw externalError();
   const face = value.face ?? Object.values(value.extraAssets.faces?.ascension ?? value.extraAssets.faces?.equip ?? {})[0];
@@ -117,11 +122,20 @@ export function normalizeFgoDetail(raw: unknown, kind: FgoKind): FgoDetail {
     noblePhantasms: (value.noblePhantasms ?? []).map((np) => ({ name: np.name, detail: np.detail ?? "", card: np.card ? cardLabels.get(np.card) ?? `기타 (${np.card})` : "미상" })),
     ascensionMaterials: value.ascensionMaterials ?? {}, skillMaterials: value.skillMaterials ?? {}, appendSkillMaterials: value.appendSkillMaterials ?? {},
     coin, appendUnlockMaterials,
+    ...(value.expGrowth && value.lvMax ? { training: {
+      expGrowth: value.expGrowth, maxLevel: value.lvMax,
+      ascensionMaxLevels: value.ascensionAdd?.lvMax?.ascension ?? Object.fromEntries((value.limits ?? []).map((limit) => [String(limit.limitCount), limit.lvMax])),
+      ...(rawGrailCosts === undefined || value.type !== "normal" ? {} : { grailCosts: parseExternal(grailCostsSchema, rawGrailCosts)[String(value.rarity)] }),
+    } } : {}),
   };
 }
 export async function getFgoDetail(region: FgoRegion, kind: FgoKind, id: number): Promise<FgoDetail> {
   z.enum(FGO_REGIONS).parse(region); z.enum(["servant", "equip"]).parse(kind); positiveId.parse(id);
-  const detail = normalizeFgoDetail(await fetchJson(`${ATLAS}/nice/${region}/${kind}/${id}`), kind);
+  const raw = await fetchJson(`${ATLAS}/nice/${region}/${kind}/${id}`);
+  // Legacy fixtures without growth metadata remain readable; the planner reports absent data.
+  const grails = kind === "servant" && typeof raw === "object" && raw !== null && "expGrowth" in raw
+    ? await fetchJson(`${ATLAS}/export/${region}/NiceSvtGrailCost.json`) : undefined;
+  const detail = normalizeFgoDetail(raw, kind, grails);
   if (detail.id !== id) throw externalError();
   return detail;
 }

@@ -89,6 +89,20 @@ function setupFetch(
 }
 
 describe("FgoWorkspace", () => {
+  it("loads servant and craft essence costs separately when their numeric IDs coincide", async () => {
+    const snapshot = { ...data, servants: [newOwnedServant(servant.id)], equips: [{ id: servant.id, level: 1, targetLevel: 20, copies: 1, limitBreak: false }, { id: 900001, level: 1, copies: 1, limitBreak: false }] };
+    const fetcher = setupFetch();
+    const base = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation((url, init) => url.includes("/account") ? Promise.resolve(json({ region: "KR", updatedAt: null, data: snapshot })) : base(url, init));
+    const user = userEvent.setup();
+    render(h(FgoWorkspace, { userId: "training-user", legacyRecordCount: 0 }));
+    await screen.findByRole("button", { name: "보유 중" });
+    await user.click(screen.getByRole("tab", { name: "육성 계획" }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(`/api/v1/fgo/detail?region=KR&kind=equip&id=${servant.id}`, expect.anything()));
+    expect(fetcher).toHaveBeenCalledWith(`/api/v1/fgo/detail?region=KR&kind=servant&id=${servant.id}`, expect.anything());
+    expect(fetcher.mock.calls.some(([url]) => url.includes("kind=equip&id=900001"))).toBe(false);
+    expect(screen.getByRole("button", { name: "변경 저장" })).toBeDisabled();
+  });
   it("registers a servant and keeps edits pending until the save succeeds", async () => {
     let finish!: (response: Response) => void;
     const fetcher = setupFetch(

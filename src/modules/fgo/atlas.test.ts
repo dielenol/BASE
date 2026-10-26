@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("next/cache", () => ({ unstable_cache: (fn: unknown) => fn }));
 
 import { getFgoCatalog, getFgoDetail, getFgoFarming, normalizeFgoCatalog, normalizeFgoDetail, normalizeFgoFarming, parseFgoDetailQuery, parseFgoRegion } from "./atlas";
+import trainingFixture from "./fixtures/training.json";
 
 const icon = "https://static.atlasacademy.io/KR/Items/6501.png";
 const item = { id: 6501, name: "씨앗", icon, uses: ["skill"] };
@@ -75,6 +76,16 @@ describe("regional farming data", () => {
 });
 
 describe("Atlas requests", () => {
+  it("fetches regional grail costs only for real servant growth data and preserves real CE caps", async () => {
+    const fetch = vi.fn().mockImplementation((url: string) => Promise.resolve(Response.json(url.includes("NiceSvtGrailCost") ? trainingFixture.grailCosts : url.includes("/equip/") ? trainingFixture.equip : trainingFixture.servant)));
+    vi.stubGlobal("fetch", fetch);
+    const detail = await getFgoDetail("KR", "servant", 100100);
+    expect(detail.training?.grailCosts?.["1"]).toEqual({ qp: 9000000, addLvMax: 2 });
+    expect(fetch).toHaveBeenCalledWith("https://api.atlasacademy.io/export/KR/NiceSvtGrailCost.json", expect.anything());
+    fetch.mockClear();
+    expect((await getFgoDetail("KR", "equip", 9400310)).training?.ascensionMaxLevels["4"]).toBe(100);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
   it("validates IDs and region before any network access", async () => {
     const fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
     for (const query of ["region=EN&kind=servant&id=1", "region=KR&kind=war&id=1", "region=KR&kind=servant&id=1e3", "region=KR&kind=servant&id=../100", "region=KR&kind=servant&id=2147483648"]) expect(() => parseFgoDetailQuery(new URLSearchParams(query))).toThrow();

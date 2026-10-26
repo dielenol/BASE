@@ -103,7 +103,8 @@ test("FGO images, ownership, growth goals, inventory and farming form a persiste
     await expectContainedFields(page);
     await page.getByRole("combobox", { name: "목표 영기재림", exact: true }).click();
     await page.getByRole("option", { name: "1", exact: true }).click();
-    await page.getByLabel("최대 해방 (MLB)", { exact: true }).check();
+    await page.getByRole("combobox", { name: "예장 해방 횟수", exact: true }).click();
+    await page.getByRole("option", { name: "4회 · 최대 해방 (MLB)", exact: true }).click();
     await save(page);
     await page.getByRole("tab", { name: "재료·주회", exact: true }).click();
     await page.getByLabel(piece.name, { exact: true }).fill("2");
@@ -120,7 +121,7 @@ test("FGO images, ownership, growth goals, inventory and farming form a persiste
     await page.reload();
     await page.getByRole("tab", { name: "내 칼데아", exact: true }).click();
     await expect(page.getByRole("heading", { name: servant.name, exact: true })).toBeVisible();
-    await expect(page.getByLabel("최대 해방 (MLB)", { exact: true })).toBeChecked();
+    await expect(page.getByRole("combobox", { name: "예장 해방 횟수", exact: true })).toContainText("4회 · 최대 해방 (MLB)");
     const account = await getAccount(page, "KR");
     expect(account.data.servants[0].target.ascension).toBe(1);
     expect(account.data.inventory["7001"]).toBe(2);

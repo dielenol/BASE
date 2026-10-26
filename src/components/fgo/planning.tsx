@@ -11,6 +11,7 @@ import type {
   FgoPlan,
 } from "@/modules/fgo/types";
 import { recommendFgoQuests } from "@/modules/fgo/domain";
+import { FGO_TRAINING_SOURCE } from "@/modules/fgo/training";
 import {
   FgoEmpty,
   FgoError,
@@ -39,7 +40,7 @@ export function FgoPlanPanel({
       <div>
         <h2 className="text-lg font-semibold">육성 계획</h2>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-          등록한 모든 서번트의 현재 → 목표 비용을 합산합니다.
+          서번트·개념예장의 현재 → 목표 비용을 합산합니다.
         </p>
       </div>
       <div className="grid grid-cols-2 gap-3">
@@ -53,19 +54,20 @@ export function FgoPlanPanel({
           </p>
         </div>
         <div className="min-w-0 rounded-2xl border bg-card p-4">
-          <p className="text-xs text-muted-foreground">부족한 QP</p>
+          <p className="text-xs text-muted-foreground">확인된 부족 QP</p>
           <p className="mt-2 break-all text-xl font-semibold tabular-nums">
             {fgoNumber(plan.missingQp)}
           </p>
           <p className="mt-1 break-words text-xs text-muted-foreground">
             필요 {fgoNumber(plan.qp)} / 보유 {fgoNumber(plan.ownedQp)}
           </p>
+          {(plan.estimatedQp ?? 0) > 0 && <p className="mt-2 break-words text-xs text-muted-foreground">별도 예장 QP 추정 {fgoNumber(plan.estimatedQp!)} · 위 합계에 미포함</p>}
         </div>
       </div>
       <p className="rounded-xl bg-muted/50 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-        계산 범위: 영기재림 · 스킬 3개 · 어펜드 5개. 레벨 경험치, 성배, 보구
-        강화와 개념예장 강화 비용은 포함하지 않습니다. 목표는 현재 이상으로
-        지정해 주세요.
+        계산 범위: 영기재림 · 스킬 3개 · 어펜드 5개 · 레벨 EXP · 성배·코인 · 개념예장 EXP.
+        서번트 종화 합성 QP는 지정한 장수·클래스 보정으로 계산하고, 예장 QP는 직접 입력한 단가의 추정치로 별도 표시합니다.
+        미확인 비용은 0으로 확정하지 않습니다. 보구 강화·대성공·강화 할인은 제외합니다.
       </p>
       {loading && (
         <p role="status" className="text-sm text-muted-foreground">
@@ -75,11 +77,30 @@ export function FgoPlanPanel({
       {error && <FgoError message={error} onRetry={onRetry} />}
       {plan.incompleteIds.length > 0 && (
         <FgoError
-          message={`${plan.incompleteIds.length}명의 비용 데이터가 불완전해요. 아래 수치는 확인된 비용만 포함하며 실제 필요량은 더 많을 수 있어요.`}
+          message={`${plan.incompleteIds.length}건의 비용을 모두 확인하지 못했어요. 합계는 확인된 비용만 포함하며 실제 필요량은 더 많을 수 있어요.`}
           onRetry={onRetry}
         />
       )}
-      {!loading && !error && plan.materials.length === 0 && (
+      {(plan.training?.length ?? 0) > 0 && <section className="space-y-3" aria-label="레벨·예장 강화 결과">
+        <h3 className="font-semibold">레벨·예장 강화 결과</h3>
+        {plan.training!.map((entry) => <article key={`${entry.kind}:${entry.id}`} className="min-w-0 space-y-2 rounded-xl border bg-card p-4">
+          <h4 className="break-words text-sm font-medium">{entry.name} · Lv.{entry.from} → {entry.to}</h4>
+          {entry.error ? <p role="alert" className="text-sm text-destructive">{entry.error}</p> : <>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
+              <div><dt className="text-xs text-muted-foreground">필요 EXP</dt><dd className="mt-1 break-all tabular-nums">{entry.exp === null ? "미확인" : fgoNumber(entry.exp)}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">{entry.kind === "servant" ? "필요 종화" : "필요 예장 재료"}</dt><dd className="mt-1 break-all tabular-nums">{entry.cards === null ? "미확인" : `${fgoNumber(entry.cards)}장`}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">{entry.estimated ? "예장 QP 추정" : "종화 합성 QP"}</dt><dd className="mt-1 break-all tabular-nums">{entry.levelingQp === null ? "미확인 · 단가 입력 필요" : fgoNumber(entry.levelingQp)}</dd></div>
+              {entry.kind === "servant" && <>
+                <div><dt className="text-xs text-muted-foreground">추가 성배</dt><dd className="mt-1 tabular-nums">{entry.grails === null ? "미확인" : `${entry.grails}개`}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">성배전림 QP</dt><dd className="mt-1 break-all tabular-nums">{entry.grailQp === null ? "미확인" : fgoNumber(entry.grailQp)}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">성배전림 코인</dt><dd className="mt-1 tabular-nums">{entry.coins === null ? "미확인" : `${entry.coins}개`}</dd></div>
+              </>}
+            </dl>
+          </>}
+        </article>)}
+        <a href={FGO_TRAINING_SOURCE} target="_blank" rel="noreferrer" className="text-xs text-muted-foreground underline underline-offset-4">종화·성배 계산 기준: Chaldea · EXP/성배 비용: 선택 서버 Atlas 데이터</a>
+      </section>}
+      {!loading && !error && plan.materials.length === 0 && !(plan.training?.length) && plan.qp === 0 && (
         <FgoEmpty
           title="아직 계산할 육성 목표가 없어요"
           description="내 칼데아에서 현재보다 높은 목표를 지정해 주세요. 비용 데이터가 부족하면 다시 불러올 수 있어요."

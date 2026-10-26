@@ -20,10 +20,13 @@ const levelsSchema = z.object({
 const servantSchema = z.object({
   id: idSchema,
   level: z.number().int().min(1).max(120),
+  targetLevel: z.number().int().min(1).max(120).optional(),
+  training: z.object({ expProgress: amountSchema, grails: z.number().int().min(0).max(20), cardRarity: z.union([z.literal(4), z.literal(5)]), sameClass: z.boolean(), batchSize: z.number().int().min(1).max(20) }).strict().optional(),
   npLevel: z.number().int().min(1).max(5),
   current: levelsSchema,
   target: levelsSchema,
-}).strict().superRefine(({ current, target }, context) => {
+}).strict().superRefine(({ current, target, level, targetLevel }, context) => {
+  if (targetLevel !== undefined && targetLevel < level) context.addIssue({ code: "custom", path: ["targetLevel"], message: "목표 레벨은 현재 레벨 이상이어야 합니다." });
   if (target.ascension < current.ascension) context.addIssue({ code: "custom", path: ["target", "ascension"], message: "목표 영기재림은 현재 단계 이상이어야 합니다." });
   for (const key of ["skills", "appendSkills"] as const) {
     target[key].forEach((value, index) => {
@@ -35,9 +38,14 @@ const servantSchema = z.object({
 const equipSchema = z.object({
   id: idSchema,
   level: z.number().int().min(1).max(100),
+  targetLevel: z.number().int().min(1).max(100).optional(),
+  training: z.object({ expProgress: amountSchema, limitBreakCount: z.number().int().min(0).max(4), materialExp: z.number().int().min(1).max(MAX_VALUE), qpPerFeed: amountSchema.nullable() }).strict().optional(),
   copies: z.number().int().min(1).max(999),
   limitBreak: z.boolean(),
-}).strict();
+}).strict().superRefine(({ level, targetLevel, training, limitBreak }, context) => {
+  if (targetLevel !== undefined && targetLevel < level) context.addIssue({ code: "custom", path: ["targetLevel"], message: "목표 레벨은 현재 레벨 이상이어야 합니다." });
+  if (training && (training.limitBreakCount === 4) !== limitBreak) context.addIssue({ code: "custom", path: ["training", "limitBreakCount"], message: "해방 횟수와 최대 해방 상태가 일치해야 합니다." });
+});
 
 const itemIdSchema = z.string().regex(/^[1-9]\d{0,9}$/).refine((value) => Number(value) <= MAX_VALUE, "유효한 아이템 ID를 입력하세요.");
 const inventorySchema = z.preprocess((value, context) => {

@@ -124,9 +124,11 @@ function RegionWorkspace({
   const saveFlight = useRef(false);
   const farmFlight = useRef(false);
   const lifecycle = useRef<AbortController | null>(null);
-  const ownedIds = account.data.servants
-    .map((entry) => entry.id)
-    .sort((a, b) => a - b)
+  const ownedIds = [
+    ...account.data.servants.map((entry) => `servant:${entry.id}`),
+    ...account.data.equips.filter((entry) => entry.targetLevel !== undefined).map((entry) => `equip:${entry.id}`),
+  ]
+    .sort()
     .join(",");
   const needsCosts = tab === "plan" || tab === "inventory";
 
@@ -212,7 +214,7 @@ function RegionWorkspace({
   useEffect(() => {
     if (!needsCosts || !ownedIds) return;
     const controller = new AbortController();
-    const ids = ownedIds.split(",").map(Number);
+    const ids = ownedIds.split(",").map((key) => key.split(":"));
     async function loadCosts() {
       setDetailLoading(true);
       setDetailError("");
@@ -221,10 +223,10 @@ function RegionWorkspace({
       let cursor = 0;
       async function worker() {
         while (cursor < ids.length && !controller.signal.aborted) {
-          const id = ids[cursor++];
+          const [kind, id] = ids[cursor++];
           try {
             const value = await requestJson<FgoDetail>(
-              `/api/v1/fgo/detail?region=${region}&kind=servant&id=${id}`,
+              `/api/v1/fgo/detail?region=${region}&kind=${kind}&id=${id}`,
               { signal: controller.signal },
             );
             fetched.push(value);
@@ -241,7 +243,7 @@ function RegionWorkspace({
         setDetailLoading(false);
         if (failed)
           setDetailError(
-            "일부 서번트의 육성 비용을 불러오지 못했어요. 확인된 비용만 표시됩니다.",
+            "일부 서번트·예장의 육성 비용을 불러오지 못했어요. 확인된 비용만 표시됩니다.",
           );
       }
     }
