@@ -91,7 +91,7 @@ test("FGO copy probability separates ordinary, paid daily and guaranteed pools",
   await page.getByLabel("유료 성정석 예산", { exact: true }).fill("5");
   await page.getByLabel("같은 배너의 이용 가능 일수", { exact: true }).fill("10");
   await expect(result).toContainText("5회 · 유료 성정석 5개 사용 · 보너스 없음");
-  await select(page, "소환 방식", "복주머니·확정 풀 (확정 슬롯 1개)");
+  await select(page, "소환 방식", "복주머니·복수 보장 풀");
   await expect(page.getByRole("alert").filter({ hasText: "예산이 확정 소환 비용보다 부족" })).toBeVisible();
   await page.getByLabel("유료 성정석 예산", { exact: true }).fill("15");
   await expect(result).toContainText("확정 슬롯 1회 (1/5)");
@@ -100,7 +100,7 @@ test("FGO copy probability separates ordinary, paid daily and guaranteed pools",
   await expect(result).not.toBeVisible();
   await select(page, "소환 방식", "단차 성정석·호부 (10+1)");
   await expect(result).toBeVisible();
-  await select(page, "소환 방식", "복주머니·확정 풀 (확정 슬롯 1개)");
+  await select(page, "소환 방식", "복주머니·복수 보장 풀");
   await expect(page.getByLabel("확정 풀 전체 대상 수", { exact: true })).toHaveValue("-");
   await expect(result).not.toBeVisible();
   await page.getByLabel("확정 풀 전체 대상 수", { exact: true }).fill("5");
@@ -141,6 +141,28 @@ test.describe("FGO calculator slots and persistent drafts", () => {
     const restored = await Promise.allSettled(originals.map((account) => replaceAccount(page, account.region, account.data)));
     for (const result of restored) expect(result.status).toBe("fulfilled");
     originals = [];
+  });
+
+  test("FGO multiple guarantee pools save and restore without counting slots twice", async ({ page }) => {
+    await fixtures(page); await page.goto(path);
+    await page.getByRole("tab", { name: "소환 확률", exact: true }).click();
+    await select(page, "소환 방식", "복주머니·복수 보장 풀");
+    await page.getByLabel("같은 풀의 확정 슬롯 수 (1~5)", { exact: true }).fill("2");
+    const result = page.getByLabel("복수 획득 확률 결과", { exact: true });
+    await expect(result).toContainText("확정 슬롯 2회 (1/5)");
+    await expect(result.locator("dt", { hasText: "최소 1개" }).locator("..")).toContainText("36%");
+    await page.getByRole("button", { name: "다른 보장 슬롯 추가", exact: true }).click();
+    await expect(result).not.toBeVisible();
+    await page.getByLabel("추가 보장 1 대상 개별 확률 (%)", { exact: true }).fill("50");
+    await expect(result.locator("dt", { hasText: "최소 1개" }).locator("..")).toContainText("68%");
+    await saveAccount(page);
+    await page.evaluate(() => sessionStorage.clear());
+    await page.reload();
+    await page.getByRole("tab", { name: "소환 확률", exact: true }).click();
+    await expect(page.getByLabel("같은 풀의 확정 슬롯 수 (1~5)", { exact: true })).toHaveValue("2");
+    await expect(page.getByLabel("추가 보장 1 대상 개별 확률 (%)", { exact: true })).toHaveValue("50");
+    await expect(result.locator("dt", { hasText: "최소 1개" }).locator("..")).toContainText("68%");
+    await expect(page.getByRole("button", { name: "변경 저장", exact: true })).toBeDisabled();
   });
 
   test("FGO eleven-pull model requires explicit slot rates and excludes impossible CE slots", async ({ page }) => {

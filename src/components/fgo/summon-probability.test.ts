@@ -82,6 +82,28 @@ describe("FgoSummonProbability", () => {
     expect(screen.queryByLabelText("복수 획득 확률 결과")).not.toBeInTheDocument();
     expect(screen.getByText("유료 성정석 예산이 확정 소환 비용보다 부족합니다.")).toBeVisible();
   });
+  it("calculates multiple guarantees and persists unfinished extra slots across modes", async () => {
+    render(h(FgoSummonProbability, { region: "KR", catalog }));
+    await mode(2);
+    fireEvent.change(screen.getByLabelText("같은 풀의 확정 슬롯 수 (1~5)"), { target: { value: "2" } });
+    let result = screen.getByLabelText("복수 획득 확률 결과");
+    expect(within(result).getByText("최소 1개 추가 획득").nextElementSibling).toHaveTextContent("36%");
+    expect(within(result).getByText("최소 2개 추가 획득").nextElementSibling).toHaveTextContent("4%");
+    fireEvent.click(screen.getByRole("button", { name: "다른 보장 슬롯 추가" }));
+    expect(screen.queryByLabelText("복수 획득 확률 결과")).not.toBeInTheDocument();
+    await mode(0);
+    await mode(2);
+    expect(screen.getByLabelText("추가 보장 1 대상 개별 확률 (%)")).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("추가 보장 1 대상 개별 확률 (%)"), { target: { value: "50" } });
+    result = screen.getByLabelText("복수 획득 확률 결과");
+    expect(result).toHaveTextContent("확정 슬롯 2회 (1/5) + 다른 보장 슬롯 1회");
+    expect(within(result).getByText("최소 1개 추가 획득").nextElementSibling).toHaveTextContent("68%");
+    fireEvent.click(screen.getByRole("button", { name: "추가 보장 1 삭제" }));
+    expect(screen.getByLabelText("복수 획득 확률 결과")).toHaveTextContent("36%");
+    fireEvent.change(screen.getByLabelText("같은 풀의 확정 슬롯 수 (1~5)"), { target: { value: "0" } });
+    expect(screen.queryByLabelText("복수 획득 확률 결과")).not.toBeInTheDocument();
+    expect(screen.getByText("기본 확정 슬롯은 1~5회로 입력하세요.")).toBeVisible();
+  });
   it("loads JP data explicitly and shows real CE portraits without claiming KR mapping", async () => {
     const ce = { id: 900100, collectionNo: 2599, name: "일본 픽업 예장", kind: "equip", rarity: 5, face: "https://static.atlasacademy.io/JP/Equip/900100.png" };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ sourceRegion: "JP", sourceUrl: "https://example.com", banners: [{ id: "b", name: "일본 참고 배너", start: 1778058000, sourceUrl: null, servants: [], equips: [ce], missingServants: [], missingEquips: [], variants: [{ title: "예장 픽업", groups: [{ isSvt: false, rarity: 5, weight: 2.8, ids: [2599] }] }] }] }) }));

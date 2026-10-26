@@ -23,4 +23,15 @@ describe("probability calculator drafts", () => {
       { ...draft, rawInputs: Object.fromEntries(Array.from({ length: 201 }, (_, index) => [String(index), { value: 0, text: "" }])) },
     ]) expect(fgoProbabilityDraftSchema.safeParse(value).success).toBe(false);
   });
+  it("defaults old snapshots to one guarantee and preserves incomplete extra slot rates", () => {
+    const draft = createFgoProbabilityDraft("KR");
+    const legacy = JSON.parse(JSON.stringify(draft));
+    delete legacy.values.guaranteedDraws;
+    delete legacy.extraGuaranteedSlots;
+    expect(fgoProbabilityDraftSchema.parse(legacy)).toEqual(draft);
+    draft.values.guaranteedDraws = 2;
+    draft.extraGuaranteedSlots = [{ id: "first", rateText: "" }];
+    expect(fgoProbabilityDraftSchema.parse(draft)).toEqual(draft);
+    expect(fgoProbabilityDraftSchema.safeParse({ ...draft, extraGuaranteedSlots: [draft.extraGuaranteedSlots[0], draft.extraGuaranteedSlots[0]] }).success).toBe(false);
+  });
 });

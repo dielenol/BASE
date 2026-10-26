@@ -35,6 +35,21 @@ describe("advanced summon distributions", () => {
     expect(result.atLeast[2]).toBeCloseTo(0.04);
     expect(fgoGuaranteedPoolDistribution(1, 5, 1, 0, 0.008).atLeast[1]).toBeCloseTo(0.2);
   });
+  it("combines two guarantees from one pool and distinct additional guarantee pools", () => {
+    const two = fgoGuaranteedPoolDistribution(1, 5, 2, 0, 0);
+    expect(two.atLeast[1]).toBeCloseTo(0.36);
+    expect(two.atLeast[2]).toBeCloseTo(0.04);
+    const mixed = fgoGuaranteedPoolDistribution(1, 5, 2, 0, 0, [0.5, 0]);
+    expect(mixed.atLeast[1]).toBeCloseTo(0.68);
+    expect(mixed.atLeast[2]).toBeCloseTo(0.2);
+    expect(mixed.atLeast[3]).toBeCloseTo(0.02);
+    expect(mixed.exactly.reduce((sum, value) => sum + value, 0)).toBeCloseTo(1);
+    expect(fgoGuaranteedPoolDistribution(1, 1, 5, 0, 0, [1, 1]).atLeast[5]).toBe(1);
+    expect(() => fgoGuaranteedPoolDistribution(1, 5, 2, 9999, 0)).toThrow(/총 소환/);
+    expect(() => fgoGuaranteedPoolDistribution(1, 5, 1, 9999, 0, [0.5])).toThrow(/총 소환/);
+    expect(() => fgoGuaranteedPoolDistribution(1, 5, 1, 0, 0, [NaN])).toThrow(RangeError);
+    expect(() => fgoGuaranteedPoolDistribution(1, 5, 1, 0, 0, Array(11).fill(0))).toThrow(RangeError);
+  });
   it("uses collection numbers and distinguishes servant and CE groups", () => {
     const groups = [{ isSvt: true, rarity: 5, weight: 0.8, ids: [142, 394] }, { isSvt: false, rarity: 5, weight: 2.8, ids: [142] }];
     expect(fgoBannerRate(groups, 142, true)).toBe(0.4);

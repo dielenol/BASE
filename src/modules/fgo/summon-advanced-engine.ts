@@ -74,10 +74,13 @@ export function fgoPaidDailyDraws(paidQuartz: number, days: number) {
   return { draws, paidQuartzSpent: draws, bonus: 0 };
 }
 /** A user-confirmed equally weighted guaranteed pool, separate from ordinary slots. */
-export function fgoGuaranteedPoolDistribution(targetCount: number, poolCount: number, guaranteedDraws: number, ordinaryDraws: number, ordinaryRate: number) {
+export function fgoGuaranteedPoolDistribution(targetCount: number, poolCount: number, guaranteedDraws: number, ordinaryDraws: number, ordinaryRate: number, extraSlotRates: readonly number[] = []) {
   integer(poolCount, 1000); integer(targetCount, 1000); integer(guaranteedDraws, 5);
   if (poolCount < 1 || targetCount > poolCount) throw new RangeError("확정 풀의 대상 수와 전체 수를 확인하세요.");
-  const guaranteed = fgoCopyDistribution(guaranteedDraws, targetCount / poolCount);
+  integer(extraSlotRates.length, 10); extraSlotRates.forEach(probability);
+  integer(ordinaryDraws, FGO_SUMMON_MAX_DRAWS);
+  if (guaranteedDraws + extraSlotRates.length + ordinaryDraws > FGO_SUMMON_MAX_DRAWS) throw new RangeError("보장 슬롯을 포함한 총 소환은 10,000회 이하로 입력하세요.");
+  const guaranteed = fgoOrderedCopyDistribution([...Array<number>(guaranteedDraws).fill(targetCount / poolCount), ...extraSlotRates]);
   const ordinary = fgoCopyDistribution(ordinaryDraws, ordinaryRate);
   const merged = [0, 0, 0, 0, 0, 0];
   for (let a = 0; a <= 5; a++) for (let b = 0; b <= 5; b++) merged[Math.min(5, a + b)] += guaranteed.exactly[a] * ordinary.exactly[b];
