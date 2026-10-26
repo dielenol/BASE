@@ -108,6 +108,79 @@ async function capture(page: Page, testInfo: TestInfo, name: string) {
   await testInfo.attach(name, { path, contentType: "image/png" });
 }
 
+test("starts with usable tools without requiring a roster or importing personal data", async ({ page, browser, request }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Explicit web and Galaxy Fold contexts run once");
+  test.setTimeout(120_000);
+  const original = await readAccount(request);
+  try {
+    await writeAccount(request, createEmptyArknightsAccount(), original.updatedAt);
+    await page.goto(workspaceUrl);
+    const storageState = await page.context().storageState();
+    const profiles = [
+      { name: "desktop-1280", options: { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 } },
+      { name: "web-479", options: { viewport: { width: 479, height: 900 }, deviceScaleFactor: 1 } },
+      { name: "web-480", options: { viewport: { width: 480, height: 900 }, deviceScaleFactor: 1 } },
+      { name: "fold-cover-344", options: { ...devices["Galaxy Z Fold 7 Cover"], viewport: { width: 344, height: 882 }, screen: { width: 344, height: 882 }, deviceScaleFactor: 1 } },
+      { name: "fold-main-690", options: { ...devices["Galaxy Z Fold 7"], viewport: { width: 690, height: 829 }, screen: { width: 690, height: 829 }, deviceScaleFactor: 1 } },
+    ];
+    for (const profile of profiles) {
+      const context = await browser.newContext({ ...profile.options, baseURL: testInfo.project.use.baseURL, storageState });
+      try {
+        const view = await context.newPage();
+        let personalWrites = 0;
+        view.on("request", (entry) => { if (new URL(entry.url()).pathname === accountUrl && entry.method() === "PUT") personalWrites += 1; });
+        await view.goto(workspaceUrl);
+        expect(await view.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual(profile.options.viewport);
+        await expect(hub(view).getByRole("heading", { level: 1, name: "명일방주", exact: true })).toBeVisible();
+        await expect(currentPanel(view).getByRole("button", { name: "보유 오퍼레이터 0명", exact: true })).toHaveCount(0);
+        await expect(hub(view).getByRole("button", { name: "변경사항 저장", exact: true })).toBeDisabled();
+        const actions = ["육성 계산", "공개모집", "오퍼레이터 검색"];
+        const boxes: Awaited<ReturnType<Locator["boundingBox"]>>[] = [];
+        for (const name of actions) {
+          const action = currentPanel(view).getByRole("button", { name, exact: true });
+          await expect(action).toBeVisible();
+          expect(await action.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            const content = [...element.querySelectorAll("span")].map((node) => node.getBoundingClientRect());
+            return box.left >= 0 && box.right <= innerWidth && content.every((rect) => rect.left >= box.left && rect.right <= box.right + 1 && rect.top >= box.top && rect.bottom <= box.bottom + 1);
+          })).toBe(true);
+          boxes.push(await action.boundingBox());
+        }
+        expect(boxes.every(Boolean)).toBe(true);
+        expect(boxes.some((a, index) => boxes.slice(index + 1).some((b) => a && b && Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 1))).toBe(false);
+        await assertLayout(view);
+        await capture(view, testInfo, `${profile.name}-entry-empty`);
+        await currentPanel(view).getByRole("button", { name: "육성 계산", exact: true }).focus();
+        await view.keyboard.press("Tab");
+        await expect(currentPanel(view).getByRole("button", { name: "공개모집", exact: true })).toBeFocused();
+        await currentPanel(view).getByRole("button", { name: "목표 추가", exact: true }).click();
+        await expect(view.getByRole("dialog").getByRole("combobox", { name: "목표 오퍼레이터", exact: true })).toBeVisible();
+        await closeDialog(view.getByRole("dialog"));
+        await currentPanel(view).getByRole("button", { name: "육성 계산", exact: true }).click();
+        await expect(tabs(view).getByRole("tab", { name: "육성·파밍", exact: true })).toHaveAttribute("aria-selected", "true");
+        await currentPanel(view).getByRole("button", { name: "목표 추가", exact: true }).click();
+        await expect(view.getByRole("dialog").getByRole("combobox", { name: "목표 오퍼레이터", exact: true })).toBeVisible();
+        await closeDialog(view.getByRole("dialog"));
+        await openTab(view, "오늘");
+        await currentPanel(view).getByRole("button", { name: "공개모집", exact: true }).click();
+        const recruitment = view.getByRole("dialog", { name: "공개모집 태그 계산", exact: true });
+        await recruitment.getByRole("button", { name: "고급 특별 채용", exact: true }).click();
+        await expect(recruitment.getByText("최소 6★", { exact: true })).toBeVisible();
+        await closeDialog(recruitment);
+        await currentPanel(view).getByRole("button", { name: "오퍼레이터 검색", exact: true }).click();
+        await currentPanel(view).getByRole("textbox", { name: "오퍼레이터 검색", exact: true }).fill("Exusiai");
+        await expect(currentPanel(view).getByRole("button", { name: "엑시아 상세", exact: true })).toBeVisible();
+        await hub(view).getByRole("button", { name: "저장한 내용 불러오기", exact: true }).click();
+        const reload = view.getByRole("alertdialog", { name: "저장한 내용을 불러올까요?", exact: true });
+        await expect(reload).toContainText("사이트에 저장한 내용");
+        await reload.getByRole("button", { name: "취소", exact: true }).click();
+        expect(personalWrites).toBe(0);
+      } finally { await context.close(); }
+    }
+    expect((await readAccount(request)).state).toEqual(createEmptyArknightsAccount());
+  } finally { await restoreAccount(request, original); }
+});
+
 test("persists Arknights roster, goals, inventory and budget while retaining a conflicting draft", async ({ page, request }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Account behavior runs once without competing account writers");
   test.setTimeout(150_000);
@@ -115,8 +188,8 @@ test("persists Arknights roster, goals, inventory and budget while retaining a c
   try {
     await writeAccount(request, createEmptyArknightsAccount(), original.updatedAt);
     await page.goto(workspaceUrl);
-    await expect(hub(page).getByRole("heading", { level: 1, name: "명일방주 · 닥터의 작전실" })).toBeVisible();
-    await expect(currentPanel(page)).toContainText("첫 육성 목표를 정해보세요");
+    await expect(hub(page).getByRole("heading", { level: 1, name: "명일방주", exact: true })).toBeVisible();
+    await expect(currentPanel(page).getByRole("button", { name: "육성 계산", exact: true })).toBeVisible();
     await expect(hub(page).getByRole("button", { name: "변경사항 저장", exact: true })).toBeDisabled();
 
     let detail = await openExusiai(page);
@@ -147,7 +220,7 @@ test("persists Arknights roster, goals, inventory and budget while retaining a c
     await expect(currentPanel(page).getByLabel("보유 합성옥", { exact: true })).toHaveValue("18,000");
 
     await openTab(page, "오늘");
-    await currentPanel(page).getByRole("button", { name: "태그 계산기 열기", exact: true }).click();
+    await currentPanel(page).getByRole("button", { name: "공개모집", exact: true }).click();
     const recruitment = page.getByRole("dialog", { name: "공개모집 태그 계산", exact: true });
     await recruitment.getByRole("button", { name: "고급 특별 채용", exact: true }).click();
     await expect(recruitment.getByText("최소 6★", { exact: true })).toBeVisible();
@@ -195,7 +268,7 @@ test("recovers an Arknights draft after internal navigation and reload without b
     const server = await readAccount(request);
     await writeAccount(request, { ...server.state, budget: { ...server.state.budget, orundum: 19200 } }, server.updatedAt);
     await page.reload();
-    await expect(recovery).toContainText("초안 작성 후 서버 계정이 바뀌었습니다");
+    await expect(recovery).toContainText("초안 작성 후 사이트에 저장한 내용이 바뀌었습니다");
     const actual = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
     testInfo.annotations.push({ type: "ui-evidence", description: `Arknights conflicting-draft recovery dialog: actual ${actual.width}×${actual.height}; screenshot requires visual inspection.` });
     await capture(page, testInfo, "arknights-draft-recovery-conflict");
@@ -302,7 +375,7 @@ test("captures populated Arknights tabs and editors at desktop and Galaxy Fold c
         await capture(view, testInfo, `${profile.name}-goal-editor`);
         await closeDialog(goalDialog);
         await openTab(view, "오늘");
-        await currentPanel(view).getByRole("button", { name: "태그 계산기 열기", exact: true }).click();
+        await currentPanel(view).getByRole("button", { name: "공개모집", exact: true }).click();
         const recruitment = view.getByRole("dialog", { name: "공개모집 태그 계산", exact: true });
         await recruitment.getByRole("button", { name: "고급 특별 채용", exact: true }).click();
         await assertDialogFits(view, recruitment);
@@ -371,7 +444,7 @@ test("keeps lower panels and dialog actions reachable on Galaxy Fold screens", a
         await capture(view, testInfo, `${name}-goal-bottom`);
         await closeDialog(goal);
         await openTab(view, "오늘");
-        await currentPanel(view).getByRole("button", { name: "태그 계산기 열기", exact: true }).click();
+        await currentPanel(view).getByRole("button", { name: "공개모집", exact: true }).click();
         const recruitment = view.getByRole("dialog", { name: "공개모집 태그 계산", exact: true });
         await recruitment.getByRole("button", { name: "고급 특별 채용", exact: true }).click();
         await recruitment.evaluate((element) => { element.scrollTop = element.scrollHeight; });

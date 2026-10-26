@@ -11,10 +11,10 @@ export const professionNames: Record<string, string> = { PIONEER: "뱅가드", W
 export const numberText = (value: number) => Math.floor(value).toLocaleString("ko-KR");
 export const dayText = (value: string) => value.slice(0, 10).replaceAll("-", ".");
 
-export function Panel({ title, eyebrow, description, action, className, children }: { title: string; eyebrow?: string; description?: string; action?: ReactNode; className?: string; children: ReactNode }) {
+export function Panel({ title, description, action, className, children }: { title: string; description?: string; action?: ReactNode; className?: string; children: ReactNode }) {
   return <section className={cn("min-w-0 rounded-2xl border border-border/70 bg-card p-4 sm:p-5", className)}>
     <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0">{eyebrow && <p className="mb-1 text-[10px] font-semibold tracking-[0.18em] text-cyan-600 dark:text-cyan-400">{eyebrow}</p>}<h2 className="text-base font-semibold tracking-tight">{title}</h2>{description && <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">{description}</p>}</div>{action}
+      <div className="min-w-0"><h2 className="text-base font-semibold tracking-tight">{title}</h2>{description && <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">{description}</p>}</div>{action}
     </div>{children}
   </section>;
 }

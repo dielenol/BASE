@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createElement as h } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,7 +59,7 @@ describe("Arknights explicit account saving", () => {
   it("keeps a restored draft's original revision when the server changed while away", async () => {
     const view = setup(); await edit(); view.unmount();
     setup("doctor-1", "2026-10-23T00:00:00.000Z");
-    expect(await screen.findByRole("alertdialog")).toHaveTextContent("초안 작성 후 서버 계정이 바뀌었습니다");
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("초안 작성 후 사이트에 저장한 내용이 바뀌었습니다");
     await userEvent.click(screen.getByRole("button", { name: "초안 복구" }));
     vi.mocked(requestJson).mockRejectedValueOnce(new ClientRequestError({ message: "다른 화면에서 변경되었습니다.", kind: "http", status: 409 }));
     await userEvent.click(screen.getByRole("button", { name: "변경사항 저장" }));
@@ -135,16 +135,16 @@ describe("Arknights explicit account saving", () => {
     setup(); await edit(); await userEvent.click(screen.getByRole("button", { name: "변경사항 저장" }));
     await screen.findByRole("alert");
     expect(screen.getByText("예산 600")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "최신 계정 불러오기" }));
+    await userEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "저장한 내용 불러오기" }));
     expect(requestJson).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole("button", { name: "취소" }));
     expect(screen.getByText("예산 600")).toBeVisible();
     vi.mocked(requestJson).mockResolvedValueOnce({ account: { state: createEmptyArknightsAccount(), updatedAt: "2026-10-23T00:00:00.000Z" } });
-    await userEvent.click(screen.getByRole("button", { name: "최신 계정 불러오기" }));
+    await userEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "저장한 내용 불러오기" }));
     await userEvent.click(screen.getByRole("button", { name: "불러오기" }));
     expect(await screen.findByText("예산 0")).toBeVisible();
     expect(window.sessionStorage.getItem(arknightsDraftKey("doctor-1"))).toBeNull();
-    expect(requestJson).toHaveBeenLastCalledWith("/api/v1/arknights/account", { cache: "no-store" }, "최신 계정을 불러오지 못했습니다.");
+    expect(requestJson).toHaveBeenLastCalledWith("/api/v1/arknights/account", { cache: "no-store" }, "저장한 내용을 불러오지 못했습니다.");
   });
   it("warns before unloading an unsaved account draft", async () => {
     setup(); await edit();
@@ -158,11 +158,11 @@ describe("Arknights explicit account saving", () => {
   it("keeps the browser draft if a confirmed latest-account read fails", async () => {
     setup(); await edit();
     const raw = window.sessionStorage.getItem(arknightsDraftKey("doctor-1"));
-    await userEvent.click(screen.getByRole("button", { name: "새로고침" }));
+    await userEvent.click(screen.getByRole("button", { name: "저장한 내용 불러오기" }));
     await userEvent.click(screen.getByRole("button", { name: "취소" }));
     expect(window.sessionStorage.getItem(arknightsDraftKey("doctor-1"))).toBe(raw);
     vi.mocked(requestJson).mockRejectedValueOnce(new ClientRequestError({ message: "연결 실패", kind: "network" }));
-    await userEvent.click(screen.getByRole("button", { name: "새로고침" }));
+    await userEvent.click(screen.getByRole("button", { name: "저장한 내용 불러오기" }));
     await userEvent.click(screen.getByRole("button", { name: "불러오기" }));
     await screen.findByText("연결 실패");
     expect(window.sessionStorage.getItem(arknightsDraftKey("doctor-1"))).toBe(raw);
