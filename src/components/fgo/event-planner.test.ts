@@ -30,6 +30,52 @@ function SavedPlanner({ initial, onUpdate }: { initial: FgoEventDraft; onUpdate:
 }
 
 describe("FgoEventPlanner", () => {
+  it("applies percentage point CE bonuses, combines all shop costs, discounts AP and restores the saved plan", async () => {
+    const expanded: FgoEventData = { ...event, currencies: [...event.currencies, { id: 101, name: "두 번째 화폐", icon, traits: [] }, { id: 102, name: "명성 포인트", icon, traits: [10289], kind: "point" }], shop: [{ ...event.shop[0], costs: [{ currencyId: 100, unitCost: 44 }, { currencyId: 101, unitCost: 5 }] }] };
+    const drops = { ...quest, drops: [...quest.drops, { type: "item", itemId: 101, quantity: 1, expectedStacks: 5, samples: 100 }] };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => json(url.includes("/calendar?") ? { entries: [] } : url.includes("equipId=") ? { bonuses: [{ equipId: 9407560, itemId: 102, name: "보너스 예장", face: icon, kind: "percent", normal: 30, maxLimitBreak: 60 }], notice: "확인한 포인트 증가율" } : url.includes("/quest?") ? drops : expanded)));
+    let saved = { ...createFgoEventDraft(), eventId: 1, draftId: 1 };
+    const onUpdate = (draft: FgoEventDraft) => { saved = draft; };
+    const view = render(h(SavedPlanner, { initial: saved, onUpdate }));
+    const user = userEvent.setup();
+    await screen.findByText("가을 행사");
+    expect(screen.getByText(/행사 화폐 44개 \+ 두 번째 화폐 5개/)).toBeVisible();
+    screen.getByRole("combobox", { name: "이벤트 주회 퀘스트" }).focus(); await user.keyboard("{ArrowDown}{End}{Enter}");
+    await screen.findByText(/통계 출처: JP/);
+    const enter = async (label: string, value: string) => { await user.clear(screen.getByLabelText(label)); await user.type(screen.getByLabelText(label), value); };
+    await enter("재료 교환 횟수 (11)", "3");
+    await enter("명성 포인트 목표 누적량", "1000");
+    expect(screen.getByText("필요 자료 부족회 · 자료 부족AP")).toBeVisible();
+    await enter("명성 포인트 주회당 기본 기대량 (직접 확인)", "100");
+    await enter("확인한 AP 할인율 (%)", "50");
+    await user.type(screen.getByLabelText("보너스 예장 이름 또는 도감번호"), "1966"); await user.click(screen.getByRole("button", { name: /보너스 예장/ }));
+    await screen.findByText(/최대해방 \+60%/);
+    screen.getByRole("combobox", { name: "보너스 예장 해방 상태" }).focus(); await user.keyboard("{ArrowDown}{End}{Enter}");
+    await user.click(screen.getByRole("button", { name: "이 예장 구성으로 보너스 설정" }));
+    expect(screen.getByLabelText("명성 포인트 획득량 증가 (%)")).toHaveValue("60");
+    expect(screen.getByText("필요 7회 · 140AP")).toBeVisible();
+    const hydrated = fgoEventDraftSchema.parse(JSON.parse(JSON.stringify(saved)));
+    expect(hydrated.plans["1"]).toMatchObject({ pointTargets: { "102": 1000 }, pointBase: { "102": 100 }, percentageBonuses: { "102": 60 }, apDiscount: 50 });
+    view.unmount(); render(h(SavedPlanner, { initial: hydrated, onUpdate }));
+    await screen.findByText("필요 7회 · 140AP");
+    expect(screen.getByLabelText("확인한 AP 할인율 (%)")).toHaveValue("50");
+    await enter("확인한 AP 할인율 (%)", "101");
+    expect(screen.queryByRole("region", { name: "이벤트 파밍 계산 결과" })).not.toBeInTheDocument();
+    screen.getByRole("combobox", { name: "AP 비용 적용 방식" }).focus(); await user.keyboard("{ArrowDown}{End}{Enter}");
+    expect(screen.getByLabelText("게임에서 확인한 주회당 AP")).toHaveValue("");
+    expect(screen.queryByRole("region", { name: "이벤트 파밍 계산 결과" })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("게임에서 확인한 주회당 AP"), "13");
+    expect(screen.getByText("필요 7회 · 91AP")).toBeVisible();
+    expect(fgoEventDraftSchema.parse(saved).plans["1"].effectiveAp).toBe(13);
+  });
+
+  it("adds compatible defaults to an old event snapshot without losing existing purchases or invalid raw text", () => {
+    const plan: Record<string, unknown> = { ...createFgoEventPlanDraft(5), purchases: { "11": 3 }, rawInputs: { hours: { value: 5, text: "-5" } } };
+    for (const key of ["percentageBonuses", "pointTargets", "pointBase", "apDiscount", "effectiveAp"]) delete plan[key];
+    const result = fgoEventDraftSchema.parse({ ...createFgoEventDraft(), plans: { "1": plan } });
+    expect(result.plans["1"]).toMatchObject({ purchases: { "11": 3 }, rawInputs: { hours: { value: 5, text: "-5" } }, percentageBonuses: {}, pointTargets: {}, pointBase: {}, apDiscount: 0, effectiveAp: null });
+  });
+
   it("calculates real shop purchases, applies a verified MLB CE, and hides results for invalid raw inputs", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => json(url.includes("/calendar?") ? { entries: [] } : url.includes("equipId=") ? { bonuses: [{ equipId: 9407560, itemId: 100, name: "보너스 예장", face: icon, normal: 1, maxLimitBreak: 2 }], notice: "개수 보너스만 제공" } : url.includes("/quest?") ? quest : event)));
     const user = userEvent.setup(); render(h(FgoEventPlanner, { region: "KR", catalog }));

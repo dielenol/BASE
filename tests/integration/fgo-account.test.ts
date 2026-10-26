@@ -137,7 +137,7 @@ describe("FGO account snapshots", () => {
     battle.turns[0].enemies[0].breakBars = [200000, 300000];
     const event = createFgoEventDraft();
     event.eventId = 80520;
-    event.plans["80520"] = { ...createFgoEventPlanDraft(48), purchases: { "1": 7 } };
+    event.plans["80520"] = { ...createFgoEventPlanDraft(48), purchases: { "1": 7 }, pointTargets: { "94024004": 100000 }, pointBase: { "94024004": 100 }, percentageBonuses: { "94024004": 60 }, apDiscount: 50, effectiveAp: 13 };
     snapshot.calculators = { battle, event, probability };
     const saved = await saveFgoAccount(owner, "KR", snapshot, null);
     expect((await getFgoAccount(owner, "KR")).data.calculators).toEqual(snapshot.calculators);

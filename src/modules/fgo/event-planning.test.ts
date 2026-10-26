@@ -33,4 +33,38 @@ describe("event shop and AP planning", () => {
     for (const change of [{ purchases: { "11": 11 } }, { bonuses: { "100": -1 } }, { bonuses: { "100": 1.5 } }, { currentAp: Infinity }, { maxAp: 0 }]) expect(() => planFgoEvent(event, quest, { ...input, ...change })).toThrow();
     expect(Number.isFinite(planFgoEvent(event, quest, { ...input, maxAp: 1 }).silverApples)).toBe(true);
   });
+  it("charges multiple simultaneous costs and sums repeated currency entries without counting the legacy placeholder", () => {
+    const compound = { ...event, shop: [{ ...event.shop[0], currencyId: 999, unitCost: 999, costs: [{ currencyId: 100, unitCost: 10 }, { currencyId: 101, unitCost: 5 }, { currencyId: 100, unitCost: 2 }] }] };
+    const plan = planFgoEvent(compound, quest, { ...input, purchases: { "11": 3 } });
+    expect(plan.currencies.map((entry) => [entry.id, entry.required])).toEqual([[100, 36], [101, 15]]);
+    expect(plan).toMatchObject({ runs: 3, ap: 120 });
+  });
+  it("uses point targets together with shop goals, including verified manual averages and percentage bonuses", () => {
+    const points = { ...event, currencies: [{ id: 102, name: "명성", icon: "", traits: [], kind: "point" as const }] };
+    const plan = planFgoEvent(points, quest, { ...input, pointTargets: { "102": 1100 }, owned: { "102": 100 }, pointBase: { "102": 100 }, percentageBonuses: { "102": 100 }, apDiscount: 50 });
+    expect(plan.currencies.find((entry) => entry.id === 102)).toMatchObject({ missing: 1000, expectedPerRun: 200, runs: 5 });
+    expect(plan).toMatchObject({ runs: 5, apPerRun: 20, ap: 100 });
+  });
+  it("uses proportional point expectations without assuming event-specific bundle rounding", () => {
+    const points = { ...event, currencies: [{ id: 102, name: "명성", icon: "", traits: [], kind: "point" as const }] };
+    const plan = planFgoEvent(points, { ...quest, drops: [{ type: "item", itemId: 102, quantity: 3, expectedStacks: 1.5, samples: 100 }] }, { ...input, purchases: {}, pointTargets: { "102": 12 }, percentageBonuses: { "102": 50 } });
+    expect(plan.currencies[0]).toMatchObject({ expectedPerRun: 6.75, runs: 2 });
+  });
+  it("keeps missing point observations unknown and does not invent points from zero base or zero stacks", () => {
+    const unknown = planFgoEvent(event, quest, { ...input, pointTargets: { "0": 500 }, pointBase: { "0": 0 }, percentageBonuses: { "0": 100 } });
+    expect(unknown).toMatchObject({ runs: null, ap: null, goldApples: null });
+    expect(planFgoEvent(event, quest, { ...input, pointTargets: { "0": 500 }, pointBase: { "0": 100 }, owned: { "0": 500 } }).runs).toBe(4);
+    expect(() => planFgoEvent(event, quest, { ...input, pointTargets: { "999": 1 } })).toThrow();
+  });
+  it("supports the explicit AP round-down assumption, confirmed game AP overrides, and free runs", () => {
+    expect(planFgoEvent(event, { ...quest, ap: 21 }, { ...input, apDiscount: 50 })).toMatchObject({ apPerRun: 10, ap: 40 });
+    expect(planFgoEvent(event, quest, { ...input, apDiscount: 100 })).toMatchObject({ runs: 4, apPerRun: 0, ap: 0, extraAp: 0, goldApples: 0 });
+    expect(planFgoEvent(event, { ...quest, ap: 21 }, { ...input, apDiscount: 50, effectiveAp: 11 })).toMatchObject({ apPerRun: 11, ap: 44 });
+    expect(planFgoEvent(event, quest, { ...input, effectiveAp: 0 })).toMatchObject({ runs: 4, apPerRun: 0, ap: 0, goldApples: 0 });
+    for (const apDiscount of [-1, 101, NaN]) expect(() => planFgoEvent(event, quest, { ...input, apDiscount })).toThrow();
+  });
+  it("rejects totals exceeding safe integer precision rather than returning inaccurate costs", () => {
+    const expensive = { ...event, shop: [{ ...event.shop[0], unitCost: 2_000_000_000, limit: -1 }] };
+    expect(() => planFgoEvent(expensive, quest, { ...input, purchases: { "11": 2_000_000_000 } })).toThrow("범위");
+  });
 });

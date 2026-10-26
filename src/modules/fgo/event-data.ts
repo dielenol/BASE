@@ -17,10 +17,10 @@ const image = z.string().url().max(2083).refine((value) => {
   return url.protocol === "https:" && url.hostname === "static.atlasacademy.io" && !url.username && !url.password && !url.port;
 });
 const trait = z.object({ id: z.number().int(), name: z.string().max(500) });
-const item = z.object({ id, name: label, icon: image, individuality: z.array(trait).max(300).default([]) });
+const item = z.object({ id: z.number().int().nonnegative().max(2_147_483_647), name: label, icon: image, individuality: z.array(trait).max(300).default([]), type: label.optional(), eventId: count.optional() });
 const shop = z.object({
   id, name: label, detail: label, payType: label, cost: z.object({ item, amount: count }),
-  consumes: z.array(z.unknown()).max(100).default([]), purchaseType: label, targetIds: z.array(id).max(100),
+  consumes: z.array(z.object({ type: label, objectId: z.number().int().nonnegative(), num: count })).max(100).default([]), purchaseType: label, targetIds: z.array(id).max(100),
   setNum: count, limitNum: z.number().int().min(-1).max(2_000_000_000), image: image.nullish(),
   releaseConditions: z.array(z.object({ closedMessage: label.optional() })).max(100).default([]),
 });
@@ -59,11 +59,24 @@ export function parseFgoQuestQuery(params: URLSearchParams) {
   return value;
 }
 
-export function normalizeFgoEvent(region: FgoRegion, rawEvent: unknown, rawWars: unknown[]): FgoEventData {
+export function normalizeFgoEvent(region: FgoRegion, rawEvent: unknown, rawWars: unknown[], rawItems: unknown[] = []): FgoEventData {
   const value = parse(event, rawEvent);
   const currencies = new Map<number, FgoEventCurrency>();
-  const supported = value.shop.filter((row) => ["eventItem", "item"].includes(row.payType) && row.consumes.length === 0 && row.cost.amount > 0);
-  for (const row of supported) currencies.set(row.cost.item.id, { id: row.cost.item.id, name: row.cost.item.name, icon: row.cost.item.icon, traits: row.cost.item.individuality.map((entry) => entry.id) });
+  const knownItems = new Map(value.shop.filter((row) => row.cost.item.id > 0).map((row) => [row.cost.item.id, row.cost.item]));
+  for (const raw of rawItems) { const entry = parse(item, raw); if (entry.id > 0) knownItems.set(entry.id, entry); }
+  const costsFor = (row: z.infer<typeof shop>) => row.payType === "commonConsume"
+    ? row.consumes.map((entry) => ({ currencyId: entry.objectId, unitCost: entry.num }))
+    : [{ currencyId: row.cost.item.id, unitCost: row.cost.amount }];
+  const supported = value.shop.filter((row) => row.payType === "commonConsume"
+    ? row.consumes.length > 0 && row.consumes.every((entry) => entry.type === "item" && entry.num > 0 && knownItems.has(entry.objectId))
+    : ["eventItem", "item"].includes(row.payType) && row.consumes.length === 0 && row.cost.amount > 0);
+  for (const row of supported) for (const cost of costsFor(row)) {
+    const entry = knownItems.get(cost.currencyId)!;
+    currencies.set(entry.id, { id: entry.id, name: entry.name, icon: entry.icon, traits: entry.individuality.map((trait) => trait.id) });
+  }
+  for (const entry of knownItems.values()) if (entry.type === "eventPoint" && entry.eventId === value.id) {
+    currencies.set(entry.id, { id: entry.id, name: entry.name, icon: entry.icon, traits: entry.individuality.map((trait) => trait.id), kind: "point" });
+  }
   const quests: FgoEventData["quests"] = [];
   for (const raw of rawWars) {
     const data = parse(war, raw);
@@ -76,11 +89,15 @@ export function normalizeFgoEvent(region: FgoRegion, rawEvent: unknown, rawWars:
   return {
     region, id: value.id, name: value.name, startAt: iso(value.startedAt), endAt: iso(value.endedAt),
     currencies: [...currencies.values()], quests: [...new Map(quests.map((row) => [row.id, row])).values()],
-    shop: supported.map((row) => ({ id: row.id, name: row.name, detail: row.detail, currencyId: row.cost.item.id, unitCost: row.cost.amount, quantity: row.setNum, limit: row.limitNum, rewardType: row.purchaseType, rewardIds: row.targetIds, rewardIcon: row.image ?? null, conditions: row.releaseConditions.map((condition) => condition.closedMessage || "교환에 개방 조건이 있습니다.") })),
+    shop: supported.map((row) => ({ ...(row.payType === "commonConsume" ? { costs: costsFor(row) } : {}), id: row.id, name: row.name, detail: row.detail, currencyId: costsFor(row)[0].currencyId, unitCost: costsFor(row)[0].unitCost, quantity: row.setNum, limit: row.limitNum, rewardType: row.purchaseType, rewardIds: row.targetIds, rewardIcon: row.image ?? null, conditions: row.releaseConditions.map((condition) => condition.closedMessage || "교환에 개방 조건이 있습니다.") })),
     sourceUrl: `${ATLAS}/nice/${region}/event/${value.id}`,
-    notice: `게임 데이터의 반복 퀘스트와 상점입니다. 계정별 개방·구매 이력은 확인하지 않으며 교환 횟수를 직접 입력합니다. 조건부·고난도 퀘스트가 포함될 수 있습니다.${supported.length < value.shop.length ? ` 복합 결제 등 지원하지 않는 상점 ${value.shop.length - supported.length}건은 계산에서 제외했습니다.` : ""}`,
+    notice: `게임 데이터의 반복 퀘스트와 상점입니다. 계정별 개방·구매 이력은 확인하지 않으며 교환 횟수를 직접 입력합니다. 조건부·고난도 퀘스트가 포함될 수 있습니다.${supported.length < value.shop.length ? ` AP 결제·화폐 자료 누락 등 계산할 수 없는 상점 ${value.shop.length - supported.length}건은 계산에서 제외했습니다.` : ""}`,
   };
 }
+
+const getPointItems = unstable_cache(async (region: FgoRegion) => {
+  return parse(z.array(item).max(2000), await fetchJson(`${ATLAS}/nice/${region}/item/search?type=eventPoint`, 4_000_000, false));
+}, ["fgo-event-point-items-v1"], { revalidate: 3600 });
 
 export const getFgoEvent = unstable_cache(async (region: FgoRegion, eventId: number): Promise<FgoEventData> => {
   z.enum(FGO_REGIONS).parse(region); id.parse(eventId);
@@ -90,8 +107,21 @@ export const getFgoEvent = unstable_cache(async (region: FgoRegion, eventId: num
   // Events normally have one war; keep requests bounded even for unusual payloads.
   const wars = [];
   for (const warId of value.warIds) wars.push(await fetchJson(`${ATLAS}/nice/${region}/war/${warId}`, 12_000_000, false));
-  return normalizeFgoEvent(region, raw, wars);
-}, ["fgo-event-v1"], { revalidate: 3600 });
+  const items = [];
+  // Point metadata is supplementary; missing metadata must not hide an otherwise usable shop.
+  try { items.push(...await getPointItems(region)); } catch { /* Manual point planning remains available. */ }
+  const known = new Set([...value.shop.map((row) => row.cost.item.id), ...items.map((entry) => entry.id)].filter((itemId) => itemId > 0));
+  const missing = [...new Set(value.shop.flatMap((row) => row.payType === "commonConsume" ? row.consumes.filter((entry) => entry.type === "item" && !known.has(entry.objectId)).map((entry) => entry.objectId) : []))];
+  for (let offset = 0; offset < Math.min(missing.length, 100); offset += 4) {
+    const batch = await Promise.allSettled(missing.slice(offset, Math.min(offset + 4, 100)).map(async (itemId) => {
+      const entry = parse(item, await fetchJson(`${ATLAS}/nice/${region}/item/${itemId}`, 500_000, false));
+      return entry.id === itemId && entry.id > 0 ? entry : null;
+    }));
+    for (const result of batch) if (result.status === "fulfilled" && result.value) items.push(result.value);
+    // Incomplete compound costs are excluded with a notice, never partially charged.
+  }
+  return normalizeFgoEvent(region, raw, wars, items);
+}, ["fgo-event-v2"], { revalidate: 3600 });
 
 export function normalizeFgoQuest(region: FgoRegion, sourceRegion: FgoRegion, raw: unknown): FgoQuestData {
   const value = parse(phase, raw);
@@ -119,21 +149,24 @@ export const getFgoQuest = unstable_cache(async (region: FgoRegion, questId: num
 }, ["fgo-quest-v1"], { revalidate: 3600 });
 
 const ce = z.object({ id, type: z.literal("servantEquip"), name: label, extraAssets: z.object({ faces: z.object({ equip: z.record(z.string(), image).optional() }).optional() }), skills: z.array(z.object({
-  condLimitCount: count, functions: z.array(z.object({ funcType: label, svals: z.array(z.object({ EventId: count.optional(), Individuality: z.number().int().optional(), AddCount: count.optional() })).max(100) })).max(100),
+  condLimitCount: count, functions: z.array(z.object({ funcType: label, svals: z.array(z.object({ EventId: count.optional(), Individuality: z.number().int().optional(), AddCount: count.optional(), RateCount: count.optional() })).max(100) })).max(100),
 })).max(200) });
 export function normalizeFgoEventCe(raw: unknown, eventId: number, currencies: FgoEventCurrency[]): FgoEventCeBonus[] {
   const value = parse(ce, raw);
-  const bonuses = new Map<number, FgoEventCeBonus>();
+  const bonuses = new Map<string, FgoEventCeBonus>();
   for (const skill of value.skills) for (const fn of skill.functions) {
-    if (fn.funcType !== "eventDropUp" || ![0, 4].includes(skill.condLimitCount)) continue;
+    if (!["eventDropUp", "eventPointUp"].includes(fn.funcType) || ![0, 4].includes(skill.condLimitCount)) continue;
     for (const vals of fn.svals) {
-      if (vals.EventId !== eventId || vals.Individuality === undefined || vals.AddCount === undefined) continue;
+      const percent = fn.funcType === "eventPointUp";
+      const amount = percent ? vals.RateCount === undefined ? undefined : vals.RateCount / 10 : vals.AddCount;
+      if (vals.EventId !== eventId || vals.Individuality === undefined || amount === undefined) continue;
       const currency = currencies.find((entry) => entry.traits.includes(vals.Individuality!));
       if (!currency) continue;
-      const bonus = bonuses.get(currency.id) ?? { equipId: value.id, name: value.name, face: Object.values(value.extraAssets.faces?.equip ?? {})[0] ?? "", itemId: currency.id, normal: 0, maxLimitBreak: 0 };
-      if (skill.condLimitCount === 4) bonus.maxLimitBreak = Math.max(bonus.maxLimitBreak, vals.AddCount);
-      else bonus.normal = Math.max(bonus.normal, vals.AddCount);
-      bonuses.set(currency.id, bonus);
+      const key = `${currency.id}:${percent ? "percent" : "flat"}`;
+      const bonus = bonuses.get(key) ?? { ...(percent ? { kind: "percent" as const } : {}), equipId: value.id, name: value.name, face: Object.values(value.extraAssets.faces?.equip ?? {})[0] ?? "", itemId: currency.id, normal: 0, maxLimitBreak: 0 };
+      if (skill.condLimitCount === 4) bonus.maxLimitBreak = Math.max(bonus.maxLimitBreak, amount);
+      else bonus.normal = Math.max(bonus.normal, amount);
+      bonuses.set(key, bonus);
     }
   }
   return [...bonuses.values()];
@@ -142,5 +175,5 @@ export const getFgoEventCe = unstable_cache(async (region: FgoRegion, eventId: n
   z.enum(FGO_REGIONS).parse(region); id.parse(eventId); id.parse(equipId);
   const [data, raw] = await Promise.all([getFgoEvent(region, eventId), fetchJson(`${ATLAS}/nice/${region}/equip/${equipId}`, 4_000_000, false)]);
   if (parse(ce, raw).id !== equipId) throw unavailable();
-  return { bonuses: normalizeFgoEventCe(raw, eventId, data.currencies), notice: "선택한 예장에서 확인된 이벤트 아이템 개수 보너스만 제공합니다. 드롭률·포인트·공격력 보너스는 자동 계산하지 않습니다." };
-}, ["fgo-event-ce-v1"], { revalidate: 3600 });
+  return { bonuses: normalizeFgoEventCe(raw, eventId, data.currencies), notice: "아이템 특성과 이벤트 ID가 일치하는 개수·포인트 획득량(%) 보너스입니다. 드롭 발생률·적 출현률·공격력은 포함하지 않습니다. 적용되지 않은 조건과 다른 파티·서포트 보너스는 게임에서 확인하세요." };
+}, ["fgo-event-ce-v2"], { revalidate: 3600 });

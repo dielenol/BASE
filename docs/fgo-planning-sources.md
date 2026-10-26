@@ -46,10 +46,11 @@
 
 ## 이벤트 파밍·교환 도구
 
-- Atlas 이벤트의 상점 `cost.amount`, `setNum`, `limitNum`과 `warIds`의 반복 퀘스트를 읽는다. 이벤트 반복 퀘스트는 `type:event`, `afterClear:repeatLast`이며 상시 `free` 조건을 재사용하지 않는다.
+- Atlas 이벤트의 상점 `cost.amount`, `setNum`, `limitNum`과 `warIds`의 반복 퀘스트를 읽는다. `commonConsume` 결제는 [Atlas 정규화 구현](https://github.com/atlasacademy/fgo-game-data-api/blob/master/app/core/nice/event/shop.py)에 따라 자리표시자 `cost` 대신 `consumes`의 모든 아이템 비용을 합산한다. 통화 메타데이터가 일부라도 없으면 해당 교환을 부분 계산하지 않는다. AP 등 아이템 외 복합 결제는 별도로 안내한다. 이벤트 반복 퀘스트는 `type:event`, `afterClear:repeatLast`이며 상시 `free` 조건을 재사용하지 않는다.
 - 퀘스트 페이즈 `drops[].dropExpected`는 묶음 횟수/주회다. 화폐별 기대량은 `Σ(묶음 개수 + 개수 보너스) × 기대 묶음 횟수`로 계산한다. 여러 화폐를 동시에 얻는 한 노드의 필요한 횟수는 화폐별 필요 횟수 중 최대다. 통계가 없는 화폐는 완료 횟수를 확정하지 않는다.
-- 한국 퀘스트에 적·통계가 없으면 동일 ID·페이즈의 일본 자료를 사용하고 실제 출처와 지역 차이를 표시한다. 표본 기대량은 보장 수량이 아니다. AP는 5분에 1 회복, AP 손실·랭크업·할인·포인트/퍼센트 보너스는 제외한다.
-- 선택한 예장의 `eventDropUp` 함수 `EventId`·`Individuality`를 이벤트 화폐 특성과 대조한다. `condLimitCount` 0/4의 일반·최대해방 추가 개수를 구분한다. 이름만으로 이벤트 예장이라고 추정하지 않는다.
+- 한국 퀘스트에 적·통계가 없으면 동일 ID·페이즈의 일본 자료를 사용하고 실제 출처와 지역 차이를 표시한다. 표본 기대량은 보장 수량이 아니다. AP는 5분에 1 회복하며 회복 손실·랭크업은 제외한다. AP 할인율 계산은 소수점 버림을 가정한 추정이며, 게임에서 확인한 주회당 AP를 직접 입력하면 이를 우선 적용한다. 0AP도 지원하고 퀘스트를 바꾸면 확인한 AP를 다시 입력한다.
+- 선택한 예장의 `eventDropUp`·`eventPointUp` 함수 `EventId`·`Individuality`를 이벤트 통화 특성과 대조한다. `condLimitCount` 0/4의 일반·최대해방 추가 개수와 포인트 획득량 %를 구분한다. 포인트 `RateCount / 10`은 [Chaldea 표현 규칙](https://github.com/chaldea-center/chaldea/blob/main/lib/app/descriptors/func/vals.dart)을 따르며 [예장 9403180](https://api.atlasacademy.io/nice/JP/equip/9403180)의 30%/60% 자료로 확인했다. 드롭 발생률·적 출현율은 획득량 %로 바꾸지 않는다.
+- 포인트 통화는 [지역별 eventPoint 아이템](https://api.atlasacademy.io/nice/JP/item/search?type=eventPoint)에서 식별한다. 포인트 목표·보유량·주회 기본 기대량·획득량 %를 입력해 교환 목표와 함께 계산한다. 표본이나 직접 확인한 기본 기대량이 없으면 필요 주회는 미확인이다. % 보너스는 비례 기대값으로 계산하며 이벤트별 정수 처리 차이는 오차로 남는다.
 
 ## 고급 검색·소환 확률 도구
 
