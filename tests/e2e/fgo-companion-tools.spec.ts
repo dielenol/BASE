@@ -52,14 +52,14 @@ test("FGO real-stat battle flow imports waves, rejects NP shortage and preserves
   await page.getByRole("tab", { name: "도감", exact: true }).click();
   await page.getByRole("tab", { name: "전투·3턴", exact: true }).click();
   await expect(panel.getByLabel("2턴 보구 후 고정 충전 (%)", { exact: true })).toHaveValue("100");
-  await panel.getByLabel("시작 NP (%) · 예장·어펜드 포함", { exact: true }).fill("");
+  await panel.getByLabel("시작 NP (%) · 자동 효과 제외", { exact: true }).fill("");
   await expect(panel.getByLabel("3턴 시뮬레이션 결과")).not.toBeVisible();
   await panel.getByRole("button", { name: "보구 피해", exact: true }).click();
   await expect(panel.getByLabel("보구 피해 결과")).toBeVisible();
   await panel.getByRole("button", { name: "3턴 시뮬레이터" }).click();
-  await expect(panel.getByLabel("시작 NP (%) · 예장·어펜드 포함", { exact: true })).toHaveValue("");
+  await expect(panel.getByLabel("시작 NP (%) · 자동 효과 제외", { exact: true })).toHaveValue("");
   await expect(panel.getByLabel("3턴 시뮬레이션 결과")).not.toBeVisible();
-  await panel.getByLabel("시작 NP (%) · 예장·어펜드 포함", { exact: true }).fill("100");
+  await panel.getByLabel("시작 NP (%) · 자동 효과 제외", { exact: true }).fill("100");
   await expect(panel.getByLabel("3턴 시뮬레이션 결과")).toContainText("입력한 조건에서 3턴 가능");
 });
 
@@ -203,7 +203,7 @@ test.describe("FGO calculator slots and persistent drafts", () => {
     await expect(page.getByLabel("1웨이브 적 1 HP", { exact: true })).toHaveValue("100");
     await expect(page.getByLabel("3턴 시뮬레이션 결과", { exact: true })).toBeVisible();
     await page.getByLabel("1턴 보구 후 고정 충전 (%)", { exact: true }).fill("75");
-    await page.getByLabel("시작 NP (%) · 예장·어펜드 포함", { exact: true }).fill("");
+    await page.getByLabel("시작 NP (%) · 자동 효과 제외", { exact: true }).fill("");
 
     await page.getByRole("tab", { name: "이벤트 파밍", exact: true }).click();
     await select(page, "파밍 이벤트 선택", "검증용 이벤트");
@@ -232,7 +232,7 @@ test.describe("FGO calculator slots and persistent drafts", () => {
     await page.reload();
     await page.getByRole("tab", { name: "전투·3턴", exact: true }).click();
     await expect(page.getByRole("combobox", { name: "보구 레벨", exact: true })).toContainText("NP 3");
-    await expect(page.getByLabel("시작 NP (%) · 예장·어펜드 포함", { exact: true })).toHaveValue("");
+    await expect(page.getByLabel("시작 NP (%) · 자동 효과 제외", { exact: true })).toHaveValue("");
     await expect(page.getByLabel("1턴 보구 후 고정 충전 (%)", { exact: true })).toHaveValue("75");
     await expect(page.getByLabel("3턴 시뮬레이션 결과", { exact: true })).not.toBeVisible();
     await page.getByRole("tab", { name: "이벤트 파밍", exact: true }).click();

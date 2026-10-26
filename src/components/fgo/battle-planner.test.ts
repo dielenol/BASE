@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement as h } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FgoBattlePlanner } from "./battle-planner";
@@ -15,6 +15,72 @@ const catalog: FgoCatalog = { region: "JP", fetchedAt: "2026-10-24", servants: [
 function data(): FgoBattleData { return { region: "JP", servant: { id: 100100, name: "알트리아", className: "saber", attribute: "earth", atkGrowth: Array(120).fill(10000), noblePhantasms: [{ id: 100101, name: "엑스칼리버", card: "buster", target: "all", supported: true, distribution: [100], npGain: [86, 86, 86, 86, 86], multipliers: Array.from({ length: 5 }, () => [3, 4, 4.5, 4.75, 5]), warnings: ["보구 후 gainNp는 직접 입력하세요."] }] }, equip: null, sourceUrl: "https://api.atlasacademy.io/nice/JP/servant/100100" }; }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe("FGO battle planner", () => {
+  it("uses action-specific targets after expanding a single-target NP plan and restores the damage-only target selector", async () => {
+    const source = data(); source.servant.noblePhantasms[0].target = "single";
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(Response.json(source))));
+    render(h(FgoBattlePlanner, { region: "JP", catalog }));
+    await screen.findByLabelText("보구 피해 결과");
+    expect(screen.getByRole("combobox", { name: "1턴 단일 보구 대상" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "3턴 시뮬레이터" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "1턴 선택 카드 수" })); fireEvent.click(await screen.findByRole("option", { name: "2장" }));
+    expect(screen.queryByRole("combobox", { name: "1턴 단일 보구 대상" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("combobox", { name: "1턴 카드 1 대상" })); fireEvent.click(await screen.findByRole("option", { name: "적 2 · 적" }));
+    expect(screen.getByRole("combobox", { name: "1턴 카드 1 대상" })).toHaveTextContent("적 2");
+    fireEvent.click(screen.getByRole("button", { name: "보구 피해" }));
+    expect(screen.getByRole("combobox", { name: "1턴 단일 보구 대상" })).toBeVisible();
+  });
+  it("keeps saved manual buff totals compatible and source reads do not publish a draft", async () => {
+    const source = data();
+    source.servant.skills = [{ id: 11, name: "확정 패시브", slot: 0, source: "passive", levels: 1, cooldown: [], effects: [{ id: "attack", label: "공격력", kind: "attack", target: "self", values: [[20]], turns: [[-1]] }], warnings: [] }];
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(source)));
+    const legacy = createFgoBattleDraft(100100); delete legacy.automaticEffects; delete legacy.skillUses; delete legacy.ceLimit;
+    legacy.turns[0].buffs.attack = 20;
+    const update = vi.fn();
+    render(h(FgoCalculatorDraftProvider, { drafts: { ...emptyFgoCalculatorDrafts(), battle: legacy }, update, children: h(FgoBattlePlanner, { region: "JP", catalog }) }));
+    await screen.findByLabelText("보구 피해 결과");
+    expect(screen.getByRole("combobox", { name: "원본 효과 계산" })).toHaveTextContent("수동 합계만 적용");
+    expect(screen.getByLabelText("1턴 공격력 ↑ (%)")).toHaveValue("20");
+    expect(screen.queryByText(/패시브 · 확정 패시브/)).not.toBeInTheDocument();
+    expect(update).not.toHaveBeenCalled();
+  });
+  it("restores the unfinished legacy initial-NP key under the updated visible label", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(data())));
+    const legacy = createFgoBattleDraft(100100); legacy.mode = "three"; delete legacy.automaticEffects;
+    legacy.rawInputs["시작 NP (%) · 예장·어펜드 포함"] = { value: 100, text: "" };
+    const update = vi.fn();
+    render(h(FgoCalculatorDraftProvider, { drafts: { ...emptyFgoCalculatorDrafts(), battle: legacy }, update, children: h(FgoBattlePlanner, { region: "JP", catalog }) }));
+    const input = await screen.findByLabelText("시작 NP (%) · 자동 효과 제외");
+    expect(input).toHaveValue(""); expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByLabelText("3턴 시뮬레이션 결과")).not.toBeInTheDocument(); expect(update).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "-1" } });
+    expect(update).toHaveBeenCalledTimes(1);
+    const action = update.mock.calls[0][1] as (draft: typeof legacy) => typeof legacy;
+    expect(action(legacy).rawInputs["시작 NP (%) · 예장·어펜드 포함"]).toEqual({ value: 100, text: "-1" });
+  });
+  it("cancels the old replacement request and ignores its late response after selecting another servant", async () => {
+    const second = { ...catalog.servants[0], id: 200100, name: "다른 검증", className: "archer" };
+    const expanded = { ...catalog, servants: [...catalog.servants, second] };
+    let finish!: (value: Response) => void;
+    let previousSignal: AbortSignal | undefined;
+    let calls = 0;
+    const newer = data(); newer.servant.id = second.id; newer.servant.name = second.name; newer.servant.noblePhantasms[0].name = "두 번째 보구";
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string, init: RequestInit) => {
+      calls += 1;
+      if (calls === 1) return Promise.resolve(Response.json(data()));
+      if (url.includes("servantId=200100")) return Promise.resolve(Response.json(newer));
+      previousSignal = init.signal as AbortSignal;
+      return new Promise<Response>((resolve) => { finish = resolve; });
+    }));
+    render(h(FgoBattlePlanner, { region: "JP", catalog: expanded }));
+    await screen.findByLabelText("보구 피해 결과"); fireEvent.click(screen.getByRole("button", { name: "3턴 시뮬레이터" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "교체 공격자 사용" })); fireEvent.click(await screen.findByRole("option", { name: "추가 공격자 1명 설정" }));
+    await waitFor(() => expect(previousSignal).toBeDefined());
+    fireEvent.click(screen.getByRole("combobox", { name: "교체 서번트" })); fireEvent.click(await screen.findByRole("option", { name: "다른 검증 · archer" }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "교체 보구 버전" })).toHaveTextContent("두 번째 보구"));
+    expect(previousSignal!.aborted).toBe(true);
+    await act(async () => { finish(Response.json(data())); });
+    expect(screen.getByRole("combobox", { name: "교체 보구 버전" })).toHaveTextContent("두 번째 보구");
+  });
   it("loads actual servant art/data, keeps damage and three-wave modes distinct, and blocks insufficient NP", async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json(data())); vi.stubGlobal("fetch", fetcher);
     render(h(FgoBattlePlanner, { region: "JP", catalog }));
@@ -39,7 +105,7 @@ describe("FGO battle planner", () => {
     fireEvent.change(screen.getByLabelText("서번트 레벨"), { target: { value: "0" } });
     expect(screen.getByLabelText("서번트 레벨")).toHaveValue("0"); expect(screen.queryByLabelText("보구 피해 결과")).not.toBeInTheDocument();
   });
-  it.each(["시작 NP (%) · 예장·어펜드 포함", "1턴 보구 전 충전 (%)", "1턴 보구 후 고정 충전 (%)"])("ignores hidden %s errors and restores its unfinished draft after a mode roundtrip", async (label) => {
+  it.each(["시작 NP (%) · 자동 효과 제외", "1턴 보구 전 충전 (%)", "1턴 보구 후 고정 충전 (%)"])("ignores hidden %s errors and restores its unfinished draft after a mode roundtrip", async (label) => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(Response.json(data()))));
     render(h(FgoBattlePlanner, { region: "JP", catalog })); await screen.findByLabelText("보구 피해 결과");
     fireEvent.click(screen.getByRole("button", { name: "3턴 시뮬레이터" }));

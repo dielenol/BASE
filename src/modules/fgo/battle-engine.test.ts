@@ -59,7 +59,7 @@ describe("FGO ordinary NP battle engine", () => {
   it("applies class and attribute relations and rejects unsupported classes", () => {
     expect(fgoClassAffinity("saber", "lancer")).toBe(2); expect(fgoClassAffinity("berserker", "foreigner")).toBe(0.5); expect(fgoClassAffinity("foreigner", "foreigner")).toBe(2); expect(fgoClassAffinity("pretender", "saber")).toBe(1.5);
     expect(fgoAttributeAffinity("earth", "human")).toBe(1.1); expect(fgoAttributeAffinity("star", "beast")).toBe(1.1); expect(fgoAttributeAffinity("human", "star")).toBe(1);
-    expect(() => fgoClassAffinity("beast", "saber")).toThrow(/클래스/);
+    expect(() => fgoClassAffinity("unknown", "saber")).toThrow(/클래스/);
   });
   it("applies positive-gain 99% correction, caps and full-gauge NP consumption", () => {
     expect(addFgoGauge(49, 50, 1)).toBe(100); expect(addFgoGauge(98.99, 0, 1)).toBe(98.99); expect(addFgoGauge(198, 1, 2)).toBe(199);

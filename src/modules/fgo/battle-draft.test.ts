@@ -22,11 +22,11 @@ describe("FGO battle draft persistence boundary", () => {
   it("bounds input, enemy and turn collections and rejects invalid external mechanics", () => {
     const draft = createFgoBattleDraft();
     expect(fgoBattleDraftSchema.safeParse({ ...draft, rawInputs: { hp: { value: 1, text: "x".repeat(65) } } }).success).toBe(false);
-    expect(fgoBattleDraftSchema.safeParse({ ...draft, rawInputs: Object.fromEntries(Array.from({ length: 201 }, (_, i) => [String(i), { value: 1, text: "1" }])) }).success).toBe(false);
+    expect(fgoBattleDraftSchema.safeParse({ ...draft, rawInputs: Object.fromEntries(Array.from({ length: 401 }, (_, i) => [String(i), { value: 1, text: "1" }])) }).success).toBe(false);
     draft.turns[0].enemies[0].breakBars = [1, 2, 3, 4];
     expect(fgoBattleDraftSchema.safeParse(draft).success).toBe(false);
     draft.turns[0].enemies[0].breakBars = [];
-    draft.turns[0].enemies[0].className = "beast";
+    draft.turns[0].enemies[0].className = "unknown";
     expect(fgoBattleDraftSchema.safeParse(draft).success).toBe(false);
   });
 });
