@@ -317,7 +317,7 @@ test("RimWorld keeps only mod configuration controls and preserves retired gamep
       for (const label of ["진행 상태 필터", "현재 플레이", "준비 완료", "저장한 기록", "사용 중", "보관", "완성"]) {
         await expect(workspace.getByText(label, { exact: true })).toHaveCount(0);
       }
-      await expect(workspace.getByRole("button", { name: /자유 페이지/ })).toHaveCount(0);
+      await expect(workspace.getByRole("button", { name: "자유 페이지", exact: true })).toBeEnabled();
       await selectRecord(page, profile, originals[index].title);
       const details = detailsFor(page);
       await expect(details.getByRole("tab")).toHaveText(["모드 · 로드 순서"]);
