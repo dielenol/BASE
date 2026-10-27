@@ -51,6 +51,23 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 describe("LedgerScenarioPlanner", () => {
+  it("keeps unsaved edits when cancelling an internal link and discards only after confirmation", () => {
+    render(createElement("div", null,
+      createElement("a", { href: "/ledger/recurring?view=fixed#upcoming" }, "고정 항목"),
+      createElement(LedgerScenarioPlanner, { initialData: pageData(createDefaultScenarios()), today })));
+    fireEvent.change(screen.getByLabelText("절감안 이름"), { target: { value: "유지할 로컬 변경" } });
+    const link = screen.getByRole("link", { name: "고정 항목" });
+    expect(fireEvent.click(link)).toBe(false);
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("저장하지 않은 변경을 버릴까요?");
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "취소" }));
+    expect(screen.getByLabelText("절감안 이름")).toHaveValue("유지할 로컬 변경");
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.click(link);
+    fireEvent.click(screen.getByRole("button", { name: "변경 버리기" }));
+    expect(push).toHaveBeenCalledExactlyOnceWith("/ledger/recurring?view=fixed#upcoming");
+  });
+
   it("recalculates amount reductions and cancellation while preserving the current baseline", () => {
     const fetchMock = vi.fn(); vi.stubGlobal("fetch", fetchMock);
     renderPlanner();

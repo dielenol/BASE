@@ -136,6 +136,33 @@ test("compares and saves independent expense assumptions across desktop and Fold
     expect(browserMutations).toEqual(["PUT /api/v1/ledger/scenarios"]);
     expect(pageErrors).toEqual([]);
 
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.getByLabel("절감안 이름", { exact: true }).fill("이동 전 보존할 변경");
+    const fixedLink = page.getByRole("navigation", { name: "가계부 메뉴" }).getByRole("link", { name: "고정 항목", exact: true });
+    await fixedLink.click();
+    await expect(page.getByRole("alertdialog")).toContainText("저장하지 않은 변경을 버릴까요?");
+    await expect(page).toHaveURL(/\/ledger\/cashflow\/scenarios$/);
+    await page.getByRole("button", { name: "취소", exact: true }).click();
+    await expect(page.getByLabel("절감안 이름", { exact: true })).toHaveValue("이동 전 보존할 변경");
+    await fixedLink.click();
+    await page.getByRole("button", { name: "변경 버리기", exact: true }).click();
+    await expect(page).toHaveURL(/\/ledger\/recurring$/);
+    await page.goto("/ledger/cashflow/scenarios");
+    await expect(page.getByLabel("절감안 이름", { exact: true })).toHaveValue(longName);
+
+    // A valid maximum-sized recurring expense yields large positive and negative
+    // balances without mutating the real ledger entry or its opening cash.
+    const largeStartDate = `${today.slice(0, 7)}-14`;
+    const largeExpenseDate = `${today.slice(0, 7)}-15`;
+    const largeBaseline = createScenarioBaseline({ ...structuredClone(EMPTY_LEDGER_STATE), cashReserve: 1_000_000_000,
+      entries: [{ ...entry, amount: 2_147_483_647, date: largeExpenseDate, occurrenceDay: 15 }] }, [], largeStartDate);
+    await client.query("update ledger_scenario_workspaces set baseline=$2::jsonb,scenarios=$3::jsonb,revision=revision+1 where user_id=$1",
+      [userId, JSON.stringify(largeBaseline), JSON.stringify(createDefaultScenarios())]);
+    await page.reload();
+    for (const viewport of [{ width: 344, height: 882 }, { width: 1440, height: 1000 }]) {
+      await captureCalendarBalances(page, viewport, `large-calendar-${viewport.width}`, testInfo);
+    }
+
     await client.query("update ledger_scenario_workspaces set scenarios='[]'::jsonb,revision=revision+1 where user_id=$1", [userId]);
     await page.setViewportSize({ width: 344, height: 882 });
     await page.reload();
@@ -143,6 +170,8 @@ test("compares and saves independent expense assumptions across desktop and Fold
     await expect(page.getByRole("tab", { name: "현재 유지", exact: true })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("button", { name: "절감안 추가", exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("desktop-narrow-empty-alternatives-344.png"), fullPage: true });
+    expect(browserMutations).toEqual(["PUT /api/v1/ledger/scenarios"]);
+    expect(pageErrors).toEqual([]);
   } finally {
     try {
       if (workspaceCaptured && userId) {
@@ -159,6 +188,49 @@ test("compares and saves independent expense assumptions across desktop and Fold
 
 function metric(page: Page, id: string, label: string) {
   return page.locator(`[data-scenario-result="${id}"]`).locator(`[data-scenario-metric="${label}"]`);
+}
+
+async function captureCalendarBalances(page: Page, viewport: { width: number; height: number }, name: string, testInfo: TestInfo) {
+  await page.setViewportSize(viewport);
+  const actualViewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  expect(actualViewport).toEqual(viewport);
+  const calendar = page.getByRole("region", { name: "시나리오 잔액 달력", exact: true });
+  await calendar.scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Calendar scroll stays inside its region").toBe(true);
+  for (const [state, balance] of [["positive", "₩1,000,000,000"], ["negative", "-₩1,147,483,647"]]) {
+    await calendar.getByText(balance, { exact: true }).first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`${name}-${state}-viewport.png`) });
+  }
+  const observations = await calendar.locator("[data-scenario-calendar-day]").evaluateAll((cells) => cells.map((cell) => {
+    const bounds = cell.getBoundingClientRect();
+    return Array.from(cell.querySelectorAll("p")).filter((row) => row.children.length === 2).map((row) => {
+      const [label, value] = Array.from(row.children).map((child) => {
+        const range = document.createRange();
+        range.selectNodeContents(child);
+        return { text: child.textContent, rects: Array.from(range.getClientRects()).map((rect) => ({
+          left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom,
+        })) };
+      });
+      return { label, value, cell: { left: bounds.left, right: bounds.right, top: bounds.top, bottom: bounds.bottom } };
+    });
+  }).flat());
+  await testInfo.attach(`${name}-actual-viewport-and-bounds`, { contentType: "application/json",
+    body: JSON.stringify({ actualViewport, environment: "local Playwright Chromium", observations }) });
+  expect(observations.some(({ value }) => value.text === "₩1,000,000,000")).toBe(true);
+  expect(observations.some(({ value }) => value.text?.includes("-₩1,147,483,647"))).toBe(true);
+  const violations: string[] = [];
+  for (const { label, value, cell } of observations) {
+    for (const rect of [...label.rects, ...value.rects]) {
+      if (rect.left < cell.left || rect.right > cell.right || rect.top < cell.top || rect.bottom > cell.bottom) {
+        violations.push(`${label.text} ${value.text} exceeds its day bounds`);
+      }
+    }
+    for (const labelRect of label.rects) for (const valueRect of value.rects) {
+      if (!(labelRect.right <= valueRect.left || valueRect.right <= labelRect.left ||
+        labelRect.bottom <= valueRect.top || valueRect.bottom <= labelRect.top)) violations.push(`${label.text} ${value.text} overlaps`);
+    }
+  }
+  expect.soft(violations, `${name}: balance labels and values stay contained without overlap`).toEqual([]);
 }
 
 async function captureEditing(page: Page, row: Locator, viewport: { width: number; height: number }, name: string, testInfo: TestInfo) {

@@ -45,6 +45,7 @@ export function LedgerScenarioPlanner({ initialData, today }: { initialData: Sce
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [confirmation, setConfirmation] = useState<"refresh" | "reload" | "leave" | "copy" | null>(null);
+  const [leaveDestination, setLeaveDestination] = useState("/ledger/cashflow");
   const [calendarMonth, setCalendarMonth] = useState("");
   const baseline = data.workspace?.baseline ?? data.currentBaseline;
   const entries = useMemo(() => getScenarioEntries(baseline), [baseline]);
@@ -61,9 +62,25 @@ export function LedgerScenarioPlanner({ initialData, today }: { initialData: Sce
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    const click = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!(link instanceof HTMLAnchorElement) || (link.target && link.target !== "_self") || link.hasAttribute("download")) return;
+      const url = new URL(link.href);
+      if (url.origin !== window.location.origin || (url.pathname === window.location.pathname && url.search === window.location.search)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (pending) return;
+      setLeaveDestination(`${url.pathname}${url.search}${url.hash}`);
+      setConfirmation("leave");
+    };
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+    document.addEventListener("click", click, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", click, true);
+    };
+  }, [dirty, pending]);
 
   function updateScenario(id: string, update: (scenario: ExpenseScenario) => ExpenseScenario) {
     setScenarios((current) => current.map((scenario) => scenario.id === id ? update(scenario) : scenario));
@@ -127,7 +144,7 @@ export function LedgerScenarioPlanner({ initialData, today }: { initialData: Sce
     setConfirmation(null);
     if (action === "refresh") void save(true);
     if (action === "reload") void reload();
-    if (action === "leave") router.push("/ledger/cashflow");
+    if (action === "leave") router.push(leaveDestination);
     if (action === "copy" && selected) {
       const target = scenarios.find((scenario) => scenario.id !== selected.id);
       if (!target) return;
@@ -139,7 +156,7 @@ export function LedgerScenarioPlanner({ initialData, today }: { initialData: Sce
 
   return <>
     <PageHeader eyebrow="가계 · 현금흐름" title="지출 시나리오 비교" description="고정비를 바꿔보며 현금이 부족한 시점과 12개월 차이를 확인하세요. 실제 원장에는 반영되지 않습니다." guide={guide} actions={<>
-      <Button variant="outline" size="content" disabled={pending} onClick={() => dirty ? setConfirmation("leave") : router.push("/ledger/cashflow")}><ArrowLeft />가용현금</Button>
+      <Button variant="outline" size="content" disabled={pending} onClick={() => { setLeaveDestination("/ledger/cashflow"); if (dirty) setConfirmation("leave"); else router.push("/ledger/cashflow"); }}><ArrowLeft />가용현금</Button>
       <Button size="content" disabled={pending || invalid || !dirty} onClick={() => void save()}><Save />{pending ? "저장 중…" : "비교안 저장"}</Button>
     </>} />
 
@@ -231,7 +248,7 @@ function ScenarioCalendar({ result, baseline, today, month, onMonthChange }: { r
     return buildCashflowCalendarDays(result.projection.rows.filter((row) => row.date >= period.startDate && row.date <= period.endDate), period.startDate, period.endDate, previous?.runningCashBalance ?? baseline.openingBalance, previous?.runningCardOutstanding ?? result.projection.openingCardOutstanding, today);
   }, [baseline.openingBalance, period, result.projection, today]);
   if (!period) return null;
-  return <Card><CardHeader><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><CardTitle className="break-all">{result.name || "이름 없는 절감안"} · 잔액 달력</CardTitle><CardDescription className="mt-2">보유현금은 카드 결제일에, 가용현금은 사용일부터 반영합니다. 좁은 화면에서는 좌우로 밀어 확인하세요.</CardDescription></div><div className="grid gap-2"><Label htmlFor="scenario-calendar-month">달력 회계월</Label><Select value={period.month} onValueChange={onMonthChange}><SelectTrigger id="scenario-calendar-month"><SelectValue /></SelectTrigger><SelectContent>{result.months.map((item) => <SelectItem key={item.month} value={item.month}>{monthLabel(item.month)}</SelectItem>)}</SelectContent></Select></div></div></CardHeader><CardContent><div role="region" aria-label="시나리오 잔액 달력" tabIndex={0} className="overflow-x-auto pb-2"><div className="min-w-[49rem]"><div className="mb-2 grid grid-cols-7 text-center text-xs text-muted-foreground">{["일", "월", "화", "수", "목", "금", "토"].map((day) => <span key={day}>{day}</span>)}</div><div className="grid grid-cols-7 gap-1.5">{days.map((day) => day.isPadding ? <div key={day.key} /> : <div key={day.key} data-scenario-calendar-day className={`min-h-24 rounded-lg bg-muted/50 p-2.5 ${day.isToday ? "ring-1 ring-foreground ring-inset" : ""}`}><p className="text-xs">{day.date.slice(5).replace("-", "/")}</p><div className="mt-3 space-y-1"><p className={`flex justify-between gap-1 whitespace-nowrap text-sm tabular-nums ${day.cashBalance < 0 ? "text-destructive" : ""}`}><span className="text-[10px] text-muted-foreground">보유</span><span>{formatCurrency(day.cashBalance)}</span></p><p className="flex justify-between gap-1 whitespace-nowrap text-xs tabular-nums"><span className="text-[10px] text-muted-foreground">가용</span><span>{formatCurrency(day.availableBalance)}</span></p></div></div>)}</div></div></div></CardContent></Card>;
+  return <Card><CardHeader><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><CardTitle className="break-all">{result.name || "이름 없는 절감안"} · 잔액 달력</CardTitle><CardDescription className="mt-2">보유현금은 카드 결제일에, 가용현금은 사용일부터 반영합니다. 좁은 화면에서는 좌우로 밀어 확인하세요.</CardDescription></div><div className="grid gap-2"><Label htmlFor="scenario-calendar-month">달력 회계월</Label><Select value={period.month} onValueChange={onMonthChange}><SelectTrigger id="scenario-calendar-month"><SelectValue /></SelectTrigger><SelectContent>{result.months.map((item) => <SelectItem key={item.month} value={item.month}>{monthLabel(item.month)}</SelectItem>)}</SelectContent></Select></div></div></CardHeader><CardContent><div role="region" aria-label="시나리오 잔액 달력" tabIndex={0} className="overflow-x-auto pb-2"><div className="w-max min-w-[max(49rem,100%)]"><div className="mb-2 grid grid-cols-7 text-center text-xs text-muted-foreground">{["일", "월", "화", "수", "목", "금", "토"].map((day) => <span key={day}>{day}</span>)}</div><div className="grid grid-cols-7 gap-1.5">{days.map((day) => day.isPadding ? <div key={day.key} /> : <div key={day.key} data-scenario-calendar-day className={`min-h-24 rounded-lg bg-muted/50 p-2.5 ${day.isToday ? "ring-1 ring-foreground ring-inset" : ""}`}><p className="text-xs">{day.date.slice(5).replace("-", "/")}</p><div className="mt-3 space-y-1"><p className={`flex justify-between gap-1 whitespace-nowrap text-sm tabular-nums ${day.cashBalance < 0 ? "text-destructive" : ""}`}><span className="text-[10px] text-muted-foreground">보유</span><span>{formatCurrency(day.cashBalance)}</span></p><p className="flex justify-between gap-1 whitespace-nowrap text-xs tabular-nums"><span className="text-[10px] text-muted-foreground">가용</span><span>{formatCurrency(day.availableBalance)}</span></p></div></div>)}</div></div></div></CardContent></Card>;
 }
 
 function draftKey(scenarioId: string, entryId: string) { return JSON.stringify([scenarioId, entryId]); }
