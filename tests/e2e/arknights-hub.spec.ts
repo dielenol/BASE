@@ -285,6 +285,67 @@ test("shows release sorting and public tier, future and guide references without
   } finally { await restoreAccount(request, original); }
 });
 
+test("shows future operator portraits and official banner artwork without account writes", async ({ page, browser }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Explicit future portrait viewports run once");
+  test.setTimeout(120_000);
+  await page.goto(workspaceUrl);
+  const storageState = await page.context().storageState();
+  const profiles = [
+    { name: "desktop-1280", options: { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 } },
+    { name: "fold-cover-344", options: { ...devices["Galaxy Z Fold 7 Cover"], viewport: { width: 344, height: 882 }, screen: { width: 344, height: 882 }, deviceScaleFactor: 1 } },
+    { name: "fold-main-690", options: { ...devices["Galaxy Z Fold 7"], viewport: { width: 690, height: 829 }, screen: { width: 690, height: 829 }, deviceScaleFactor: 1 } },
+  ];
+  for (const profile of profiles) {
+    const context = await browser.newContext({ ...profile.options, baseURL: testInfo.project.use.baseURL, storageState });
+    try {
+      const view = await context.newPage();
+      let writes = 0;
+      view.on("request", (entry) => { if (new URL(entry.url()).pathname === accountUrl && entry.method() === "PUT") writes += 1; });
+      await view.goto(workspaceUrl);
+      await openTab(view, "미래시");
+      expect(await view.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual(profile.options.viewport);
+      const panel = currentPanel(view);
+      const featured = panel.getByRole("list", { name: "픽업 오퍼레이터", exact: true });
+      await expect(featured).toHaveCount(9);
+      await expect(featured.first().locator("img")).toHaveCount(6);
+      for (const list of await featured.all()) {
+        for (const item of await list.getByRole("listitem").all()) {
+          await item.scrollIntoViewIfNeeded();
+          const image = item.locator("img");
+          if (await image.count()) await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0)).toBe(true);
+        }
+      }
+      const allLists = panel.getByRole("list").filter({ has: view.locator("img") });
+      expect(await allLists.evaluateAll((lists) => lists.every((list) => Array.from(list.children).every((item) => {
+        const bounds = item.getBoundingClientRect(), parent = list.getBoundingClientRect();
+        const parts = Array.from(item.children).map((part) => part.getBoundingClientRect());
+        const contained = parts.every((part) => part.left >= bounds.left - 1 && part.right <= bounds.right + 1 && part.top >= bounds.top - 1 && part.bottom <= bounds.bottom + 1);
+        const overlap = parts.some((a, index) => parts.slice(index + 1).some((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1));
+        return contained && !overlap && bounds.left >= parent.left - 1 && bounds.right <= parent.right + 1 && item.scrollWidth <= item.clientWidth;
+      })))).toBe(true);
+      const firstBanner = panel.getByRole("article").filter({ has: view.getByRole("heading", { name: "지향 헤드헌팅", exact: true }) });
+      await firstBanner.evaluate((element) => scrollTo(0, scrollY + element.getBoundingClientRect().top - 72));
+      await capture(view, testInfo, `${profile.name}-future-portraits`);
+      const newOperators = panel.getByRole("article").filter({ has: view.getByRole("heading", { name: "여름 한정 · 안젤리나 이격 / 섬피", exact: true }) });
+      await newOperators.evaluate((element) => scrollTo(0, scrollY + element.getBoundingClientRect().top - 72));
+      await capture(view, testInfo, `${profile.name}-future-cn-portraits`);
+      const celebration = panel.getByRole("article").filter({ has: view.getByRole("heading", { name: "중국 7.5주년 · 탈룰라 / 토스카", exact: true }) });
+      await celebration.evaluate((element) => scrollTo(0, scrollY + element.getBoundingClientRect().top - 72));
+      const banner = celebration.getByRole("img", { name: "토스카와 탈룰라가 등장하는 중국 7.5주년 공식 픽업 배너", exact: true });
+      await expect.poll(() => banner.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0)).toBe(true);
+      await expect(celebration).toContainText("왼쪽 토스카 / 오른쪽 탈룰라");
+      await capture(view, testInfo, `${profile.name}-future-official-banner`);
+      const mixed = panel.getByRole("heading", { name: "사이에 배치될 수 있는 혼합 픽업", exact: true });
+      await mixed.evaluate((element) => scrollTo(0, scrollY + element.getBoundingClientRect().top - 72));
+      await expect(panel.getByRole("list", { name: "혼합 픽업 오퍼레이터", exact: true }).first().locator("img")).toHaveCount(4);
+      await capture(view, testInfo, `${profile.name}-future-mixed-portraits`);
+      await assertLayout(view);
+      expect(writes).toBe(0);
+      await expect(hub(view).getByRole("button", { name: "변경사항 저장", exact: true })).toBeDisabled();
+    } finally { await context.close(); }
+  }
+});
+
 test("persists Arknights roster, goals, inventory and budget while retaining a conflicting draft", async ({ page, request }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Account behavior runs once without competing account writers");
   test.setTimeout(150_000);

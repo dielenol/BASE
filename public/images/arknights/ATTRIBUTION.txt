@@ -1,3 +1,8 @@
 Arknights game images and text © Hypergryph and/or its affiliates. Local game artwork is used to illustrate this unofficial personal fan tool.
 Compressed image source: https://github.com/arkntools/arknights-toolbox-data/tree/49595118ce0226c3ac779016f8b0968f8f1b2220/assets/img
 The Toolbox project's MIT license covers its code; game artwork retains the original rights holders. See TOOLBOX-LICENSE.txt.
+
+Future reference portraits (6 CN operators): https://github.com/arkntools/arknights-toolbox-data/tree/54787f06e4abc5397db2f57d831fd17345723274/assets/img/avatar
+CN identity source: https://github.com/ArknightsAssets/ArknightsGamedata/tree/a6d4731c10edc58a70ee71b0b77b9f687af13d59/cn/gamedata/excel
+Talulah/Tosca banner: https://ak.hypergryph.com/news/4916 (2026-10-24); original https://web.hycdn.cn/upload/image/20261023/f3f6f2b93639a9bbf893eddf73a823b7.JPG
+These additions illustrate future reference material only and do not change the KR account catalog. Artwork retains the original rights holders.
