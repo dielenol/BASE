@@ -35,7 +35,7 @@ export const ARKNIGHTS_BANNER_REFERENCES: BannerReference[] = [
     sources: [cn("0701.html")],
   },
   {
-    id: "kirin-yato-rerun", title: "몬스터 헌터 복각 · 기린 R 야토", window: "한국 2026년 11월 말~12월 예상", certainty: "cn-reference", operators: ["기린 R 야토"],
+    id: "kirin-yato-rerun", title: "몬스터 헌터 복각 · 키린R 야토", window: "한국 2026년 11월 말~12월 예상", certainty: "cn-reference", operators: ["키린R 야토"],
     acquisition: "오키드와 별개인 콜라보 모집. 두 배너의 횟수는 합산하지 않습니다.",
     guarantee: "해당 배너 120회 이내 명함 보장 · 다른 모집으로 확률 보정이 이어지지 않습니다.",
     planning: "이미 보유했다면 신규 콜라보와 한정 목표에 남길 재화를 먼저 비교하세요. 복각 무료권은 한국 공지를 확인하세요.",
@@ -88,10 +88,10 @@ export const ARKNIGHTS_BANNER_REFERENCES: BannerReference[] = [
 ];
 
 export const ARKNIGHTS_MIXED_BANNER_REFERENCES = [
-  { id: "joint-2026-winter", window: "2026년 12월 전후 예상", title: "연합작전", operators: "이네스 · 르무엔 · 나스티 · 훌룽헤야", source: cn("2816") },
+  { id: "joint-2026-winter", window: "2026년 12월 전후 예상", title: "연합작전", operators: "이네스 · 르무엔 · 내스티 · 오올헤약", source: cn("2816") },
   { id: "joint-2027-newyear", window: "2027년 1~2월 예상", title: "연합작전", operators: "불피스폴리아 · 첸 더 던스트릭 · 하루카 · 네크라스", source: cn("8571") },
-  { id: "orienteering-2027-spring", window: "2027년 3월 전후 예상", title: "지향", operators: "Mon3tr · 프라마닉스 더 프레리타 · 벨로네 · 만트라 · 데겐블레허 · 블레이즈 더 썬더브링어 중 3명 선택", source: cn("1455") },
-  { id: "cn75-special", window: "2027년 봄 예상", title: "특별 모집", operators: "Mon3tr · 블레이즈 더 썬더브링어 · 만트라 · 로고스 · 울피아누스 · 쏜즈 더 로드스타 · 데겐블레허 · 무에나 · 불피스폴리아 · 스테인리스", source: cn("0787") },
+  { id: "orienteering-2027-spring", window: "2027년 3월 전후 예상", title: "지향", operators: "Mon3tr · 프라마닉스 더 프레리타 · 벨로네 · 만트라 · 데겐블레허 · 블레이즈 디 이그나이팅 스파크 중 3명 선택", source: cn("1455") },
+  { id: "cn75-special", window: "2027년 봄 예상", title: "특별 모집", operators: "Mon3tr · 블레이즈 디 이그나이팅 스파크 · 만트라 · 로고스 · 울피아누스 · 쏜즈 더 로드스타 · 데겐블레허 · 무에나 · 불피스폴리아 · 스테인리스", source: cn("0787") },
   { id: "joint-cn75", window: "2027년 봄 후반 예상", title: "연합작전", operators: "린 · 첸 더 던스트릭 · 클로저 · 리드 더 플레임 섀도우", source: cn("0787") },
 ];
 
