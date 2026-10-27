@@ -210,9 +210,28 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
     (sum, payment) => sum + payment.interestAmount,
     0,
   );
-  const monthlyPrepayments = loanItems.flatMap(({ entry }) => entry.loan?.prepayments ?? []).filter((event) => event.date.startsWith(monthKey));
+  const monthlyPrepayments = loanItems.flatMap(({ entry }) => (entry.loan?.prepayments ?? []).map((event) => ({ ...event, loanTitle: entry.title, loanId: entry.id }))).filter((event) => event.date.startsWith(monthKey));
   const prepaymentPrincipal = monthlyPrepayments.reduce((sum, event) => sum + event.principalAmount, 0);
   const prepaymentCosts = monthlyPrepayments.reduce((sum, event) => sum + event.interestAmount + event.feeAmount, 0);
+  const paymentItems: LoanPlanItem[] = loanItems.flatMap(({ entry, monthlyPayment }) => monthlyPayment ? [{
+    id: entry.id,
+    title: entry.title,
+    date: monthlyPayment.actualDate ?? monthlyPayment.dueDate,
+    kind: "regular" as const,
+    principalAmount: monthlyPayment.principalAmount,
+    interestAmount: monthlyPayment.interestAmount,
+    feeAmount: 0,
+    actual: Boolean(monthlyPayment.actualDate),
+  }] : []);
+  const prepaymentItems: LoanPlanItem[] = monthlyPrepayments.map((event) => ({
+    id: `${event.loanId}-${event.id}`,
+    title: event.loanTitle,
+    date: event.date,
+    kind: "prepayment",
+    principalAmount: event.principalAmount,
+    interestAmount: event.interestAmount,
+    feeAmount: event.feeAmount,
+  }));
   const totalPrincipal = loanItems.reduce(
     (sum, { entry }) => sum + (entry.loan?.principalAmount ?? 0),
     0,
@@ -273,12 +292,14 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                  <LoanMetric
+                  <LoanPlanMetric
                     label={`${monthName} 총 납입`}
                     value={monthlyPrincipal + monthlyInterest + prepaymentPrincipal + prepaymentCosts}
+                    metric="total"
+                    items={[...paymentItems, ...prepaymentItems]}
                   />
-                  <LoanMetric label={`${monthName} 원금`} value={monthlyPrincipal} />
-                  <LoanMetric label={`${monthName} 이자`} value={monthlyInterest} />
+                  <LoanPlanMetric label={`${monthName} 원금`} value={monthlyPrincipal} metric="principal" items={paymentItems} />
+                  <LoanPlanMetric label={`${monthName} 이자`} value={monthlyInterest} metric="interest" items={paymentItems} />
                   <div className="rounded-lg bg-muted p-3">
                     <p className="text-xs text-muted-foreground">전체 상환율</p>
                     <p className="mt-1 font-semibold tabular-nums">
@@ -294,7 +315,7 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                     />
                   </div>
                 </CardContent>
-                {monthlyPrepayments.length > 0 && <div className="grid gap-3 px-6 pb-3 sm:grid-cols-2"><LoanMetric label={`${monthName} 중도상환 원금`} value={prepaymentPrincipal} /><LoanMetric label={`${monthName} 중도상환 이자·수수료`} value={prepaymentCosts} /></div>}
+                {monthlyPrepayments.length > 0 && <div className="grid gap-3 px-6 pb-3 sm:grid-cols-2"><LoanPlanMetric label={`${monthName} 중도상환 원금`} value={prepaymentPrincipal} metric="principal" items={prepaymentItems} /><LoanPlanMetric label={`${monthName} 중도상환 이자·수수료`} value={prepaymentCosts} metric="costs" items={prepaymentItems} /></div>}
                 <p className="px-6 pb-6 text-xs text-muted-foreground">납입일이 되면 계좌 연동 없이 일정 기준으로 자동 반영합니다. 직접 입력한 납입 회차나 연결한 실제 거래가 있으면 해당 정보를 우선합니다. 원금·이자 배분과 일정 기준 상환율은 추정치입니다.</p>
               </Card>
               <div className="grid gap-4 lg:grid-cols-2">
@@ -320,7 +341,7 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                               <Landmark aria-hidden="true" className="size-4" />
                             </span>
                             <span className="min-w-0">
-                              <span className="block truncate font-heading text-base font-medium">
+                              <span className="block font-heading text-base font-medium [overflow-wrap:anywhere]">
                                 {entry.title}
                               </span>
                               <span className="mt-1 block text-sm text-muted-foreground">
@@ -361,15 +382,22 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                           aria-label={`${entry.title} 상환율`}
                           value={(summary.repaymentRate ?? 0) * 100}
                         />
-                        <div className="flex justify-between gap-3 text-xs">
-                          <span className={monthlyPayment ? monthlyPayment.isPaid ? "font-medium text-emerald-700 dark:text-emerald-300" : "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground"}>
+                        <div className="flex flex-wrap items-start justify-between gap-3 text-xs">
+                          <span className={`min-w-0 ${monthlyPayment ? monthlyPayment.isPaid ? "font-medium text-emerald-700 dark:text-emerald-300" : "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground"}`}>
                             {monthlyPayment
                               ? `${formatPaymentDate(monthlyPayment.actualDate ?? monthlyPayment.dueDate)} ${loanPaymentStatus(monthlyPayment, today)}`
                               : `${monthName} 납입 없음`}
                           </span>
-                          <span className="text-muted-foreground">
-                            {monthlyPayment ? `월 ${formatCurrency(monthlyPayment.totalAmount)}` : completed ? "향후 납입 없음" : ""}
-                          </span>
+                          {monthlyPayment ? (
+                            <div role="group" aria-label={`${entry.title} 월 납입금`} className="ml-auto min-w-0 max-w-full text-right text-muted-foreground">
+                              <p className="break-all tabular-nums">월 {formatCurrency(monthlyPayment.totalAmount)}</p>
+                              <p className="mt-1 flex flex-wrap justify-end gap-x-2 gap-y-1 text-[11px] tabular-nums">
+                                <span className="break-all">원금 {formatCurrency(monthlyPayment.principalAmount)}</span>
+                                <span className="break-all">이자 {formatCurrency(monthlyPayment.interestAmount)}</span>
+                                <span>· 추정</span>
+                              </p>
+                            </div>
+                          ) : completed ? <span className="text-muted-foreground">향후 납입 없음</span> : null}
                         </div>
                         {expanded ? (
                           <LoanMonthlyPaymentDetail
@@ -880,8 +908,90 @@ function RecurringMetric({ kind, value }: { kind: "income" | "expense"; value: n
   );
 }
 
-function LoanMetric({ label, value }: { label: string; value: number }) {
-  return <div className="rounded-lg bg-muted p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 font-semibold tabular-nums">{formatCurrency(value)}</p></div>;
+type LoanPlanItem = {
+  id: string;
+  title: string;
+  date: string;
+  kind: "regular" | "prepayment";
+  principalAmount: number;
+  interestAmount: number;
+  feeAmount: number;
+  actual?: boolean;
+};
+
+type LoanPlanMetricKind = "total" | "principal" | "interest" | "costs";
+
+function loanPlanItemAmount(item: LoanPlanItem, metric: LoanPlanMetricKind) {
+  if (metric === "principal") return item.principalAmount;
+  if (metric === "interest") return item.interestAmount;
+  if (metric === "costs") return item.interestAmount + item.feeAmount;
+  return item.principalAmount + item.interestAmount + item.feeAmount;
+}
+
+function LoanPlanMetric({ label, value, metric, items }: {
+  label: string;
+  value: number;
+  metric: LoanPlanMetricKind;
+  items: LoanPlanItem[];
+}) {
+  return (
+    <Dialog>
+      <LoanMetric label={label} value={value} action={
+        <DialogTrigger asChild>
+          <Button type="button" variant="ghost" size="xs" aria-label={`${label} 자세히보기`}>자세히보기</Button>
+        </DialogTrigger>
+      } />
+      <DialogContent className="max-h-[calc(100dvh-2rem)] min-w-0 overflow-y-auto sm:max-w-lg">
+        <DialogHeader className="min-w-0 pr-8">
+          <DialogTitle className="leading-snug [overflow-wrap:anywhere]">{label} 상세</DialogTitle>
+          <DialogDescription>
+            이 합계에 포함된 대출별 금액입니다. 정기 납입의 원금·이자 배분은 입력한 대출 조건에 따른 추정치이며, 실제 거래를 연결해도 동일합니다. 중도상환은 기록한 금액입니다.
+          </DialogDescription>
+        </DialogHeader>
+        {items.length === 0 ? (
+          <p className="text-sm text-muted-foreground">이번 달 합계에 포함된 납입 내역이 없습니다.</p>
+        ) : (
+          <div className="min-w-0 space-y-4">
+            {(["regular", "prepayment"] as const).map((kind) => {
+              const groupedItems = items.filter((item) => item.kind === kind);
+              if (groupedItems.length === 0) return null;
+              return (
+                <section key={kind} className="min-w-0 space-y-2" aria-label={kind === "regular" ? "정기 납입" : "중도상환"}>
+                  <h3 className="text-xs font-medium text-muted-foreground">{kind === "regular" ? "정기 납입" : "중도상환"}</h3>
+                  {groupedItems.map((item) => (
+                    <div key={item.id} role="group" aria-label={`${item.title} ${item.date}`} className="min-w-0 rounded-lg border p-3">
+                      <p className="font-medium [overflow-wrap:anywhere]">{item.title}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{formatPaymentDate(item.date)}{item.actual ? " · 실제 거래 연결" : ""}</p>
+                      <p className="mt-2 break-all font-semibold tabular-nums" aria-label="포함 금액">{formatCurrency(loanPlanItemAmount(item, metric))}</p>
+                      {metric === "total" || metric === "costs" ? (
+                        <dl className="mt-2 space-y-1 text-xs text-muted-foreground">
+                          {metric === "total" ? <LoanPlanAmount label="원금" value={item.principalAmount} /> : null}
+                          <LoanPlanAmount label="이자" value={item.interestAmount} />
+                          {kind === "prepayment" ? <LoanPlanAmount label="수수료" value={item.feeAmount} /> : null}
+                        </dl>
+                      ) : null}
+                    </div>
+                  ))}
+                </section>
+              );
+            })}
+          </div>
+        )}
+        <div className="min-w-0 border-t pt-3" role="group" aria-label="상세 합계">
+          <p className="text-xs text-muted-foreground">합계</p>
+          <p className="mt-1 break-all font-semibold tabular-nums">{formatCurrency(value)}</p>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function LoanPlanAmount({ label, value }: { label: string; value: number }) {
+  return <div className="flex flex-wrap justify-between gap-x-3 gap-y-1"><dt>{label}</dt><dd className="min-w-0 break-all tabular-nums">{formatCurrency(value)}</dd></div>;
+}
+
+function LoanMetric({ label, value, action }: { label: string; value: number; action?: ReactNode }) {
+  return <div role="group" aria-label={label} className="flex min-w-0 flex-col rounded-lg bg-muted p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 break-all font-semibold tabular-nums">{formatCurrency(value)}</p>{action ? <div className="mt-auto flex justify-end pt-2">{action}</div> : null}</div>;
 }
 
 function Field({ label, id, children }: { label: string; id: string; children: ReactNode }) {

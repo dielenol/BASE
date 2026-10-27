@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -198,6 +199,160 @@ describe("LedgerRecurringManager recurring entries", () => {
 });
 
 describe("LedgerRecurringManager loans", () => {
+  const monthlyLoan: LedgerEntry = {
+    ...loan,
+    amount: 112_000,
+    loan: {
+      ...loan.loan!,
+      principalAmount: 1_200_000,
+      annualInterestRate: 12,
+      totalPaymentMonths: 12,
+      monthlyPaymentAmount: 112_000,
+      repaymentMethod: "equal-principal",
+    },
+  };
+
+  it("shows the estimated principal and interest below each collapsed monthly payment", () => {
+    render(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [monthlyLoan] }, today: "2026-07-24",
+    }));
+
+    const monthlyAmount = screen.getByRole("group", { name: `${monthlyLoan.title} 월 납입금` });
+    expect(monthlyAmount).toHaveTextContent("월 ₩106,000");
+    expect(monthlyAmount).toHaveTextContent("원금 ₩100,000");
+    expect(monthlyAmount).toHaveTextContent("이자 ₩6,000");
+    expect(monthlyAmount).toHaveTextContent("추정");
+    expect(screen.queryByText("7월 납입 상세")).not.toBeInTheDocument();
+  });
+
+  it("shows each contributing loan for every regular monthly metric and restores focus on close", async () => {
+    const user = userEvent.setup();
+    const second: LedgerEntry = { ...monthlyLoan, id: "loan-2", title: "두 번째 대출", amount: 56_000,
+      loan: { ...monthlyLoan.loan!, principalAmount: 600_000, monthlyPaymentAmount: 56_000 } };
+    render(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [monthlyLoan, second] }, today: "2026-07-24",
+    }));
+
+    expect(screen.getByRole("group", { name: "7월 총 납입" })).toHaveTextContent("₩159,000");
+    expect(screen.queryByRole("button", { name: "전체 상환율 자세히보기" })).not.toBeInTheDocument();
+    for (const [metric, expected, firstAmount, secondAmount] of [
+      ["총 납입", "₩159,000", "₩106,000", "₩53,000"],
+      ["원금", "₩150,000", "₩100,000", "₩50,000"],
+      ["이자", "₩9,000", "₩6,000", "₩3,000"],
+    ]) {
+      const trigger = screen.getByRole("button", { name: `7월 ${metric} 자세히보기` });
+      await user.click(trigger);
+      const dialog = await screen.findByRole("dialog", { name: `7월 ${metric} 상세` });
+      const regular = within(dialog).getByRole("region", { name: "정기 납입" });
+      expect(within(within(regular).getByRole("group", { name: `${monthlyLoan.title} 2026-07-15` })).getByLabelText("포함 금액")).toHaveTextContent(firstAmount);
+      expect(within(within(regular).getByRole("group", { name: `${second.title} 2026-07-15` })).getByLabelText("포함 금액")).toHaveTextContent(secondAmount);
+      expect(within(dialog).getByRole("group", { name: "상세 합계" })).toHaveTextContent(expected);
+      expect(within(dialog).getByText(/원금·이자 배분.*추정치/)).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(trigger).toHaveFocus();
+    }
+  });
+
+  it("uses a matched actual payment in the card and breakdown without labeling its split as exact", async () => {
+    const actual: LedgerEntry = { ...monthlyLoan, id: "actual", title: "실제 납입", loan: undefined,
+      amount: 108_000, cadence: "variable", repeat: "none", date: "2026-07-17",
+      recurringEntryId: monthlyLoan.id, recurringOccurrenceDate: "2026-07-15", recurringDecision: "matched" };
+    render(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [monthlyLoan, actual] }, today: "2026-07-24",
+    }));
+    const monthlyAmount = screen.getByRole("group", { name: `${monthlyLoan.title} 월 납입금` });
+    expect(monthlyAmount).toHaveTextContent("월 ₩108,000");
+    expect(monthlyAmount).toHaveTextContent("원금 ₩100,000");
+    expect(monthlyAmount).toHaveTextContent("이자 ₩8,000");
+    fireEvent.click(screen.getByRole("button", { name: "7월 이자 자세히보기" }));
+    const dialog = await screen.findByRole("dialog", { name: "7월 이자 상세" });
+    const row = within(dialog).getByRole("group", { name: `${monthlyLoan.title} 2026-07-17` });
+    expect(row).toHaveTextContent("실제 거래 연결");
+    expect(within(row).getByLabelText("포함 금액")).toHaveTextContent("₩8,000");
+    expect(within(dialog).getByText(/추정치이며, 실제 거래를 연결해도 동일합니다/)).toBeInTheDocument();
+  });
+
+  it("keeps multiple same-day prepayments separate with interest and fee breakdowns", async () => {
+    const saved: LedgerEntry = { ...monthlyLoan, amount: 100_000, loan: { ...monthlyLoan.loan!,
+      annualInterestRate: 0, monthlyPaymentAmount: 100_000, prepayments: [
+        { id: "prepayment-1", date: "2026-07-20", principalAmount: 100_000, interestAmount: 2_000, feeAmount: 3_000 },
+        { id: "prepayment-2", date: "2026-07-20", principalAmount: 50_000, interestAmount: 500, feeAmount: 0 },
+      ] } };
+    render(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [saved] }, today: "2026-07-24",
+    }));
+    expect(screen.getByRole("group", { name: "7월 총 납입" })).toHaveTextContent("₩255,500");
+    const expectations = [
+      ["총 납입", "₩255,500", "₩105,000", "₩50,500"],
+      ["중도상환 원금", "₩150,000", "₩100,000", "₩50,000"],
+      ["중도상환 이자·수수료", "₩5,500", "₩5,000", "₩500"],
+    ];
+    for (const [metric, total, first, second] of expectations) {
+      fireEvent.click(screen.getByRole("button", { name: `7월 ${metric} 자세히보기` }));
+      const dialog = await screen.findByRole("dialog", { name: `7월 ${metric} 상세` });
+      const rows = within(within(dialog).getByRole("region", { name: "중도상환" })).getAllByRole("group", { name: `${saved.title} 2026-07-20` });
+      expect(rows).toHaveLength(2);
+      expect(within(rows[0]).getByLabelText("포함 금액")).toHaveTextContent(first);
+      expect(within(rows[1]).getByLabelText("포함 금액")).toHaveTextContent(second);
+      expect(within(dialog).getByRole("group", { name: "상세 합계" })).toHaveTextContent(total);
+      if (metric !== "중도상환 원금") {
+        expect(rows[0]).toHaveTextContent("이자₩2,000");
+        expect(rows[0]).toHaveTextContent("수수료₩3,000");
+        expect(rows[1]).toHaveTextContent("수수료₩0");
+      }
+      if (metric === "총 납입") {
+        expect(within(dialog).getByRole("region", { name: "정기 납입" })).toHaveTextContent("₩100,000");
+      } else {
+        expect(within(dialog).queryByRole("region", { name: "정기 납입" })).not.toBeInTheDocument();
+      }
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    }
+  });
+
+  it("shows zero-interest contributors and an empty detail when no payment is scheduled", async () => {
+    const saved: LedgerEntry = { ...monthlyLoan, amount: 100_000, loan: { ...monthlyLoan.loan!, annualInterestRate: 0, monthlyPaymentAmount: 100_000 } };
+    const { rerender } = render(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [saved] }, today: "2026-07-24",
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "7월 이자 자세히보기" }));
+    let dialog = await screen.findByRole("dialog", { name: "7월 이자 상세" });
+    expect(within(dialog).getByLabelText("포함 금액")).toHaveTextContent("₩0");
+    expect(within(dialog).queryByText(/포함된 납입 내역이 없습니다/)).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    rerender(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [{ ...saved, endDate: "2026-06-30" }] }, today: "2026-07-24",
+    }));
+    expect(screen.queryByRole("group", { name: `${saved.title} 월 납입금` })).not.toBeInTheDocument();
+    expect(screen.getByText("7월 납입 없음")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "7월 총 납입 자세히보기" }));
+    dialog = await screen.findByRole("dialog", { name: "7월 총 납입 상세" });
+    expect(within(dialog).getByText("이번 달 합계에 포함된 납입 내역이 없습니다.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("group", { name: "상세 합계" })).toHaveTextContent("₩0");
+  });
+
+  it("includes recorded prepayments even when the regular monthly payment is absent", async () => {
+    const saved: LedgerEntry = { ...monthlyLoan, endDate: "2026-07-10", loan: { ...monthlyLoan.loan!,
+      prepayments: [{ id: "only-prepayment", date: "2026-07-01", principalAmount: 100_000, interestAmount: 1_000, feeAmount: 2_000 }],
+    } };
+    render(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [saved] }, today: "2026-07-24",
+    }));
+    expect(screen.getByText("7월 납입 없음")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "7월 원금" })).toHaveTextContent("₩0");
+    expect(screen.getByRole("group", { name: "7월 총 납입" })).toHaveTextContent("₩103,000");
+    fireEvent.click(screen.getByRole("button", { name: "7월 총 납입 자세히보기" }));
+    const dialog = await screen.findByRole("dialog", { name: "7월 총 납입 상세" });
+    expect(within(dialog).queryByRole("region", { name: "정기 납입" })).not.toBeInTheDocument();
+    const row = within(within(dialog).getByRole("region", { name: "중도상환" })).getByRole("group", { name: `${saved.title} 2026-07-01` });
+    expect(within(row).getByLabelText("포함 금액")).toHaveTextContent("₩103,000");
+    expect(row).toHaveTextContent("원금₩100,000");
+    expect(row).toHaveTextContent("이자₩1,000");
+    expect(row).toHaveTextContent("수수료₩2,000");
+  });
+
   it("keeps legacy terms editable beyond the automatic calculation limits", async () => {
     const saved = { ...loan, loan: { ...loan.loan!, annualInterestRate: 101, totalPaymentMonths: 1_201 } };
     render(createElement(LedgerLoanManager, { state: { ...EMPTY_LEDGER_STATE, entries: [saved] }, today: "2026-07-24" }));
