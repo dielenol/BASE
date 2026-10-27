@@ -12,6 +12,25 @@ const profile = getGameProfile("fate-grand-order")!;
 afterEach(cleanup);
 
 describe("GameRecordEditor", () => {
+  it("edits a RimWorld mod preset without exposing or clearing retired gameplay records", async () => {
+    const rimworld = getGameProfile("rimworld")!;
+    const input = {
+      ...createEmptyGameRecord(rimworld), title: "기존 모드 구성", status: "archived" as const,
+      fields: { version: "1.6", dlc: "Royalty", seed: "기존 시드", difficulty: "철인", storyteller: "Randy" },
+      tables: { mods: [{ packageId: "ludeon.rimworld" }], journal: [{ event: "이전 사건" }], colonists: [{ name: "이전 정착민" }], goals: [{ target: "이전 목표", state: "완료" }] },
+      notes: "이전 플레이 메모",
+    };
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(createElement(GameRecordEditor, { profile: rimworld, initialValue: input, editing: true, onSave, onClose: vi.fn() }));
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["기본 정보", "모드 · 로드 순서"]);
+    expect(screen.queryByLabelText("진행 상태")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("월드 시드 · 정착지")).not.toBeInTheDocument();
+    expect(screen.queryByText("이전 플레이 메모")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("게임 버전"), { target: { value: "1.7" } });
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledExactlyOnceWith({ ...input, fields: { ...input.fields, version: "1.7" } }));
+  });
+
   it("preserves a draft after a stale-save conflict and asks before discarding", async () => {
     const input = createEmptyGameRecord(profile);
     input.title = "원본 파티";

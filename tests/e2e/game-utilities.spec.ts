@@ -225,13 +225,28 @@ test("Wuthering Waves recalculates weighted echo scores and stat targets then pe
   } finally { await cleanupRecords(page.request, key, marker); }
 });
 
-test("Rimworld previews XML before applying it, saves load order and exports the current environment", async ({ page }, testInfo) => {
+test("RimWorld imports and compares mods, preserves retired fields and exports only version and DLC", async ({ page }, testInfo) => {
+  test.setTimeout(90_000);
   const key = "rimworld";
   const marker = markerFor(testInfo.project.name, "RIMWORLD");
   const xml = '<?xml version="1.0"?><ModsConfigData><activeMods><li>ludeon.rimworld</li><li>author.testmod</li></activeMods></ModsConfigData>';
   try {
-    const original = await createRecord(page.request, key, inputFor(key, marker, { fields: { version: "1.6", seed: "보존 시드" }, notes: "보존 생존 메모" }));
+    const legacyFields = { seed: "보존 시드", difficulty: "보존 난이도", storyteller: "보존 이야기꾼" };
+    const original = await createRecord(page.request, key, inputFor(key, marker, { fields: { version: "1.6", dlc: "Royalty", ...legacyFields }, tables: {
+      journal: [{ day: "10일", event: "보존 사건", action: "보존 대응" }],
+      colonists: [{ name: "보존 정착민", role: "연구", skills: "지능 10", condition: "건강" }],
+      goals: [{ target: "보존 목표", state: "완료" }],
+    }, notes: "보존 생존 메모" }));
+    const comparisonTitle = `${marker} 비교`;
+    await createRecord(page.request, key, inputFor(key, comparisonTitle, { tables: {
+      mods: [{ packageId: "ludeon.rimworld", name: "Core", version: "1.6", order: "1" }, { packageId: "author.removed", name: "제거된 모드", version: "1.6", order: "2" }],
+    } }));
     let dialog = await openUtility(page, key, marker);
+    const settings = sectionFor(dialog, "환경 설정");
+    await expect(settings.getByRole("textbox")).toHaveCount(2);
+    await expect(settings.getByLabel("게임 버전", { exact: true })).toHaveValue("1.6");
+    await expect(settings.getByLabel("사용 DLC", { exact: true })).toHaveValue("Royalty");
+    for (const label of ["월드 시드 · 정착지", "난이도 · 저장 방식", "이야기꾼 · 시나리오"]) await expect(dialog.getByLabel(label, { exact: true })).toHaveCount(0);
     await dialog.getByLabel("모드 또는 환경 파일", { exact: true }).setInputFiles({ name: "ModsConfig.xml", mimeType: "application/xml", buffer: Buffer.from(xml) });
     await expect(dialog).toContainText("미리보기: 모드 2개 · 표시 순서대로 적용");
     expect((await readRecords(page.request, key)).find((record) => record.id === original.id)?.tables.mods).toEqual(original.tables.mods);
@@ -240,7 +255,28 @@ test("Rimworld previews XML before applying it, saves load order and exports the
     expect(saved.tables.mods.map((row) => row.packageId)).toEqual(["ludeon.rimworld", "author.testmod"]);
     expect(saved.tables.mods.map((row) => row.order)).toEqual(["1", "2"]);
     expect(saved.notes).toBe("보존 생존 메모");
-    expect(saved.fields.seed).toBe("보존 시드");
+    expect(saved.fields).toMatchObject(legacyFields);
+    for (const table of ["journal", "colonists", "goals"]) expect(saved.tables[table]).toEqual(original.tables[table]);
+    await choose(page, dialog, "비교할 저장 환경", comparisonTitle);
+    await expect(sectionFor(dialog, "저장한 환경과 모드 비교")).toContainText("추가 1 · 제거 1 · 이동 0 · 버전 변경 0");
+    const oldEnvironment = {
+      format: "life-os-rimworld-environment", version: 1,
+      settings: { version: "1.7", dlc: "Biotech", seed: "덮어쓰면 안 되는 시드", difficulty: "덮어쓰면 안 되는 난이도", storyteller: "덮어쓰면 안 되는 이야기꾼" },
+      mods: saved.tables.mods,
+    };
+    await dialog.getByLabel("모드 또는 환경 파일", { exact: true }).setInputFiles({ name: "legacy-environment.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(oldEnvironment)) });
+    const preview = dialog.getByText("미리보기: 모드 2개 · 표시 순서대로 적용", { exact: true }).locator("..");
+    await expect(preview).toBeVisible();
+    await expect(preview).toContainText("게임 버전: 1.7");
+    await expect(preview).toContainText("DLC: Biotech");
+    await expect(preview).not.toContainText("덮어쓰면 안 되는");
+    await dialog.getByRole("button", { name: "현재 모드 목록 교체 (초안)", exact: true }).click();
+    const imported = await saveUtility(page, dialog, key);
+    expect(imported.fields).toEqual({ version: "1.7", dlc: "Biotech", ...legacyFields });
+    expect(imported.notes).toBe(original.notes);
+    expect(imported.status).toBe(original.status);
+    for (const table of ["journal", "colonists", "goals"]) expect(imported.tables[table]).toEqual(original.tables[table]);
+    expect((await readRecords(page.request, key)).find((record) => record.id === original.id)).toEqual(imported);
     const xmlDownload = page.waitForEvent("download");
     await dialog.getByRole("button", { name: "ModsConfig.xml 다운로드", exact: true }).click();
     const downloadedXml = await xmlDownload;
@@ -251,10 +287,33 @@ test("Rimworld previews XML before applying it, saves load order and exports the
     const environmentDownload = page.waitForEvent("download");
     await dialog.getByRole("button", { name: "환경 JSON 다운로드", exact: true }).click();
     const environment = JSON.parse(await downloadText(await environmentDownload));
-    expect(environment).toMatchObject({ format: "life-os-rimworld-environment", version: 1, settings: { version: "1.6", seed: "보존 시드" } });
+    expect(environment).toMatchObject({ format: "life-os-rimworld-environment", version: 1 });
+    expect(environment.settings).toEqual({ version: "1.7", dlc: "Biotech" });
     expect(environment.mods.map((row: { packageId: string }) => row.packageId)).toEqual(["ludeon.rimworld", "author.testmod"]);
     await page.reload();
     dialog = await openUtility(page, key, marker);
+    if (testInfo.project.name === "desktop-chromium") {
+      const priorViewport = page.viewportSize()!;
+      try {
+        for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 800 }]) {
+          await page.setViewportSize(viewport);
+          const actualViewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+          expect(actualViewport).toEqual(viewport);
+          await testInfo.attach(`rimworld-utility-viewport-${viewport.width}.json`, { body: JSON.stringify({ requested: viewport, actual: actualViewport }), contentType: "application/json" });
+          await sectionFor(dialog, "모드 목록 · 환경 가져오기").getByRole("heading").evaluate((element) => element.scrollIntoView({ block: "start" }));
+          await expect(dialog.getByLabel("모드 또는 환경 파일", { exact: true })).toBeVisible();
+          await page.screenshot({ path: testInfo.outputPath(`rimworld-utility-import-${viewport.width}.png`) });
+          const savedSettings = sectionFor(dialog, "환경 설정");
+          await savedSettings.evaluate((element) => element.scrollIntoView({ block: "start" }));
+          await expect(savedSettings.getByLabel("게임 버전", { exact: true })).toHaveValue("1.7");
+          await expect(savedSettings.getByLabel("사용 DLC", { exact: true })).toHaveValue("Biotech");
+          expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+          await page.screenshot({ path: testInfo.outputPath(`rimworld-utility-settings-${viewport.width}.png`) });
+        }
+      } finally {
+        await page.setViewportSize(priorViewport);
+      }
+    }
     const nextDownload = page.waitForEvent("download");
     await dialog.getByRole("button", { name: "환경 JSON 다운로드", exact: true }).click();
     expect(JSON.parse(await downloadText(await nextDownload))).toEqual(environment);

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { RECORD_STATUSES, type GameField, type GameProfile, type GameRecordInput } from "@/modules/game-hub/types";
+import { RECORD_STATUSES, type GameField, type GameProfile, type GameRecordInput, type GameTable } from "@/modules/game-hub/types";
 
 export const gameRecordIdSchema = z.uuid();
 export const expectedUpdatedAtSchema = z.iso.datetime();
@@ -27,12 +27,27 @@ function fieldsSchema(fields: readonly GameField[]) {
     .transform((input) => Object.fromEntries(Object.entries(input).filter((entry): entry is [string, string] => typeof entry[1] === "string")));
 }
 
+// Retired RimWorld content remains readable and editable with its original bounds.
+// Keep these descriptors separate from the active profile so new drafts omit them.
+const retiredRimworldFields: readonly GameField[] = [
+  { key: "seed", label: "월드 시드 · 정착지" },
+  { key: "difficulty", label: "난이도 · 저장 방식" },
+  { key: "storyteller", label: "이야기꾼 · 시나리오" },
+];
+const retiredRimworldTables: ReadonlyArray<Pick<GameTable, "key" | "columns" | "maxRows">> = [
+  { key: "journal", maxRows: 40, columns: [{ key: "day", label: "게임 내 날짜" }, { key: "event", label: "사건 · 상황" }, { key: "action", label: "대응 · 결과" }] },
+  { key: "colonists", maxRows: 40, columns: [{ key: "name", label: "정착민" }, { key: "role", label: "담당 작업" }, { key: "skills", label: "주요 능력" }, { key: "condition", label: "건강 · 주의 사항" }] },
+  { key: "goals", maxRows: 40, columns: [{ key: "target", label: "필요한 준비" }, { key: "state", label: "상태", options: ["필요", "완료"] }] },
+];
+
 function recordShape(profile: GameProfile) {
+  const fields = profile.key === "rimworld" ? [...profile.fields, ...retiredRimworldFields] : profile.fields;
+  const tables = profile.key === "rimworld" ? [...profile.tables, ...retiredRimworldTables] : profile.tables;
   return {
     title: z.string().trim().min(1, "제목을 입력하세요.").max(120),
     status: z.enum(RECORD_STATUSES),
-    fields: fieldsSchema(profile.fields),
-    tables: z.object(Object.fromEntries(profile.tables.map((table) => [
+    fields: fieldsSchema(fields),
+    tables: z.object(Object.fromEntries(tables.map((table) => [
       table.key,
       z.array(fieldsSchema(table.columns)).max(table.maxRows ?? 40).optional(),
     ]))).strict().transform((input) => Object.fromEntries(Object.entries(input).filter((entry): entry is [string, Array<Record<string, string>>] => Array.isArray(entry[1])))),

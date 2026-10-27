@@ -206,15 +206,12 @@ const BASE_GAME_PROFILES: readonly GameProfile[] = [
     tips: ["주 옵션과 부 옵션의 실제 수치를 남기고 목표 수치와 비교하세요.", "로테이션에는 교대 순서와 필요한 협주·공명 에너지 조건을 함께 적으세요.", "무기 공명 단계와 공명 체인을 기록해 참고 빌드와 내 세팅의 차이를 확인하세요."],
   },
   {
-    key: "rimworld", name: "림월드", englishName: "RimWorld", category: "콜로니 · 모드 · 생존일지",
-    description: "콜로니 설정과 모드 로드 순서, 정착민 역할 및 생존일지를 관리합니다.",
-    recordLabel: "콜로니", recordPlural: "콜로니 목록", titlePlaceholder: "예: 온대림 장기 생존 콜로니", accent: "green",
+    key: "rimworld", name: "림월드", englishName: "RimWorld", category: "모드 구성 · 로드 순서",
+    description: "게임 버전과 DLC별 모드 구성을 저장하고 로드 순서와 변경 사항을 비교합니다.",
+    recordLabel: "모드 구성", recordPlural: "모드 구성 목록", titlePlaceholder: "예: 1.6 편의성 모드 구성", accent: "green",
     fields: [
-      { key: "version", label: "게임 버전", placeholder: "게임 버전 · 세이브 확인 시점" },
+      { key: "version", label: "게임 버전", placeholder: "모드 구성에 맞는 게임 버전" },
       { key: "dlc", label: "사용 DLC", placeholder: "활성화한 DLC 목록" },
-      { key: "seed", label: "월드 시드 · 정착지", placeholder: "시드 / 좌표 / 생물군계", multiline: true },
-      { key: "difficulty", label: "난이도 · 저장 방식", placeholder: "난이도 / 커스텀 설정 / 철인 여부" },
-      { key: "storyteller", label: "이야기꾼 · 시나리오", placeholder: "이야기꾼 / 시작 시나리오" },
     ],
     tables: [
       {
@@ -226,27 +223,9 @@ const BASE_GAME_PROFILES: readonly GameProfile[] = [
           { key: "notes", label: "의존성 · 설정", placeholder: "선행 모드 / 충돌 / 변경 설정" },
         ],
       },
-      {
-        key: "journal", label: "생존일지", description: "게임 내 날짜별 사건과 대응을 적어 다음 정착지 운영에 활용하세요.", rowLabel: "일지",
-        columns: [
-          { key: "day", label: "게임 내 날짜", placeholder: "1년 봄 5일 / 생존 20일" },
-          { key: "event", label: "사건 · 상황", placeholder: "습격 / 식량 부족 / 질병 / 연구 완료" },
-          { key: "action", label: "대응 · 결과", placeholder: "취한 조치와 다음에 바꿀 운영" },
-        ],
-      },
-      {
-        key: "colonists", label: "정착민 · 작업 배정", description: "주요 역할과 건강·성격·작업 제한을 기록하세요.", rowLabel: "정착민",
-        columns: [
-          { key: "name", label: "정착민", placeholder: "이름" },
-          { key: "role", label: "담당 작업", placeholder: "의료 / 건설 / 재배 / 연구" },
-          { key: "skills", label: "주요 능력", placeholder: "스킬 레벨 · 열정" },
-          { key: "condition", label: "건강 · 주의 사항", placeholder: "건강, 특성, 불가능한 작업" },
-        ],
-      },
-      goals("식량·방어·의료·연구·기지 확장 계획과 완료 상태를 기록하세요."),
     ],
-    primaryTable: "mods", secondaryTable: "journal",
-    tips: ["모드 구성 변경 전의 버전과 로드 순서를 기록해 세이브 환경을 재현하세요.", "현실 날짜와 게임 내 날짜를 구분하고 일지에는 실제 대응 결과를 남기세요.", "정착민의 작업 제한과 건강 상태를 함께 기록해 역할 배정을 점검하세요."],
+    primaryTable: "mods",
+    tips: ["모드 구성을 변경하기 전에 버전과 로드 순서를 저장해 두세요."],
   },
 ];
 

@@ -97,6 +97,49 @@ describe("game workspace input boundary", () => {
     }
   });
 
+  it("preserves retired RimWorld data when loading and editing a mod configuration", () => {
+    const game = GAME_PROFILES.find((game) => game.key === "rimworld")!;
+    const oldRecord: GameRecordInput = {
+      title: "이전 콜로니", status: "archived", notes: "기존 운영 메모",
+      fields: { version: "1.5", dlc: "Royalty", seed: "숲 / 123", difficulty: "커스텀 철인", storyteller: "Cassandra / 부유한 탐험가" },
+      tables: {
+        mods: [{ name: "기존 모드", version: "1.5", order: "1", notes: "패키지 ID가 없는 이전 모드" }],
+        journal: [{ day: "1년 봄 5일", event: "습격", action: "방어 성공" }],
+        colonists: [{ name: "민", role: "의료", skills: "의료 12", condition: "오른팔 부상" }],
+        goals: [{ target: "식량 확보", state: "완료" }],
+      },
+    };
+    const loaded = createGameRecordSchema(game).parse(oldRecord);
+    expect(loaded).toEqual(oldRecord);
+    const changed = { ...loaded, fields: { ...loaded.fields, version: "1.6", dlc: "Royalty, Biotech" }, tables: { ...loaded.tables, mods: [{ packageId: "author.new", name: "새 모드" }] } };
+    const edited = createGameRecordUpdateSchema(game).parse({ ...changed, expectedUpdatedAt: "2026-10-10T00:00:00.001Z" });
+    expect(edited).toEqual({ ...changed, expectedUpdatedAt: "2026-10-10T00:00:00.001Z" });
+    for (const key of ["seed", "difficulty", "storyteller"]) expect(edited.fields[key]).toBe(oldRecord.fields[key]);
+    for (const key of ["journal", "colonists", "goals"]) expect(edited.tables[key]).toEqual(oldRecord.tables[key]);
+    expect(edited.notes).toBe(oldRecord.notes);
+    expect(edited.status).toBe(oldRecord.status);
+    expect(oldRecord.fields.version).toBe("1.5");
+  });
+
+  it("retains strict limits and rejects unknown RimWorld legacy fields, tables and row keys", () => {
+    const game = GAME_PROFILES.find((game) => game.key === "rimworld")!;
+    const record = { ...createEmptyGameRecord(game), title: "기존 기록" };
+    const schema = createGameRecordSchema(game);
+    for (const invalid of [
+      { ...record, fields: { unknown: "추가" } },
+      { ...record, fields: { seed: "x".repeat(4001) } },
+      { ...record, fields: { difficulty: 1 } },
+      { ...record, tables: { retiredUnknown: [] } },
+      { ...record, tables: { journal: [{ event: "습격", unknown: "추가" }] } },
+      { ...record, tables: { colonists: [{ skills: "x".repeat(4001) }] } },
+      { ...record, tables: { goals: [{ target: "식량", state: "invalid" }] } },
+      ...["journal", "colonists", "goals"].map((key) => ({ ...record, tables: { [key]: Array.from({ length: 41 }, () => ({})) } })),
+    ]) expect(schema.safeParse(invalid).success).toBe(false);
+    const ordinary = createGameRecordSchema(profile);
+    expect(ordinary.safeParse({ ...input(), fields: { seed: "RimWorld 전용" } }).success).toBe(false);
+    expect(ordinary.safeParse({ ...input(), tables: { journal: [] } }).success).toBe(false);
+  });
+
   it("accepts 500 RimWorld mods and rejects 501 without relaxing ordinary table limits", () => {
     const game = GAME_PROFILES.find((game) => game.key === "rimworld")!;
     const schema = createGameRecordSchema(game);

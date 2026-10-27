@@ -22,10 +22,11 @@ async function openNotebook(page: Page, profile: GameProfile) {
   return notebook;
 }
 
-test("opens a separate reusable freeform notebook from each specialized game", async ({ page }) => {
+test("opens reusable freeform notebooks from games with a notebook entry", async ({ page }) => {
   test.setTimeout(120_000);
   const ids = new Set<string>();
-  for (const profile of GAME_PROFILES) {
+  const notebookProfiles = GAME_PROFILES.filter((profile) => profile.key !== "rimworld");
+  for (const profile of notebookProfiles) {
     const notebook = await openNotebook(page, profile);
     ids.add(notebook.gameId);
     await page.getByRole("link", { name: `${profile.name} 전용 페이지`, exact: true }).click();
@@ -33,7 +34,9 @@ test("opens a separate reusable freeform notebook from each specialized game", a
     const again = await openNotebook(page, profile);
     expect(again).toEqual(notebook);
   }
-  expect(ids.size).toBe(GAME_PROFILES.length);
+  expect(ids.size).toBe(notebookProfiles.length);
+  await page.goto("/games/workspaces/rimworld");
+  await expect(page.getByRole("button", { name: "자유 페이지", exact: true })).toHaveCount(0);
 });
 
 test("writes a child page, autosaves, reopens it and keeps it out of another game", async ({ page }, testInfo) => {

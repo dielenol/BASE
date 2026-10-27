@@ -9,7 +9,7 @@ test.use({ actionTimeout: 15_000 });
 const profileFor = (key: GameKey) => GAME_PROFILES.find((profile) => profile.key === key)!;
 const recordsUrl = (key: GameKey) => `/api/v1/game-workspaces/${key}/records`;
 const detailsFor = (page: Page) => page.getByRole("region", { name: "선택한 기록", exact: true });
-const listFor = (page: Page, profile: GameProfile) => page.getByRole("complementary", { name: `${profile.name} 기록 목록` });
+const listFor = (page: Page, profile: GameProfile) => page.getByRole("complementary", { name: `${profile.name} ${profile.key === "rimworld" ? profile.recordPlural : "기록 목록"}` });
 const markerFor = (project: string, label: string) => `GAME E2E ${project} ${label} ${Date.now()} ${Math.random().toString(36).slice(2, 7)}`;
 
 async function createRecord(request: APIRequestContext, profile: GameProfile, input: GameRecordInput) {
@@ -35,9 +35,8 @@ async function cleanupRecords(request: APIRequestContext, key: GameKey, marker: 
 
 async function selectRecord(page: Page, profile: GameProfile, title: string) {
   await listFor(page, profile).getByLabel("기록 검색").fill(title);
-  await listFor(page, profile).getByRole("button", { name: `${title} ${"사용 중"}`, exact: true }).or(
-    listFor(page, profile).getByRole("button", { name: `${title} 준비 중`, exact: true }),
-  ).or(listFor(page, profile).getByRole("button", { name: `${title} 보관`, exact: true })).click();
+  const name = profile.key === "rimworld" ? title : new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} (사용 중|준비 중|완성|보관)$`);
+  await listFor(page, profile).getByRole("button", { name, exact: true }).click();
   await assertRecordCardsFit(listFor(page, profile));
   await expect(detailsFor(page).getByRole("heading", { level: 2, name: title, exact: true })).toBeVisible();
 }
@@ -262,16 +261,18 @@ for (const profile of GAME_PROFILES.filter((profile) => profile.key !== "monster
       await selectRecord(page, profile, marker);
       const details = detailsFor(page);
       const primary = profile.tables.find((table) => table.key === profile.primaryTable)!;
-      const secondary = profile.tables.find((table) => table.key === profile.secondaryTable)!;
+      const secondary = profile.tables.find((table) => table.key === profile.secondaryTable);
       await expect(details.getByRole("tab", { name: primary.label, exact: true })).toHaveAttribute("aria-selected", "true");
       for (const field of profile.fields) {
         await expect(details.getByRole("tabpanel")).toContainText(field.label);
         await expect(details.getByRole("tabpanel")).toContainText(input.fields[field.key]);
       }
       for (const value of Object.values(input.tables[primary.key][0])) await expect(details.getByRole("tabpanel")).toContainText(value);
-      await details.getByRole("tab", { name: secondary.label, exact: true }).click();
-      await expect(details.getByRole("tabpanel").getByRole("listitem")).toHaveCount(1);
-      for (const value of Object.values(input.tables[secondary.key][0])) await expect(details.getByRole("tabpanel")).toContainText(value);
+      if (secondary) {
+        await details.getByRole("tab", { name: secondary.label, exact: true }).click();
+        await expect(details.getByRole("tabpanel").getByRole("listitem")).toHaveCount(1);
+        for (const value of Object.values(input.tables[secondary.key][0])) await expect(details.getByRole("tabpanel")).toContainText(value);
+      }
       await page.reload();
       await selectRecord(page, profile, marker);
       await expect(details.getByRole("tab", { name: primary.label, exact: true })).toHaveAttribute("aria-selected", "true");
@@ -280,6 +281,110 @@ for (const profile of GAME_PROFILES.filter((profile) => profile.key !== "monster
     }
   });
 }
+
+test("RimWorld keeps only mod configuration controls and preserves retired gameplay data", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "General web viewports run once independently of device profiles");
+  test.setTimeout(120_000);
+  const profile = profileFor("rimworld");
+  const marker = markerFor(testInfo.project.name, "RIMWORLD MODS");
+  const legacyFields = { seed: "기존 월드 시드", difficulty: "철인 · 극한", storyteller: "카산드라 클래식" };
+  const legacyTables = {
+    journal: [{ day: "12일", event: "기존 습격 일지", action: "방어 성공" }],
+    colonists: [{ name: "기존 정착민", role: "의사", skills: "의학 12", condition: "건강" }],
+    goals: [{ target: "기존 방어 준비", state: "완료" }],
+  };
+  const legacyNotes = "기존 생존 메모와 출처는 숨겨도 보존";
+  try {
+    const originals: GameRecord[] = [];
+    for (const status of ["complete", "archived"] as const) {
+      originals.push(await createRecord(page.request, profile, {
+        ...createEmptyGameRecord(profile), title: `${marker} ${status}`, status,
+        fields: { version: "1.5", dlc: "Royalty", ...legacyFields },
+        tables: { mods: [{ name: "편의성 모드 · 긴 이름과 의존성 확인", version: "1.5", order: "1", notes: "Harmony 다음에 로드 · 충돌 설정 확인", packageId: "author.legacy.mod" }], ...legacyTables },
+        notes: legacyNotes,
+      }));
+    }
+    for (const [index, viewport] of [{ width: 1280, height: 900 }, { width: 360, height: 800 }].entries()) {
+      await page.setViewportSize(viewport);
+      await page.goto("/games/workspaces/rimworld");
+      const actualViewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+      expect(actualViewport).toEqual(viewport);
+      await testInfo.attach(`rimworld-viewport-${viewport.width}.json`, { body: JSON.stringify({ requested: viewport, actual: actualViewport }), contentType: "application/json" });
+      const workspace = page.locator('[data-game-workspace="rimworld"]');
+      const list = listFor(page, profile);
+      await list.getByLabel("기록 검색").fill(marker);
+      for (const original of originals) await expect(list.getByRole("button", { name: original.title, exact: true })).toBeVisible();
+      for (const label of ["진행 상태 필터", "현재 플레이", "준비 완료", "저장한 기록", "사용 중", "보관", "완성"]) {
+        await expect(workspace.getByText(label, { exact: true })).toHaveCount(0);
+      }
+      await expect(workspace.getByRole("button", { name: /자유 페이지/ })).toHaveCount(0);
+      await selectRecord(page, profile, originals[index].title);
+      const details = detailsFor(page);
+      await expect(details.getByRole("tab")).toHaveText(["모드 · 로드 순서"]);
+      await expect(details).toContainText("author.legacy.mod");
+      await expect(details).not.toContainText(legacyNotes);
+      for (const field of Object.values(legacyFields)) await expect(details).not.toContainText(field);
+      await assertNoOverflow(page);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: testInfo.outputPath(`rimworld-overview-${viewport.width}.png`), fullPage: true });
+      await details.screenshot({ path: testInfo.outputPath(`rimworld-populated-mods-${viewport.width}.png`) });
+      if (viewport.width === 360) {
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await page.screenshot({ path: testInfo.outputPath("rimworld-mod-details-bottom-360.png") });
+      }
+
+      await details.getByRole("button", { name: "수정", exact: true }).click();
+      const editor = page.getByRole("dialog", { name: "모드 구성 수정", exact: true });
+      await expect(editor.getByRole("tab")).toHaveText(["기본 정보", "모드 · 로드 순서"]);
+      for (const label of ["진행 상태", "월드 시드 · 정착지", "난이도 · 저장 방식", "이야기꾼 · 시나리오", "운용 메모와 출처"]) {
+        await expect(editor.getByLabel(label, { exact: true })).toHaveCount(0);
+      }
+      await editor.getByLabel("게임 버전", { exact: true }).fill("1.6");
+      await editor.getByLabel("사용 DLC", { exact: true }).fill("Royalty, Biotech");
+      const saved = await saveEditor(page, editor, profile.key, "PATCH");
+      expect(saved.fields).toEqual({ version: "1.6", dlc: "Royalty, Biotech", ...legacyFields });
+      expect(saved.tables).toEqual(originals[index].tables);
+      expect(saved.notes).toBe(legacyNotes);
+      expect(saved.status).toBe(originals[index].status);
+      const persisted = (await readRecords(page.request, profile.key)).find((record) => record.id === saved.id)!;
+      expect(persisted).toEqual(saved);
+
+      await page.getByRole("button", { name: "새 모드 구성", exact: true }).click();
+      const newEditor = page.getByRole("dialog", { name: "모드 구성 만들기", exact: true });
+      await expect(newEditor.getByRole("tab")).toHaveText(["기본 정보", "모드 · 로드 순서"]);
+      await expect(newEditor.getByRole("button", { name: "저장", exact: true })).toBeDisabled();
+      await page.screenshot({ path: testInfo.outputPath(`rimworld-new-editor-${viewport.width}.png`), animations: "disabled" });
+      await newEditor.getByLabel("모드 구성 이름", { exact: true }).fill(`${marker} new ${viewport.width}`);
+      await newEditor.getByLabel("게임 버전", { exact: true }).fill("1.6");
+      await newEditor.getByLabel("사용 DLC", { exact: true }).fill("Biotech");
+      await newEditor.getByRole("tab", { name: "모드 · 로드 순서", exact: true }).click();
+      await newEditor.getByRole("button", { name: "모드 추가", exact: true }).click();
+      const mod = newEditor.getByRole("group", { name: "모드 1", exact: true });
+      for (const [label, value] of [["모드", "편의성 모드"], ["버전", "1.6"], ["로드 순서", "1"], ["의존성 · 설정", "Harmony 다음에 로드"], ["Package ID", "author.new.mod"]]) {
+        await mod.getByLabel(label, { exact: true }).fill(value);
+      }
+      await expect(mod.getByRole("button", { name: "모드 1 위로", exact: true })).toBeDisabled();
+      await expect(mod.getByRole("button", { name: "모드 1 아래로", exact: true })).toBeDisabled();
+      expect(await newEditor.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      await assertNoOverflow(page);
+      await mod.getByLabel("모드", { exact: true }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath(`rimworld-new-mod-row-${viewport.width}.png`) });
+      if (viewport.width === 360) {
+        await mod.getByLabel("Package ID", { exact: true }).scrollIntoViewIfNeeded();
+        await page.screenshot({ path: testInfo.outputPath("rimworld-new-mod-row-bottom-360.png") });
+      }
+      const created = await saveEditor(page, newEditor, profile.key, "POST");
+      expect(created.fields).toEqual({ version: "1.6", dlc: "Biotech" });
+      expect(created.tables).toEqual({ mods: [{ name: "편의성 모드", version: "1.6", order: "1", notes: "Harmony 다음에 로드", packageId: "author.new.mod" }] });
+      expect(created.notes).toBe("");
+      await page.reload();
+      await selectRecord(page, profile, created.title);
+      await expect(detailsFor(page)).toContainText("author.new.mod");
+    }
+  } finally {
+    await cleanupRecords(page.request, profile.key, marker);
+  }
+});
 
 test("creates an FGO party and adds servant and turn rows through the editor", async ({ page }, testInfo) => {
   const profile = profileFor("fate-grand-order");

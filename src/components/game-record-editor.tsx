@@ -23,6 +23,7 @@ export function GameRecordEditor({ profile, initialValue, editing, onSave, onClo
   onClose: () => void;
 }) {
   const id = useId();
+  const tracksGameplay = profile.key !== "rimworld";
   const [draft, setDraft] = useState<GameRecordInput>(() => structuredClone(initialValue));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -61,15 +62,15 @@ export function GameRecordEditor({ profile, initialValue, editing, onSave, onClo
             </DialogHeader>
             <div className="min-h-0 overflow-y-auto px-4 py-5 sm:px-6">
               <fieldset disabled={pending} className="min-w-0 space-y-5">
-                <div className="grid gap-4 sm:grid-cols-[1fr_160px]">
+                <div className={tracksGameplay ? "grid gap-4 sm:grid-cols-[1fr_160px]" : "grid gap-4"}>
                   <div className="min-w-0 space-y-2"><Label htmlFor={`${id}-title`}>{profile.recordLabel} 이름</Label><Input id={`${id}-title`} required maxLength={120} value={draft.title} placeholder={profile.titlePlaceholder} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></div>
-                  <div className="space-y-2"><Label htmlFor={`${id}-status`}>진행 상태</Label><Select disabled={pending} value={draft.status} onValueChange={(status: GameRecordStatus) => setDraft({ ...draft, status })}><SelectTrigger id={`${id}-status`} className="w-full"><SelectValue /></SelectTrigger><SelectContent>{RECORD_STATUSES.map((status) => <SelectItem key={status} value={status}>{RECORD_STATUS_LABELS[status]}</SelectItem>)}</SelectContent></Select></div>
+                  {tracksGameplay && <div className="space-y-2"><Label htmlFor={`${id}-status`}>진행 상태</Label><Select disabled={pending} value={draft.status} onValueChange={(status: GameRecordStatus) => setDraft({ ...draft, status })}><SelectTrigger id={`${id}-status`} className="w-full"><SelectValue /></SelectTrigger><SelectContent>{RECORD_STATUSES.map((status) => <SelectItem key={status} value={status}>{RECORD_STATUS_LABELS[status]}</SelectItem>)}</SelectContent></Select></div>}
                 </div>
                 <Tabs defaultValue="fields">
                   <TabsList className="w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto" aria-label="기록 편집 항목">
                     <TabsTrigger className="flex-auto" value="fields" disabled={pending}>기본 정보</TabsTrigger>
                     {profile.tables.map((table) => <TabsTrigger className="flex-auto" key={table.key} value={table.key} disabled={pending}>{table.label}</TabsTrigger>)}
-                    <TabsTrigger className="flex-auto" value="notes" disabled={pending}>메모</TabsTrigger>
+                    {tracksGameplay && <TabsTrigger className="flex-auto" value="notes" disabled={pending}>메모</TabsTrigger>}
                   </TabsList>
                   <TabsContent value="fields" className="mt-4 grid gap-4 sm:grid-cols-2">
                     {profile.fields.map((field) => (
@@ -80,7 +81,7 @@ export function GameRecordEditor({ profile, initialValue, editing, onSave, onClo
                     ))}
                   </TabsContent>
                   {profile.tables.map((table) => <TabsContent key={table.key} value={table.key} className="mt-4 space-y-4"><p className="text-sm leading-6 text-muted-foreground">{table.description}</p><StructuredListEditor columns={table.columns} rowLabel={table.rowLabel} value={draft.tables[table.key] ?? []} disabled={pending} maxRows={table.maxRows} onChange={(rows) => setDraft({ ...draft, tables: { ...draft.tables, [table.key]: rows } })} /></TabsContent>)}
-                  <TabsContent value="notes" className="mt-4 space-y-2"><Label htmlFor={`${id}-notes`}>운용 메모와 출처</Label><Textarea id={`${id}-notes`} rows={10} className="max-h-[50dvh]" maxLength={20000} value={draft.notes} placeholder="실전에서 확인한 점, 대체 구성, 참고 링크를 남겨두세요." onChange={(event) => setDraft({ ...draft, notes: event.target.value })} /></TabsContent>
+                  {tracksGameplay && <TabsContent value="notes" className="mt-4 space-y-2"><Label htmlFor={`${id}-notes`}>운용 메모와 출처</Label><Textarea id={`${id}-notes`} rows={10} className="max-h-[50dvh]" maxLength={20000} value={draft.notes} placeholder="실전에서 확인한 점, 대체 구성, 참고 링크를 남겨두세요." onChange={(event) => setDraft({ ...draft, notes: event.target.value })} /></TabsContent>}
                 </Tabs>
               </fieldset>
             </div>

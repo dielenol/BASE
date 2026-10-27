@@ -8,11 +8,15 @@ export const MAX_MODS = 500;
 export const MAX_RECORD_BYTES = 150_000;
 export type ModRow = Record<string, string>;
 export type EnvironmentImport = { mods: ModRow[]; settings?: Record<string, string> };
-export const ENVIRONMENT_KEYS = ["version", "dlc", "seed", "difficulty", "storyteller"] as const;
+export const ENVIRONMENT_KEYS = ["version", "dlc"] as const;
 const text = z.string().max(4000);
 const modSchema = z.object({ packageId: text, name: text.optional(), version: text.optional(), order: text.optional(), notes: text.optional() }).strict();
+// Version 1 imports may contain retired colony settings; validate but never apply them.
 const settingsSchema = z.object({ version: text.optional(), dlc: text.optional(), seed: text.optional(), difficulty: text.optional(), storyteller: text.optional() }).strict();
 const environmentSchema = z.object({ format: z.literal("life-os-rimworld-environment"), version: z.literal(1), settings: settingsSchema, mods: z.array(modSchema).max(MAX_MODS) }).strict();
+const activeSettings = (settings: Record<string, string | undefined>): Record<string, string> => Object.fromEntries(
+  ENVIRONMENT_KEYS.flatMap((key) => settings[key] === undefined ? [] : [[key, settings[key]]]),
+);
 const byteLength = (value: string) => new TextEncoder().encode(value).length;
 const packageIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
 const keyOf = (row: ModRow) => normalizedName(row.packageId) ? `id:${normalizedName(row.packageId)}` : normalizedName(row.name) ? `name:${normalizedName(row.name)}` : "";
@@ -63,7 +67,7 @@ export function parseModImport(source: string): EnvironmentImport {
     }
     const parsed = environmentSchema.safeParse(json);
     if (!parsed.success) throw new Error("지원하는 환경 JSON이 아닙니다. Life OS 환경 형식 버전 1, settings, mods를 확인하세요.");
-    return { mods: validateMods(parsed.data.mods), settings: parsed.data.settings };
+    return { mods: validateMods(parsed.data.mods), settings: activeSettings(parsed.data.settings) };
   }
   return { mods: validateMods(trimmed.split(/\r?\n/).filter((line) => line.trim()).map((packageId) => ({ packageId }))) };
 }
@@ -72,7 +76,7 @@ export function applyEnvironmentImport(draft: GameRecordInput, imported: Environ
   const mods = validateMods(imported.mods);
   const settings = imported.settings ? settingsSchema.safeParse(imported.settings) : undefined;
   if (settings && !settings.success) throw new Error("환경 설정의 값 또는 필드가 올바르지 않습니다.");
-  const next = { ...draft, fields: { ...draft.fields, ...(settings?.success ? settings.data : {}) }, tables: { ...draft.tables, mods } };
+  const next = { ...draft, fields: { ...draft.fields, ...(settings?.success ? activeSettings(settings.data) : {}) }, tables: { ...draft.tables, mods } };
   if (byteLength(JSON.stringify(next)) > MAX_RECORD_BYTES) throw new Error("적용 후 기록이 150KB를 넘습니다. 기존 메모나 모드 목록을 줄여 주세요.");
   return next;
 }

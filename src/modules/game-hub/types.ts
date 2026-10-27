@@ -42,7 +42,7 @@ export type GameProfile = {
   fields: readonly GameField[];
   tables: readonly GameTable[];
   primaryTable: string;
-  secondaryTable: string;
+  secondaryTable?: string;
   tips: readonly string[];
 };
 

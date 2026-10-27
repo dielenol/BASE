@@ -24,7 +24,7 @@ export function GameRecordDetails({ profile, record, reference, controls, pendin
       <TabsList className="w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto" aria-label="기록 상세 항목">
         {profile.tables.map((table) => <TabsTrigger className="flex-auto" key={table.key} value={table.key}>{table.label}</TabsTrigger>)}
         {controls.length > 0 && <TabsTrigger className="flex-auto" value="controls">키마 조작</TabsTrigger>}
-        <TabsTrigger className="flex-auto" value="notes">운용 메모</TabsTrigger>
+        {profile.key !== "rimworld" && <TabsTrigger className="flex-auto" value="notes">운용 메모</TabsTrigger>}
       </TabsList>
       {profile.tables.map((table) => (
         <TabsContent key={table.key} value={table.key} className="mt-5 min-w-0 space-y-6">
@@ -51,7 +51,7 @@ export function GameRecordDetails({ profile, record, reference, controls, pendin
         </TabsContent>
       ))}
       {controls.length > 0 && <TabsContent value="controls" className="mt-5 space-y-4"><div><h3 className="font-semibold">키보드 · 마우스 기본 조작</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">기본 키 설정 기준입니다. +는 동시 입력, →는 순서대로 입력합니다.</p></div><div className="grid gap-2">{controls.map((control) => <div key={control.input} className="grid gap-2 rounded-lg border px-4 py-3 sm:grid-cols-[minmax(0,1fr)_2fr]"><kbd className="break-words font-mono text-xs leading-6">{control.input}</kbd><span className="text-sm leading-6">{control.action}</span></div>)}</div></TabsContent>}
-      <TabsContent value="notes" className="mt-5"><h3 className="mb-4 font-semibold">운용 메모</h3>{record.notes ? <p className="whitespace-pre-wrap break-words text-sm leading-7 [overflow-wrap:anywhere]">{record.notes}</p> : <EmptyRows label="실전에서 확인한 점과 대체 구성을 기록해보세요." />}</TabsContent>
+      {profile.key !== "rimworld" && <TabsContent value="notes" className="mt-5"><h3 className="mb-4 font-semibold">운용 메모</h3>{record.notes ? <p className="whitespace-pre-wrap break-words text-sm leading-7 [overflow-wrap:anywhere]">{record.notes}</p> : <EmptyRows label="실전에서 확인한 점과 대체 구성을 기록해보세요." />}</TabsContent>}
       {reference && <aside className="mt-5 space-y-3 border-t pt-5"><div className="flex flex-wrap items-center gap-2"><Badge variant="outline">원문 참고 자료</Badge><span className="text-xs text-muted-foreground">{reference.sourceDate} 원문 기준 · 최신 패치 재검증 전</span></div>{reference.cautions.map((note) => <p key={note} className="text-xs leading-5 text-muted-foreground">{note}</p>)}<div className="flex flex-wrap gap-x-4 gap-y-2"><a href={reference.sourceUrl} className="inline-flex items-center gap-1 text-xs underline underline-offset-4">{reference.sourceLabel}<ExternalLink className="size-3" /></a>{reference.sources.map((source) => <a key={source.url} href={source.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs underline underline-offset-4">{source.label}<ExternalLink className="size-3" /></a>)}</div></aside>}
     </Tabs>
   );

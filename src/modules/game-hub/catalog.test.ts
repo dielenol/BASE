@@ -40,28 +40,32 @@ describe("specialized game profiles", () => {
     expect(createEmptyGameRecord(profile)).not.toEqual(input);
   });
 
-  it("has game-specific management fields, tables and required resource goals", () => {
+  it("has game-specific management fields and tables", () => {
     const expected = {
       "monster-hunter": { fields: ["version", "weapon", "playstyle", "charm", "augments", "skills", "setEffects"], tables: ["equipment", "combos", "goals", "skillLevels", "decorations", "materials"] },
       arknights: { fields: ["stage", "server", "objective", "constraints", "version"], tables: ["squad", "deployment", "goals", "roster", "alternatives"] },
       "fate-grand-order": { fields: ["quest", "server", "mode", "mysticCode", "enemy"], tables: ["party", "turns", "goals", "npActors", "npActions", "npConditions"] },
       "limbus-company": { fields: ["keyword", "content", "version", "objective", "constraints", "shareCode", "favorite"], tables: ["team", "tactics", "goals", "gifts", "alternates"] },
       "wuthering-waves": { fields: ["resonator", "weapon", "chain", "version", "role", "team", "stats", "weight_critRate", "weight_critDamage", "weight_atkPercent", "weight_flatAtk", "weight_efficiency", "weight_basic", "weight_heavy", "weight_skill", "weight_liberation"], tables: ["echoes", "rotation", "goals", "echoCandidates", "statTargets"] },
-      rimworld: { fields: ["version", "dlc", "seed", "difficulty", "storyteller"], tables: ["mods", "journal", "colonists", "goals"] },
+      rimworld: { fields: ["version", "dlc"], tables: ["mods"] },
     };
     for (const profile of GAME_PROFILES) {
       expect(profile.fields.map((field) => field.key)).toEqual(expected[profile.key].fields);
       expect(profile.tables.map((table) => table.key)).toEqual(expected[profile.key].tables);
-      expect(profile.fields.length).toBeGreaterThanOrEqual(4);
+      expect(profile.fields.length).toBeGreaterThan(0);
       expect(new Set(profile.fields.map((field) => field.key)).size).toBe(profile.fields.length);
       expect(new Set(profile.tables.map((table) => table.key)).size).toBe(profile.tables.length);
       for (const table of profile.tables) expect(new Set(table.columns.map((column) => column.key)).size).toBe(table.columns.length);
       expect(profile.tables.some((table) => table.key === profile.primaryTable)).toBe(true);
-      expect(profile.tables.some((table) => table.key === profile.secondaryTable)).toBe(true);
-      expect(profile.primaryTable).not.toBe(profile.secondaryTable);
-      const goalTable = profile.tables.find((table) => table.key === "goals")!;
-      expect(goalTable.columns.map((column) => column.key)).toEqual(["target", "state"]);
-      expect(goalTable.columns.find((column) => column.key === "state")?.options).toEqual(["필요", "완료"]);
+      if (profile.secondaryTable) {
+        expect(profile.tables.some((table) => table.key === profile.secondaryTable)).toBe(true);
+        expect(profile.primaryTable).not.toBe(profile.secondaryTable);
+      }
+      if (profile.key !== "rimworld") {
+        const goalTable = profile.tables.find((table) => table.key === "goals")!;
+        expect(goalTable.columns.map((column) => column.key)).toEqual(["target", "state"]);
+        expect(goalTable.columns.find((column) => column.key === "state")?.options).toEqual(["필요", "완료"]);
+      }
       expect(profile.tips.length).toBeGreaterThan(0);
     }
     expect(createEmptyGameRecord(getGameProfile("monster-hunter")!).tables.equipment.map((row) => row.slot))
@@ -75,6 +79,9 @@ describe("specialized game profiles", () => {
       .toEqual(["operator", "skill", "mastery", "module", "requiredElite", "requiredLevel", "requiredMastery", "requiredModule"]);
     expect(getGameProfile("rimworld")!.tables.find((table) => table.key === "mods")!.columns.map((column) => column.key))
       .toEqual(["name", "version", "order", "notes", "packageId"]);
+    expect(getGameProfile("rimworld")).toMatchObject({ recordLabel: "모드 구성", recordPlural: "모드 구성 목록" });
+    expect(getGameProfile("rimworld")!.secondaryTable).toBeUndefined();
+    expect(createEmptyGameRecord(getGameProfile("rimworld")!)).toMatchObject({ fields: { version: "", dlc: "" }, tables: { mods: [] } });
   });
 });
 

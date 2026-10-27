@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { RimworldUtility } from "@/components/game-utilities/rimworld";
 import type { GameUtilityProps } from "./types";
 import type { GameRecordInput } from "@/modules/game-hub/types";
-import { applyEnvironmentImport, compareModLists, exportEnvironment, exportModList, exportModsXml, MAX_MOD_FILE_BYTES, parseModImport, RIMWORLD_UTILITY } from "./rimworld";
+import { applyEnvironmentImport, compareModLists, exportEnvironment, exportModList, exportModsXml, ENVIRONMENT_KEYS, MAX_MOD_FILE_BYTES, parseModImport, RIMWORLD_UTILITY } from "./rimworld";
 
 const draft = (): GameRecordInput => ({ title: "콜로니", status: "active", notes: "개인 메모", fields: { version: "1.6", dlc: "Royalty", seed: "seed", difficulty: "custom", storyteller: "Cassandra" }, tables: { mods: [{ packageId: "ludeon.rimworld", name: "Core", version: "1.6", notes: "keep" }], journal: [{ event: "습격" }], colonists: [{ name: "A" }], goals: [{ target: "생존" }] } });
 const xml = (content: string) => `<ModsConfigData><version>1.6</version><activeMods>${content}</activeMods></ModsConfigData>`;
@@ -41,12 +41,13 @@ describe("RimWorld environment", () => {
     const snapshot = JSON.stringify(original);
     const exported = exportEnvironment(original);
     const imported = parseModImport(exported);
-    expect(imported.settings).toEqual(original.fields);
+    expect(ENVIRONMENT_KEYS).toEqual(["version", "dlc"]);
+    expect(JSON.parse(exported).settings).toEqual({ version: "1.6", dlc: "Royalty" });
+    expect(imported.settings).toEqual({ version: "1.6", dlc: "Royalty" });
     expect(imported.mods[0]).toMatchObject(original.tables.mods[0]);
-    const current = { ...draft(), notes: "보존 메모", fields: { ...draft().fields, seed: "다른 시드", custom: "keep" } };
+    const current = { ...draft(), notes: "보존 메모", fields: { ...draft().fields, version: "1.5", dlc: "Biotech", seed: "다른 시드" } };
     const next = applyEnvironmentImport(current, imported);
-    expect(next.fields.seed).toBe("seed");
-    expect(next.fields.custom).toBe("keep");
+    expect(next.fields).toEqual({ ...current.fields, version: "1.6", dlc: "Royalty" });
     expect(next.notes).toBe("보존 메모");
     expect(next.tables.journal).toEqual(current.tables.journal);
     expect(next.tables.colonists).toEqual(current.tables.colonists);
@@ -54,6 +55,25 @@ describe("RimWorld environment", () => {
     expect(next.title).toBe(current.title);
     expect(JSON.stringify(original)).toBe(snapshot);
     expect(current.fields.seed).toBe("다른 시드");
+  });
+  it("이전 v1 환경의 설정을 읽되 현재 초안의 숨긴 기록은 덮어쓰지 않는다", () => {
+    const legacySettings = { version: "1.5", dlc: "Biotech", seed: "외부 시드", difficulty: "외부 난이도", storyteller: "Randy" };
+    const imported = parseModImport(JSON.stringify({ format: "life-os-rimworld-environment", version: 1, settings: legacySettings, mods: [{ packageId: "author.legacy" }] }));
+    expect(imported.settings).toEqual({ version: "1.5", dlc: "Biotech" });
+    const current = draft();
+    for (const next of [applyEnvironmentImport(current, imported), applyEnvironmentImport(current, { ...imported, settings: legacySettings })]) {
+      expect(next.fields).toEqual({ ...current.fields, version: "1.5", dlc: "Biotech" });
+      expect(next.tables).toEqual({ ...current.tables, mods: imported.mods });
+      expect(next.notes).toBe(current.notes);
+      expect(next.status).toBe(current.status);
+      expect(next.title).toBe(current.title);
+      expect(JSON.parse(exportEnvironment(next)).settings).toEqual({ version: "1.5", dlc: "Biotech" });
+    }
+  });
+  it("이전 v1 환경에 활성 설정이 없으면 현재 버전과 DLC를 유지한다", () => {
+    const imported = parseModImport(JSON.stringify({ format: "life-os-rimworld-environment", version: 1, settings: { seed: "이전 시드" }, mods: [{ packageId: "author.legacy" }] }));
+    expect(imported.settings).toEqual({});
+    expect(applyEnvironmentImport(draft(), imported).fields).toEqual(draft().fields);
   });
   it("일반 모드 import는 환경 설정·생존일지와 원본을 건드리지 않는다", () => {
     const current = draft(); const snapshot = JSON.stringify(current);
@@ -109,7 +129,7 @@ describe("RimWorld diff", () => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function renderUtility(overrides: Partial<GameUtilityProps> = {}) {
   const onChange = vi.fn();
-  const props: GameUtilityProps = { profile: { key: "rimworld", name: "림월드", englishName: "RimWorld", category: "", description: "", recordLabel: "콜로니", recordPlural: "콜로니", titlePlaceholder: "", accent: "green", fields: [], tables: [], primaryTable: "mods", secondaryTable: "journal", tips: [] }, recordId: "current", draft: draft(), records: [], disabled: false, onChange, ...overrides };
+  const props: GameUtilityProps = { profile: { key: "rimworld", name: "림월드", englishName: "RimWorld", category: "", description: "", recordLabel: "모드 구성", recordPlural: "모드 구성 목록", titlePlaceholder: "", accent: "green", fields: [], tables: [], primaryTable: "mods", tips: [] }, recordId: "current", draft: draft(), records: [], disabled: false, onChange, ...overrides };
   return { ...render(createElement(RimworldUtility, props)), onChange };
 }
 describe("RimWorld import/export interaction", () => {

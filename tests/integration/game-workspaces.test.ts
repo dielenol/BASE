@@ -14,13 +14,14 @@ import { migrateKnowledgePages } from "@/modules/knowledge/migration";
 const owner = randomUUID();
 const stranger = randomUUID();
 const concurrentOwner = randomUUID();
+const legacyOwner = randomUUID();
 
 beforeAll(async () => {
-  await getDb().insert(users).values([owner, stranger, concurrentOwner].map((id) => ({ id, email: `game-workspaces-${id}@life-os.test` })));
+  await getDb().insert(users).values([owner, stranger, concurrentOwner, legacyOwner].map((id) => ({ id, email: `game-workspaces-${id}@life-os.test` })));
 });
 
 afterAll(async () => {
-  for (const id of [owner, stranger, concurrentOwner]) await getDb().delete(users).where(eq(users.id, id));
+  for (const id of [owner, stranger, concurrentOwner, legacyOwner]) await getDb().delete(users).where(eq(users.id, id));
   await getPool().end();
 });
 
@@ -77,6 +78,37 @@ describe("specialized game workspace persistence", () => {
     expect((await listGameRecordCounts(owner))[profile.key]).toBeUndefined();
     expect(await getDb().select().from(games).where(eq(games.userId, owner))).toEqual([]);
     expect(await getDb().select().from(documents).where(eq(documents.userId, owner))).toEqual([]);
+  });
+
+  it("loads and updates old RimWorld colony records without discarding retired content", async () => {
+    const oldRecord: GameRecordInput = {
+      title: "이전 콜로니", status: "archived", notes: "기존 운영 메모와 일지 보관",
+      fields: { version: "1.5", dlc: "Royalty", seed: "오래된 시드 / 온대림", difficulty: "커스텀 철인", storyteller: "Cassandra / 세 명의 조난자" },
+      tables: {
+        mods: [{ name: "Package ID 이전 모드", order: "1", version: "1.5", notes: "기존 의존성 메모" }],
+        journal: [{ day: "생존 20일", event: "습격", action: "방어 성공" }],
+        colonists: [{ name: "민", role: "의료", skills: "의료 12", condition: "오른팔 부상" }],
+        goals: [{ target: "식량 확보", state: "완료" }],
+      },
+    };
+    // Insert the previous persisted format directly, independent of the current create schema.
+    const [collection] = await getDb().insert(collections).values({ userId: legacyOwner, gameId: null, name: "림월드", schema: { kind: "game-workspace", version: 1, gameKey: "rimworld" } }).returning();
+    const { title, ...values } = oldRecord;
+    const [stored] = await getDb().insert(collectionRecords).values({ userId: legacyOwner, collectionId: collection.id, title, values }).returning();
+    const [loaded] = await listGameRecords(legacyOwner, "rimworld");
+    expect(loaded).toEqual({ ...oldRecord, id: stored.id, gameKey: "rimworld", updatedAt: stored.updatedAt.toISOString() });
+    const { id, updatedAt, gameKey, ...loadedInput } = loaded;
+    const edited: GameRecordInput = { ...loadedInput, title: "1.6 모드 구성", fields: { ...loadedInput.fields, version: "1.6", dlc: "Royalty, Biotech" }, tables: { ...loadedInput.tables, mods: [{ packageId: "author.updated", name: "새 모드", order: "1" }] } };
+    const updated = await updateGameRecord(legacyOwner, gameKey, id, edited, updatedAt);
+    expect(updated).toMatchObject(edited);
+    expect(await listGameRecords(legacyOwner, "rimworld")).toEqual([updated]);
+    for (const key of ["seed", "difficulty", "storyteller"]) expect(updated.fields[key]).toBe(oldRecord.fields[key]);
+    for (const key of ["journal", "colonists", "goals"]) expect(updated.tables[key]).toEqual(oldRecord.tables[key]);
+    expect(updated.status).toBe(oldRecord.status);
+    expect(updated.notes).toBe(oldRecord.notes);
+    const [persisted] = await getDb().select().from(collectionRecords).where(eq(collectionRecords.id, id));
+    const { title: editedTitle, ...editedValues } = edited;
+    expect(persisted).toMatchObject({ title: editedTitle, values: editedValues });
   });
 
   it("denies cross-user/game ids and requires both the collection and record owner", async () => {
