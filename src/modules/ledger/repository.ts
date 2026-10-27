@@ -1274,8 +1274,8 @@ export async function applyLedgerClassificationRules(
   });
 }
 
-export function readAvailableItems(userId: string) {
-  return getDb()
+export function readAvailableItems(userId: string, db: LedgerReadDatabase = getDb()) {
+  return db
     .select()
     .from(availableItems)
     .where(eq(availableItems.userId, userId))

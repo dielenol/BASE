@@ -10,6 +10,7 @@ import {
   type EntryPaymentMethod,
   type LedgerState,
 } from "@/modules/ledger/domain";
+import type { ScenarioOverride } from "@/modules/ledger/scenario-types";
 
 export type AvailableItem = {
   id: string;
@@ -119,6 +120,7 @@ export function buildCashflowProjection({
   openingBalance = state.cashReserve,
   includeLedger = true,
   includeVariableEntries = true,
+  recurringOverrides = [],
 }: {
   state: LedgerState;
   items: AvailableItem[];
@@ -127,6 +129,7 @@ export function buildCashflowProjection({
   openingBalance?: number;
   includeLedger?: boolean;
   includeVariableEntries?: boolean;
+  recurringOverrides?: readonly ScenarioOverride[];
 }): CashflowProjection {
   const normalizedStart = startDate <= endDate ? startDate : endDate;
   const normalizedEnd = startDate <= endDate ? endDate : startDate;
@@ -137,6 +140,8 @@ export function buildCashflowProjection({
           addDays(normalizedStart, -62),
           normalizedEnd,
           includeVariableEntries,
+          recurringOverrides,
+          normalizedStart,
         )
       : []),
     ...items.filter((item) => !item.status || item.status === "planned").map((item) => toManualSourceItem(item, state)),
@@ -304,6 +309,8 @@ function buildLedgerSourceItems(
   startDate: string,
   endDate: string,
   includeVariableEntries: boolean,
+  recurringOverrides: readonly ScenarioOverride[],
+  projectionStartDate: string,
 ): CashflowSourceItem[] {
   return getOccurrences(state.entries, startDate, endDate, state.creditCards)
     .filter((entry) => getEntryAggregationStatus(entry) === "included")
@@ -316,9 +323,23 @@ function buildLedgerSourceItems(
         // An instalment is a committed future charge like a loan, not variable spending.
         Boolean(entry.installment),
     )
-    .map((entry) => {
+    .flatMap((occurrence) => {
+      // Reconciliation runs first: matched real transactions and historical card
+      // charges retain their original amounts and payment obligations.
+      const override = occurrence.kind === "expense" && occurrence.cadence === "fixed" &&
+        occurrence.repeat !== "none" && occurrence.category !== "대출" && !occurrence.loan && !occurrence.installment &&
+        !occurrence.recurringMatch && occurrence.occurrenceDate >= projectionStartDate
+        ? recurringOverrides
+            .filter((item) => item.entryId === occurrence.sourceId &&
+              item.effectiveDate <= occurrence.occurrenceDate &&
+              (item.amount === null || (Number.isSafeInteger(item.amount) && item.amount >= 0 && item.amount <= 2_147_483_647)))
+            .reduce<ScenarioOverride | undefined>((latest, item) =>
+              !latest || item.effectiveDate >= latest.effectiveDate ? item : latest, undefined)
+        : undefined;
+      if (override?.amount === null) return [];
+      const entry = override && override.amount !== null ? { ...occurrence, amount: override.amount } : occurrence;
       const creditCard = getEntryCreditCard(entry, state.creditCards);
-      return {
+      return [{
         id: `ledger-${entry.sourceId}-${entry.occurrenceDate}`,
         date: entry.occurrenceDate,
         name: entry.title,
@@ -342,7 +363,7 @@ function buildLedgerSourceItems(
               ? "고정"
               : "원장",
         detail: `${entry.category} · ${entry.account}`,
-      };
+      }];
     });
 }
 

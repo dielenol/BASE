@@ -51,6 +51,14 @@ describe("database clone table plan", () => {
     }
   });
 
+  it("preserves frozen scenario workspaces after their owning user", () => {
+    const ordered: readonly string[] = cloneTables;
+    const workspace = getTableName(schema.ledgerScenarioWorkspaces);
+    expect(ordered).toContain(workspace);
+    expect(ordered.indexOf(workspace)).toBeGreaterThan(ordered.indexOf("users"));
+    expect(excludedTables).not.toContain(workspace);
+  });
+
   it("copies all career records after their referenced task, event and resume parents", () => {
     const ordered: readonly string[] = cloneTables;
     const careerTables = tables.filter((table) => getTableName(table).startsWith("career_"));

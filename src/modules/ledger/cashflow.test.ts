@@ -5,9 +5,41 @@ import {
   buildCashflowProjection,
   getCardPaymentDate,
 } from "@/modules/ledger/cashflow";
-import { EMPTY_LEDGER_STATE } from "@/modules/ledger/domain";
+import { EMPTY_LEDGER_STATE, type LedgerEntry } from "@/modules/ledger/domain";
 
 describe("ledger cashflow", () => {
+  it("applies recurring amounts after their inclusive date without changing manual plans or source entries", () => {
+    const entry: LedgerEntry = {
+      id: "fixed", title: "고정 지출", amount: 100, kind: "expense", cadence: "fixed",
+      category: "개인 고정지출", date: "2026-07-15", repeat: "daily", account: "현금", settled: false,
+    };
+    const before = structuredClone(entry);
+    const projection = buildCashflowProjection({
+      state: { ...EMPTY_LEDGER_STATE, entries: [entry], cashReserve: 1_000 },
+      items: [{ id: entry.id, name: "별도 수동 계획", date: "2026-07-17", amount: 100,
+        kind: "expense", paymentMethod: "cash" }],
+      startDate: "2026-07-15", endDate: "2026-07-18",
+      recurringOverrides: [
+        { entryId: entry.id, amount: 50, effectiveDate: "2026-07-16" },
+        { entryId: entry.id, amount: 0, effectiveDate: "2026-07-17" },
+      ],
+    });
+    expect(projection.rows.filter((row) => row.source === "ledger").map((row) => row.amount)).toEqual([100, 50, 0, 0]);
+    expect(projection.rows.find((row) => row.source === "manual")?.amount).toBe(100);
+    expect(entry).toEqual(before);
+  });
+
+  it.each([-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648])("ignores invalid override amount %s", (amount) => {
+    const entry: LedgerEntry = { id: "fixed", title: "고정 지출", amount: 100,
+      kind: "expense", cadence: "fixed", category: "개인 고정지출", date: "2026-07-15",
+      repeat: "monthly", account: "현금", settled: false };
+    const args = { state: { ...EMPTY_LEDGER_STATE, entries: [entry] }, items: [],
+      startDate: "2026-07-14", endDate: "2026-08-13" };
+    expect(buildCashflowProjection({ ...args,
+      recurringOverrides: [{ entryId: entry.id, amount, effectiveDate: "2026-07-14" }] }))
+      .toEqual(buildCashflowProjection(args));
+  });
+
   it("reduces available cash on card use and held cash on the card payment date", () => {
     const projection = buildCashflowProjection({
       state: { ...EMPTY_LEDGER_STATE, cashReserve: 50_000 },

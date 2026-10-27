@@ -199,7 +199,7 @@ export function LedgerCashflowPlanner({
         title="가용현금"
         description="현금성 항목은 발생일에, 카드 항목은 결제일에 반영해 날짜별 보유현금과 가용현금을 계산합니다."
         guide={pageGuides.ledgerCashflow}
-        actions={<Button disabled={pending} onClick={() => setAddingItem(true)}><Plus />예정 항목</Button>}
+        actions={<><Button variant="outline" asChild><IntentPrefetchLink href="/ledger/cashflow/scenarios">시나리오 비교</IntentPrefetchLink></Button><Button disabled={pending} onClick={() => setAddingItem(true)}><Plus />예정 항목</Button></>}
       />
       <Card className="mb-4">
         <CardContent className="grid gap-3 pt-0 sm:grid-cols-2 lg:grid-cols-5">

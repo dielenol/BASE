@@ -1,11 +1,14 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
+
 import { MAX_TODAY_DIGEST_SCHEDULES } from "@life-os/notification-core";
 import { put } from "@vercel/blob";
 import { and, desc, eq, getTableColumns, getTableName, gt, inArray, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { validateCareerBackup } from "@/modules/backups/career";
+import { validateScenarioBackup } from "@/modules/backups/scenarios";
 
 import { getDb } from "@/db/client";
 import {
@@ -46,6 +49,7 @@ import {
   ledgerEntries,
   ledgerImportTombstones,
   ledgerSettings,
+  ledgerScenarioWorkspaces,
   notificationJobs,
   notificationJobDeliveries,
   notificationPreferences,
@@ -194,6 +198,7 @@ const restoreDatasetNames = [
   "creditCards",
   "ledgerEntries",
   "ledgerSettings",
+  "ledgerScenarioWorkspaces",
   "cardSyncs",
   "ledgerImportTombstones",
   "ledgerDuplicateCandidates",
@@ -383,6 +388,7 @@ async function buildBackupSnapshot(db: BackupTransaction, userId: string, includ
       creditCards: creditCardRows,
       ledgerEntries: ledgerEntryRows,
       ledgerSettings: ledgerSettingRows,
+      ledgerScenarioWorkspaces: await db.select().from(ledgerScenarioWorkspaces).where(eq(ledgerScenarioWorkspaces.userId, userId)),
       cardSyncs: cardSyncRows,
       ledgerImportTombstones: ledgerImportTombstoneRows,
       ledgerDuplicateCandidates: ledgerDuplicateCandidateRows,
@@ -495,7 +501,7 @@ function shouldPreserveCurrentDataset(
   name: RestoreDatasetName,
   envelope: BackupEnvelope,
 ) {
-  if (name.startsWith("learning") || name.startsWith("career") || name === "weeklyReviews") {
+  if (name.startsWith("learning") || name.startsWith("career") || name === "weeklyReviews" || name === "ledgerScenarioWorkspaces") {
     return !Object.hasOwn(envelope.data, name);
   }
   return (
@@ -531,6 +537,7 @@ export async function restoreEncryptedBackup(
   const restoresWeeklyReviews = Object.hasOwn(envelope.data, "weeklyReviews");
   const restoresLearning = Object.hasOwn(envelope.data, "learningProfiles");
   const restoresCareer = Object.hasOwn(envelope.data, "careerProfiles");
+  const restoresScenarios = Object.hasOwn(envelope.data, "ledgerScenarioWorkspaces");
   const restored = await getDb().transaction(async (tx) => {
     await tx.execute(sql`set local lock_timeout = '5s'`);
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ledger-recurring:${userId}`}, 0))`);
@@ -546,6 +553,7 @@ export async function restoreEncryptedBackup(
       calendarSyncChannels, notificationPreferences, todayDigestSchedules,
       notificationJobs, notificationJobDeliveries, creditCards, ledgerEntries,
       ledgerSettings, cardSyncs, ledgerImportTombstones, ledgerDuplicateCandidates,
+      ...(restoresScenarios ? [ledgerScenarioWorkspaces] : []),
       ledgerClassificationHistory, availableItems, games, documents,
       knowledgeFavorites, knowledgeLinks, collections, collectionRecords,
       notionImports, blobAssets, customEmojis, sideProjects,
@@ -658,6 +666,9 @@ export async function restoreEncryptedBackup(
     await tx.delete(availableItems).where(eq(availableItems.userId, userId));
     await tx.delete(ledgerEntries).where(eq(ledgerEntries.userId, userId));
     await tx.delete(ledgerSettings).where(eq(ledgerSettings.userId, userId));
+    if (restoresScenarios) {
+      await tx.delete(ledgerScenarioWorkspaces).where(eq(ledgerScenarioWorkspaces.userId, userId));
+    }
     await tx.delete(cardSyncs).where(eq(cardSyncs.userId, userId));
     await tx.delete(creditCards).where(eq(creditCards.userId, userId));
     await tx.delete(sideProjects).where(eq(sideProjects.userId, userId));
@@ -760,6 +771,13 @@ export async function restoreEncryptedBackup(
     await insertRowsInBatches(tx, creditCards, creditCardRows);
     await insertRowsInBatches(tx, ledgerEntries, ledgerEntryRows);
     await insertRowsInBatches(tx, ledgerSettings, ledgerSettingRows);
+    if (restoresScenarios) {
+      // Restoring an earlier numeric revision must never revive a stale editor's
+      // save permission, even when the backup contains its original token.
+      const scenarioRows = restoreRows<typeof ledgerScenarioWorkspaces.$inferInsert>(envelope, "ledgerScenarioWorkspaces")
+        .map((row) => ({ ...row, revisionToken: randomUUID() }));
+      await insertRowsInBatches(tx, ledgerScenarioWorkspaces, scenarioRows);
+    }
     await insertRowsInBatches(tx, cardSyncs, cardSyncRows);
     await insertRowsInBatches(tx, ledgerImportTombstones, ledgerImportTombstoneRows);
     await insertRowsInBatches(tx, ledgerDuplicateCandidates, ledgerDuplicateCandidateRows);
@@ -858,6 +876,7 @@ function parseBackupEnvelope(ciphertext: string, expectedUserId?: string) {
   } catch { throw new PublicHttpError(400, "INVALID_BACKUP_CALENDAR_INTENT", "캘린더 변경 의도의 형식이 유효하지 않습니다."); }
   assertBackupOwnership(envelope);
   validateCareerBackup(envelope.data);
+  validateScenarioBackup(envelope.data);
   assertBackupRelations(envelope);
   return envelope;
 }
@@ -1066,6 +1085,7 @@ function rowKey(
   if (name === "goalProjects") return `${record.goalId}:${record.projectId}`;
   if (name === "taskTags") return `${record.taskId}:${record.tagId}`;
   if (name === "ledgerSettings") return `${record.userId}:${record.key}`;
+  if (name === "ledgerScenarioWorkspaces") return String(record.userId);
   if (name === "notificationPreferences") return `${record.userId}:${record.kind}`;
   if (name === "knowledgeFavorites") return `${record.userId}:${record.documentId}`;
   if (typeof record.id === "string") return record.id;

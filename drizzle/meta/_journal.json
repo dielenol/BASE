@@ -232,6 +232,13 @@
       "when": 1792647685081,
       "tag": "0032_worker_idle_scan",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1793082152451,
+      "tag": "0033_ledger_scenarios",
+      "breakpoints": true
     }
   ]
 }

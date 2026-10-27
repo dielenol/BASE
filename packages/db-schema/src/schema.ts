@@ -2015,3 +2015,18 @@ export const agentWorkerNonces = pgTable("agent_worker_nonces", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 }, (table) => [index("agent_worker_nonces_expires_idx").on(table.expiresAt)]);
+
+export const ledgerScenarioWorkspaces = pgTable("ledger_scenario_workspaces", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  version: integer("version").default(1).notNull(),
+  baseline: jsonb("baseline").$type<unknown>().notNull(),
+  scenarios: jsonb("scenarios").$type<unknown>().notNull(),
+  revision: integer("revision").default(1).notNull(),
+  revisionToken: uuid("revision_token").defaultRandom().notNull(),
+  ...timestamps,
+}, (table) => [
+  check("ledger_scenario_workspaces_version_check", sql`${table.version} = 1`),
+  check("ledger_scenario_workspaces_revision_check", sql`${table.revision} > 0`),
+  check("ledger_scenario_workspaces_baseline_check", sql`jsonb_typeof(${table.baseline}) = 'object'`),
+  check("ledger_scenario_workspaces_scenarios_check", sql`jsonb_typeof(${table.scenarios}) = 'array' and jsonb_array_length(${table.scenarios}) <= 2`),
+]);
