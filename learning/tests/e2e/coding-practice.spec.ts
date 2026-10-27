@@ -21,6 +21,11 @@ async function submit(page: Page, code: string, button = "전체 테스트 채�
 test("browser practice runs TS/JS, persists drafts and connects honest evidence", async ({ page }) => {
   test.setTimeout(90000);
   await open(page);
+  // Another project may have saved a solved attempt for this shared test user.
+  // Establish the draft state whose preservation this import flow verifies.
+  await page.getByRole("combobox", { name: "풀이 결과", exact: true }).click();
+  await page.getByRole("option", { name: "시도함", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "풀이 결과", exact: true })).toContainText("시도함");
   await submit(page, solution);
   await expect(result(page)).toContainText("통과 6 · 실패 0 · 오류 0");
   await page.getByLabel("풀이 전략", { exact: true }).fill("사용자가 작성하던 전략은 채점 결과를 가져와도 그대로 남아야 합니다.");

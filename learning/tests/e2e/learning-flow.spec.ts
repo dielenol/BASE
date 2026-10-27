@@ -183,11 +183,18 @@ test("owner links coding-test concepts, practice evidence, and review", async ({
   ).toBeVisible();
   await expect(page.getByText("관련 lesson", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
-  await page.getByRole("link", { name: "문제 풀기" }).first().click();
+  await page
+    .getByRole("link", { name: /^(문제 풀기|다시 풀기)$/ })
+    .and(page.locator('a[href="/learning/coding-tests/complexity-and-problem-solving/closest-temperature"]'))
+    .click();
 
   await expect(
     page.getByRole("heading", { name: "0도에 가장 가까운 온도" }),
   ).toBeVisible();
+  // Draft loading enables the controls before their disabled-opacity transition finishes.
+  const judge = page.getByRole("button", { name: "전체 테스트 채점", exact: true });
+  await expect(judge).toBeEnabled();
+  await expect(judge).toHaveCSS("opacity", "1");
   await expectNoCriticalAccessibilityViolations(page);
   await page.getByRole("combobox", { name: "풀이 결과" }).click();
   await page.getByRole("option", { name: "해결함", exact: true }).click();
