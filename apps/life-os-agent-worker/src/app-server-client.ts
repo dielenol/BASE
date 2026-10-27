@@ -83,11 +83,15 @@ export class AppServerClient {
     this.child.kill("SIGTERM");
   }
 
-  call(method: string, params: unknown, timeoutMs = this.options.timeoutMs ?? 10_000): Promise<unknown> {
+  call(method: string, params: unknown, timeoutMs = this.options.timeoutMs ?? 10_000, options: { fatalTimeout?: boolean } = {}): Promise<unknown> {
     if (this.failed) return Promise.reject(new WorkerError("RUNTIME_FAILED"));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new WorkerError("RUNTIME_FAILED")); this.fail(); }, timeoutMs);
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new WorkerError("RUNTIME_FAILED"));
+        if (options.fatalTimeout !== false) this.fail();
+      }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       this.child.stdin.write(JSON.stringify({ id, method, params }) + "\n");
     });

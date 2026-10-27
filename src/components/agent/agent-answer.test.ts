@@ -16,7 +16,7 @@ describe("reviewable assistant answer", () => {
   it("shows actual metadata, zero usage and shared account limits without adding token subsets", () => {
     render(createElement(AgentAnswer, { run: saved, refresh: vi.fn() }));
     expect(screen.getByText("gpt-6.1-sol")).toBeVisible();
-    expect(screen.getByText("high")).toBeVisible();
+    expect(screen.getByText("추론 강도: high")).toBeVisible();
     expect(screen.getByText("1.2초")).toBeVisible();
     expect(screen.getByText("토큰 9")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "실행 정보 펼치기" }));
@@ -53,7 +53,15 @@ describe("reviewable assistant answer", () => {
     expect(screen.getByText("완료되지 않은 답변 · 중단 전 내용입니다.")).toBeVisible();
     expect(screen.getByText("일부 작성한 내용")).toBeVisible();
     expect(screen.getByText("토큰 미측정")).toBeVisible();
+    expect(screen.getByText("추론 강도 미측정")).toBeVisible();
     expect(screen.queryByRole("button", { name: "확인하고 반영" })).not.toBeInTheDocument();
+  });
+  it("distinguishes the reported model default from an explicit effort", () => {
+    const view = render(createElement(AgentAnswer, { run: { ...saved, progress: { ...saved.progress!, telemetry: { ...telemetry, reasoningEffort: null, defaultReasoningEffort: "medium" } } }, refresh: vi.fn() }));
+    expect(screen.getByText("추론 강도: medium (모델 기본값)")).toBeVisible();
+    view.rerender(createElement(AgentAnswer, { run: { ...saved, progress: { ...saved.progress!, telemetry: { ...telemetry, defaultReasoningEffort: "medium" } } }, refresh: vi.fn() }));
+    expect(screen.getByText("추론 강도: high")).toBeVisible();
+    expect(screen.queryByText(/모델 기본값/)).not.toBeInTheDocument();
   });
 });
 

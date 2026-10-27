@@ -18,6 +18,8 @@ export interface RuntimeProgress {
   telemetry: {
     model: string | null;
     reasoningEffort: string | null;
+    /** Catalog default, kept separate from an explicitly reported runtime effort. */
+    defaultReasoningEffort?: string | null;
     startedAt: string | null;
     finishedAt: string | null;
     elapsedMs: number | null;
@@ -45,9 +47,10 @@ export function parseProgress(value: unknown): RuntimeProgress {
   if (!record(value) || !exact(value, ["revision", "phase", "draftText", "telemetry"]) || !numeric(value.revision) || value.revision < 1 ||
     !["starting", "retrieving", "drafting", "finalizing"].includes(String(value.phase)) || typeof value.draftText !== "string" || value.draftText.length > 12000) return invalid();
   const t = value.telemetry;
-  if (!record(t) || !exact(t, ["model", "reasoningEffort", "startedAt", "finishedAt", "elapsedMs", "usage", "usageScope", "rateLimits"]) ||
+  if (!record(t) || !exact(t, ["model", "reasoningEffort", "startedAt", "finishedAt", "elapsedMs", "usage", "usageScope", "rateLimits", ...(Object.hasOwn(t, "defaultReasoningEffort") ? ["defaultReasoningEffort"] : [])]) ||
     !(t.model === null || typeof t.model === "string" && /^[a-zA-Z0-9._:/-]{1,200}$/.test(t.model)) ||
     !(t.reasoningEffort === null || efforts.includes(String(t.reasoningEffort))) ||
+    !(t.defaultReasoningEffort === undefined || t.defaultReasoningEffort === null || typeof t.defaultReasoningEffort === "string" && efforts.includes(t.defaultReasoningEffort)) ||
     !(t.startedAt === null || iso(t.startedAt)) || !(t.finishedAt === null || iso(t.finishedAt)) ||
     !(t.elapsedMs === null || numeric(t.elapsedMs)) || t.usageScope !== "turn" || !record(t.usage) || !exact(t.usage, usageKeys) ||
     usageKeys.some((key) => t.usage && record(t.usage) && t.usage[key] !== null && !numeric(t.usage[key]))) return invalid();
@@ -118,6 +121,7 @@ export class ProgressMeter {
   };
   constructor(private readonly callback?: ProgressCallback) { this.emit(); }
   private providerDuration: number | null = null;
+  private usesModelDefault = false;
   private emit() {
     this.value.revision++;
     this.value.telemetry.elapsedMs = this.providerDuration ?? Math.max(0, Date.now() - this.started);
@@ -126,8 +130,22 @@ export class ProgressMeter {
   snapshot(): RuntimeProgress { return structuredClone(this.value); }
   phase(phase: RuntimeProgress["phase"]) { this.value.phase = phase; this.emit(); }
   metadata(value: Record<string, unknown>) {
-    if (Object.hasOwn(value, "model")) this.value.telemetry.model = typeof value.model === "string" && /^[a-zA-Z0-9._:/-]{1,200}$/.test(value.model) ? value.model : null;
-    if (Object.hasOwn(value, "reasoningEffort")) this.value.telemetry.reasoningEffort = typeof value.reasoningEffort === "string" && efforts.includes(value.reasoningEffort) ? value.reasoningEffort : null;
+    const telemetry = this.value.telemetry;
+    if (Object.hasOwn(value, "model")) {
+      const model = typeof value.model === "string" && /^[a-zA-Z0-9._:/-]{1,200}$/.test(value.model) ? value.model : null;
+      if (model !== telemetry.model) { delete telemetry.defaultReasoningEffort; this.usesModelDefault = false; }
+      telemetry.model = model;
+    }
+    if (Object.hasOwn(value, "reasoningEffort")) {
+      telemetry.reasoningEffort = typeof value.reasoningEffort === "string" && efforts.includes(value.reasoningEffort) ? value.reasoningEffort : null;
+      this.usesModelDefault = value.reasoningEffort === null;
+      if (!this.usesModelDefault) delete telemetry.defaultReasoningEffort;
+    }
+    this.emit();
+  }
+  modelDefault(model: string, value: unknown) {
+    if (!this.usesModelDefault || this.value.telemetry.model !== model || typeof value !== "string" || !efforts.includes(value)) return;
+    this.value.telemetry.defaultReasoningEffort = value;
     this.emit();
   }
   rateLimits(value: unknown, sparse = false) {

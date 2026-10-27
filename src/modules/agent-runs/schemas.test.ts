@@ -1,8 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { agentFailureCodeSchema, agentRuntimeBindingSchema, agentRunResultSchema, createAgentChatTurnSchema } from "./schemas";
+import { agentFailureCodeSchema, agentProgressSchema, agentRuntimeBindingSchema, agentRunResultSchema, createAgentChatTurnSchema } from "./schemas";
 
 describe("agent output boundary", () => {
+  it("accepts legacy telemetry and a bounded, separately reported model default", () => {
+    const telemetry = { model: "reported-model", reasoningEffort: null, startedAt: null, finishedAt: null, elapsedMs: 0, usage: { inputTokens: null, cachedInputTokens: null, outputTokens: null, reasoningOutputTokens: null, totalTokens: null }, usageScope: "turn", rateLimits: null };
+    const progress = { revision: 1, phase: "starting", draftText: "", telemetry };
+    expect(agentProgressSchema.safeParse(progress).success).toBe(true);
+    expect(agentProgressSchema.parse({ ...progress, telemetry: { ...telemetry, defaultReasoningEffort: "medium" } }).telemetry.defaultReasoningEffort).toBe("medium");
+    expect(agentProgressSchema.safeParse({ ...progress, telemetry: { ...telemetry, defaultReasoningEffort: "private-provider-value" } }).success).toBe(false);
+  });
   it("accepts only bounded structured results with unique evidence", () => {
     const recommendation = { taskId: randomUUID(), reason: "마감" };
     const result = { summary: "오늘", recommendations: [recommendation], safetyWarnings: [] };

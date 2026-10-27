@@ -22,6 +22,37 @@ describe("public runtime measurements", () => {
     expect(meter.snapshot().telemetry.usage).toEqual(usage(30, 7));
     expect(meter.usageTotal()).toEqual(usage(1030, 107));
   });
+  it("keeps catalog defaults separate and fences stale defaults after model or effort changes", () => {
+    const meter = new ProgressMeter();
+    meter.metadata({ model: "resolved-model", reasoningEffort: null });
+    meter.modelDefault("resolved-model", "medium");
+    expect(parseProgress(meter.snapshot()).telemetry).toMatchObject({ reasoningEffort: null, defaultReasoningEffort: "medium" });
+    meter.metadata({ model: "resolved-model" });
+    expect(meter.snapshot().telemetry.defaultReasoningEffort).toBe("medium");
+    meter.metadata({ reasoningEffort: "high" });
+    meter.modelDefault("resolved-model", "medium");
+    expect(meter.snapshot().telemetry.defaultReasoningEffort).toBeUndefined();
+    meter.metadata({ reasoningEffort: null });
+    meter.modelDefault("resolved-model", "medium");
+    meter.metadata({ model: "rerouted-model" });
+    meter.modelDefault("resolved-model", "medium");
+    meter.modelDefault("rerouted-model", "high");
+    expect(meter.snapshot().telemetry.defaultReasoningEffort).toBeUndefined();
+  });
+  it("never turns missing or invalid runtime metadata into a catalog default", () => {
+    const meter = new ProgressMeter();
+    meter.metadata({ model: "resolved-model" });
+    meter.modelDefault("resolved-model", "medium");
+    expect(meter.snapshot().telemetry.defaultReasoningEffort).toBeUndefined();
+    meter.metadata({ reasoningEffort: null });
+    meter.modelDefault("resolved-model", "private-provider-value");
+    expect(meter.snapshot().telemetry.defaultReasoningEffort).toBeUndefined();
+    meter.modelDefault("resolved-model", "medium");
+    meter.metadata({ reasoningEffort: "invalid" });
+    meter.modelDefault("resolved-model", "medium");
+    expect(meter.snapshot().telemetry.defaultReasoningEffort).toBeUndefined();
+    expect(() => parseProgress({ ...meter.snapshot(), telemetry: { ...meter.snapshot().telemetry, defaultReasoningEffort: "private-provider-value" } })).toThrow("INVALID_RESULT");
+  });
   it("retains totals for the next anchor but never guesses a missing or reset fork baseline", () => {
     const legacy = new ProgressMeter();
     legacy.appUsage(usage(1030, 107));

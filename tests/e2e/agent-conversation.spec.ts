@@ -564,6 +564,7 @@ test("streams safe drafts and actual metadata, then requires explicit approval f
   await expect(card.getByText(saved.result!.summary, { exact: true })).toBeVisible();
   await card.getByRole("button", { name: "실행 정보 펼치기" }).click();
   await expect(card.getByText("gpt-6.1-sol", { exact: true })).toBeVisible();
+  await expect(card.getByText("추론 강도: high", { exact: true })).toBeVisible();
   await expect(card.getByText(/입력 120 · 출력 30 · 합계 150/)).toBeVisible();
   await expect(card.getByText(/300분 한도: 18% 사용/)).toBeVisible();
   await card.getByRole("button", { name: "참고 자료 1개" }).click();
@@ -578,6 +579,48 @@ test("streams safe drafts and actual metadata, then requires explicit approval f
   expect(approvals).toBe(1);
   expect(sends).toBe(1);
   await expect(card.getByRole("button", { name: "확인하고 반영" })).toHaveCount(0);
+});
+
+test("shows model default reasoning strength in dedicated and overlay chats at desktop and Fold sizes", async ({ browser, page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Explicit desktop and Fold contexts avoid duplicate checks");
+  test.setTimeout(90_000);
+  for (const [profile, options] of [
+    ["desktop", { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 900 } }],
+    ["fold-cover", { ...devices["Galaxy Z Fold 7 Cover"], viewport: { width: 344, height: 882 } }],
+    ["fold-main", { ...devices["Galaxy Z Fold 7"], viewport: { width: 690, height: 829 } }],
+  ] as const) {
+    const context = await browser.newContext({ ...options, baseURL: testInfo.project.use.baseURL, storageState: await page.context().storageState(), serviceWorkers: "block" });
+    try {
+      const devicePage = await context.newPage();
+      const current = conversation();
+      const saved = addEvidence(run(randomUUID(), current.id, "오늘 할 일을 정리해 주세요.", "succeeded"));
+      saved.result = { summary: "가장 중요한 일부터 작은 단계로 나누어 시작하세요.", recommendations: [], safetyWarnings: [] };
+      saved.actions = []; saved.sources = [];
+      saved.progress!.telemetry.reasoningEffort = null;
+      saved.progress!.telemetry.defaultReasoningEffort = "medium";
+      await devicePage.route("**/api/v1/agent/conversations", (route) => route.fulfill({ json: { conversations: [current], enabled: true } }));
+      await devicePage.route(`**/api/v1/agent/conversations/${current.id}`, (route) => route.fulfill({ json: { conversation: current, runs: [saved] } }));
+      for (const surface of ["overlay", "dedicated"] as const) {
+        await devicePage.goto(surface === "overlay" ? "/today" : "/chat");
+        if (surface === "overlay") await openPanel(devicePage);
+        expect(await devicePage.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual(options.viewport);
+        const metadata = devicePage.locator("#agent-conversation").getByRole("button", { name: "실행 정보 펼치기" });
+        await metadata.scrollIntoViewIfNeeded();
+        await expect(metadata.getByText("추론 강도: medium (모델 기본값)", { exact: true })).toBeVisible();
+        // A label can be visible while clipped by a fixed-height trigger.
+        expect(await metadata.evaluate((element) => {
+          const outer = element.getBoundingClientRect();
+          return Array.from(element.children).every((child) => {
+            const box = child.getBoundingClientRect();
+            return box.left >= outer.left && box.right <= outer.right + 1 && box.top >= outer.top && box.bottom <= outer.bottom + 1;
+          });
+        })).toBe(true);
+        await assertClear(metadata);
+        await devicePage.screenshot({ path: testInfo.outputPath(`reasoning-${profile}-${surface}.png`), scale: "css" });
+        await testInfo.attach(`${profile}-${surface}-viewport`, { body: JSON.stringify(options.viewport), contentType: "application/json" });
+      }
+    } finally { await context.close(); }
+  }
 });
 
 test("loads older messages and conversation pages, restores a scoped draft after reload", async ({ page }) => {

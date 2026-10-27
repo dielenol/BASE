@@ -19,6 +19,7 @@ export const agentProgressSchema = z.object({
   draftText: z.string().max(12_000),
   telemetry: z.object({
     model: z.string().min(1).max(200).nullable(), reasoningEffort: z.string().min(1).max(40).nullable(),
+    defaultReasoningEffort: z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]).nullable().optional(),
     startedAt: instant, finishedAt: instant, elapsedMs: z.number().int().nonnegative().max(86_400_000).nullable(),
     usage: agentUsageSchema,
     usageScope: z.literal("turn"),

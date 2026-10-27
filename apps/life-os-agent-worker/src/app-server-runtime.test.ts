@@ -18,9 +18,19 @@ afterEach(async () => { vi.unstubAllEnvs(); await Promise.all(roots.splice(0).ma
 const output = { summary: "오늘의 추천", recommendations: [], safetyWarnings: [], sourceIds: [], actionIds: [] };
 const input: RuntimeInput = { authMode: "chatgpt", kind: "chat_turn", workerId: "worker-a", conversationId: "conversation-a", prompt: "오늘 계획을 설명해줘", context: { tasks: [] }, mcpUrl: "https://base.example/api/agent/mcp" };
 
-function fixture(log: string, mode = "success") {
+interface SettingsFixture {
+  responseMetadata?: Record<string, unknown>;
+  initial?: Record<string, unknown>[];
+  updates?: Record<string, unknown>[];
+  modelPages?: unknown[];
+  modelListError?: boolean;
+  modelListResponse?: "withheld" | "late";
+  duringLookup?: Record<string, unknown>[];
+}
+function fixture(log: string, mode = "success", settings: SettingsFixture = {}) {
   const script = `
-  const readline=require('node:readline');const fs=require('node:fs');const mode=${JSON.stringify(mode)};const log=${JSON.stringify(log)};
+  const readline=require('node:readline');const fs=require('node:fs');const mode=${JSON.stringify(mode)};const log=${JSON.stringify(log)};const settings=${JSON.stringify(settings)};
+  let modelPage=0,activeThreadId='',lateModelResponse;
   const send=x=>process.stdout.write(JSON.stringify(x)+'\\n');
   const notify=(method,params)=>send({method,params});
   readline.createInterface({input:process.stdin}).on('line',line=>{
@@ -29,14 +39,27 @@ function fixture(log: string, mode = "success") {
     if(r.method==='initialize')res({userAgent:'fixture'});
     else if(r.method==='account/read')res({account:mode==='unauthenticated'||mode==='api'?null:{type:'chatgpt',email:'private@example.test',planType:'plus'},requiresOpenaiAuth:true});
     else if(r.method==='account/login/start')res({type:'apiKey'});
-    else if(r.method==='account/rateLimits/read')res({rateLimits:{limitId:'codex',primary:{usedPercent:0,windowDurationMins:300,resetsAt:1800000000},secondary:null,credits:{balance:'private-credit'},planType:'plus'},accountId:'private-account'});
+    else if(r.method==='account/rateLimits/read'){if(mode==='rate-limits-timeout')return;res({rateLimits:{limitId:'codex',primary:{usedPercent:0,windowDurationMins:300,resetsAt:1800000000},secondary:null,credits:{balance:'private-credit'},planType:'plus'},accountId:'private-account'});}
     else if(r.method==='thread/start'||r.method==='thread/fork'){
       if(r.method==='thread/fork'&&r.params.excludeTurns!==true){send({id:r.id,error:{code:-32602,message:'Fork responses must exclude historical turns'}});return;}
       const history=mode==='populated'?[{id:'old-turn',items:[{text:'historical snapshot'.repeat(150000)}]}]:[];
-      res({thread:{id:r.method==='thread/fork'?'forked-thread':'new-thread',turns:r.params.excludeTurns?[]:history},...(mode==='unknown-metadata'?{}:{model:'actual-model',reasoningEffort:'high'})});
+      const threadId=r.method==='thread/fork'?'forked-thread':'new-thread';
+      activeThreadId=threadId;
+      const response={id:r.id,result:{thread:{id:threadId,turns:r.params.excludeTurns?[]:history},...(settings.responseMetadata??(mode==='unknown-metadata'?{}:{model:'actual-model',reasoningEffort:'high'}))}};
+      const initial=(settings.initial??[]).map(params=>({method:'thread/settings/updated',params:{threadId,...params}}));
+      process.stdout.write([response,...initial].map(value=>JSON.stringify(value)).join('\\n')+'\\n');
+    }
+    else if(r.method==='model/list'){
+      for(const params of settings.duringLookup??[])notify('thread/settings/updated',{threadId:activeThreadId,...params});
+      if(settings.modelListResponse==='withheld')return;
+      if(settings.modelListResponse==='late'){lateModelResponse=()=>res({data:[{model:'actual-model',defaultReasoningEffort:'high'}],nextCursor:null});return;}
+      if(settings.modelListError)send({id:r.id,error:{code:-32603,message:'private lookup failure'}});
+      else res(settings.modelPages?.[modelPage++]??{data:[],nextCursor:null});
     }
     else if(r.method==='turn/start'){
       const threadId=r.params.threadId,turnId='new-turn';res({turn:{id:turnId,status:'inProgress'}});notify('turn/started',{threadId,turn:{id:turnId,status:'inProgress'}});
+      lateModelResponse?.();
+      for(const params of settings.updates??[])notify('thread/settings/updated',{threadId,...params});
       if(mode==='hang')return;
       if(mode==='bad-exit'){process.stderr.write('raw secret');process.exit(3)}
       if(mode==='invalid-json'){process.stdout.write('raw invalid secret\\n');return;}
@@ -83,6 +106,126 @@ describe("app-server chat adapter", () => {
     expect(general.result).toEqual(output);
     const unknown = await runAppServer({ ...input, model: "requested-model" }, new AbortController().signal, fixture(join(root, "unknown"), "unknown-metadata"));
     expect(unknown.progress?.telemetry).toMatchObject({ model: null, reasoningEffort: null });
+  });
+  it.each([
+    { name: "reported effort", threadSettings: { model: "updated-model", effort: "xhigh" }, expected: { model: "updated-model", reasoningEffort: "xhigh" } },
+    { name: "explicit null", threadSettings: { effort: null }, expected: { model: "actual-model", reasoningEffort: null } },
+    { name: "invalid effort", threadSettings: { effort: "private-invalid-effort" }, expected: { model: "actual-model", reasoningEffort: null } },
+    { name: "missing effort", threadSettings: { model: "updated-model" }, expected: { model: "updated-model", reasoningEffort: "high" } },
+  ])("normalizes ThreadSettings effort with $name", async ({ threadSettings, expected }) => {
+    const root = await workspace(); await environment(root);
+    const result = await runAppServer(input, new AbortController().signal, fixture(join(root, "settings"), "success", { updates: [{ threadSettings }] }));
+    expect(result.progress?.telemetry).toMatchObject(expected);
+    expect(JSON.stringify(result)).not.toContain("private-invalid-effort");
+  });
+  it.each([false, true])("preserves same-chunk initial settings for a fork=%s", async (fork) => {
+    const root = await workspace(); await environment(root);
+    const runtimeInput = fork ? { ...input, runtimeHostId: "worker-a", runtimeThreadId: "committed-thread", lastCommittedTurnId: "committed-turn" } : input;
+    const result = await runAppServer(runtimeInput, new AbortController().signal, fixture(join(root, "initial-settings"), "success", {
+      responseMetadata: { model: "actual-model", reasoningEffort: null },
+      initial: [
+        { threadSettings: { model: "observed-model", effort: "high" } },
+        { threadSettings: { effort: "xhigh" } },
+        { threadId: "foreign-thread", threadSettings: { model: "foreign-model", effort: "low" } },
+      ],
+      updates: [{ threadId: "foreign-thread", threadSettings: { model: "foreign-model", effort: null } }],
+    }));
+    expect(result.progress?.telemetry).toMatchObject({ model: "observed-model", reasoningEffort: "xhigh" });
+  });
+  it("preserves a same-chunk explicit null when a later setting omits effort", async () => {
+    const root = await workspace(); await environment(root);
+    const result = await runAppServer({ ...input, model: "requested-model" }, new AbortController().signal, fixture(join(root, "cleared-settings"), "success", {
+      responseMetadata: { model: "actual-model", reasoningEffort: "high" },
+      initial: [{ threadSettings: { effort: null } }, { threadSettings: {} }],
+    }));
+    expect(result.progress?.telemetry).toMatchObject({ model: "actual-model", reasoningEffort: null });
+  });
+  it("bounds settings buffered before thread identity is assigned", async () => {
+    const root = await workspace(); await environment(root);
+    await expect(runAppServer(input, new AbortController().signal, fixture(join(root, "excess-settings"), "success", {
+      initial: Array.from({ length: 33 }, () => ({ threadSettings: { effort: "high" } })),
+    }))).rejects.toThrow("RUNTIME_FAILED");
+  });
+  it.each([false, true])("records a catalog default separately for the exact server model for a fork=%s", async (fork) => {
+    const root = await workspace(); await environment(root); const log = join(root, "catalog-default");
+    const runtimeInput = fork ? { ...input, runtimeHostId: "worker-a", runtimeThreadId: "committed-thread", lastCommittedTurnId: "committed-turn" } : input;
+    const result = await runAppServer(runtimeInput, new AbortController().signal, fixture(log, "success", {
+      responseMetadata: { model: "actual-model", reasoningEffort: null },
+      modelPages: [
+        { data: [{ id: "actual-model", model: "different-model", defaultReasoningEffort: "low" }], nextCursor: "next-page" },
+        { data: [{ id: "catalog-id", model: "actual-model", defaultReasoningEffort: "medium" }], nextCursor: null },
+      ],
+    }));
+    expect(result.progress?.telemetry).toMatchObject({ model: "actual-model", reasoningEffort: null, defaultReasoningEffort: "medium" });
+    const sent = await requests(log);
+    expect(sent.filter((request) => request.method === "model/list").map((request) => request.params)).toEqual([
+      { includeHidden: true, limit: 100 }, { includeHidden: true, limit: 100, cursor: "next-page" },
+    ]);
+    expect(sent.find((request) => request.method === "turn/start")?.params).not.toHaveProperty("effort");
+  });
+  it.each([
+    { model: "actual-model", reasoningEffort: "high" },
+    { model: "actual-model" },
+    { reasoningEffort: null },
+    { model: "private invalid model", reasoningEffort: null },
+    {},
+  ])("does not infer defaults without explicit server default selection: %j", async (responseMetadata) => {
+    const root = await workspace(); await environment(root); const log = join(root, "no-catalog");
+    const result = await runAppServer({ ...input, model: "requested-model" }, new AbortController().signal, fixture(log, "success", { responseMetadata }));
+    expect(result.progress?.telemetry.defaultReasoningEffort).toBeUndefined();
+    expect((await requests(log)).some((request) => request.method === "model/list")).toBe(false);
+  });
+  it.each([
+    { modelListError: true },
+    { modelPages: [{ data: [{ model: "other-model", defaultReasoningEffort: "high" }], nextCursor: null }] },
+    { modelPages: [{ data: [{ model: "actual-model", defaultReasoningEffort: "invalid" }], nextCursor: null }] },
+    { modelPages: [{ data: null, nextCursor: null }] },
+  ])("continues without default metadata when optional catalog lookup fails or cannot match: %j", async (catalog) => {
+    const root = await workspace(); await environment(root);
+    const result = await runAppServer(input, new AbortController().signal, fixture(join(root, "catalog-unknown"), "success", {
+      responseMetadata: { model: "actual-model", reasoningEffort: null }, ...catalog,
+    }));
+    expect(result.result).toEqual(output);
+    expect(result.progress?.telemetry).toMatchObject({ model: "actual-model", reasoningEffort: null });
+    expect(result.progress?.telemetry.defaultReasoningEffort).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain("private lookup failure");
+  });
+  it.each(["cycle", "page-limit"])("bounds optional catalog pagination for %s", async (mode) => {
+    const root = await workspace(); await environment(root); const log = join(root, "catalog-pagination");
+    const result = await runAppServer(input, new AbortController().signal, fixture(log, "success", {
+      responseMetadata: { model: "actual-model", reasoningEffort: null },
+      modelPages: Array.from({ length: 11 }, (_, page) => ({ data: [], nextCursor: mode === "cycle" ? "repeated" : `page-${page}` })),
+    }));
+    expect(result.result).toEqual(output);
+    expect(result.progress?.telemetry.defaultReasoningEffort).toBeUndefined();
+    expect((await requests(log)).filter((request) => request.method === "model/list")).toHaveLength(mode === "cycle" ? 2 : 10);
+  });
+  it.each(["withheld", "late"] as const)("completes the conversation when optional catalog metadata is %s", async (modelListResponse) => {
+    const root = await workspace(); await environment(root); const log = join(root, "catalog-timeout"); const snapshots: RuntimeProgress[] = [];
+    const result = await runAppServer(input, new AbortController().signal, fixture(log, "success", {
+      responseMetadata: { model: "actual-model", reasoningEffort: null }, modelListResponse,
+    }), (progress) => snapshots.push(progress));
+    expect(result.result).toEqual(output);
+    expect(result.runtimeBinding).toMatchObject({ threadId: "new-thread", turnId: "new-turn" });
+    expect(result.progress?.telemetry.defaultReasoningEffort).toBeUndefined();
+    expect(snapshots.every((progress) => progress.telemetry.defaultReasoningEffort === undefined)).toBe(true);
+    expect((await requests(log)).filter((request) => request.method === "model/list")).toHaveLength(1);
+    expect((await requests(log)).some((request) => request.method === "turn/start")).toBe(true);
+  });
+  it("keeps the default fatal timeout policy for other RPC calls", async () => {
+    const root = await workspace(); await environment(root); const log = join(root, "required-timeout");
+    await expect(runAppServer(input, new AbortController().signal, fixture(log, "rate-limits-timeout"))).rejects.toThrow("RUNTIME_FAILED");
+    expect((await requests(log)).some((request) => request.method === "thread/start")).toBe(false);
+  });
+  it("does not attach the catalog default after thread settings change models during lookup", async () => {
+    const root = await workspace(); await environment(root);
+    const result = await runAppServer(input, new AbortController().signal, fixture(join(root, "changed-model"), "success", {
+      responseMetadata: { model: "actual-model", reasoningEffort: null },
+      duringLookup: [{ threadSettings: { model: "changed-model", effort: null } }],
+      modelPages: [{ data: [{ model: "actual-model", defaultReasoningEffort: "high" }], nextCursor: null }],
+    }));
+    expect(result.progress?.telemetry).toMatchObject({ model: "changed-model", reasoningEffort: null });
+    expect(result.progress?.telemetry.defaultReasoningEffort).toBeUndefined();
   });
   it("streams only answer summaries and measures cumulative total against the committed fork anchor", async () => {
     const root = await workspace(); await environment(root); const snapshots: RuntimeProgress[] = [];

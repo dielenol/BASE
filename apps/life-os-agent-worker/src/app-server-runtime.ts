@@ -44,6 +44,25 @@ function identifier(value: unknown): string {
   return value;
 }
 
+async function modelDefault(client: AppServerClient, model: string): Promise<unknown> {
+  const cursors = new Set<string>();
+  const deadline = Date.now() + 1000;
+  let cursor: string | undefined;
+  try {
+    for (let page = 0; page < 10; page++) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return;
+      const response = object(await client.call("model/list", { includeHidden: true, limit: 100, ...(cursor ? { cursor } : {}) }, remaining, { fatalTimeout: false }));
+      if (!Array.isArray(response.data)) return;
+      const matching = response.data.map(object).find((entry) => entry.model === model);
+      if (matching) return matching.defaultReasoningEffort;
+      if (typeof response.nextCursor !== "string" || !response.nextCursor || cursors.has(response.nextCursor)) return;
+      cursor = response.nextCursor;
+      cursors.add(cursor);
+    }
+  } catch { /* RPC errors and optional lookup timeouts omit metadata; transport failures remain fatal. */ }
+}
+
 export async function runAppServer(input: RuntimeInput, signal: AbortSignal,
   fixture: Partial<Pick<RpcOptions, "command" | "args" | "timeoutMs">> = {}, onProgress?: ProgressCallback): Promise<ChatRuntimeResult> {
   if (input.kind !== "chat_turn" || !input.prompt || input.prompt.length > 4000 || !input.conversationId || !input.workerId) throw new WorkerError("RUNTIME_FAILED");
@@ -56,6 +75,8 @@ export async function runAppServer(input: RuntimeInput, signal: AbortSignal,
   const queue = new EventQueue();
   let threadId = "";
   let turnId = "";
+  let startingThread = false;
+  const initialSettings: { threadId: unknown; metadata: Record<string, unknown> }[] = [];
   let interrupting: Promise<unknown> | undefined;
   const client = new AppServerClient({
     ...fixture, env: options.codex.env!, cwd: process.cwd(), configArgs: runtimeConfigArgs(input),
@@ -66,7 +87,18 @@ export async function runAppServer(input: RuntimeInput, signal: AbortSignal,
     if (notification.method === "account/rateLimits/updated") { meter.rateLimits(notification.params, true); return; }
     if (notification.method === "thread/settings/updated") {
       const params = object(notification.params);
-      if (params.threadId === threadId && threadId) meter.metadata(object(params.threadSettings));
+      if ((!threadId && !startingThread) || (threadId && params.threadId !== threadId)) return;
+      const settings = object(params.threadSettings);
+      // ThreadSettings uses `effort`; thread/start and thread/fork responses use `reasoningEffort`.
+      const metadata = {
+        ...(Object.hasOwn(settings, "model") ? { model: settings.model } : {}),
+        ...(Object.hasOwn(settings, "effort") ? { reasoningEffort: settings.effort } : {}),
+      };
+      if (threadId) meter.metadata(metadata);
+      else {
+        if (initialSettings.length >= 32) throw new WorkerError("RUNTIME_FAILED");
+        initialSettings.push({ threadId: params.threadId, metadata });
+      }
       return;
     }
     if (!["thread/tokenUsage/updated", "model/rerouted", "item/agentMessage/delta", "item/started", "item/updated", "item/completed", "turn/started", "turn/completed", "error"].includes(notification.method)) return;
@@ -140,12 +172,22 @@ export async function runAppServer(input: RuntimeInput, signal: AbortSignal,
     meter.rateLimits(await client.call("account/rateLimits/read", {}).catch(() => null));
     if (signal.aborted) throw new WorkerError("WORKER_SHUTDOWN");
     const policy = { ...(input.model ? { model: input.model } : {}), cwd: process.cwd(), sandbox: "read-only", approvalPolicy: "never", config: options.codex.config };
+    startingThread = true;
     const response = object(await client.call(input.runtimeThreadId ? "thread/fork" : "thread/start", {
       ...policy, ...(input.runtimeThreadId ? { threadId: input.runtimeThreadId, lastTurnId: input.lastCommittedTurnId, excludeTurns: true } : { ephemeral: false }),
     }));
     threadId = identifier(object(response.thread).id);
+    startingThread = false;
     meter.metadata(response);
+    // JSONL can deliver the response and settings before the awaiting call resumes.
+    for (const settings of initialSettings) if (settings.threadId === threadId) meter.metadata(settings.metadata);
+    initialSettings.length = 0;
     if (threadId === input.runtimeThreadId) throw new WorkerError("RUNTIME_FAILED");
+    if (signal.aborted) throw new WorkerError("WORKER_SHUTDOWN");
+    const telemetry = meter.snapshot().telemetry;
+    if (response.reasoningEffort === null && typeof response.model === "string" && telemetry.model === response.model && telemetry.reasoningEffort === null) {
+      meter.modelDefault(response.model, await modelDefault(client, response.model));
+    }
     if (signal.aborted) throw new WorkerError("WORKER_SHUTDOWN");
     const collected = collectResult(queue.events(), { kind: "chat_turn", meter });
     void collected.catch(() => {});

@@ -159,16 +159,22 @@ describe("global chat progress, telemetry and unlimited paged history", () => {
 
   it("persists monotonic snapshots, rejects stale generations and commits usage with the conversation anchor", async () => {
     const { user, run, job, conversation } = await fixture();
-    expect(await updateAgentProgress(worker, run.id, job.generation, progress(2))).toEqual({ accepted: true });
+    const defaults = progress(2);
+    defaults.telemetry.reasoningEffort = null;
+    defaults.telemetry.defaultReasoningEffort = "medium";
+    expect(await updateAgentProgress(worker, run.id, job.generation, defaults)).toEqual({ accepted: true });
     expect(await updateAgentProgress(worker, run.id, job.generation, { ...progress(1), draftText: "오래된 초안" })).toEqual({ accepted: false });
     await expect(updateAgentProgress(worker, run.id, job.generation + 1, progress(3))).rejects.toMatchObject({ code: "AGENT_LEASE_LOST" });
     expect((await getAgentRun(user.id, run.id)).progress?.draftText).toBe("검토하고 있습니다.");
+    expect((await getAgentRun(user.id, run.id)).progress?.telemetry).toMatchObject({ reasoningEffort: null, defaultReasoningEffort: "medium" });
     await expect(completeAgentRun(worker, run.id, job.generation, { ...answer, sourceIds: ["document:unobserved:revision"] }, new Date(), { threadId: "forged", turnId: "one" })).rejects.toMatchObject({ code: "AGENT_INVALID_EVIDENCE" });
     expect((await getDb().select().from(agentConversations).where(eq(agentConversations.id, conversation.id)))[0].runtimeThreadId).toBeNull();
     const usageTotal = progress(3).telemetry.usage;
     const completed = await completeAgentRun(worker, run.id, job.generation, answer, new Date(), { threadId: "committed", turnId: "one", usageTotal }, progress(3));
     expect(completed.progress?.revision).toBe(3);
     expect(completed.progress?.telemetry.usage.totalTokens).toBe(120);
+    expect(completed.progress?.telemetry.reasoningEffort).toBe("high");
+    expect(completed.progress?.telemetry.defaultReasoningEffort).toBeUndefined();
     expect(JSON.stringify(completed)).not.toContain("committed");
     await createAgentChatTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "다음 질문" });
     const next = (await claimAgentRun(worker, user.id))!;

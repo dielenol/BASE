@@ -28,9 +28,10 @@ export function AgentMetadata({ run }: { run: AgentRunDto }) {
   }, [active]);
   const startedAt = telemetry?.startedAt ?? run.startedAt;
   const elapsed = active && startedAt && now ? Math.max(0, now - Date.parse(startedAt)) : telemetry?.elapsedMs;
+  const effort = telemetry?.reasoningEffort ?? (telemetry?.defaultReasoningEffort ? `${telemetry.defaultReasoningEffort} (모델 기본값)` : null);
   return <Collapsible className="min-w-0 text-xs text-muted-foreground">
     <CollapsibleTrigger asChild><Button size="content" variant="ghost" className="w-full flex-wrap justify-start gap-x-3 px-0 text-left text-xs text-muted-foreground" aria-label="실행 정보 펼치기">
-      <span className="break-all">{telemetry?.model ?? (active ? "모델 확인 중" : "모델 미측정")}</span><span>{telemetry?.reasoningEffort ?? (active ? "추론 강도 확인 중" : "추론 강도 미측정")}</span><span>{elapsed == null ? "소요 시간 미측정" : `${(elapsed / 1000).toFixed(1)}초`}</span><span>토큰 {measured(telemetry?.usage.totalTokens)}</span>
+      <span className="break-all">{telemetry?.model ?? (active ? "모델 확인 중" : "모델 미측정")}</span><span>{effort ? `추론 강도: ${effort}` : active ? "추론 강도 확인 중" : "추론 강도 미측정"}</span><span>{elapsed == null ? "소요 시간 미측정" : `${(elapsed / 1000).toFixed(1)}초`}</span><span>토큰 {measured(telemetry?.usage.totalTokens)}</span>
     </Button></CollapsibleTrigger>
     <CollapsibleContent className="space-y-2 rounded-lg border p-3">
       <p>이 답변의 사용량 · 입력 {measured(telemetry?.usage.inputTokens)} · 출력 {measured(telemetry?.usage.outputTokens)} · 합계 {measured(telemetry?.usage.totalTokens)}</p>
