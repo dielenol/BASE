@@ -1,12 +1,11 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConversationAgent } from "./conversation-agent";
 import { useAgentConversation } from "./use-agent-conversation";
 function TestConversationAgent() { return createElement(ConversationAgent, { controller: useAgentConversation(true) }); }
-vi.mock("@/components/ui/searchable-select", () => ({ SearchableSelect: (props: { id: string; value: string; onValueChange: (value: string) => void; options: Array<{ value: string; label: string }> }) => createElement("select", { id: props.id, value: props.value, onChange: (event: { target: { value: string } }) => props.onValueChange(event.target.value) }, props.options.map((option) => createElement("option", { key: option.value, value: option.value }, option.label))) }));
 const first = { id: "conversation-1", title: "첫 대화", createdAt: "2026-10-18", updatedAt: "2026-10-18" };
 const second = { ...first, id: "conversation-2", title: "다른 대화" };
 const queued = { id: "run-1", status: "queued", prompt: "내 질문", result: null, context: { tasks: [] } };
@@ -24,7 +23,7 @@ describe("conversation request lifecycle", () => {
     fireEvent.click(screen.getByRole("button", { name: "새 대화" }));
     expect(await screen.findByText("이 대화의 첫 질문을 남겨보세요. 다른 대화의 이전 내용은 포함되지 않습니다.")).toBeVisible();
     expect(screen.queryByText("내 질문", { selector: "p.whitespace-pre-wrap" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("대화", { exact: true })).toHaveValue(second.id);
+    expect(screen.getByTestId("conversation-title")).toHaveTextContent(second.title);
   });
 
   it("retains an unaccepted prompt and idempotency key across a failed send, then clears after acceptance", async () => {
@@ -60,7 +59,7 @@ describe("conversation request lifecycle", () => {
       return Promise.resolve(Response.json({ conversation: second, runs: [{ ...queued, id: "run-2", prompt: "다른 대화 질문", status: "cancelled" }] }));
     }));
     render(createElement(TestConversationAgent));
-    fireEvent.change(await screen.findByLabelText("대화", { exact: true }), { target: { value: second.id } });
+    fireEvent.click(await screen.findByRole("button", { name: `대화 열기: ${second.title}` }));
     await screen.findByText("다른 대화 질문");
     await act(async () => resolveFirst(Response.json({ conversation: first, runs: [{ ...queued, prompt: "늦은 이전 질문" }] })));
     expect(screen.queryByText("늦은 이전 질문")).not.toBeInTheDocument();
@@ -179,4 +178,110 @@ it("keeps drafting when browser storage is unavailable and recovers a deleted se
   expect(screen.getByRole("button", { name: "질문 보내기" })).toBeEnabled();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   localStorage.clear();
+});
+
+it("keeps new conversation creation reachable when the list is empty", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ conversations: [], enabled: true })));
+  render(createElement(TestConversationAgent));
+  expect(await screen.findByText("저장된 대화가 없습니다. 새 대화를 시작해보세요.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "새 대화" })).toBeEnabled();
+  expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+});
+
+it("searches loaded titles, retains selected context, and loads more conversations", async () => {
+  const fetch = vi.fn().mockImplementation((url: string) => Promise.resolve(Response.json(
+    url.includes("?cursor=") ? { conversations: [second], nextCursor: null } : url.endsWith("/conversations") ? { conversations: [first], enabled: true, nextCursor: "more" } : { conversation: first, runs: [] },
+  )));
+  vi.stubGlobal("fetch", fetch);
+  render(createElement(TestConversationAgent));
+  const search = await screen.findByRole("textbox", { name: "대화 검색" });
+  fireEvent.change(search, { target: { value: "다른" } });
+  expect(screen.getByText("검색한 대화가 없습니다.")).toBeVisible();
+  expect(screen.getByTestId("conversation-title")).toHaveTextContent(first.title);
+  fireEvent.click(screen.getByRole("button", { name: "대화 목록 더 보기" }));
+  expect(await screen.findByRole("button", { name: `대화 열기: ${second.title}` })).toBeVisible();
+  expect(screen.queryByRole("button", { name: `대화 열기: ${first.title}` })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "새 대화" })).toBeEnabled();
+});
+
+it("cancels deletion without a request, confirms once, and restores focus after success", async () => {
+  let resolveDelete: (response: Response) => void = () => {};
+  const fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    if (init?.method === "DELETE") return new Promise<Response>((resolve) => { resolveDelete = resolve; });
+    return Promise.resolve(Response.json(url.endsWith("/conversations") ? { conversations: [first, second], enabled: true } : { conversation: first, runs: [] }));
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(createElement(TestConversationAgent));
+  const trigger = await screen.findByRole("button", { name: `대화 삭제: ${second.title}` });
+  fireEvent.click(trigger);
+  expect(screen.getByRole("alertdialog")).toHaveTextContent(second.title);
+  fireEvent.click(screen.getByRole("button", { name: "취소" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  expect(trigger).toHaveFocus();
+  expect(fetch.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(0);
+  fireEvent.click(trigger);
+  const confirm = screen.getByRole("button", { name: "대화 삭제" });
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  expect(fetch.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
+  expect(confirm).toBeDisabled();
+  expect(screen.getByRole("button", { name: `대화 열기: ${second.title}`, hidden: true })).toBeInTheDocument();
+  await act(async () => resolveDelete(Response.json({ deleted: true })));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  expect(screen.queryByRole("button", { name: `대화 열기: ${second.title}` })).not.toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "대화 검색" })).toHaveFocus();
+});
+
+it("keeps a failed deletion open and the conversation intact", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string, init?: RequestInit) => Promise.resolve(
+    init?.method === "DELETE" ? Response.json({ error: "CONFLICT", message: "답변 생성 중인 대화는 삭제할 수 없습니다." }, { status: 409 }) : Response.json(url.endsWith("/conversations") ? { conversations: [first], enabled: true } : { conversation: first, runs: [] }),
+  )));
+  render(createElement(TestConversationAgent));
+  fireEvent.click(await screen.findByRole("button", { name: `대화 삭제: ${first.title}` }));
+  fireEvent.click(screen.getByRole("button", { name: "대화 삭제" }));
+  expect(await within(screen.getByRole("alertdialog")).findByRole("alert")).toHaveTextContent("답변 생성 중인 대화는 삭제할 수 없습니다.");
+  expect(screen.getByRole("alertdialog")).toBeVisible();
+  expect(screen.getByRole("button", { name: "대화 삭제" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "취소" }));
+  expect(await screen.findByRole("button", { name: `대화 열기: ${first.title}` })).toHaveAttribute("aria-current", "true");
+});
+
+it.each(["metaKey", "ctrlKey"])("sends with %s + Enter through form submission and blocks repeated or active sends", async (modifier) => {
+  let resolveSend: (response: Response) => void = () => {};
+  const fetch = vi.fn().mockImplementation((url: string) => {
+    if (url.endsWith("/turns")) return new Promise<Response>((resolve) => { resolveSend = resolve; });
+    return Promise.resolve(Response.json(url.endsWith("/conversations") ? { conversations: [first], enabled: true } : { conversation: first, runs: [] }));
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(createElement(TestConversationAgent));
+  const input = await screen.findByRole("textbox", { name: "질문" });
+  const form = input.closest("form")!;
+  const requestSubmit = vi.spyOn(form, "requestSubmit");
+  fireEvent.change(input, { target: { value: "단축키 질문" } });
+  fireEvent.keyDown(input, { key: "Enter", [modifier]: true });
+  fireEvent.keyDown(input, { key: "Enter", [modifier]: true });
+  expect(requestSubmit).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls.filter(([url]) => url.endsWith("/turns"))).toHaveLength(1);
+  await act(async () => resolveSend(Response.json({ run: queued }, { status: 202 })));
+  fireEvent.change(input, { target: { value: "답변 중 새 질문" } });
+  fireEvent.keyDown(input, { key: "Enter", [modifier]: true });
+  expect(requestSubmit).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: `대화 삭제: ${first.title}` })).toBeDisabled();
+  expect(screen.getByText("답변 생성 중인 대화는 완료하거나 취소한 후 삭제할 수 있습니다.")).toBeVisible();
+});
+
+it("preserves plain Enter and ignores IME composition, repeat, and empty shortcuts", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string) => Promise.resolve(Response.json(url.endsWith("/conversations") ? { conversations: [first], enabled: true } : { conversation: first, runs: [] }))));
+  render(createElement(TestConversationAgent));
+  const input = await screen.findByRole("textbox", { name: "질문" });
+  const requestSubmit = vi.spyOn(input.closest("form")!, "requestSubmit");
+  fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+  fireEvent.change(input, { target: { value: "한글 입력" } });
+  expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(true);
+  fireEvent.keyDown(input, { key: "Enter", metaKey: true, isComposing: true });
+  fireEvent.keyDown(input, { key: "Enter", ctrlKey: true, keyCode: 229 });
+  fireEvent.keyDown(input, { key: "Enter", ctrlKey: true, repeat: true });
+  expect(requestSubmit).not.toHaveBeenCalled();
+  expect(input).toHaveValue("한글 입력");
+  expect(screen.getByText(/⌘\/Ctrl \+ Enter로 전송/)).toBeVisible();
 });

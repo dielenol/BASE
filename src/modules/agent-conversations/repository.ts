@@ -4,7 +4,7 @@ import { getDb } from "@/db/client";
 import { agentConversations } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
 import { assertAgentChatEnabled } from "@/modules/agent-auth/capabilities";
-import { createAgentChatTurn, listAgentConversationRunsPage, type AgentRunCursor } from "@/modules/agent-runs/repository";
+import { createAgentChatTurn, deleteAgentConversationWithRuns, listAgentConversationRunsPage, type AgentRunCursor } from "@/modules/agent-runs/repository";
 import { createAgentConversationSchema } from "./schemas";
 import { encodeAgentCursor } from "./cursor";
 
@@ -34,4 +34,7 @@ export async function getAgentConversation(userId: string, id: string, now = new
 }
 export async function createAgentConversationTurn(userId: string, conversationId: string, input: { requestId: string; prompt: string }, now = new Date()) {
   return createAgentChatTurn(userId, conversationId, input, now);
+}
+export async function deleteAgentConversation(userId: string, id: string) {
+  return deleteAgentConversationWithRuns(userId, id);
 }

@@ -2,18 +2,25 @@ import { createHmac, randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { getDb, getPool } from "@/db/client";
-import { agentConversations, agentRuns, agentWorkerNonces, externalCalendars, googleConnections, tasks, users } from "@/db/schema";
+import { agentActions, agentConversations, agentEvents, agentRunSources, agentRuns, agentWorkerNonces, externalCalendars, googleConnections, tasks, users } from "@/db/schema";
 import { GET as listRoute, POST as createRoute } from "@/app/api/v1/agent/conversations/route";
-import { GET as detailRoute } from "@/app/api/v1/agent/conversations/[id]/route";
+import { DELETE as deleteRoute, GET as detailRoute } from "@/app/api/v1/agent/conversations/[id]/route";
 import { POST as turnsRoute } from "@/app/api/v1/agent/conversations/[id]/turns/route";
 import { POST as workerRoute } from "@/app/api/internal/agent-worker/route";
-import { createAgentConversation, createAgentConversationTurn, getAgentConversation, listAgentConversations } from "@/modules/agent-conversations/repository";
+import { createAgentConversation, createAgentConversationTurn, deleteAgentConversation, getAgentConversation, listAgentConversations } from "@/modules/agent-conversations/repository";
 import { AGENT_LIMITS, cancelAgentRun, claimAgentRun, completeAgentRun, createAgentRun, failAgentRun, getAgentEvents, listAgentRuns } from "@/modules/agent-runs/repository";
 import { recordAgentTaskSources } from "@/modules/agent-tools/retrieval";
+import { proposeAgentAction } from "@/modules/agent-actions/repository";
 
 const browser = vi.hoisted(() => ({ userId: "" }));
 vi.mock("next/server", () => ({ after: vi.fn() }));
-vi.mock("@/modules/auth/session", () => ({ AuthenticationError: class extends Error {}, requireUser: vi.fn(async () => ({ id: browser.userId })) }));
+vi.mock("@/modules/auth/session", () => {
+  class AuthenticationError extends Error {}
+  return { AuthenticationError, requireUser: vi.fn(async () => {
+    if (!browser.userId) throw new AuthenticationError();
+    return { id: browser.userId };
+  }) };
+});
 // Preserve real validation/secrets while allowing each isolated fixture and the
 // disabled-flag test to represent a separately configured server process.
 vi.mock("@/lib/env", async (importOriginal) => {
@@ -47,6 +54,7 @@ async function fixture() {
 }
 const output = (taskId: string) => ({ summary: "대화 답변", recommendations: [{ taskId, reason: "조회한 근거" }], safetyWarnings: [] });
 const request = (path: string, body?: object, headers: Record<string, string> = {}) => new Request(`https://life-os.test${path}`, { method: body ? "POST" : "GET", headers: { ...(body ? { origin: "https://life-os.test", "content-type": "application/json" } : {}), ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) });
+const deleteRequest = (id: string, headers: Record<string, string> = { origin: "https://life-os.test" }) => new Request(`https://life-os.test/api/v1/agent/conversations/${id}`, { method: "DELETE", headers });
 async function control(body: object) {
   const raw = JSON.stringify(body);
   const timestamp = String(Date.now());
@@ -57,6 +65,108 @@ async function control(body: object) {
 async function anchor(id: string) { return (await getDb().select().from(agentConversations).where(eq(agentConversations.id, id)))[0]; }
 
 describe("durable scoped conversations and committed runtime anchors", () => {
+  it("requires browser authentication, same-origin, a valid UUID and an owned conversation for deletion", async () => {
+    const { user, stranger, conversation } = await fixture();
+    const params = { params: Promise.resolve({ id: conversation.id }) };
+    browser.userId = "";
+    expect((await deleteRoute(deleteRequest(conversation.id), params)).status).toBe(401);
+    browser.userId = user.id;
+    expect((await deleteRoute(deleteRequest(conversation.id, {}), params)).status).toBe(403);
+    expect((await deleteRoute(deleteRequest(conversation.id, { origin: "https://foreign.test" }), params)).status).toBe(401);
+    expect((await deleteRoute(deleteRequest(conversation.id, { origin: "https://life-os.test", authorization: "Bearer integration-token" }), params)).status).toBe(403);
+    expect((await deleteRoute(deleteRequest("invalid"), { params: Promise.resolve({ id: "invalid" }) })).status).toBe(400);
+    browser.userId = stranger.id;
+    const foreign = await deleteRoute(deleteRequest(conversation.id), params);
+    expect(foreign.status).toBe(404);
+    expect(await foreign.json()).toMatchObject({ error: "AGENT_CONVERSATION_NOT_FOUND" });
+    browser.userId = user.id;
+    expect((await deleteRoute(deleteRequest(randomUUID()), { params: Promise.resolve({ id: randomUUID() }) })).status).toBe(404);
+    vi.stubEnv("LIFE_OS_AGENT_CHAT_ENABLED", "false");
+    const disabled = await deleteRoute(deleteRequest(conversation.id), params);
+    expect(disabled.status).toBe(503);
+    expect(await disabled.json()).toMatchObject({ error: "AGENT_CHAT_UNAVAILABLE" });
+    expect(await anchor(conversation.id)).toBeDefined();
+  });
+  it("deletes an idle conversation and cascades its runs, events, sources and drafts without deleting saved data", async () => {
+    const { user, conversation, task, now } = await fixture();
+    const run = await createAgentConversationTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "삭제할 대화" }, now);
+    const claimed = (await claimAgentRun(workerId, user.id, now))!;
+    const context = { userId: user.id, runId: run.id, generation: claimed.generation, workerId };
+    await recordAgentTaskSources(context, [task.id]);
+    const draft = await proposeAgentAction(context, { kind: "task_create", title: "삭제할 제안" });
+    await completeAgentRun(workerId, run.id, claimed.generation, { ...output(task.id), actionIds: [draft.id] }, now, { threadId: "delete-thread", turnId: "delete-turn" });
+    const other = await createAgentConversation(user.id, { title: "남겨둘 대화" }, now);
+    const otherRun = await createAgentConversationTurn(user.id, other.id, { requestId: randomUUID(), prompt: "다른 대화의 진행 중 질문" }, now);
+    expect(await getDb().select().from(agentEvents).where(eq(agentEvents.runId, run.id))).not.toHaveLength(0);
+    expect(await getDb().select().from(agentRunSources).where(eq(agentRunSources.runId, run.id))).toHaveLength(1);
+    expect(await getDb().select().from(agentActions).where(eq(agentActions.runId, run.id))).toHaveLength(1);
+    const params = { params: Promise.resolve({ id: conversation.id }) };
+    const response = await deleteRoute(deleteRequest(conversation.id), params);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ deleted: true, id: conversation.id });
+    expect(await anchor(conversation.id)).toBeUndefined();
+    expect(await getDb().select().from(agentRuns).where(eq(agentRuns.id, run.id))).toEqual([]);
+    expect(await getDb().select().from(agentEvents).where(eq(agentEvents.runId, run.id))).toEqual([]);
+    expect(await getDb().select().from(agentRunSources).where(eq(agentRunSources.runId, run.id))).toEqual([]);
+    expect(await getDb().select().from(agentActions).where(eq(agentActions.runId, run.id))).toEqual([]);
+    expect(await getDb().select().from(tasks).where(eq(tasks.id, task.id))).toHaveLength(1);
+    expect((await getAgentConversation(user.id, other.id, now)).runs).toMatchObject([{ id: otherRun.id, status: "queued" }]);
+    expect((await deleteRoute(deleteRequest(conversation.id), params)).status).toBe(404);
+  });
+  it.each(["queued", "running"] as const)("rejects deleting a %s turn until cancellation fences its worker", async (status) => {
+    const { user, conversation, now, task } = await fixture();
+    const run = await createAgentConversationTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "진행 중 질문" }, now);
+    const claimed = status === "running" ? (await claimAgentRun(workerId, user.id, now))! : null;
+    const params = { params: Promise.resolve({ id: conversation.id }) };
+    const response = await deleteRoute(deleteRequest(conversation.id), params);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "AGENT_CONVERSATION_BUSY", message: "답변을 취소하거나 완료된 후 대화를 삭제해주세요." });
+    expect(await anchor(conversation.id)).toBeDefined();
+    expect(await getDb().select().from(agentRuns).where(eq(agentRuns.id, run.id))).toMatchObject([{ status }]);
+    await cancelAgentRun(user.id, run.id, now);
+    expect(await deleteAgentConversation(user.id, conversation.id)).toEqual({ deleted: true, id: conversation.id });
+    if (claimed) await expect(completeAgentRun(workerId, run.id, claimed.generation, output(task.id), now, { threadId: "late", turnId: "late" })).rejects.toMatchObject({ code: "AGENT_LEASE_LOST" });
+    expect(await anchor(conversation.id)).toBeUndefined();
+  });
+  it.each(["delete", "send"] as const)("serializes a concurrent delete and new turn when %s acquires the queue lock first", async (first) => {
+    const { user, conversation } = await fixture();
+    const params = { params: Promise.resolve({ id: conversation.id }) };
+    const holder = await getPool().connect();
+    let transactionOpen = false;
+    const work: Promise<Response>[] = [];
+    const deletion = () => deleteRoute(deleteRequest(conversation.id), params);
+    const send = () => turnsRoute(request(`/api/v1/agent/conversations/${conversation.id}/turns`, { requestId: randomUUID(), prompt: "동시에 보낸 질문" }), params);
+    try {
+      await holder.query("begin"); transactionOpen = true;
+      await holder.query("select pg_advisory_xact_lock(hashtext('life-os-agent-runs-v1'))");
+      const { rows: [{ pid }] } = await holder.query<{ pid: number }>("select pg_backend_pid() as pid");
+      const waitForBlocked = (count: number) => vi.waitFor(async () => {
+        const { rows: [{ blocked }] } = await getPool().query<{ blocked: number }>("select count(*)::int as blocked from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", [pid]);
+        expect(blocked).toBeGreaterThanOrEqual(count);
+      }, { timeout: 3000, interval: 10 });
+      work.push(first === "delete" ? deletion() : send());
+      await waitForBlocked(1);
+      work.push(first === "delete" ? send() : deletion());
+      await waitForBlocked(2);
+      await holder.query("commit"); transactionOpen = false;
+      const [firstResponse, secondResponse] = await Promise.all(work);
+      if (first === "delete") {
+        expect(firstResponse.status).toBe(200);
+        expect(secondResponse.status).toBe(404);
+        expect(await anchor(conversation.id)).toBeUndefined();
+        expect(await getDb().select().from(agentRuns).where(eq(agentRuns.conversationId, conversation.id))).toEqual([]);
+      } else {
+        expect(firstResponse.status).toBe(202);
+        expect(secondResponse.status).toBe(409);
+        expect((await getAgentConversation(user.id, conversation.id)).runs).toMatchObject([{ status: "queued" }]);
+      }
+    } finally {
+      if (transactionOpen) await holder.query("rollback");
+      holder.release();
+      await Promise.allSettled(work);
+    }
+  });
   it("keeps conversations older than the twentieth entry accessible within the bounded archive", async () => {
     const { user, conversation, now } = await fixture();
     for (let index = 1; index <= 20; index++) await createAgentConversation(user.id, { title: `새 대화 ${index}` }, new Date(now.getTime() + index));

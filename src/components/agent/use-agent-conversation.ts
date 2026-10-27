@@ -50,8 +50,10 @@ export function useAgentConversation(visible: boolean, userId?: string) {
   const canRead = visible && documentVisible;
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const conversationRows = useRef<Conversation[]>([]);
+  const removedConversations = useRef(new Set<string>());
   const updateConversations = useCallback((update: (rows: Conversation[]) => Conversation[]) => {
-    const rows = update(conversationRows.current);
+    // A page request started before deletion must not restore the deleted row.
+    const rows = update(conversationRows.current).filter((row) => !removedConversations.current.has(row.id));
     conversationRows.current = rows;
     setConversations(rows);
   }, []);
@@ -102,6 +104,7 @@ export function useAgentConversation(visible: boolean, userId?: string) {
   }, [storageReady, storageKey, selectedId, drafts]);
 
   function choose(id: string) {
+    if (selected.current === id) return;
     selected.current = id;
     readVersion.current++;
     setSelectedId(id);
@@ -144,7 +147,12 @@ export function useAgentConversation(visible: boolean, userId?: string) {
     void requestJson<Detail>(`/api/v1/agent/conversations/${selectedId}`, { signal: controller.signal }).then((data) => {
       if (!controller.signal.aborted && mounted.current && selected.current === selectedId && version === readVersion.current) {
         setDetail((current) => mergeDetail(current, data));
-        updateConversations((rows) => rows.some((row) => row.id === data.conversation.id) ? rows : [data.conversation, ...rows]);
+        updateConversations((rows) => {
+          const existing = rows.find((row) => row.id === data.conversation.id);
+          if (existing && existing.updatedAt > data.conversation.updatedAt) return rows;
+          return [data.conversation, ...rows.filter((row) => row.id !== data.conversation.id)]
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id));
+        });
         setError("");
       }
     }).catch((cause) => {
@@ -166,7 +174,9 @@ export function useAgentConversation(visible: boolean, userId?: string) {
     async function poll() {
       if (stopped || document.visibilityState !== "visible" || busy || mutation.current) return;
       busy = true;
-      const version = ++readVersion.current;
+      // Polling shares the current selection/mutation epoch, but must not
+      // invalidate a slower conversation metadata refresh in that epoch.
+      const version = readVersion.current;
       controller = new AbortController();
       try {
         const { run } = await requestJson<{ run: AgentRunDto }>(`/api/v1/agent/runs/${activeId}`, { signal: controller.signal });
@@ -225,6 +235,9 @@ export function useAgentConversation(visible: boolean, userId?: string) {
           requests.current.delete(id);
           setDrafts((current) => current[id]?.trim() === prompt ? { ...current, [id]: "" } : current);
           if (selected.current === id) setDetail((current) => current?.conversation.id === id ? { ...current, runs: current.runs.some((item) => item.id === run.id) ? current.runs.map((item) => item.id === run.id ? mergeRun(item, run) : item) : [...current.runs, run] } : current);
+          // Read the server-generated title and activity time after acceptance.
+          // mergeDetail preserves the accepted turn if a refresh is still behind.
+          setRetryVersion((current) => current + 1);
         }
       } else if (activeId) {
         const { run } = await requestJson<{ run: AgentRunDto }>(`/api/v1/agent/runs/${activeId}/cancel`, post({}));
@@ -254,6 +267,40 @@ export function useAgentConversation(visible: boolean, userId?: string) {
     finally { pagination.current = false; if (mounted.current) setLoadingMore(false); }
   }
 
+  async function removeConversation(id: string): Promise<boolean> {
+    if (mutation.current || (detail?.conversation.id === id && active)) return false;
+    mutation.current = true;
+    setPending(true);
+    setError("");
+    setWarnings([]);
+    try {
+      try {
+        await requestJson(`/api/v1/agent/conversations/${id}`, { method: "DELETE" });
+      } catch (cause) {
+        // A retry after a lost response, or deletion in another tab, is complete.
+        if (!(cause instanceof ClientRequestError) || cause.status !== 404) throw cause;
+      }
+      if (mounted.current) {
+        removedConversations.current.add(id);
+        updateConversations((rows) => rows.filter((row) => row.id !== id));
+        requests.current.delete(id);
+        setDrafts((current) => {
+          const remaining = { ...current };
+          delete remaining[id];
+          return remaining;
+        });
+        if (selected.current === id) choose(conversationRows.current[0]?.id ?? "");
+      }
+      return true;
+    } catch (cause) {
+      if (mounted.current) setError(getClientRequestMessage(cause));
+      return false;
+    } finally {
+      mutation.current = false;
+      if (mounted.current) setPending(false);
+    }
+  }
+
   async function loadOlder() {
     const cursor = detail?.olderCursor;
     const id = selected.current;
@@ -274,7 +321,7 @@ export function useAgentConversation(visible: boolean, userId?: string) {
 
   return {
     conversations, enabled, loaded, selectedId, detail, draft, pending, error, warnings, active, nextCursor, loadingMore,
-    loadMoreConversations, loadOlder, refreshRun,
+    loadMoreConversations, loadOlder, refreshRun, removeConversation,
     choose, change,
     setDraft: (value: string) => setDrafts((current) => ({ ...current, [selectedId]: value.slice(0, 4000) })),
     retry: () => { setError(""); setRetryVersion((current) => current + 1); },

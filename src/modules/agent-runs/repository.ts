@@ -85,6 +85,19 @@ export async function createAgentChatTurn(userId: string, conversationId: string
   assertAgentChatEnabled(userId);
   return createRun(userId, { ...createAgentChatTurnSchema.parse(input), kind: "chat_turn", conversationId }, now);
 }
+export async function deleteAgentConversationWithRuns(userId: string, id: string) {
+  return locked(async (tx) => {
+    const [conversation] = await tx.select({ id: agentConversations.id }).from(agentConversations).where(and(eq(agentConversations.id, id), eq(agentConversations.userId, userId))).for("update");
+    if (!conversation) throw new PublicHttpError(404, "AGENT_CONVERSATION_NOT_FOUND", "대화를 찾을 수 없습니다.");
+    assertAgentChatEnabled(userId);
+    const [busy] = await tx.select({ id: agentRuns.id }).from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.conversationId, id), inArray(agentRuns.status, ["queued", "running"]))).limit(1);
+    if (busy) throw new PublicHttpError(409, "AGENT_CONVERSATION_BUSY", "답변을 취소하거나 완료된 후 대화를 삭제해주세요.");
+    // The queue lock also fences new turns and worker transitions. Existing
+    // foreign keys remove runs, events, sources and action drafts atomically.
+    await tx.delete(agentConversations).where(and(eq(agentConversations.id, id), eq(agentConversations.userId, userId)));
+    return { deleted: true as const, id };
+  });
+}
 async function createRun(userId: string, input: NewRunInput, now: Date) {
   const [existing] = await getDb().select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.requestId, input.requestId)));
   if (existing) return getDb().transaction((tx) => { replayDto(existing, input); return hydrated(tx, existing); });

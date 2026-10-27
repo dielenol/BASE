@@ -28,8 +28,12 @@ async function assertClear(target: Locator) {
 }
 async function navigate(page: Page, href: "/today" | "/inbox") {
   const mobile = page.getByRole("navigation", { name: "모바일 주 내비게이션", exact: true });
-  const navigation = await mobile.isVisible() ? mobile : page.getByRole("navigation", { name: "주 내비게이션", exact: true });
-  await navigation.locator(`a[href="${href}"]`).click();
+  const isMobile = await mobile.isVisible();
+  const navigation = isMobile ? mobile : page.getByRole("navigation", { name: "주 내비게이션", exact: true });
+  // Next's development indicator covers the bottom-left Today link on phones.
+  // The visible home logo performs the same client navigation without hiding dev errors.
+  const link = isMobile && href === "/today" ? page.getByRole("link", { name: "BASE 홈", exact: true }) : navigation.locator(`a[href="${href}"]`);
+  await link.click();
   await expect(page).toHaveURL(new RegExp(`${href}$`));
 }
 async function openPanel(page: Page) {
@@ -38,18 +42,28 @@ async function openPanel(page: Page) {
   await expect(panel).toBeVisible();
   return panel;
 }
+async function showConversations(page: Page) {
+  const card = page.locator("#agent-conversation");
+  const search = card.getByRole("textbox", { name: "대화 검색", exact: true });
+  if (!await search.isVisible()) await card.getByRole("button", { name: "대화 목록", exact: true }).click();
+  await expect(search).toBeVisible();
+}
+async function chooseConversation(page: Page, title: string) {
+  await showConversations(page);
+  await page.locator("#agent-conversation").getByRole("button", { name: `대화 열기: ${title}`, exact: true }).click();
+  await expect(page.locator("#agent-conversation").getByTestId("conversation-title")).toHaveText(title);
+}
 async function capture(page: Page, testInfo: TestInfo, name: string) {
   await page.screenshot({ path: testInfo.outputPath(`conversation-${name}-before-check.png`), scale: "css" });
   const card = page.locator("#agent-conversation");
   const input = card.getByLabel("질문", { exact: true });
-  const selection = card.getByRole("combobox", { name: "대화", exact: true });
+  const selection = card.getByTestId("conversation-title");
   const create = card.getByRole("button", { name: "새 대화", exact: true });
   await selection.scrollIntoViewIfNeeded();
-  await assertClear(selection);
+  await expect(selection).toBeVisible();
   await assertClear(create);
-  const selectionBounds = (await selection.boundingBox())!;
-  const createBounds = (await create.boundingBox())!;
-  expect(selectionBounds.x + selectionBounds.width <= createBounds.x || selectionBounds.y + selectionBounds.height <= createBounds.y).toBe(true);
+  const toggle = card.getByRole("button", { name: "대화 목록", exact: true });
+  if (await toggle.isVisible()) await assertClear(toggle);
   await input.scrollIntoViewIfNeeded();
   for (const control of [input, card.getByRole("button", { name: "질문 보내기" })]) await assertClear(control);
   const inputBounds = await input.boundingBox();
@@ -69,7 +83,7 @@ function run(id: string, conversationId: string, prompt: string, status = "runni
 }
 
 test("creates an empty conversation, sends once, cancels and restores the saved conversation", async ({ page }) => {
-  const current = conversation();
+  const current = { ...conversation(), title: "새 대화" };
   let exists = false;
   let runs: ReturnType<typeof run>[] = [];
   let sends = 0;
@@ -82,6 +96,8 @@ test("creates an empty conversation, sends once, cancels and restores the saved 
     sends++;
     const body = route.request().postDataJSON();
     expect(body.requestId).toMatch(/^[a-f0-9-]{36}$/);
+    current.title = body.prompt.slice(0, 50);
+    current.updatedAt = "2026-10-27T01:00:00Z";
     const next = run(randomUUID(), current.id, body.prompt);
     runs = [...runs, next];
     await route.fulfill({ status: 202, json: { run: next } });
@@ -101,13 +117,14 @@ test("creates an empty conversation, sends once, cancels and restores the saved 
   await card.getByLabel("질문", { exact: true }).fill(prompt);
   await card.getByRole("button", { name: "질문 보내기" }).click();
   await expect(card.getByLabel("질문", { exact: true })).toHaveValue("");
+  await expect(card.getByTestId("conversation-title")).toHaveText(prompt.slice(0, 50));
   expect(sends).toBe(1);
-  await expect(card.getByText(prompt, { exact: true })).toBeVisible();
+  await expect(card.getByLabel("대화 내용", { exact: true }).getByText(prompt, { exact: true })).toBeVisible();
   const cancel = card.getByRole("button", { name: "답변 취소" });
   await cancel.click();
   await expect(card.getByText("취소됨", { exact: true })).toBeVisible();
   await page.reload();
-  await expect(card.getByText(prompt, { exact: true })).toBeVisible();
+  await expect(card.getByLabel("대화 내용", { exact: true }).getByText(prompt, { exact: true })).toBeVisible();
   await expect(card.getByText("취소됨", { exact: true })).toBeVisible();
   await expect(card.getByLabel("질문", { exact: true })).toBeEnabled();
 });
@@ -163,10 +180,9 @@ test("keeps the selected conversation and its draft across panel close and app n
   let panel = await openPanel(page);
   const card = page.locator("#agent-conversation");
   const input = card.getByLabel("질문", { exact: true });
-  const selection = card.getByRole("combobox", { name: "대화", exact: true });
+  const selection = card.getByTestId("conversation-title");
   await input.fill("첫 대화에 남긴 초안");
-  await selection.click();
-  await page.getByRole("option", { name: new RegExp(second.title) }).click();
+  await chooseConversation(page, second.title);
   await expect(input).toHaveValue("");
   await input.fill("이 초안은 화면을 옮겨도 유지되어야 합니다.");
   await panel.getByRole("button", { name: "대화 닫기", exact: true }).click();
@@ -180,8 +196,7 @@ test("keeps the selected conversation and its draft across panel close and app n
   await expect(page.getByRole("dialog", { name: "BASE와 대화", exact: true })).toHaveCount(0);
   await expect(selection).toContainText(second.title);
   await expect(input).toHaveValue("이 초안은 화면을 옮겨도 유지되어야 합니다.");
-  await selection.click();
-  await page.getByRole("option", { name: new RegExp(first.title) }).click();
+  await chooseConversation(page, first.title);
   await expect(input).toHaveValue("첫 대화에 남긴 초안");
   await navigate(page, "/today");
   await openPanel(page);
@@ -236,14 +251,13 @@ test("keeps study content interactive behind the compact chat and separates a ne
   await panel.getByRole("button", { name: "새 대화", exact: true }).click();
   await expect(input).toHaveValue("");
   await expect(panel.getByText(saved.prompt, { exact: true })).toHaveCount(0);
-  await expect(panel.getByRole("combobox", { name: "대화", exact: true })).toContainText(fresh.title);
+  await expect(panel.getByTestId("conversation-title")).toContainText(fresh.title);
   const question = "BFS와 DFS의 차이를 내가 제대로 이해했는지 확인해줘";
   await input.fill(question);
   await panel.getByRole("button", { name: "질문 보내기", exact: true }).click();
   await expect(input).toHaveValue("");
   expect(sends).toEqual([{ conversationId: fresh.id, prompt: question }]);
-  await panel.getByRole("combobox", { name: "대화", exact: true }).click();
-  await page.getByRole("option", { name: new RegExp(first.title) }).click();
+  await chooseConversation(page, first.title);
   await expect(input).toHaveValue("이전 대화에 보관할 초안");
   await expect(panel.getByText(saved.result.summary, { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/learning\/coding-tests$/);
@@ -389,9 +403,10 @@ test("keeps dedicated and panel controls readable on desktop and Galaxy Fold scr
       const devicePage = await context.newPage();
       const current = conversation();
       const empty = { ...conversation(), title: "새 질문을 기다리는 대화" };
+      const longTitle = { ...conversation(), title: "지난주에 정리했던 일정과 오늘 해야 할 일, 다음 주 공부 계획을 함께 검토하는 긴 제목의 대화" };
       const saved = addEvidence(run(randomUUID(), current.id, "일정과 할 일을 긴 내용으로 정리해주세요. ".repeat(8), "succeeded"));
       saved.result = { summary: "먼저 마감이 가까운 일을 확인하고 남은 시간에 맞게 작은 단계로 나누세요. ".repeat(25), recommendations: [], safetyWarnings: [] };
-      await devicePage.route("**/api/v1/agent/conversations", (route) => route.fulfill({ json: { conversations: [empty, current], enabled: true } }));
+      await devicePage.route("**/api/v1/agent/conversations", (route) => route.fulfill({ json: { conversations: [empty, current, longTitle], enabled: true } }));
       let emptyRuns: ReturnType<typeof run>[] = [];
       const running = run(randomUUID(), empty.id, "진행 중인 답변의 취소 버튼과 입력 영역을 확인해주세요.");
       await devicePage.route(`**/api/v1/agent/conversations/${empty.id}`, (route) => route.fulfill({ json: { conversation: empty, runs: emptyRuns } }));
@@ -401,6 +416,7 @@ test("keeps dedicated and panel controls readable on desktop and Galaxy Fold scr
       });
       await devicePage.route(`**/api/v1/agent/runs/${running.id}`, (route) => route.fulfill({ json: { run: running } }));
       await devicePage.route(`**/api/v1/agent/conversations/${current.id}`, (route) => route.fulfill({ json: { conversation: current, runs: [saved] } }));
+      await devicePage.route(`**/api/v1/agent/conversations/${longTitle.id}`, (route) => route.fulfill({ json: { conversation: longTitle, runs: [] } }));
       await devicePage.goto("/today");
       const expectedViewport = profile === "desktop" ? { width: 1280, height: 900 } : profile === "fold-cover" ? { width: 344, height: 882 } : { width: 690, height: 829 };
       expect(await devicePage.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual(expectedViewport);
@@ -419,8 +435,11 @@ test("keeps dedicated and panel controls readable on desktop and Galaxy Fold scr
       const card = devicePage.locator("#agent-conversation");
       await expect(card.getByText("이 대화의 첫 질문을 남겨보세요.")).toBeVisible();
       await capture(devicePage, testInfo, `${profile}-panel-empty`);
-      await card.getByRole("combobox", { name: "대화", exact: true }).click();
-      await devicePage.getByRole("option", { name: new RegExp(current.title) }).click();
+      await captureConversationList(devicePage, testInfo, `${profile}-panel`, longTitle.title);
+      await chooseConversation(devicePage, longTitle.title);
+      await capture(devicePage, testInfo, `${profile}-panel-long-title`);
+      expect((await card.getByLabel("대화 내용", { exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(64);
+      await chooseConversation(devicePage, current.title);
       await expect(card.getByText(saved.result.summary, { exact: true })).toBeAttached();
       const prompt = "작업을 언제 시작하면 좋을지 구체적인 계획을 설명해주세요. ".repeat(30);
       await card.getByLabel("질문", { exact: true }).fill(prompt);
@@ -433,8 +452,8 @@ test("keeps dedicated and panel controls readable on desktop and Galaxy Fold scr
       await expect(card.getByLabel("질문", { exact: true })).toHaveValue(prompt);
       await capture(devicePage, testInfo, `${profile}-dedicated-long-answer-input`);
       await captureEvidence(devicePage, testInfo, `${profile}-dedicated`);
-      await card.getByRole("combobox", { name: "대화", exact: true }).click();
-      await devicePage.getByRole("option", { name: new RegExp(empty.title) }).click();
+      await captureConversationList(devicePage, testInfo, `${profile}-dedicated`, longTitle.title);
+      await chooseConversation(devicePage, empty.title);
       await expect(card.getByText("이 대화의 첫 질문을 남겨보세요.")).toBeVisible();
       await capture(devicePage, testInfo, `${profile}-dedicated-empty`);
       if (profile === "fold-cover") {
@@ -459,6 +478,30 @@ test("keeps dedicated and panel controls readable on desktop and Galaxy Fold scr
     }
   }
 });
+
+async function captureConversationList(page: Page, testInfo: TestInfo, name: string, longTitle: string) {
+  await showConversations(page);
+  const list = page.locator("#agent-conversation-list");
+  const open = list.getByRole("button", { name: `대화 열기: ${longTitle}`, exact: true });
+  const remove = list.getByRole("button", { name: `대화 삭제: ${longTitle}`, exact: true });
+  await open.scrollIntoViewIfNeeded();
+  await assertClear(open);
+  await assertClear(remove);
+  const a = (await open.boundingBox())!;
+  const b = (await remove.boundingBox())!;
+  expect(a.x + a.width).toBeLessThanOrEqual(b.x);
+  expect(await open.evaluate((element) => element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight)).toBe(true);
+  expect(await list.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  expect(viewport).toEqual(page.viewportSize());
+  await testInfo.attach(`${name}-list-viewport`, { body: JSON.stringify(viewport), contentType: "application/json" });
+  await page.screenshot({ path: testInfo.outputPath(`conversation-${name}-list.png`), scale: "css" });
+  const search = list.getByRole("textbox", { name: "대화 검색", exact: true });
+  await search.fill("찾을 수 없는 제목");
+  await expect(list.getByText("검색한 대화가 없습니다.")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath(`conversation-${name}-list-no-results.png`), scale: "css" });
+  await search.fill("");
+}
 
 async function captureEvidence(page: Page, testInfo: TestInfo, name: string) {
   const card = page.locator("#agent-conversation");
@@ -556,11 +599,132 @@ test("loads older messages and conversation pages, restores a scoped draft after
   await card.getByRole("button", { name: "이전 대화 더 보기" }).click();
   await expect(card.getByText("가장 오래된 질문", { exact: true })).toBeAttached();
   await expect(card.getByText("이전 질문 1", { exact: true })).toHaveCount(1);
+  await showConversations(page);
   await card.getByRole("button", { name: "대화 목록 더 보기" }).click();
-  await card.getByRole("combobox", { name: "대화", exact: true }).click();
-  await page.getByRole("option", { name: new RegExp(olderConversation.title) }).click();
+  await chooseConversation(page, olderConversation.title);
   await card.getByLabel("질문", { exact: true }).fill("새로고침 후에도 남을 초안");
   await page.reload();
-  await expect(card.getByRole("combobox", { name: "대화", exact: true })).toContainText(olderConversation.title);
+  await expect(card.getByTestId("conversation-title")).toContainText(olderConversation.title);
   await expect(card.getByLabel("질문", { exact: true })).toHaveValue("새로고침 후에도 남을 초안");
+});
+
+test("manages conversation deletion from the list with confirmation, retry and persisted selection", async ({ page }, testInfo) => {
+  const first = { ...conversation(), title: "삭제할 일정 대화" };
+  const second = { ...conversation(), title: "보관할 공부 대화" };
+  let rows = [first, second];
+  let deleteRequests = 0;
+  await page.route("**/api/v1/agent/conversations", (route) => route.fulfill({ json: { conversations: rows, enabled: true } }));
+  for (const current of rows) await page.route(`**/api/v1/agent/conversations/${current.id}`, (route) => {
+    if (route.request().method() === "DELETE") {
+      deleteRequests++;
+      if (deleteRequests === 1) return route.fulfill({ status: 409, json: { error: "AGENT_CONVERSATION_BUSY", message: "답변을 취소하거나 완료된 후 대화를 삭제해주세요." } });
+      rows = rows.filter((item) => item.id !== current.id);
+      return route.fulfill({ json: { deleted: true, id: current.id } });
+    }
+    return route.fulfill({ json: { conversation: current, runs: [] } });
+  });
+  await page.goto("/today");
+  const panel = await openPanel(page);
+  await panel.getByLabel("질문", { exact: true }).fill("첫 대화의 초안");
+  await chooseConversation(page, second.title);
+  await panel.getByLabel("질문", { exact: true }).fill("보존할 초안");
+  await chooseConversation(page, first.title);
+  await showConversations(page);
+  const remove = panel.getByRole("button", { name: `대화 삭제: ${first.title}`, exact: true });
+  await remove.click();
+  const confirmation = page.getByRole("alertdialog");
+  await expect(confirmation).toContainText(first.title);
+  await confirmation.getByRole("button", { name: "취소", exact: true }).click();
+  await expect(remove).toBeFocused();
+  expect(deleteRequests).toBe(0);
+  await remove.click();
+  await confirmation.getByRole("button", { name: "대화 삭제", exact: true }).click();
+  await expect(confirmation.getByRole("alert")).toHaveText("답변을 취소하거나 완료된 후 대화를 삭제해주세요.");
+  await expect(page.locator("#agent-conversation-list").getByRole("button", { name: `대화 열기: ${first.title}`, exact: true, includeHidden: true })).toBeAttached();
+  await page.screenshot({ path: testInfo.outputPath("conversation-delete-failure-confirmation.png"), scale: "css" });
+  await confirmation.getByRole("button", { name: "대화 삭제", exact: true }).click();
+  await expect(confirmation).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: `대화 열기: ${first.title}`, exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("textbox", { name: "대화 검색", exact: true })).toBeFocused();
+  await chooseConversation(page, second.title);
+  await expect(panel.getByLabel("질문", { exact: true })).toHaveValue("보존할 초안");
+  await panel.getByRole("link", { name: "전체 화면으로 열기", exact: true }).click();
+  await expect(page).toHaveURL(/\/chat$/);
+  await page.reload();
+  const card = page.locator("#agent-conversation");
+  await expect(card.getByTestId("conversation-title")).toHaveText(second.title);
+  await expect(card.getByLabel("질문", { exact: true })).toHaveValue("보존할 초안");
+  await showConversations(page);
+  await card.getByRole("button", { name: `대화 삭제: ${second.title}`, exact: true }).click();
+  await confirmation.getByRole("button", { name: "대화 삭제", exact: true }).click();
+  await expect(confirmation).toHaveCount(0);
+  await expect(card.getByText("저장된 대화가 없습니다. 새 대화를 시작해보세요.")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("conversation-deleted-empty-list.png"), scale: "css" });
+  expect(deleteRequests).toBe(3);
+});
+
+test("submits overlay questions with Meta and Control Enter while preserving newline and IME input", async ({ page }) => {
+  const current = conversation();
+  const sends: string[] = [];
+  const runs: ReturnType<typeof run>[] = [];
+  await page.route("**/api/v1/agent/conversations", (route) => route.fulfill({ json: { conversations: [current], enabled: true } }));
+  await page.route(`**/api/v1/agent/conversations/${current.id}`, (route) => route.fulfill({ json: { conversation: current, runs } }));
+  await page.route(`**/api/v1/agent/conversations/${current.id}/turns`, (route) => {
+    const prompt = route.request().postDataJSON().prompt;
+    sends.push(prompt);
+    const saved = run(randomUUID(), current.id, prompt, "succeeded");
+    saved.result = { summary: "답변 완료", recommendations: [], safetyWarnings: [] };
+    runs.push(saved);
+    return route.fulfill({ status: 202, json: { run: saved } });
+  });
+  await page.goto("/today");
+  const panel = await openPanel(page);
+  const input = panel.getByLabel("질문", { exact: true });
+  await input.fill("첫 줄");
+  await input.press("Enter");
+  await expect(input).toHaveValue("첫 줄\n");
+  await input.dispatchEvent("keydown", { key: "Enter", code: "Enter", metaKey: true, isComposing: true });
+  expect(sends).toHaveLength(0);
+  await input.fill("메타 키로 전송");
+  await input.press("Meta+Enter");
+  await expect(input).toHaveValue("");
+  expect(sends).toEqual(["메타 키로 전송"]);
+  await input.fill("컨트롤 키로 전송");
+  await input.press("Control+Enter");
+  await expect(input).toHaveValue("");
+  await input.press("Control+Enter");
+  expect(sends).toEqual(["메타 키로 전송", "컨트롤 키로 전송"]);
+});
+
+test("switches history layout on both sides of the actual conversation container breakpoint", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Desktop split-window widths; Fold profiles have separate coverage");
+  const current = conversation();
+  await page.route("**/api/v1/agent/conversations", (route) => route.fulfill({ json: { conversations: [current], enabled: true } }));
+  await page.route(`**/api/v1/agent/conversations/${current.id}`, (route) => route.fulfill({ json: { conversation: current, runs: [] } }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/chat");
+  const card = page.locator("#agent-conversation");
+  await expect(card.getByLabel("질문", { exact: true })).toBeVisible();
+  const initialWidth = (await card.boundingBox())!.width;
+  for (const targetWidth of [767, 769]) {
+    const viewport = { width: Math.round(1440 - initialWidth + targetWidth), height: 900 };
+    await page.setViewportSize(viewport);
+    expect(await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual(viewport);
+    const actualWidth = (await card.boundingBox())!.width;
+    expect(Math.abs(actualWidth - targetWidth)).toBeLessThanOrEqual(1);
+    const search = card.getByRole("textbox", { name: "대화 검색", exact: true });
+    const toggle = card.getByRole("button", { name: "대화 목록", exact: true });
+    if (targetWidth < 768) {
+      await expect(search).toBeHidden();
+      await assertClear(toggle);
+    } else {
+      await expect(toggle).toBeHidden();
+      await assertClear(search);
+    }
+    await capture(page, testInfo, `container-${targetWidth}-empty`);
+    await showConversations(page);
+    await assertClear(card.getByRole("button", { name: `대화 삭제: ${current.title}`, exact: true }));
+    await page.screenshot({ path: testInfo.outputPath(`conversation-container-${targetWidth}-list.png`), scale: "css" });
+    await chooseConversation(page, current.title);
+  }
 });

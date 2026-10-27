@@ -54,7 +54,7 @@ export function AgentChatLauncher() {
         collisionPadding={8}
         aria-labelledby={titleId}
         // Keep the conversation open while the user reads or interacts with the
-        // page, including a nested conversation selector rendered in a portal.
+        // page, including a nested confirmation dialog rendered in a portal.
         onInteractOutside={(event) => event.preventDefault()}
         className="h-[min(38rem,var(--radix-popover-content-available-height))] max-h-[calc(100dvh-1rem)] w-[min(26.25rem,calc(100vw-1rem))] gap-0 overflow-hidden rounded-2xl p-0 shadow-xl"
       >
@@ -66,7 +66,7 @@ export function AgentChatLauncher() {
         </PopoverHeader>
         <Button aria-label="대화 닫기" size="icon-sm" variant="ghost" className="absolute top-3 right-3" onClick={() => setPanelOpen(false)}><XIcon /></Button>
         <div className="flex min-h-0 flex-1 flex-col p-3">
-          <ConversationAgent controller={controller} onNavigate={() => setPanelOpen(false)} />
+          <ConversationAgent controller={controller} layout="panel" onNavigate={() => setPanelOpen(false)} />
         </div>
       </PopoverContent>
     </Popover>
