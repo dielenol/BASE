@@ -3,9 +3,9 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createElement as h } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ProgressEditor } from "./roster";
+import { ProgressEditor, RosterPanel } from "./roster";
 import { ARKNIGHTS_CATALOG } from "@/modules/arknights/catalog";
-import { createEmptyOperatorProgress } from "@/modules/arknights/state";
+import { createEmptyOperatorProgress, createEmptyArknightsAccount } from "@/modules/arknights/state";
 
 afterEach(cleanup);
 
@@ -24,5 +24,17 @@ describe("roster progress constraints", () => {
     expect(screen.getByLabelText("현재 스킬 레벨")).toHaveAttribute("max", "1");
     fireEvent.change(screen.getByLabelText("현재 스킬 레벨"), { target: { value: "4" } });
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ skillLevel: 1 }));
+  });
+});
+
+
+describe("roster release ordering", () => {
+  it("defaults to newest CN releases and shows the date basis", () => {
+    render(h(RosterPanel, { catalog: ARKNIGHTS_CATALOG, state: createEmptyArknightsAccount(), onChange: vi.fn(), onGoal: vi.fn(), disabled: false }));
+    expect(screen.getByRole("combobox", { name: "정렬" })).toHaveTextContent("출시 최신순");
+    expect(screen.getByText(/출시순은 원작 중국 서버/)).toBeInTheDocument();
+    const details = screen.getAllByRole("button", { name: / 상세/ });
+    expect(details).toHaveLength(36);
+    expect(details[0]).toHaveTextContent("CN 2026-");
   });
 });

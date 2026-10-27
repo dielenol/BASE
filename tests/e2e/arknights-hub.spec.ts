@@ -120,6 +120,8 @@ test("starts with usable tools without requiring a roster or importing personal 
       { name: "desktop-1280", options: { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 } },
       { name: "web-479", options: { viewport: { width: 479, height: 900 }, deviceScaleFactor: 1 } },
       { name: "web-480", options: { viewport: { width: 480, height: 900 }, deviceScaleFactor: 1 } },
+      { name: "web-639", options: { viewport: { width: 639, height: 900 }, deviceScaleFactor: 1 } },
+      { name: "web-640", options: { viewport: { width: 640, height: 900 }, deviceScaleFactor: 1 } },
       { name: "fold-cover-344", options: { ...devices["Galaxy Z Fold 7 Cover"], viewport: { width: 344, height: 882 }, screen: { width: 344, height: 882 }, deviceScaleFactor: 1 } },
       { name: "fold-main-690", options: { ...devices["Galaxy Z Fold 7"], viewport: { width: 690, height: 829 }, screen: { width: 690, height: 829 }, deviceScaleFactor: 1 } },
     ];
@@ -132,6 +134,7 @@ test("starts with usable tools without requiring a roster or importing personal 
         await view.goto(workspaceUrl);
         expect(await view.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual(profile.options.viewport);
         await expect(hub(view).getByRole("heading", { level: 1, name: "명일방주", exact: true })).toBeVisible();
+        await expect(tabs(view).getByRole("tab")).toHaveText(["오늘", "오퍼레이터", "티어표", "육성·파밍", "미래시", "공략노트"]);
         await expect(currentPanel(view).getByRole("button", { name: "보유 오퍼레이터 0명", exact: true })).toHaveCount(0);
         await expect(hub(view).getByRole("button", { name: "변경사항 저장", exact: true })).toBeDisabled();
         const actions = ["육성 계산", "공개모집", "오퍼레이터 검색"];
@@ -175,6 +178,107 @@ test("starts with usable tools without requiring a roster or importing personal 
         await expect(reload).toContainText("사이트에 저장한 내용");
         await reload.getByRole("button", { name: "취소", exact: true }).click();
         expect(personalWrites).toBe(0);
+      } finally { await context.close(); }
+    }
+    expect((await readAccount(request)).state).toEqual(createEmptyArknightsAccount());
+  } finally { await restoreAccount(request, original); }
+});
+
+test("shows release sorting and public tier, future and guide references without account writes", async ({ page, browser, request }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Reference behavior and explicit responsive contexts run once");
+  test.setTimeout(180_000);
+  const original = await readAccount(request);
+  try {
+    await writeAccount(request, createEmptyArknightsAccount(), original.updatedAt);
+    let personalWrites = 0;
+    page.on("request", (entry) => { if (new URL(entry.url()).pathname === accountUrl && entry.method() === "PUT") personalWrites += 1; });
+    await page.goto(workspaceUrl);
+    await openTab(page, "오퍼레이터");
+    const sort = currentPanel(page).getByRole("combobox", { name: "정렬", exact: true });
+    await expect(sort).toHaveText("출시 최신순");
+    const cards = currentPanel(page).getByRole("button", { name: / 상세/ });
+    const newest = await cards.first().getAttribute("aria-label");
+    const latestDates = await cards.allTextContents();
+    const dates = latestDates.map((value) => value.match(/CN (\d{4}-\d{2}-\d{2})/)?.[1]).filter((value): value is string => Boolean(value));
+    expect(dates.length).toBeGreaterThan(1);
+    expect(dates).toEqual([...dates].sort().reverse());
+    await sort.click();
+    await page.getByRole("option", { name: "출시 오래된순", exact: true }).click();
+    await expect(sort).toHaveText("출시 오래된순");
+    await expect(cards.first()).not.toHaveAttribute("aria-label", newest!);
+    const oldestDates = (await cards.allTextContents()).map((value) => value.match(/CN (\d{4}-\d{2}-\d{2})/)?.[1]).filter((value): value is string => Boolean(value));
+    expect(oldestDates.length).toBeGreaterThan(1);
+    expect(oldestDates).toEqual([...oldestDates].sort());
+    await expect(currentPanel(page).getByRole("link", { name: "출시일 출처", exact: true })).toHaveAttribute("href", /^https:\/\//);
+
+    await openTab(page, "티어표");
+    await expect(currentPanel(page).getByRole("link", { name: "로도스티스 원본" })).toHaveAttribute("href", /^https:\/\//);
+    await expect(currentPanel(page)).toContainText(/최소 \d+표/);
+    const tierSearch = currentPanel(page).getByRole("textbox", { name: "티어표 오퍼레이터 검색" });
+    await tierSearch.fill("Exusiai");
+    await expect(currentPanel(page).getByRole("article", { name: /^엑시아 ·/ })).toContainText("미보유");
+    const ownership = currentPanel(page).getByRole("combobox", { name: "티어표 보유 상태" });
+    await ownership.click();
+    await page.getByRole("option", { name: "보유 오퍼레이터", exact: true }).click();
+    await expect(currentPanel(page)).toContainText("조건에 맞는 오퍼레이터가 없습니다");
+    await ownership.click();
+    await page.getByRole("option", { name: "전체 오퍼레이터", exact: true }).click();
+    await tierSearch.fill("no-such-operator-e2e");
+    await expect(currentPanel(page).getByRole("article")).toHaveCount(0);
+    await expect(currentPanel(page)).toContainText("검색 결과 0명");
+    expect(personalWrites).toBe(0);
+
+    const storageState = await page.context().storageState();
+    const profiles = [
+      { name: "desktop-1280", options: { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 } },
+      { name: "web-479", options: { viewport: { width: 479, height: 900 }, deviceScaleFactor: 1 } },
+      { name: "web-480", options: { viewport: { width: 480, height: 900 }, deviceScaleFactor: 1 } },
+      { name: "web-639", options: { viewport: { width: 639, height: 900 }, deviceScaleFactor: 1 } },
+      { name: "web-640", options: { viewport: { width: 640, height: 900 }, deviceScaleFactor: 1 } },
+      { name: "fold-cover-344", options: { ...devices["Galaxy Z Fold 7 Cover"], viewport: { width: 344, height: 882 }, screen: { width: 344, height: 882 }, deviceScaleFactor: 1 } },
+      { name: "fold-main-690", options: { ...devices["Galaxy Z Fold 7"], viewport: { width: 690, height: 829 }, screen: { width: 690, height: 829 }, deviceScaleFactor: 1 } },
+    ];
+    for (const profile of profiles) {
+      const context = await browser.newContext({ ...profile.options, baseURL: testInfo.project.use.baseURL, storageState });
+      try {
+        const view = await context.newPage();
+        let writes = 0;
+        view.on("request", (entry) => { if (new URL(entry.url()).pathname === accountUrl && entry.method() === "PUT") writes += 1; });
+        await view.goto(workspaceUrl);
+        expect(await view.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual(profile.options.viewport);
+        await openTab(view, "티어표");
+        await assertLayout(view);
+        await currentPanel(view).evaluate((element) => scrollTo(0, scrollY + element.getBoundingClientRect().top - 72));
+        await capture(view, testInfo, `${profile.name}-tier-empty-account`);
+        const band = currentPanel(view).getByRole("region", { name: "OP 오퍼레이터", exact: true });
+        await band.scrollIntoViewIfNeeded();
+        const cardBoxes = await band.getByRole("article").evaluateAll((elements) => elements.map((element) => {
+          const box = element.getBoundingClientRect(), parent = element.parentElement!.getBoundingClientRect();
+          return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, contained: box.left >= parent.left && box.right <= parent.right + 1 && element.scrollWidth <= element.clientWidth };
+        }));
+        expect(cardBoxes.every((box) => box.contained)).toBe(true);
+        expect(cardBoxes.some((a, index) => cardBoxes.slice(index + 1).some((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1))).toBe(false);
+        await band.evaluate((element) => scrollTo(0, scrollY + element.getBoundingClientRect().top - 72));
+        await capture(view, testInfo, `${profile.name}-tier-cards`);
+        if (!profile.name.startsWith("web-")) {
+          await openTab(view, "미래시");
+          await expect(currentPanel(view).getByRole("heading", { name: "공개된 미래시 · 중국 7.5주년까지", exact: true })).toBeVisible();
+          await expect(currentPanel(view)).toContainText("개인 플래너");
+          await assertLayout(view);
+          await currentPanel(view).evaluate((element) => scrollTo(0, scrollY + element.getBoundingClientRect().top - 72));
+          await capture(view, testInfo, `${profile.name}-future-reference-empty`);
+          const talulah = currentPanel(view).getByRole("article").filter({ has: view.getByRole("heading", { name: "중국 7.5주년 · 탈룰라 / 토스카", exact: true }) });
+          await talulah.evaluate((element) => scrollTo(0, scrollY + element.getBoundingClientRect().top - 72));
+          await capture(view, testInfo, `${profile.name}-future-reference-talulah`);
+          await openTab(view, "공략노트");
+          await expect(currentPanel(view).getByRole("heading", { name: "복귀·진행 가이드", exact: true })).toBeVisible();
+          await expect(currentPanel(view)).toContainText("보안파견");
+          await assertLayout(view);
+          await currentPanel(view).evaluate((element) => scrollTo(0, scrollY + element.getBoundingClientRect().top - 72));
+          await capture(view, testInfo, `${profile.name}-guide-reference-empty`);
+        }
+        expect(writes).toBe(0);
+        await expect(hub(view).getByRole("button", { name: "변경사항 저장", exact: true })).toBeDisabled();
       } finally { await context.close(); }
     }
     expect((await readAccount(request)).state).toEqual(createEmptyArknightsAccount());
@@ -341,11 +445,16 @@ test("captures populated Arknights tabs and editors at desktop and Galaxy Fold c
         const actual = await view.evaluate(() => ({ width: innerWidth, height: innerHeight, coarse: matchMedia("(pointer: coarse)").matches }));
         expect(actual).toEqual({ ...profile.options.viewport, coarse: profile.options.hasTouch });
         testInfo.annotations.push({ type: "ui-evidence", description: `${profile.name}: actual ${actual.width}×${actual.height}, touch=${actual.coarse}, KR populated account; screenshots require main-agent visual inspection.` });
-        for (const name of ["오늘", "오퍼레이터", "육성·파밍", "미래시", "공략노트"]) {
+        for (const name of ["오늘", "오퍼레이터", "티어표", "육성·파밍", "미래시", "공략노트"]) {
           await openTab(view, name);
           if (name === "오퍼레이터") {
             await currentPanel(view).getByRole("combobox", { name: "보유 상태" }).click();
             await view.getByRole("option", { name: "보유 오퍼레이터", exact: true }).click();
+          }
+          if (name === "티어표") {
+            await currentPanel(view).getByRole("combobox", { name: "티어표 보유 상태" }).click();
+            await view.getByRole("option", { name: "보유 오퍼레이터", exact: true }).click();
+            await expect(currentPanel(view).getByRole("article", { name: /^엑시아 ·/ })).toContainText("내 육성 E1 · Lv.50");
           }
           if (name === "공략노트") {
             await currentPanel(view).getByRole("combobox", { name: "원본 공략 선택" }).click();

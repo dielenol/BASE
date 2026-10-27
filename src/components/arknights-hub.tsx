@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Check, CircleAlert, FlaskConical, Loader2, Plus, RefreshCw, Save, Search, Shield, Target, Ticket, Users } from "lucide-react";
+import { ArrowRight, ArrowUpRight, BookOpen, CalendarDays, ChartNoAxesColumnIncreasing, Check, CircleAlert, FlaskConical, Loader2, Plus, RefreshCw, Save, Search, Shield, Target, Ticket, Users } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { FuturePanel } from "@/components/arknights/future";
@@ -10,6 +10,7 @@ import { dayText, Empty, MaterialCost, numberText, OperatorAvatar, Panel } from 
 import { RecruitmentDialog } from "@/components/arknights/recruitment";
 import { GoalDialog, RosterPanel } from "@/components/arknights/roster";
 import { TrainingPanel } from "@/components/arknights/training";
+import { TierListPanel } from "@/components/arknights/tier-list";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,7 @@ import { arknightsAccountStateSchema } from "@/modules/arknights/schemas";
 import type { ArknightsAccount, ArknightsAccountState, OperatorProgress } from "@/modules/arknights/state";
 import type { GameRecord } from "@/modules/game-hub/types";
 
-const hubTabs = [{ id: "today", name: "오늘", icon: Shield }, { id: "roster", name: "오퍼레이터", icon: Users }, { id: "training", name: "육성·파밍", icon: FlaskConical }, { id: "future", name: "미래시", icon: CalendarDays }, { id: "notes", name: "공략노트", icon: BookOpen }];
+const hubTabs = [{ id: "today", name: "오늘", icon: Shield }, { id: "roster", name: "오퍼레이터", icon: Users }, { id: "tier", name: "티어표", icon: ChartNoAxesColumnIncreasing }, { id: "training", name: "육성·파밍", icon: FlaskConical }, { id: "future", name: "미래시", icon: CalendarDays }, { id: "notes", name: "공략노트", icon: BookOpen }];
 
 function readAccount(payload: unknown): ArknightsAccount {
   if (!payload || typeof payload !== "object" || !("account" in payload)) throw new Error("저장한 내용의 응답 형식이 올바르지 않습니다");
@@ -132,14 +133,15 @@ function ArknightsAccountEditor({ userId, initialAccount, catalog, legacyRecords
   function addGoal(operator: ArknightsOperator, target?: OperatorProgress) { setGoal({ operator, target }); }
   return <div className="mx-auto w-full max-w-[1440px] space-y-5 pb-8" data-arknights-hub>
     <header className="space-y-4">
-      <div><h1 className="text-2xl font-semibold tracking-tight">명일방주</h1><p className="mt-1 text-sm text-muted-foreground">한국 서버 육성 계산 · 공개모집 · 오퍼레이터 검색</p></div>
+      <div><h1 className="text-2xl font-semibold tracking-tight">명일방주</h1><p className="mt-1 text-sm text-muted-foreground">보유 현황 · 육성 재료 · 픽업 일정</p></div>
       <div className="flex flex-wrap items-center justify-between gap-3"><div aria-live="polite" className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">{dirty ? <CircleAlert className="size-4 shrink-0 text-amber-600 dark:text-amber-400" /> : <Check className="size-4 shrink-0" />}<span>{dirty ? "저장하지 않은 변경사항" : message || (saved.updatedAt ? `마지막 저장 ${dayText(saved.updatedAt)}` : "저장한 내용 없음")}</span></div><div className="flex flex-wrap gap-2"><Button variant="outline" size="content" disabled={locked} onClick={() => setReloadOpen(true)}><RefreshCw />저장한 내용 불러오기</Button><Button size="content" disabled={!dirty || locked} onClick={() => void save()}>{saving ? <Loader2 className="animate-spin" /> : <Save />}변경사항 저장</Button></div></div>
     </header>
     {draftNotice && <p role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm">{draftNotice}</p>}
     {error && <div role="alert" className="rounded-xl border border-destructive/25 bg-destructive/5 p-4 text-sm"><p>{error}</p>{conflict && <div className="mt-2 flex flex-wrap items-center gap-3"><p className="text-xs text-muted-foreground">다른 화면에서 저장한 내용이 바뀌었습니다. 현재 입력을 보존했습니다. 저장한 내용을 확인한 뒤 다시 편집하세요.</p><Button variant="outline" size="content" onClick={() => setReloadOpen(true)} disabled={locked}>저장한 내용 불러오기</Button></div>}</div>}
-    <Tabs value={tab} onValueChange={setTab} className="gap-5"><TabsList aria-label="명일방주 작업 공간" variant="line" className="grid w-full grid-cols-3 gap-1 rounded-xl border border-border/60 bg-card p-1.5 group-data-horizontal/tabs:h-auto min-[480px]:grid-cols-5">{hubTabs.map(({ id, name, icon: Icon }) => <TabsTrigger key={id} value={id} className="h-auto min-h-11 gap-1.5 rounded-lg px-1.5 py-2.5 text-[11px] whitespace-normal after:hidden data-active:bg-cyan-500/10 data-active:text-cyan-700 sm:text-sm dark:data-active:text-cyan-300"><Icon className="size-3.5" /><span>{name}</span></TabsTrigger>)}</TabsList>
+    <Tabs value={tab} onValueChange={setTab} className="gap-5"><TabsList aria-label="명일방주 작업 공간" variant="line" className="grid w-full grid-cols-3 gap-1 rounded-xl border border-border/60 bg-card p-1.5 group-data-horizontal/tabs:h-auto min-[640px]:grid-cols-6">{hubTabs.map(({ id, name, icon: Icon }) => <TabsTrigger key={id} value={id} className="h-auto min-h-11 gap-1.5 rounded-lg px-1.5 py-2.5 text-[11px] whitespace-normal after:hidden data-active:bg-cyan-500/10 data-active:text-cyan-700 sm:text-sm dark:data-active:text-cyan-300"><Icon className="size-3.5" /><span>{name}</span></TabsTrigger>)}</TabsList>
       <TabsContent value="today"><TodayPanel catalog={catalog} state={state} onTab={setTab} onRecruitment={() => setRecruitment(true)} onGoal={addGoal} disabled={locked} /></TabsContent>
       <TabsContent value="roster"><RosterPanel catalog={catalog} state={state} onChange={change} onGoal={addGoal} disabled={locked} /></TabsContent>
+      <TabsContent value="tier"><TierListPanel catalog={catalog} state={state} /></TabsContent>
       <TabsContent value="training"><TrainingPanel catalog={catalog} state={state} onChange={change} onGoal={addGoal} disabled={locked} /></TabsContent>
       <TabsContent value="future"><FuturePanel state={state} onChange={change} disabled={locked} /></TabsContent>
       <TabsContent value="notes"><NotesPanel catalog={catalog} state={state} records={legacyRecords} notes={notes} onChange={change} onGoal={addGoal} disabled={locked} /></TabsContent>
@@ -168,7 +170,7 @@ function TodayPanel({ catalog, state, onTab, onRecruitment, onGoal, disabled }: 
   const statistics = [{ title: "보유 오퍼레이터", value: owned, unit: "명", icon: Users, action: "roster" }, { title: "육성 목표", value: state.goals.length, unit: "개", icon: Target, action: "training" }, { title: "현재 모집 예산", value: Math.floor(state.budget.orundum / 600) + state.budget.tickets, unit: "회", icon: Ticket, action: "future" }, { title: "부족 재료", value: plan.materials.filter((item) => item.missing > 0).length, unit: "종", icon: FlaskConical, action: "training" }];
   return <div className="space-y-4">
     <div className="grid gap-3 sm:grid-cols-3">{quickActions.map(({ id, title, description, icon: Icon, onClick }) => <Button key={id} variant="outline" size="content" aria-label={title} aria-describedby={`ark-quick-${id}-description`} className="items-start justify-start gap-3 rounded-xl p-4 text-left" onClick={onClick}><Icon className="mt-0.5 size-5 text-cyan-600 dark:text-cyan-400" /><span className="min-w-0"><span className="block text-sm font-semibold">{title}</span><span id={`ark-quick-${id}-description`} className="mt-1 block text-xs font-normal leading-relaxed text-muted-foreground">{description}</span></span></Button>)}</div>
-    <p className="text-xs leading-relaxed text-muted-foreground">육성할 오퍼레이터와 목표부터 선택하세요. 전체 보유 목록을 먼저 등록할 필요는 없습니다.</p>
+    {!hasPersonalData && <p className="text-xs leading-relaxed text-muted-foreground">육성할 오퍼레이터와 목표부터 선택하세요. 전체 보유 목록을 먼저 등록할 필요는 없습니다.</p>}
     {hasPersonalData && <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">{statistics.map(({ title, value, unit, icon: Icon, action }) => <Button key={title} variant="outline" size="content" className="items-start justify-start rounded-2xl p-3 text-left sm:p-4" onClick={() => onTab(action)}><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2 text-[10px] font-normal text-muted-foreground sm:text-xs"><Icon className="size-3.5 text-cyan-600 dark:text-cyan-400" /><span>{title}</span></div><p className="mt-3 text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">{numberText(value)}<span className="ml-1 text-xs font-normal text-muted-foreground">{unit}</span></p></div></Button>)}</div>}
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]"><Panel title="육성 목표" action={<Button variant="ghost" size="content" onClick={() => onTab("training")}>계획 보기<ArrowRight /></Button>}>
       {!state.goals.length ? <div><Empty>계산할 오퍼레이터와 목표를 선택하세요. 필요한 재료와 파밍 경로를 확인할 수 있습니다.</Empty><Button size="content" className="mt-4" disabled={disabled || !firstOperator} onClick={() => { if (firstOperator) onGoal(firstOperator); }}><Plus />목표 추가</Button></div> : <div className="space-y-3">{[...state.goals].sort((a, b) => a.priority - b.priority).slice(0, 3).map((goal) => { const operator = catalog.operators.find((item) => item.id === goal.operatorId); const result = plan.goals.find((item) => item.id === goal.id); return <div key={goal.id} className="flex min-w-0 gap-3 rounded-xl bg-muted/35 p-3">{operator && <OperatorAvatar operator={operator} className="size-16 shrink-0 rounded-lg bg-background" />}<div className="min-w-0"><p className="text-[10px] text-cyan-600 dark:text-cyan-400">우선순위 {goal.priority}</p><h3 className="mt-0.5 text-sm font-semibold">{operator?.name ?? goal.operatorId} <span className="text-xs font-normal text-muted-foreground">E{goal.target.elite} Lv.{goal.target.level}</span></h3>{result && <div className="mt-2"><MaterialCost costs={result.costs} items={catalog.items} limit={4} /></div>}</div></div>; })}</div>}

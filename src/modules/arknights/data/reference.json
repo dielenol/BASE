@@ -1,0 +1,2394 @@
+{
+  "schemaVersion": 1,
+  "fetchedAt": "2026-10-27T07:23:28.680Z",
+  "release": {
+    "basis": "CN",
+    "sources": [
+      {
+        "id": "terra-wiki",
+        "url": "https://arknights.wiki.gg/wiki/Operator/List/Release",
+        "sha256": "d7380d6e13c94a5944fa93be5cd91898ef7db1b3c775baf3464a205d9cf2fe12"
+      },
+      {
+        "id": "rhodostis-first-cn-banner",
+        "url": "https://rhodostis.co.kr/api/shop/history",
+        "sha256": "d32a6bccfac8c3249787833a29cac027b0b8a93c74165bb6838ad404f588ab64"
+      }
+    ],
+    "operators": {
+      "char_1026_gvial2": {
+        "date": "2022-08-10",
+        "source": "terra-wiki"
+      },
+      "char_377_gdglow": {
+        "date": "2022-02-14",
+        "source": "terra-wiki"
+      },
+      "char_474_glady": {
+        "date": "2021-04-30",
+        "source": "terra-wiki"
+      },
+      "char_4138_narant": {
+        "date": "2024-07-31",
+        "source": "terra-wiki"
+      },
+      "char_179_cgbird": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4212_nasti": {
+        "date": "2025-12-04",
+        "source": "terra-wiki"
+      },
+      "char_450_necras": {
+        "date": "2025-03-06",
+        "source": "terra-wiki"
+      },
+      "char_206_gnosis": {
+        "date": "2021-12-20",
+        "source": "terra-wiki"
+      },
+      "char_1014_nearl2": {
+        "date": "2021-10-31",
+        "source": "terra-wiki"
+      },
+      "char_2014_nian": {
+        "date": "2020-01-08",
+        "source": "terra-wiki"
+      },
+      "char_4146_nymph": {
+        "date": "2024-07-08",
+        "source": "terra-wiki"
+      },
+      "char_4116_blkkgt": {
+        "date": "2023-12-04",
+        "source": "terra-wiki"
+      },
+      "char_4048_doroth": {
+        "date": "2022-07-04",
+        "source": "terra-wiki"
+      },
+      "char_4195_radian": {
+        "date": null,
+        "source": null
+      },
+      "char_1038_whitw2": {
+        "date": "2024-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4011_lessng": {
+        "date": "2023-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4117_ray": {
+        "date": "2024-01-08",
+        "source": "terra-wiki"
+      },
+      "char_1043_leizi2": {
+        "date": "2025-07-07",
+        "source": "terra-wiki"
+      },
+      "char_4133_logos": {
+        "date": "2024-04-30",
+        "source": "terra-wiki"
+      },
+      "char_197_poca": {
+        "date": "2020-06-17",
+        "source": "terra-wiki"
+      },
+      "char_391_rosmon": {
+        "date": "2020-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4042_lumen": {
+        "date": "2022-04-30",
+        "source": "terra-wiki"
+      },
+      "char_4193_lemuen": {
+        "date": "2025-04-30",
+        "source": "terra-wiki"
+      },
+      "char_322_lmlee": {
+        "date": "2022-01-24",
+        "source": "terra-wiki"
+      },
+      "char_1020_reed2": {
+        "date": "2022-12-14",
+        "source": "terra-wiki"
+      },
+      "char_4080_lin": {
+        "date": "2023-01-16",
+        "source": "terra-wiki"
+      },
+      "char_2023_ling": {
+        "date": "2022-01-24",
+        "source": "terra-wiki"
+      },
+      "char_4141_marcil": {
+        "date": "2024-09-01",
+        "source": "terra-wiki"
+      },
+      "char_264_f12yin": {
+        "date": "2020-12-16",
+        "source": "terra-wiki"
+      },
+      "char_248_mgllan": {
+        "date": "2019-10-14",
+        "source": "terra-wiki"
+      },
+      "char_4204_mantra": {
+        "date": "2025-10-08",
+        "source": "terra-wiki"
+      },
+      "char_311_mudrok": {
+        "date": "2020-10-31",
+        "source": "terra-wiki"
+      },
+      "char_213_mostma": {
+        "date": "2019-11-18",
+        "source": "terra-wiki"
+      },
+      "char_4064_mlynar": {
+        "date": "2022-09-07",
+        "source": "terra-wiki"
+      },
+      "char_249_mlyss": {
+        "date": "2023-04-30",
+        "source": "terra-wiki"
+      },
+      "char_437_mizuki": {
+        "date": "2021-08-02",
+        "source": "terra-wiki"
+      },
+      "char_222_bpipe": {
+        "date": "2020-03-17",
+        "source": "terra-wiki"
+      },
+      "char_4037_demetr": {
+        "date": "2026-03-09",
+        "source": "terra-wiki"
+      },
+      "char_4026_vulpis": {
+        "date": "2024-10-31",
+        "source": "terra-wiki"
+      },
+      "char_423_blemsh": {
+        "date": "2020-10-14",
+        "source": "terra-wiki"
+      },
+      "char_017_huang": {
+        "date": "2019-12-10",
+        "source": "terra-wiki"
+      },
+      "char_1040_blaze2": {
+        "date": "2025-01-21",
+        "source": "terra-wiki"
+      },
+      "char_1019_siege2": {
+        "date": "2024-10-08",
+        "source": "terra-wiki"
+      },
+      "char_245_cello": {
+        "date": "2023-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4098_vvana": {
+        "date": "2023-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4226_veen": {
+        "date": "2026-04-30",
+        "source": "terra-wiki"
+      },
+      "char_427_vigil": {
+        "date": "2022-10-31",
+        "source": "terra-wiki"
+      },
+      "char_362_saga": {
+        "date": "2021-02-04",
+        "source": "terra-wiki"
+      },
+      "char_202_demkni": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_479_sleach": {
+        "date": "2021-09-16",
+        "source": "terra-wiki"
+      },
+      "char_1031_slent2": {
+        "date": "2023-04-30",
+        "source": "terra-wiki"
+      },
+      "char_4194_rmixer": {
+        "date": "2025-04-30",
+        "source": "terra-wiki"
+      },
+      "char_147_shining": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_350_surtr": {
+        "date": "2020-09-23",
+        "source": "terra-wiki"
+      },
+      "char_2025_shu": {
+        "date": "2024-01-31",
+        "source": "terra-wiki"
+      },
+      "char_340_shwaz": {
+        "date": "2019-08-26",
+        "source": "terra-wiki"
+      },
+      "char_1033_swire2": {
+        "date": "2023-07-31",
+        "source": "terra-wiki"
+      },
+      "char_358_lisa": {
+        "date": "2020-07-08",
+        "source": "terra-wiki"
+      },
+      "char_263_skadi": {
+        "date": "2019-05-29",
+        "source": "terra-wiki"
+      },
+      "char_1012_skadi2": {
+        "date": "2021-04-30",
+        "source": "terra-wiki"
+      },
+      "char_4072_ironmn": {
+        "date": "2022-10-10",
+        "source": "terra-wiki"
+      },
+      "char_1023_ghost2": {
+        "date": "2022-04-30",
+        "source": "terra-wiki"
+      },
+      "char_2015_dusk": {
+        "date": "2021-02-04",
+        "source": "terra-wiki"
+      },
+      "char_4134_cetsyr": {
+        "date": "2024-04-30",
+        "source": "terra-wiki"
+      },
+      "char_112_siege": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_172_svrash": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_1045_svash2": {
+        "date": "2025-10-31",
+        "source": "terra-wiki"
+      },
+      "char_293_thorns": {
+        "date": "2020-08-10",
+        "source": "terra-wiki"
+      },
+      "char_1039_thorn2": {
+        "date": "2024-12-04",
+        "source": "terra-wiki"
+      },
+      "char_225_haak": {
+        "date": "2020-01-08",
+        "source": "terra-wiki"
+      },
+      "char_332_archet": {
+        "date": "2021-01-04",
+        "source": "terra-wiki"
+      },
+      "char_4132_ascln": {
+        "date": "2024-04-10",
+        "source": "terra-wiki"
+      },
+      "char_1047_halo2": {
+        "date": "2025-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4009_irene": {
+        "date": "2022-04-30",
+        "source": "terra-wiki"
+      },
+      "char_291_aglina": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4046_ebnhlz": {
+        "date": "2022-06-08",
+        "source": "terra-wiki"
+      },
+      "char_180_amgoat": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_1016_agoat2": {
+        "date": "2023-07-31",
+        "source": "terra-wiki"
+      },
+      "char_103_angel": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_1041_angel2": {
+        "date": "2025-04-30",
+        "source": "terra-wiki"
+      },
+      "char_4010_etlchi": {
+        "date": "2025-02-13",
+        "source": "terra-wiki"
+      },
+      "char_4027_heyak": {
+        "date": "2023-04-30",
+        "source": "terra-wiki"
+      },
+      "char_2027_wang": {
+        "date": "2026-02-09",
+        "source": "terra-wiki"
+      },
+      "char_4088_hodrer": {
+        "date": "2023-10-07",
+        "source": "terra-wiki"
+      },
+      "char_4145_ulpia": {
+        "date": "2024-06-04",
+        "source": "terra-wiki"
+      },
+      "char_2026_yu": {
+        "date": "2025-01-21",
+        "source": "terra-wiki"
+      },
+      "char_400_weedy": {
+        "date": "2020-04-30",
+        "source": "terra-wiki"
+      },
+      "char_1035_wisdel": {
+        "date": "2024-04-30",
+        "source": "terra-wiki"
+      },
+      "char_416_zumama": {
+        "date": "2020-08-24",
+        "source": "terra-wiki"
+      },
+      "char_1032_excu2": {
+        "date": "2023-06-07",
+        "source": "terra-wiki"
+      },
+      "char_4087_ines": {
+        "date": "2023-04-05",
+        "source": "terra-wiki"
+      },
+      "char_134_ifrit": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_1034_jesca2": {
+        "date": "2023-09-04",
+        "source": "terra-wiki"
+      },
+      "char_4121_zuole": {
+        "date": "2024-01-31",
+        "source": "terra-wiki"
+      },
+      "char_1051_headb2": {
+        "date": "2026-04-06",
+        "source": "terra-wiki"
+      },
+      "char_010_chen": {
+        "date": "2019-07-08",
+        "source": "terra-wiki"
+      },
+      "char_1050_chen3": {
+        "date": "2026-02-09",
+        "source": "terra-wiki"
+      },
+      "char_1013_chen2": {
+        "date": "2021-08-02",
+        "source": "terra-wiki"
+      },
+      "char_2024_chyue": {
+        "date": "2023-01-16",
+        "source": "terra-wiki"
+      },
+      "char_4082_qiubai": {
+        "date": "2023-02-13",
+        "source": "terra-wiki"
+      },
+      "char_426_billro": {
+        "date": "2021-05-31",
+        "source": "terra-wiki"
+      },
+      "char_2013_cerber": {
+        "date": "2020-02-24",
+        "source": "terra-wiki"
+      },
+      "char_003_kalts": {
+        "date": "2021-04-30",
+        "source": "terra-wiki"
+      },
+      "char_1052_kalts2": {
+        "date": "2026-04-30",
+        "source": "terra-wiki"
+      },
+      "char_1502_crosly": {
+        "date": "2024-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4228_closur": {
+        "date": "2026-04-30",
+        "source": "terra-wiki"
+      },
+      "char_1029_yato2": {
+        "date": "2023-03-06",
+        "source": "terra-wiki"
+      },
+      "char_1028_texas2": {
+        "date": "2022-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4182_oblvns": {
+        "date": "2025-09-03",
+        "source": "terra-wiki"
+      },
+      "char_1042_phatm2": {
+        "date": "2025-06-04",
+        "source": "terra-wiki"
+      },
+      "char_4056_titi": {
+        "date": "2026-01-08",
+        "source": "terra-wiki"
+      },
+      "char_2012_typhon": {
+        "date": "2023-07-05",
+        "source": "terra-wiki"
+      },
+      "char_4055_bgsnow": {
+        "date": "2022-08-10",
+        "source": "terra-wiki"
+      },
+      "char_430_fartth": {
+        "date": "2021-10-14",
+        "source": "terra-wiki"
+      },
+      "char_485_pallas": {
+        "date": "2021-07-01",
+        "source": "terra-wiki"
+      },
+      "char_472_pasngr": {
+        "date": "2021-04-14",
+        "source": "terra-wiki"
+      },
+      "char_250_phatom": {
+        "date": "2020-04-20",
+        "source": "terra-wiki"
+      },
+      "char_4065_judge": {
+        "date": "2022-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4058_pepe": {
+        "date": "2024-07-31",
+        "source": "terra-wiki"
+      },
+      "char_1046_sbell2": {
+        "date": "2025-10-31",
+        "source": "terra-wiki"
+      },
+      "char_420_flamtl": {
+        "date": "2021-10-31",
+        "source": "terra-wiki"
+      },
+      "char_300_phenxi": {
+        "date": "2022-03-14",
+        "source": "terra-wiki"
+      },
+      "char_4202_haruka": {
+        "date": "2025-08-01",
+        "source": "terra-wiki"
+      },
+      "char_188_helage": {
+        "date": "2019-09-09",
+        "source": "terra-wiki"
+      },
+      "char_136_hsguma": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_1044_hsgma2": {
+        "date": "2025-08-01",
+        "source": "terra-wiki"
+      },
+      "char_4039_horn": {
+        "date": "2022-04-13",
+        "source": "terra-wiki"
+      },
+      "char_456_ash": {
+        "date": "2021-03-08",
+        "source": "terra-wiki"
+      },
+      "char_4123_ela": {
+        "date": "2024-03-06",
+        "source": "terra-wiki"
+      },
+      "char_4179_monstr": {
+        "date": "2025-04-06",
+        "source": "terra-wiki"
+      },
+      "char_113_cqbw": {
+        "date": "2020-04-30",
+        "source": "terra-wiki"
+      },
+      "char_220_grani": {
+        "date": "2019-05-29",
+        "source": "terra-wiki"
+      },
+      "char_1027_greyy2": {
+        "date": "2022-07-04",
+        "source": "terra-wiki"
+      },
+      "char_367_swllow": {
+        "date": "2019-12-10",
+        "source": "terra-wiki"
+      },
+      "char_4187_graceb": {
+        "date": "2025-04-30",
+        "source": "terra-wiki"
+      },
+      "char_4122_grabds": {
+        "date": "2024-01-31",
+        "source": "terra-wiki"
+      },
+      "char_326_glacus": {
+        "date": "2019-08-26",
+        "source": "terra-wiki"
+      },
+      "char_164_nightm": {
+        "date": "2019-05-29",
+        "source": "terra-wiki"
+      },
+      "char_4019_ncdeer": {
+        "date": "2022-01-09",
+        "source": "terra-wiki"
+      },
+      "char_4173_nowell": {
+        "date": "2025-02-13",
+        "source": "terra-wiki"
+      },
+      "char_148_nearl": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_157_dagda": {
+        "date": "2022-10-10",
+        "source": "terra-wiki"
+      },
+      "char_4110_delphn": {
+        "date": "2023-10-07",
+        "source": "terra-wiki"
+      },
+      "char_499_kaitou": {
+        "date": "2023-10-31",
+        "source": "terra-wiki"
+      },
+      "char_421_crow": {
+        "date": "2021-08-02",
+        "source": "terra-wiki"
+      },
+      "char_1011_lava2": {
+        "date": "2021-02-04",
+        "source": "terra-wiki"
+      },
+      "char_4142_laios": {
+        "date": "2024-09-01",
+        "source": "terra-wiki"
+      },
+      "char_140_whitew": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4040_rockr": {
+        "date": "2022-04-13",
+        "source": "terra-wiki"
+      },
+      "char_144_red": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_373_lionhd": {
+        "date": "2020-06-17",
+        "source": "terra-wiki"
+      },
+      "char_1030_noirc2": {
+        "date": "2023-03-06",
+        "source": "terra-wiki"
+      },
+      "char_306_leizi": {
+        "date": "2020-02-24",
+        "source": "terra-wiki"
+      },
+      "char_4196_reckpr": {
+        "date": "2025-07-07",
+        "source": "terra-wiki"
+      },
+      "char_194_leto": {
+        "date": "2023-12-04",
+        "source": "terra-wiki"
+      },
+      "char_451_robin": {
+        "date": "2020-12-16",
+        "source": "terra-wiki"
+      },
+      "char_4163_rosesa": {
+        "date": "2024-12-04",
+        "source": "terra-wiki"
+      },
+      "char_4014_lunacu": {
+        "date": "2022-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4079_haini": {
+        "date": "2024-06-04",
+        "source": "terra-wiki"
+      },
+      "char_261_sddrag": {
+        "date": "2019-12-10",
+        "source": "rhodostis-first-cn-banner"
+      },
+      "char_107_liskam": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4031_liesel": {
+        "date": "2026-03-09",
+        "source": "terra-wiki"
+      },
+      "char_4199_makiri": {
+        "date": "2025-08-01",
+        "source": "terra-wiki"
+      },
+      "char_215_mantic": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_473_mberry": {
+        "date": "2021-09-16",
+        "source": "terra-wiki"
+      },
+      "char_242_otter": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_219_meteo": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4006_melnte": {
+        "date": "2023-04-30",
+        "source": "terra-wiki"
+      },
+      "char_154_morgan": {
+        "date": "2023-04-05",
+        "source": "terra-wiki"
+      },
+      "char_4054_malist": {
+        "date": "2022-08-10",
+        "source": "terra-wiki"
+      },
+      "char_4198_christ": {
+        "date": "2025-06-04",
+        "source": "terra-wiki"
+      },
+      "char_4184_dolris": {
+        "date": "2025-09-03",
+        "source": "terra-wiki"
+      },
+      "char_4147_mitm": {
+        "date": "2024-07-08",
+        "source": "terra-wiki"
+      },
+      "char_388_mint": {
+        "date": "2020-09-23",
+        "source": "terra-wiki"
+      },
+      "char_4166_varkis": {
+        "date": "2026-01-08",
+        "source": "terra-wiki"
+      },
+      "char_252_bibeak": {
+        "date": "2020-03-17",
+        "source": "terra-wiki"
+      },
+      "char_325_bison": {
+        "date": "2019-11-18",
+        "source": "terra-wiki"
+      },
+      "char_4102_threye": {
+        "date": null,
+        "source": null
+      },
+      "char_163_hpsts": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_369_bena": {
+        "date": "2021-05-31",
+        "source": "terra-wiki"
+      },
+      "char_4109_baslin": {
+        "date": "2023-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4207_branch": {
+        "date": "2025-10-08",
+        "source": "terra-wiki"
+      },
+      "char_494_vendla": {
+        "date": "2023-10-07",
+        "source": "terra-wiki"
+      },
+      "char_487_bobb": {
+        "date": "2024-10-08",
+        "source": "terra-wiki"
+      },
+      "char_4223_botany": {
+        "date": "2026-04-06",
+        "source": "terra-wiki"
+      },
+      "char_4106_bryota": {
+        "date": "2023-07-31",
+        "source": "terra-wiki"
+      },
+      "char_356_broca": {
+        "date": "2019-12-10",
+        "source": "rhodostis-first-cn-banner"
+      },
+      "char_275_breeze": {
+        "date": null,
+        "source": null
+      },
+      "char_4177_brigid": {
+        "date": "2025-03-06",
+        "source": "terra-wiki"
+      },
+      "char_476_blkngt": {
+        "date": "2022-01-24",
+        "source": "terra-wiki"
+      },
+      "char_129_bluep": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_344_beewax": {
+        "date": "2020-09-30",
+        "source": "terra-wiki"
+      },
+      "char_108_silent": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_341_sntlla": {
+        "date": "2023-07-05",
+        "source": "terra-wiki"
+      },
+      "char_230_savage": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4140_lasher": {
+        "date": "2024-07-31",
+        "source": "terra-wiki"
+      },
+      "char_254_vodfox": {
+        "date": "2020-04-20",
+        "source": "terra-wiki"
+      },
+      "char_4025_aprot2": {
+        "date": null,
+        "source": null
+      },
+      "char_4052_surfer": {
+        "date": "2025-01-21",
+        "source": "terra-wiki"
+      },
+      "char_379_sesa": {
+        "date": "2020-03-17",
+        "source": "terra-wiki"
+      },
+      "char_4143_sensi": {
+        "date": "2024-09-01",
+        "source": "terra-wiki"
+      },
+      "char_101_sora": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4013_kjera": {
+        "date": "2021-12-20",
+        "source": "terra-wiki"
+      },
+      "char_383_snsant": {
+        "date": "2020-01-08",
+        "source": "terra-wiki"
+      },
+      "char_4211_snhunt": {
+        "date": "2025-10-31",
+        "source": "terra-wiki"
+      },
+      "char_308_swire": {
+        "date": "2019-07-08",
+        "source": "terra-wiki"
+      },
+      "char_4213_skybx": {
+        "date": "2025-12-04",
+        "source": "terra-wiki"
+      },
+      "char_166_skfire": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_143_ghost": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4015_spuria": {
+        "date": "2023-06-07",
+        "source": "terra-wiki"
+      },
+      "char_333_sidero": {
+        "date": "2020-04-20",
+        "source": "terra-wiki"
+      },
+      "char_464_cement": {
+        "date": "2023-04-05",
+        "source": "terra-wiki"
+      },
+      "char_348_ceylon": {
+        "date": "2019-08-26",
+        "source": "terra-wiki"
+      },
+      "char_4172_xingzh": {
+        "date": "2025-01-21",
+        "source": "terra-wiki"
+      },
+      "char_336_folivo": {
+        "date": "2020-07-28",
+        "source": "terra-wiki"
+      },
+      "char_446_aroma": {
+        "date": "2024-04-10",
+        "source": "terra-wiki"
+      },
+      "char_297_hamoni": {
+        "date": "2022-12-14",
+        "source": "terra-wiki"
+      },
+      "char_4105_almond": {
+        "date": "2023-09-04",
+        "source": "terra-wiki"
+      },
+      "char_1001_amiya2": {
+        "date": null,
+        "source": null
+      },
+      "char_1037_amiya3": {
+        "date": null,
+        "source": null
+      },
+      "char_002_amiya": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_378_asbest": {
+        "date": "2020-06-02",
+        "source": "terra-wiki"
+      },
+      "char_274_astesi": {
+        "date": "2019-09-09",
+        "source": "terra-wiki"
+      },
+      "char_135_halo": {
+        "date": "2022-07-04",
+        "source": "terra-wiki"
+      },
+      "char_346_aosta": {
+        "date": "2020-10-14",
+        "source": "terra-wiki"
+      },
+      "char_338_iris": {
+        "date": "2021-01-04",
+        "source": "terra-wiki"
+      },
+      "char_475_akafyu": {
+        "date": "2021-04-30",
+        "source": "terra-wiki"
+      },
+      "char_218_cuttle": {
+        "date": "2020-08-10",
+        "source": "terra-wiki"
+      },
+      "char_4178_alanna": {
+        "date": "2025-04-06",
+        "source": "terra-wiki"
+      },
+      "char_405_absin": {
+        "date": "2020-06-17",
+        "source": "terra-wiki"
+      },
+      "char_431_ashlok": {
+        "date": "2021-10-14",
+        "source": "terra-wiki"
+      },
+      "char_4186_tmoris": {
+        "date": "2025-09-03",
+        "source": "terra-wiki"
+      },
+      "char_4137_udflow": {
+        "date": "2024-06-04",
+        "source": "terra-wiki"
+      },
+      "char_4043_erato": {
+        "date": "2022-05-19",
+        "source": "terra-wiki"
+      },
+      "char_294_ayer": {
+        "date": "2020-07-08",
+        "source": "terra-wiki"
+      },
+      "char_365_aprl": {
+        "date": "2020-09-23",
+        "source": "terra-wiki"
+      },
+      "char_241_panda": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_401_elysm": {
+        "date": "2020-04-30",
+        "source": "terra-wiki"
+      },
+      "char_4131_odda": {
+        "date": "2024-04-10",
+        "source": "terra-wiki"
+      },
+      "char_422_aurora": {
+        "date": "2021-12-20",
+        "source": "terra-wiki"
+      },
+      "char_243_waaifu": {
+        "date": "2019-11-18",
+        "source": "terra-wiki"
+      },
+      "char_496_wildmn": {
+        "date": "2021-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4183_mortis": {
+        "date": "2025-09-03",
+        "source": "terra-wiki"
+      },
+      "char_171_bldsk": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4119_wanqin": {
+        "date": "2024-01-31",
+        "source": "terra-wiki"
+      },
+      "char_455_nothin": {
+        "date": "2021-02-04",
+        "source": "terra-wiki"
+      },
+      "char_4224_turdus": {
+        "date": "2026-04-06",
+        "source": "terra-wiki"
+      },
+      "char_4171_wulfen": {
+        "date": "2025-03-06",
+        "source": "terra-wiki"
+      },
+      "char_4081_warmy": {
+        "date": "2024-01-08",
+        "source": "terra-wiki"
+      },
+      "char_436_whispr": {
+        "date": "2020-10-31",
+        "source": "terra-wiki"
+      },
+      "char_265_sophia": {
+        "date": "2020-10-14",
+        "source": "terra-wiki"
+      },
+      "char_4083_chimes": {
+        "date": "2023-02-13",
+        "source": "terra-wiki"
+      },
+      "char_433_windft": {
+        "date": "2022-04-30",
+        "source": "terra-wiki"
+      },
+      "char_4185_amoris": {
+        "date": "2025-09-03",
+        "source": "terra-wiki"
+      },
+      "char_279_excu": {
+        "date": "2019-10-14",
+        "source": "terra-wiki"
+      },
+      "char_195_glassb": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_155_tiger": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_498_inside": {
+        "date": "2023-06-07",
+        "source": "terra-wiki"
+      },
+      "char_4036_forcer": {
+        "date": "2022-03-14",
+        "source": "terra-wiki"
+      },
+      "char_4221_ju": {
+        "date": "2026-02-09",
+        "source": "terra-wiki"
+      },
+      "char_115_headbr": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4078_bdhkgt": {
+        "date": "2023-01-16",
+        "source": "terra-wiki"
+      },
+      "char_4047_pianst": {
+        "date": "2022-06-08",
+        "source": "terra-wiki"
+      },
+      "char_343_tknogi": {
+        "date": "2020-06-02",
+        "source": "terra-wiki"
+      },
+      "char_4144_chilc": {
+        "date": "2024-09-01",
+        "source": "terra-wiki"
+      },
+      "char_466_qanik": {
+        "date": "2022-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4016_kazema": {
+        "date": "2022-03-14",
+        "source": "terra-wiki"
+      },
+      "char_214_kafka": {
+        "date": "2020-12-16",
+        "source": "terra-wiki"
+      },
+      "char_497_ctable": {
+        "date": "2022-08-10",
+        "source": "terra-wiki"
+      },
+      "char_4162_cathy": {
+        "date": "2024-10-08",
+        "source": "terra-wiki"
+      },
+      "char_4023_rfalcn": {
+        "date": null,
+        "source": null
+      },
+      "char_4214_cairn": {
+        "date": "2025-12-04",
+        "source": "terra-wiki"
+      },
+      "char_489_serum": {
+        "date": "2021-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4104_coldst": {
+        "date": "2023-09-04",
+        "source": "terra-wiki"
+      },
+      "char_492_quercu": {
+        "date": "2022-02-14",
+        "source": "terra-wiki"
+      },
+      "char_4225_tanya": {
+        "date": "2026-04-30",
+        "source": "terra-wiki"
+      },
+      "char_1021_kroos2": {
+        "date": "2022-01-24",
+        "source": "terra-wiki"
+      },
+      "char_201_moeshd": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_173_slchan": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_478_kirara": {
+        "date": "2021-05-31",
+        "source": "terra-wiki"
+      },
+      "char_349_chiave": {
+        "date": "2020-09-30",
+        "source": "terra-wiki"
+      },
+      "char_4203_kichi": {
+        "date": "2025-08-01",
+        "source": "terra-wiki"
+      },
+      "char_4222_taraxa": {
+        "date": "2026-02-09",
+        "source": "terra-wiki"
+      },
+      "char_4164_tecno": {
+        "date": "2024-12-04",
+        "source": "terra-wiki"
+      },
+      "char_486_takila": {
+        "date": "2021-08-02",
+        "source": "terra-wiki"
+      },
+      "char_102_texas": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_363_toddi": {
+        "date": "2021-04-14",
+        "source": "terra-wiki"
+      },
+      "char_411_tomimi": {
+        "date": "2020-08-24",
+        "source": "terra-wiki"
+      },
+      "char_402_tuye": {
+        "date": "2021-01-19",
+        "source": "terra-wiki"
+      },
+      "char_4191_tippi": {
+        "date": "2025-06-04",
+        "source": "terra-wiki"
+      },
+      "char_4151_tinman": {
+        "date": null,
+        "source": null
+      },
+      "char_158_milu": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_493_firwhl": {
+        "date": "2023-01-16",
+        "source": "terra-wiki"
+      },
+      "char_4071_peper": {
+        "date": "2022-10-10",
+        "source": "terra-wiki"
+      },
+      "char_4139_papyrs": {
+        "date": "2024-07-31",
+        "source": "terra-wiki"
+      },
+      "char_1036_fang2": {
+        "date": "2024-04-30",
+        "source": "terra-wiki"
+      },
+      "char_4017_puzzle": {
+        "date": "2022-12-14",
+        "source": "terra-wiki"
+      },
+      "char_1022_flwr2": {
+        "date": "2026-01-08",
+        "source": "terra-wiki"
+      },
+      "char_488_buildr": {
+        "date": "2023-07-31",
+        "source": "terra-wiki"
+      },
+      "char_345_folnic": {
+        "date": "2020-07-08",
+        "source": "terra-wiki"
+      },
+      "char_174_slbell": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_106_franka": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4032_provs": {
+        "date": "2022-09-07",
+        "source": "terra-wiki"
+      },
+      "char_145_prove": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_128_plosis": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_204_platnm": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_131_flameb": {
+        "date": "2019-10-14",
+        "source": "terra-wiki"
+      },
+      "char_415_flint": {
+        "date": "2020-08-24",
+        "source": "terra-wiki"
+      },
+      "char_4155_talr": {
+        "date": "2024-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4148_philae": {
+        "date": "2024-10-31",
+        "source": "terra-wiki"
+      },
+      "char_394_hadiya": {
+        "date": "2025-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4045_heidi": {
+        "date": "2022-04-13",
+        "source": "terra-wiki"
+      },
+      "char_4066_highmo": {
+        "date": null,
+        "source": null
+      },
+      "char_4114_harold": {
+        "date": "2023-12-04",
+        "source": "terra-wiki"
+      },
+      "char_449_glider": {
+        "date": "2021-10-31",
+        "source": "terra-wiki"
+      },
+      "char_304_zebra": {
+        "date": "2021-04-14",
+        "source": "terra-wiki"
+      },
+      "char_226_hmau": {
+        "date": "2020-01-08",
+        "source": "terra-wiki"
+      },
+      "char_1024_hbisc2": {
+        "date": "2022-06-08",
+        "source": "terra-wiki"
+      },
+      "char_457_blitz": {
+        "date": "2021-03-08",
+        "source": "terra-wiki"
+      },
+      "char_4125_rdoc": {
+        "date": "2024-03-06",
+        "source": "terra-wiki"
+      },
+      "char_458_rfrost": {
+        "date": "2021-03-08",
+        "source": "terra-wiki"
+      },
+      "char_4126_fuze": {
+        "date": "2024-03-06",
+        "source": "terra-wiki"
+      },
+      "char_4124_iana": {
+        "date": "2024-03-06",
+        "source": "terra-wiki"
+      },
+      "char_459_tachak": {
+        "date": "2021-03-08",
+        "source": "terra-wiki"
+      },
+      "char_187_ccheal": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_196_sunbr": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_237_gravel": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_253_greyy": {
+        "date": "2019-07-08",
+        "source": "terra-wiki"
+      },
+      "char_109_fmout": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4067_lolxh": {
+        "date": "2022-09-14",
+        "source": "terra-wiki"
+      },
+      "char_130_doberm": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_260_durnar": {
+        "date": null,
+        "source": null
+      },
+      "char_110_deepcl": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_484_robrta": {
+        "date": "2021-09-16",
+        "source": "terra-wiki"
+      },
+      "char_236_rope": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4130_luton": {
+        "date": "2024-04-10",
+        "source": "terra-wiki"
+      },
+      "char_199_yak": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_289_gyuki": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_151_myrtle": {
+        "date": "2019-09-09",
+        "source": "terra-wiki"
+      },
+      "char_133_mm": {
+        "date": "2019-11-18",
+        "source": "terra-wiki"
+      },
+      "char_126_shotst": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_185_frncat": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_117_myrrh": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4107_vrdant": {
+        "date": "2023-10-07",
+        "source": "terra-wiki"
+      },
+      "char_190_clour": {
+        "date": "2019-10-14",
+        "source": "terra-wiki"
+      },
+      "char_381_bubble": {
+        "date": "2020-10-14",
+        "source": "terra-wiki"
+      },
+      "char_290_vigna": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_137_brownb": {
+        "date": "2019-05-29",
+        "source": "terra-wiki"
+      },
+      "char_452_bstalk": {
+        "date": "2021-01-04",
+        "source": "terra-wiki"
+      },
+      "char_277_sqrrel": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_298_susuro": {
+        "date": "2019-08-26",
+        "source": "terra-wiki"
+      },
+      "char_4208_wintim": {
+        "date": "2025-10-08",
+        "source": "terra-wiki"
+      },
+      "char_149_scave": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_118_yuki": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_271_spikes": {
+        "date": "2020-09-23",
+        "source": "terra-wiki"
+      },
+      "char_4051_akkord": {
+        "date": "2025-10-31",
+        "source": "terra-wiki"
+      },
+      "char_366_acdrop": {
+        "date": "2020-08-24",
+        "source": "terra-wiki"
+      },
+      "char_183_skgoat": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_355_ethan": {
+        "date": null,
+        "source": null
+      },
+      "char_127_estell": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_302_glaze": {
+        "date": "2019-12-10",
+        "source": "terra-wiki"
+      },
+      "char_337_utage": {
+        "date": "2020-03-17",
+        "source": "terra-wiki"
+      },
+      "char_445_wscoot": {
+        "date": "2025-04-06",
+        "source": "terra-wiki"
+      },
+      "char_469_indigo": {
+        "date": "2021-05-31",
+        "source": "terra-wiki"
+      },
+      "char_347_jaksel": {
+        "date": "2020-10-31",
+        "source": "terra-wiki"
+      },
+      "char_235_jesica": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_272_strong": {
+        "date": "2020-08-10",
+        "source": "terra-wiki"
+      },
+      "char_4041_chnut": {
+        "date": "2022-04-13",
+        "source": "terra-wiki"
+      },
+      "char_301_cutter": {
+        "date": "2020-04-20",
+        "source": "terra-wiki"
+      },
+      "char_159_peacok": {
+        "date": null,
+        "source": null
+      },
+      "char_4100_caper": {
+        "date": "2023-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4165_ctrail": {
+        "date": "2024-10-31",
+        "source": "terra-wiki"
+      },
+      "char_198_blackd": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_150_snakek": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4063_quartz": {
+        "date": "2022-10-31",
+        "source": "terra-wiki"
+      },
+      "char_328_cammou": {
+        "date": "2020-07-08",
+        "source": "terra-wiki"
+      },
+      "char_4062_totter": {
+        "date": "2022-10-10",
+        "source": "terra-wiki"
+      },
+      "char_440_pinecn": {
+        "date": "2020-12-16",
+        "source": "terra-wiki"
+      },
+      "char_181_flower": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_258_podego": {
+        "date": "2020-06-17",
+        "source": "terra-wiki"
+      },
+      "char_4004_pudd": {
+        "date": "2021-10-31",
+        "source": "terra-wiki"
+      },
+      "char_385_finlpp": {
+        "date": "2020-05-02",
+        "source": "terra-wiki"
+      },
+      "char_193_frostl": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_141_nights": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_491_humus": {
+        "date": "2023-04-05",
+        "source": "terra-wiki"
+      },
+      "char_121_lava": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_208_melan": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_283_midn": {
+        "date": "2019-05-29",
+        "source": "terra-wiki"
+      },
+      "char_240_wyvern": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_122_beagle": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_210_stward": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_284_spot": {
+        "date": "2019-07-08",
+        "source": "terra-wiki"
+      },
+      "char_211_adnach": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_212_ansel": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_278_orchid": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_209_ardign": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_282_catap": {
+        "date": "2019-05-29",
+        "source": "terra-wiki"
+      },
+      "char_124_kroos": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_123_fang": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_281_popka": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_192_falco": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_120_hibisc": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_009_12fce": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_500_noirc": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_501_durin": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_503_rang": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_502_nblade": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4000_jnight": {
+        "date": "2021-10-31",
+        "source": "terra-wiki"
+      },
+      "char_4077_palico": {
+        "date": "2023-03-06",
+        "source": "terra-wiki"
+      },
+      "char_286_cast3": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4188_confes": {
+        "date": "2025-04-30",
+        "source": "terra-wiki"
+      },
+      "char_4093_frston": {
+        "date": "2023-05-21",
+        "source": "terra-wiki"
+      },
+      "char_4227_gallus": {
+        "date": "2026-04-30",
+        "source": "terra-wiki"
+      },
+      "char_285_medic2": {
+        "date": "2019-04-29",
+        "source": "terra-wiki"
+      },
+      "char_4136_phonor": {
+        "date": "2024-04-30",
+        "source": "terra-wiki"
+      },
+      "char_376_therex": {
+        "date": null,
+        "source": null
+      },
+      "char_4091_ulika": {
+        "date": null,
+        "source": null
+      }
+    }
+  },
+  "tier": {
+    "source": "https://rhodostis.co.kr",
+    "dataUrl": "https://rhodostis.co.kr/api/tier/seasons/2/operators",
+    "rulesUrl": "https://rhodostis.co.kr/assets/index-D-vwLjse.js",
+    "rulesSha256": "ac16abcc4ff168d7ab7237087449910089149d7a444372d01e88af7fe9ece8d6",
+    "season": {
+      "season": 2,
+      "label": "시즌 2",
+      "startDate": "2026-10-03",
+      "endDate": null,
+      "scaleMax": 10
+    },
+    "minimumVotes": 10,
+    "bands": [
+      {
+        "key": "OP",
+        "floor": 0.94
+      },
+      {
+        "key": "S",
+        "floor": 0.86
+      },
+      {
+        "key": "1",
+        "floor": 0.8
+      },
+      {
+        "key": "2",
+        "floor": 0.7
+      },
+      {
+        "key": "3",
+        "floor": 0.6
+      },
+      {
+        "key": "4",
+        "floor": 0.5
+      },
+      {
+        "key": "5",
+        "floor": 0.4
+      },
+      {
+        "key": "RIP",
+        "floor": 0
+      }
+    ],
+    "operators": [
+      {
+        "id": "char_103_angel",
+        "average": 3.6956521739130435,
+        "playedCount": 46
+      },
+      {
+        "id": "char_332_archet",
+        "average": 6.552631578947368,
+        "playedCount": 38
+      },
+      {
+        "id": "char_456_ash",
+        "average": 3.5185185185185186,
+        "playedCount": 27
+      },
+      {
+        "id": "char_340_shwaz",
+        "average": 2.909090909090909,
+        "playedCount": 22
+      },
+      {
+        "id": "char_4055_bgsnow",
+        "average": 4.8604651162790695,
+        "playedCount": 43
+      },
+      {
+        "id": "char_430_fartth",
+        "average": 2.0476190476190474,
+        "playedCount": 21
+      },
+      {
+        "id": "char_4193_lemuen",
+        "average": 7.47244094488189,
+        "playedCount": 127
+      },
+      {
+        "id": "char_113_cqbw",
+        "average": 3.7857142857142856,
+        "playedCount": 28
+      },
+      {
+        "id": "char_300_phenxi",
+        "average": 4.829268292682927,
+        "playedCount": 41
+      },
+      {
+        "id": "char_197_poca",
+        "average": 3.1578947368421053,
+        "playedCount": 19
+      },
+      {
+        "id": "char_2012_typhon",
+        "average": 6.211538461538462,
+        "playedCount": 52
+      },
+      {
+        "id": "char_391_rosmon",
+        "average": 6.375,
+        "playedCount": 32
+      },
+      {
+        "id": "char_1035_wisdel",
+        "average": 9.398305084745763,
+        "playedCount": 118
+      },
+      {
+        "id": "char_1013_chen2",
+        "average": 5.828571428571428,
+        "playedCount": 35
+      },
+      {
+        "id": "char_4117_ray",
+        "average": 6,
+        "playedCount": 47
+      },
+      {
+        "id": "char_4138_narant",
+        "average": 6.602739726027397,
+        "playedCount": 73
+      },
+      {
+        "id": "char_112_siege",
+        "average": 2.090909090909091,
+        "playedCount": 22
+      },
+      {
+        "id": "char_222_bpipe",
+        "average": 6.073170731707317,
+        "playedCount": 41
+      },
+      {
+        "id": "char_362_saga",
+        "average": 2.7142857142857144,
+        "playedCount": 21
+      },
+      {
+        "id": "char_4026_vulpis",
+        "average": 6.242424242424242,
+        "playedCount": 66
+      },
+      {
+        "id": "char_479_sleach",
+        "average": 6.285714285714286,
+        "playedCount": 35
+      },
+      {
+        "id": "char_420_flamtl",
+        "average": 3.56,
+        "playedCount": 25
+      },
+      {
+        "id": "char_427_vigil",
+        "average": 2.4,
+        "playedCount": 15
+      },
+      {
+        "id": "char_249_mlyss",
+        "average": 5.6,
+        "playedCount": 45
+      },
+      {
+        "id": "char_4228_closur",
+        "average": 9.101123595505618,
+        "playedCount": 89
+      },
+      {
+        "id": "char_1045_svash2",
+        "average": 9.579365079365079,
+        "playedCount": 252
+      },
+      {
+        "id": "char_4087_ines",
+        "average": 8.376344086021506,
+        "playedCount": 93
+      },
+      {
+        "id": "char_134_ifrit",
+        "average": 4.857142857142857,
+        "playedCount": 28
+      },
+      {
+        "id": "char_213_mostma",
+        "average": 5.085714285714285,
+        "playedCount": 35
+      },
+      {
+        "id": "char_180_amgoat",
+        "average": 5.604651162790698,
+        "playedCount": 43
+      },
+      {
+        "id": "char_2013_cerber",
+        "average": 6.096774193548387,
+        "playedCount": 31
+      },
+      {
+        "id": "char_4027_heyak",
+        "average": 5.466666666666667,
+        "playedCount": 30
+      },
+      {
+        "id": "char_4133_logos",
+        "average": 7.94949494949495,
+        "playedCount": 99
+      },
+      {
+        "id": "char_2015_dusk",
+        "average": 3.0869565217391304,
+        "playedCount": 23
+      },
+      {
+        "id": "char_4141_marcil",
+        "average": 5.2075471698113205,
+        "playedCount": 53
+      },
+      {
+        "id": "char_472_pasngr",
+        "average": 4.076923076923077,
+        "playedCount": 26
+      },
+      {
+        "id": "char_426_billro",
+        "average": 2.9375,
+        "playedCount": 16
+      },
+      {
+        "id": "char_4080_lin",
+        "average": 5.388888888888889,
+        "playedCount": 54
+      },
+      {
+        "id": "char_1046_sbell2",
+        "average": 9.009216589861751,
+        "playedCount": 217
+      },
+      {
+        "id": "char_377_gdglow",
+        "average": 6.350877192982456,
+        "playedCount": 57
+      },
+      {
+        "id": "char_1038_whitw2",
+        "average": 7.316831683168317,
+        "playedCount": 101
+      },
+      {
+        "id": "char_4046_ebnhlz",
+        "average": 3.9565217391304346,
+        "playedCount": 23
+      },
+      {
+        "id": "char_4226_veen",
+        "average": 4.636363636363637,
+        "playedCount": 11
+      },
+      {
+        "id": "char_4146_nymph",
+        "average": 6.596774193548387,
+        "playedCount": 62
+      },
+      {
+        "id": "char_1040_blaze2",
+        "average": 5.661016949152542,
+        "playedCount": 59
+      },
+      {
+        "id": "char_4204_mantra",
+        "average": 7.27906976744186,
+        "playedCount": 43
+      },
+      {
+        "id": "char_450_necras",
+        "average": 6.431034482758621,
+        "playedCount": 58
+      },
+      {
+        "id": "char_206_gnosis",
+        "average": 7.023809523809524,
+        "playedCount": 42
+      },
+      {
+        "id": "char_291_aglina",
+        "average": 5.846153846153846,
+        "playedCount": 26
+      },
+      {
+        "id": "char_358_lisa",
+        "average": 6.363636363636363,
+        "playedCount": 33
+      },
+      {
+        "id": "char_1047_halo2",
+        "average": 3.782608695652174,
+        "playedCount": 23
+      },
+      {
+        "id": "char_248_mgllan",
+        "average": 4.222222222222222,
+        "playedCount": 18
+      },
+      {
+        "id": "char_4195_radian",
+        "average": 8.0625,
+        "playedCount": 112
+      },
+      {
+        "id": "char_1012_skadi2",
+        "average": 5.837837837837838,
+        "playedCount": 37
+      },
+      {
+        "id": "char_4134_cetsyr",
+        "average": 5.673076923076923,
+        "playedCount": 52
+      },
+      {
+        "id": "char_1031_slent2",
+        "average": 3.375,
+        "playedCount": 24
+      },
+      {
+        "id": "char_4202_haruka",
+        "average": 8.79054054054054,
+        "playedCount": 148
+      },
+      {
+        "id": "char_2023_ling",
+        "average": 5.3,
+        "playedCount": 30
+      },
+      {
+        "id": "char_4072_ironmn",
+        "average": 3.8333333333333335,
+        "playedCount": 18
+      },
+      {
+        "id": "char_4212_nasti",
+        "average": 4.183333333333334,
+        "playedCount": 60
+      },
+      {
+        "id": "char_245_cello",
+        "average": 6.567164179104478,
+        "playedCount": 67
+      },
+      {
+        "id": "char_1042_phatm2",
+        "average": 9.841379310344827,
+        "playedCount": 145
+      },
+      {
+        "id": "char_250_phatom",
+        "average": 4.518518518518518,
+        "playedCount": 27
+      },
+      {
+        "id": "char_1028_texas2",
+        "average": 7.421875,
+        "playedCount": 64
+      },
+      {
+        "id": "char_1029_yato2",
+        "average": 7.555555555555555,
+        "playedCount": 54
+      },
+      {
+        "id": "char_1502_crosly",
+        "average": 5.419354838709677,
+        "playedCount": 31
+      },
+      {
+        "id": "char_322_lmlee",
+        "average": 3.652173913043478,
+        "playedCount": 23
+      },
+      {
+        "id": "char_1033_swire2",
+        "average": 5.344827586206897,
+        "playedCount": 29
+      },
+      {
+        "id": "char_400_weedy",
+        "average": 6.0588235294117645,
+        "playedCount": 34
+      },
+      {
+        "id": "char_225_haak",
+        "average": 3.3529411764705883,
+        "playedCount": 17
+      },
+      {
+        "id": "char_1041_angel2",
+        "average": 9.32876712328767,
+        "playedCount": 146
+      },
+      {
+        "id": "char_474_glady",
+        "average": 6.418181818181818,
+        "playedCount": 55
+      },
+      {
+        "id": "char_437_mizuki",
+        "average": 7.111111111111111,
+        "playedCount": 45
+      },
+      {
+        "id": "char_4132_ascln",
+        "average": 7.486486486486487,
+        "playedCount": 74
+      },
+      {
+        "id": "char_1023_ghost2",
+        "average": 5.805555555555555,
+        "playedCount": 36
+      },
+      {
+        "id": "char_4048_doroth",
+        "average": 4.088235294117647,
+        "playedCount": 34
+      },
+      {
+        "id": "char_4123_ela",
+        "average": 7.017543859649122,
+        "playedCount": 57
+      },
+      {
+        "id": "char_2027_wang",
+        "average": 9.779761904761905,
+        "playedCount": 336
+      },
+      {
+        "id": "char_1039_thorn2",
+        "average": 5.333333333333333,
+        "playedCount": 42
+      },
+      {
+        "id": "char_147_shining",
+        "average": 4.130434782608695,
+        "playedCount": 23
+      },
+      {
+        "id": "char_179_cgbird",
+        "average": 6.076923076923077,
+        "playedCount": 39
+      },
+      {
+        "id": "char_003_kalts",
+        "average": 6.12962962962963,
+        "playedCount": 54
+      },
+      {
+        "id": "char_4042_lumen",
+        "average": 4.8979591836734695,
+        "playedCount": 49
+      },
+      {
+        "id": "char_1016_agoat2",
+        "average": 7.828571428571428,
+        "playedCount": 70
+      },
+      {
+        "id": "char_1020_reed2",
+        "average": 6.214285714285714,
+        "playedCount": 56
+      },
+      {
+        "id": "char_4056_titi",
+        "average": 6.557377049180328,
+        "playedCount": 61
+      },
+      {
+        "id": "char_4179_monstr",
+        "average": 7.972222222222222,
+        "playedCount": 108
+      },
+      {
+        "id": "char_1052_kalts2",
+        "average": 9.543859649122806,
+        "playedCount": 114
+      },
+      {
+        "id": "char_136_hsguma",
+        "average": 4.619047619047619,
+        "playedCount": 21
+      },
+      {
+        "id": "char_202_demkni",
+        "average": 6.5964912280701755,
+        "playedCount": 57
+      },
+      {
+        "id": "char_423_blemsh",
+        "average": 3.75,
+        "playedCount": 24
+      },
+      {
+        "id": "char_2025_shu",
+        "average": 8.617647058823529,
+        "playedCount": 102
+      },
+      {
+        "id": "char_2014_nian",
+        "average": 5.4,
+        "playedCount": 25
+      },
+      {
+        "id": "char_311_mudrok",
+        "average": 5.466666666666667,
+        "playedCount": 45
+      },
+      {
+        "id": "char_4065_judge",
+        "average": 4.390243902439025,
+        "playedCount": 41
+      },
+      {
+        "id": "char_416_zumama",
+        "average": 3.782608695652174,
+        "playedCount": 23
+      },
+      {
+        "id": "char_4039_horn",
+        "average": 4.342105263157895,
+        "playedCount": 38
+      },
+      {
+        "id": "char_1034_jesca2",
+        "average": 5.090909090909091,
+        "playedCount": 33
+      },
+      {
+        "id": "char_4194_rmixer",
+        "average": 4.566666666666666,
+        "playedCount": 30
+      },
+      {
+        "id": "char_2026_yu",
+        "average": 7.659090909090909,
+        "playedCount": 88
+      },
+      {
+        "id": "char_1044_hsgma2",
+        "average": 9.192857142857143,
+        "playedCount": 140
+      },
+      {
+        "id": "char_264_f12yin",
+        "average": 5.909090909090909,
+        "playedCount": 44
+      },
+      {
+        "id": "char_2024_chyue",
+        "average": 5.404761904761905,
+        "playedCount": 42
+      },
+      {
+        "id": "char_4037_demetr",
+        "average": 6.541666666666667,
+        "playedCount": 72
+      },
+      {
+        "id": "char_172_svrash",
+        "average": 6.116279069767442,
+        "playedCount": 43
+      },
+      {
+        "id": "char_293_thorns",
+        "average": 5.304347826086956,
+        "playedCount": 46
+      },
+      {
+        "id": "char_4082_qiubai",
+        "average": 6.27027027027027,
+        "playedCount": 37
+      },
+      {
+        "id": "char_4182_oblvns",
+        "average": 8.083333333333334,
+        "playedCount": 192
+      },
+      {
+        "id": "char_4088_hodrer",
+        "average": 6.4411764705882355,
+        "playedCount": 34
+      },
+      {
+        "id": "char_4145_ulpia",
+        "average": 7.75,
+        "playedCount": 96
+      },
+      {
+        "id": "char_4058_pepe",
+        "average": 4.7727272727272725,
+        "playedCount": 44
+      },
+      {
+        "id": "char_1051_headb2",
+        "average": 7.101851851851852,
+        "playedCount": 108
+      },
+      {
+        "id": "char_010_chen",
+        "average": 2.85,
+        "playedCount": 20
+      },
+      {
+        "id": "char_4009_irene",
+        "average": 4.838709677419355,
+        "playedCount": 31
+      },
+      {
+        "id": "char_4116_blkkgt",
+        "average": 6.533333333333333,
+        "playedCount": 75
+      },
+      {
+        "id": "char_017_huang",
+        "average": 3.5,
+        "playedCount": 34
+      },
+      {
+        "id": "char_1026_gvial2",
+        "average": 5.257142857142857,
+        "playedCount": 35
+      },
+      {
+        "id": "char_350_surtr",
+        "average": 6.351851851851852,
+        "playedCount": 54
+      },
+      {
+        "id": "char_4098_vvana",
+        "average": 4.257142857142857,
+        "playedCount": 35
+      },
+      {
+        "id": "char_1019_siege2",
+        "average": 5.62962962962963,
+        "playedCount": 27
+      },
+      {
+        "id": "char_1050_chen3",
+        "average": 8.774468085106383,
+        "playedCount": 235
+      },
+      {
+        "id": "char_188_helage",
+        "average": 2.2222222222222223,
+        "playedCount": 18
+      },
+      {
+        "id": "char_4121_zuole",
+        "average": 6.195652173913044,
+        "playedCount": 46
+      },
+      {
+        "id": "char_485_pallas",
+        "average": 3.142857142857143,
+        "playedCount": 21
+      },
+      {
+        "id": "char_1014_nearl2",
+        "average": 5.527777777777778,
+        "playedCount": 36
+      },
+      {
+        "id": "char_4011_lessng",
+        "average": 2.5,
+        "playedCount": 14
+      },
+      {
+        "id": "char_1032_excu2",
+        "average": 5.485714285714286,
+        "playedCount": 35
+      },
+      {
+        "id": "char_4010_etlchi",
+        "average": 6.51063829787234,
+        "playedCount": 47
+      },
+      {
+        "id": "char_4064_mlynar",
+        "average": 7.5396825396825395,
+        "playedCount": 63
+      },
+      {
+        "id": "char_1043_leizi2",
+        "average": 7.10126582278481,
+        "playedCount": 79
+      },
+      {
+        "id": "char_263_skadi",
+        "average": 3.3214285714285716,
+        "playedCount": 28
+      }
+    ]
+  }
+}
