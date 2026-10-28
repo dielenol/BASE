@@ -26,9 +26,16 @@ export function requireAgentWorkerWakeConfig() {
   return config;
 }
 
+function parseRetryAfter(value: string | null) {
+  if (!value) return undefined;
+  const seconds = /^\d+$/.test(value) ? Number(value) : Math.ceil((Date.parse(value) - Date.now()) / 1_000);
+  return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : undefined;
+}
+
 export async function scheduleAgentWorkerWake(delivery?: { runId: string; requestId: string }) {
   const config = requireAgentWorkerWakeConfig();
   const body = JSON.stringify({ action: "wake", workerId: config.workerId });
+  let retryAfterSeconds: number | undefined;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const timestamp = String(Date.now());
     const requestId = randomUUID();
@@ -51,11 +58,21 @@ export async function scheduleAgentWorkerWake(delivery?: { runId: string; reques
         const acknowledgement: unknown = await response.json();
         if (acknowledgement && typeof acknowledgement === "object" && "wakeProtocol" in acknowledgement && acknowledgement.wakeProtocol === 2 &&
           "durable" in acknowledgement && acknowledgement.durable === true) return;
-      } else await response.body?.cancel();
+      } else {
+        await response.body?.cancel().catch(() => {});
+        if (response.status === 503 || response.status === 429) {
+          retryAfterSeconds = parseRetryAfter(response.headers.get("retry-after"));
+          if (retryAfterSeconds !== undefined) break;
+        }
+      }
       if (response.status >= 400 && response.status < 500 && response.status !== 429) break;
     } catch {
       // A lost acknowledgement can follow a durable delivery; never cancel the committed run.
     }
+  }
+  if (retryAfterSeconds !== undefined) {
+    throw new PublicHttpError(503, "AGENT_WAKE_DEFERRED", "실행기가 복구 대기 중입니다. 잠시 후 기존 요청의 상태를 확인해주세요.",
+      { ...delivery, delivery: "deferred" }, retryAfterSeconds);
   }
   throw new PublicHttpError(503, "AGENT_WAKE_DELIVERY_UNCONFIRMED", "실행 요청의 전달 확인을 받지 못했습니다. 같은 요청으로 다시 시도해주세요.", { ...delivery, delivery: "unconfirmed" });
 }

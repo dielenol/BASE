@@ -72,6 +72,34 @@ describe("agent worker wake", () => {
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
+  it.each([503, 429])("honors a %s retry deadline without repeated delivery attempts", async (status) => {
+    const fetcher = vi.fn(async () => new Response(null, { status, headers: { "retry-after": "3600" } }));
+    vi.stubGlobal("fetch", fetcher);
+    await expect(scheduleAgentWorkerWake({ runId: "run-1", requestId: "request-1" })).rejects.toMatchObject({
+      status: 503, code: "AGENT_WAKE_DEFERRED", retryAfterSeconds: 3600,
+      details: { runId: "run-1", requestId: "request-1", delivery: "deferred" },
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it("preserves HTTP-date retry deadlines", async () => {
+    const now = new Date("2026-10-28T00:00:00Z").getTime();
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    const fetcher = vi.fn(async () => new Response(null, { status: 503, headers: {
+      "retry-after": new Date(now + 90_000).toUTCString(),
+    } }));
+    vi.stubGlobal("fetch", fetcher);
+    await expect(scheduleAgentWorkerWake()).rejects.toMatchObject({ code: "AGENT_WAKE_DEFERRED", retryAfterSeconds: 90 });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it.each(["invalid", "0", "-1", "Infinity", "99999999999999999999"])("keeps bounded retries for an unusable deadline %s", async (value) => {
+    const fetcher = vi.fn(async () => new Response(null, { status: 503, headers: { "retry-after": value } }));
+    vi.stubGlobal("fetch", fetcher);
+    await expect(scheduleAgentWorkerWake()).rejects.toMatchObject({ code: "AGENT_WAKE_DELIVERY_UNCONFIRMED" });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
   it("rejects a legacy 202 without a durable protocol acknowledgement", async () => {
     const fetcher = vi.fn(async () => new Response(null, { status: 202 })); vi.stubGlobal("fetch", fetcher);
     await expect(scheduleAgentWorkerWake({ runId: "run-1", requestId: "request-1" })).rejects.toMatchObject({

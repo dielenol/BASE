@@ -57,13 +57,22 @@ export async function requestJsonResponse<T = Record<string, unknown>>(
 
   const payload = await parseJsonResponse(response);
   if (!response.ok) {
+    const code = payloadCode(payload);
+    // Known pauses use client-owned copy; never expose a raw 5xx payload message.
+    const pauseMessage = response.status === 503
+      ? code === "AGENT_WAKE_DEFERRED"
+        ? "실행기가 복구 대기 중입니다. 잠시 후 기존 요청의 상태를 확인해주세요."
+        : code === "BACKGROUND_BUDGET_PAUSED"
+          ? "월간 사용량을 보호하기 위해 자동 작업을 쉬고 있습니다. 직접 사용하는 기능은 계속 이용할 수 있습니다."
+          : null
+      : null;
     throw new ClientRequestError({
       message: response.status < 500
         ? publicPayloadMessage(payload) ?? fallbackMessage
-        : fallbackMessage,
+        : pauseMessage ?? fallbackMessage,
       kind: "http",
       status: response.status,
-      code: payloadCode(payload),
+      code,
       payload,
     });
   }

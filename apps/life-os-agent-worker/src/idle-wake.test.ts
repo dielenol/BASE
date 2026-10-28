@@ -58,6 +58,37 @@ describe("negotiated monthly idle policy", () => {
     wake.wake(); await vi.advanceTimersByTimeAsync(IDLE_POLL_MS - 1); expect(control.claim).toHaveBeenCalledTimes(3);
     shutdown.abort(); await running; expect(vi.getTimerCount()).toBe(0);
   });
+  it.each([
+    [401, 0, 15 * 60_000], [403, 0, 15 * 60_000], [426, 0, 15 * 60_000],
+    [429, 0, 15 * 60_000], [503, IDLE_POLL_MS, IDLE_POLL_MS],
+  ])("exposes the actual retry deadline for %s and keeps admission closed through a deferred successful claim", async (status, retryAfterMs, floor) => {
+    vi.useFakeTimers(); const control = client(); const shutdown = new AbortController(); const wake = createWakeSignal(); const supervisor = state();
+    const started = Date.now(); let revalidate!: (job: AgentJob | null) => void;
+    control.claim = vi.fn().mockRejectedValueOnce(new ControlRequestError(status, retryAfterMs))
+      .mockImplementationOnce(() => new Promise<AgentJob | null>((resolve) => { revalidate = resolve; })).mockResolvedValue(null);
+    const running = runSupervisor(config, control, shutdown.signal, supervisor, undefined, async () => true, wake);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(supervisor.controlHealthy).toBe(false); expect(supervisor.retryNotBefore).toBe(started + floor);
+    wake.wake(); await vi.advanceTimersByTimeAsync(floor - 1);
+    expect(control.claim).toHaveBeenCalledOnce(); expect(supervisor.controlHealthy).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(control.claim).toHaveBeenCalledTimes(2); expect(supervisor.controlHealthy).toBe(false);
+    // Reaching the deadline does not grant admission before auth/claim succeeds.
+    expect(supervisor.retryNotBefore).toBe(started + floor);
+    wake.wake(); await vi.advanceTimersByTimeAsync(0); expect(control.claim).toHaveBeenCalledTimes(2);
+    revalidate(null); await vi.advanceTimersByTimeAsync(0);
+    expect(supervisor.controlHealthy).toBe(true); expect(supervisor.retryNotBefore).toBeUndefined();
+    shutdown.abort(); await running;
+    expect(supervisor.controlHealthy).toBe(false); expect(supervisor.retryNotBefore).toBeUndefined(); expect(vi.getTimerCount()).toBe(0);
+  });
+  it("publishes an auth retry floor without any claim and removes stale admission state on shutdown", async () => {
+    vi.useFakeTimers(); const control = client(); const shutdown = new AbortController(); const supervisor = state(); const started = Date.now();
+    const running = runSupervisor(config, control, shutdown.signal, supervisor, undefined, async () => false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(supervisor.retryNotBefore).toBe(started + 15 * 60_000); expect(control.claim).not.toHaveBeenCalled();
+    shutdown.abort(); await running;
+    expect(supervisor).toEqual({ stopping: true, controlHealthy: false, active: false }); expect(vi.getTimerCount()).toBe(0);
+  });
   it("backs off a continuously unavailable idle control plane to at most one hourly request", async () => {
     vi.useFakeTimers(); const control = client(); const shutdown = new AbortController();
     control.claim = vi.fn().mockRejectedValue(new Error("offline"));

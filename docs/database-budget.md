@@ -65,8 +65,10 @@ Neon은 프로젝트 누적 지표를 근사치로 설명하며, 15분마다 갱
 ## 2026-10-28 로컬 검증 결과
 
 - 독립 코드 리뷰 1회에서 발견한 webhook 자동 재시도 우회를 수정했다. 최근 성공 이후의 변경 webhook은 처리하되 실패 cooldown·권한 손실은 자동 경로에서 지킨다.
-- 공유 예산 패키지 58개, 앱 단위 2,006개, 앱 DB 통합 463개, 학습 모듈 단위 603개, 알림 worker 단위 85개·DB 통합 19개, agent worker 101개의 통과 결과를 확보했다. 학습 랩 검사도 통과했다. 임시 로컬 PostgreSQL과 합성 인증정보를 사용했고 실제 모델은 호출하지 않았다.
-- `pnpm check`를 실행했으나 **전체 명령의 성공 종료는 확보하지 못했다**. 초기 통신 규칙 fixture와 임시 DB 권한 문제는 수정했고 관련 통합 검사는 통과했다. 이후 기존 `hardware-shell-practice.test.ts`, `mobile-navigation.test.ts`, `notification-settings.test.ts`에 간헐적 5초 시간 초과가 발생했다. 해당 파일을 각각 단독 실행한 12개·21개 검사는 모두 통과했으며, 기존 시간 제한이나 검증 조건을 완화하지 않았다. 이미 통과한 구성 검사 결과를 전체 명령 통과로 간주하지 않는다.
+- 후속 리뷰에서 실행기의 재시도 대기·재검증 중 wake를 접수 완료로 표시하던 문제를 수정했다. `503 + Retry-After`로 보류하고 성공한 claim 이후에만 수락한다. 웹은 즉시 재시도하지 않고 요청 ID를 보존한다. 예산 보호·복구 대기 안내는 클라이언트의 고정 문구를 사용해 내부 서버 오류를 노출하지 않는다.
+- 후속 수정 후 공유 예산 패키지 58개, 앱 단위 2,033개, 앱 DB 통합 463개, 학습 모듈 단위 603개, 알림 worker 단위 85개·DB 통합 19개, agent worker 112개와 학습 랩 검사가 통과했다. 임시 로컬 PostgreSQL과 합성 인증정보를 사용했고 실제 모델은 호출하지 않았다.
+- **`VITEST_MAX_WORKERS=1 pnpm check`가 최종 빌드까지 성공 종료했다.** 초기 검증의 통신 규칙 fixture·임시 DB 권한 문제는 수정했다. 이전 전체 실행에서는 기존 `hardware-shell-practice.test.ts`, `mobile-navigation.test.ts`, `notification-settings.test.ts`에 간헐적 5초 시간 초과가 있었지만, 이번에는 병렬 수만 낮춰 전체 검증을 완료했다. 기존 시간 제한이나 검증 조건은 완화하지 않았다.
 - `pnpm build:app` 성공 후 production 모드에서 agent·agent-conversation·calendar-recovery·notification-settings E2E를 실행했다: **50 통과, 중복 프로필 6 의도적 생략, 실패 0**. 전체 E2E가 아닌 관련 네 파일 범위다.
+- 후속 리뷰 수정 후 production 모드의 agent·agent-conversation E2E는 **44 통과, 중복 프로필 6 의도적 생략, 실패 0**이다. 새 복구 대기 시나리오는 두 화면에서 자동 재전송 없음·동일 요청 ID 재사용·기존 결과 복구를 확인했다. 복구 대기 문구는 두 화면 각각 실제 1280×720 및 360×780에서 이미지 직접 검수 PASS다. 해당 네 조합에서 카드 내 배치·줄바꿈·읽기·고정 메뉴와의 가림 여부를 확인했으며, 운영 화면이나 모든 기기 검수를 뜻하지 않는다.
 - 이미지 직접 검수: Today 실행 확인 중단, Today Calendar 동기화 확인 중단, 전용 대화 확인 중단 각각 desktop 1280×900 및 344×882에서 안내·버튼 containment/가림/줄바꿈/포커스 PASS. 대화는 Galaxy Fold cover 에뮬레이션, Today는 모바일 context의 좁은 viewport다. 실물 기기·dark theme·운영 사이트 시각 검증을 뜻하지 않는다.
 - 운영 API 설정, 배포된 worker revision, 실제 Neon 소비량과 월말 예상치는 미검증이다. 이미 소진한 한도는 이 변경으로 복원되지 않는다. 푸시·배포하지 않았다.

@@ -3,9 +3,9 @@ import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { signedHeaders } from "./control-client.js";
+import { ControlRequestError, signedHeaders, type ControlClient } from "./control-client.js";
 import { createWorkerRequestHandler } from "./http-server.js";
-import type { SupervisorState } from "./supervisor.js";
+import { runSupervisor, type SupervisorState } from "./supervisor.js";
 
 const config = { secret: "wake-secret-".repeat(4), workerId: "worker-a" };
 const body = JSON.stringify({ action: "wake", workerId: config.workerId });
@@ -13,7 +13,7 @@ const cleanup: (() => Promise<void>)[] = [];
 
 async function fixture() {
   const wake = { wake: vi.fn(), persist: vi.fn(async () => {}) };
-  const state: SupervisorState = { stopping: false, controlHealthy: false, active: false };
+  const state: SupervisorState = { stopping: false, controlHealthy: true, active: false };
   const handler = createWorkerRequestHandler(config, state, wake);
   const server: Server = createServer(handler.handle);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -35,8 +35,10 @@ afterEach(async () => {
 describe("signed worker wake receiver", () => {
   it("accepts authenticated wake requests and preserves health/readiness behavior", async () => {
     const { url, post, wake, state } = await fixture();
+    state.controlHealthy = false;
     expect((await fetch(`${url}/healthz`)).status).toBe(200);
     expect((await fetch(`${url}/readyz`)).status).toBe(503);
+    state.controlHealthy = true;
     expect((await post()).status).toBe(202);
     expect(wake.wake).toHaveBeenCalledOnce();
     state.controlHealthy = true;
@@ -46,6 +48,63 @@ describe("signed worker wake receiver", () => {
     expect((await fetch(`${url}/readyz`)).status).toBe(503);
     expect((await fetch(`${url}/internal/wake`)).status).toBe(404);
     expect((await fetch(`${url}/internal/wake?extra=1`, { method: "POST" })).status).toBe(404);
+  });
+  it.each([900_000, 3_600_000])("defers signed wake admission during a %sms retry floor without replacing existing pending delivery", async (duration) => {
+    const { post, wake, state } = await fixture();
+    let now = Date.now(); vi.spyOn(Date, "now").mockImplementation(() => now);
+    expect((await post()).status).toBe(202);
+    Object.assign(state, { controlHealthy: true, retryNotBefore: now + duration + 250 });
+    const blocked = await post();
+    expect(blocked.status).toBe(503); expect(blocked.headers.get("retry-after")).toBe(String(Math.ceil((duration + 250) / 1000)));
+    expect(wake.persist).toHaveBeenCalledOnce(); expect(wake.wake).toHaveBeenCalledOnce();
+    now += duration + 250;
+    state.controlHealthy = false;
+    // An expired floor is still closed while auth/claim revalidation is pending.
+    const revalidating = await post();
+    expect(revalidating.status).toBe(503); expect(revalidating.headers.get("retry-after")).toBe("1");
+    expect(wake.persist).toHaveBeenCalledOnce();
+    state.controlHealthy = true;
+    expect((await post()).status).toBe(202); expect(wake.persist).toHaveBeenCalledTimes(2);
+  });
+  it("refuses an HTTP ACK while the expired supervisor floor is revalidating a deferred claim", async () => {
+    const { post, wake, state } = await fixture();
+    let now = Date.now(); vi.spyOn(Date, "now").mockImplementation(() => now);
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    const shutdown = new AbortController(); let finishClaim!: () => void;
+    const control: ControlClient = {
+      claim: vi.fn().mockRejectedValueOnce(new ControlRequestError(429))
+        .mockImplementationOnce(() => new Promise<null>((resolve) => { finishClaim = () => resolve(null); })),
+      heartbeat: vi.fn(async () => true), complete: vi.fn(async () => {}), fail: vi.fn(async () => {}),
+    };
+    const running = runSupervisor({ ...config, authMode: "api-key", apiKey: "synthetic-key", codexHome: "/tmp/unused-retry-test", baseUrl: "https://base.example", port: 3003 }, control, shutdown.signal, state, undefined, async () => true);
+    try {
+      await vi.waitFor(() => expect(state.retryNotBefore).toBe(now + 900_000));
+      expect((await post()).status).toBe(503); expect(control.claim).toHaveBeenCalledOnce();
+      now += 900_000;
+      // Advance only the supervisor floor; keep native HTTP running on real I/O.
+      const resume = timers.mock.calls.find(([, milliseconds]) => milliseconds === 900_000)![0] as () => void;
+      resume(); await vi.waitFor(() => expect(control.claim).toHaveBeenCalledTimes(2));
+      const blocked = await post(); expect(blocked.status).toBe(503); expect(blocked.headers.get("retry-after")).toBe("1");
+      expect(wake.persist).not.toHaveBeenCalled(); expect(wake.wake).not.toHaveBeenCalled(); expect(control.claim).toHaveBeenCalledTimes(2);
+      finishClaim(); await vi.waitFor(() => expect(state.controlHealthy).toBe(true));
+      expect(state.retryNotBefore).toBeUndefined(); expect((await post()).status).toBe(202);
+    } finally { finishClaim?.(); shutdown.abort(); await running; }
+  });
+  it("keeps startup unavailable until the first successful claim establishes control health", async () => {
+    const { post, wake, state } = await fixture(); state.controlHealthy = false;
+    const response = await post(); expect(response.status).toBe(503); expect(response.headers.get("retry-after")).toBe("1");
+    expect(wake.persist).not.toHaveBeenCalled(); expect(wake.wake).not.toHaveBeenCalled();
+    const invalid = await post(body, {}); expect(invalid.status).toBe(401); expect(invalid.headers.get("retry-after")).toBeNull();
+  });
+  it("rejects an admission whose control health fails while the durable write is in flight", async () => {
+    const { post, wake, state } = await fixture();
+    let finish!: () => void;
+    wake.persist.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const pending = post(); await vi.waitFor(() => expect(wake.persist).toHaveBeenCalledOnce());
+    state.controlHealthy = false; state.retryNotBefore = Date.now() + 900_000;
+    finish(); const response = await pending;
+    expect(response.status).toBe(503); expect(Number(response.headers.get("retry-after"))).toBeGreaterThanOrEqual(899);
+    expect(wake.wake).not.toHaveBeenCalled();
   });
   it("acknowledges only after the durable write succeeds and refuses failed persistence", async () => {
     const { post, wake } = await fixture();

@@ -165,6 +165,60 @@ test("restores long answers and links while preserving an unaccepted follow-up f
   expect(requests[1]).toEqual(requests[0]);
 });
 
+test("shows deferred wake feedback without automatic resubmission and reuses the conversation request on retry", async ({ page }, testInfo) => {
+  const current = conversation();
+  const requests: Array<{ requestId: string; prompt: string }> = [];
+  const savedRuns = new Map<string, ReturnType<typeof run>>();
+  const summary = "복구 후 기존 요청에 저장된 답변을 확인했습니다.";
+  await page.clock.install();
+  await page.route("**/api/v1/agent/conversations", (route) => route.fulfill({ json: { conversations: [current], enabled: true } }));
+  await page.route(`**/api/v1/agent/conversations/${current.id}`, (route) => route.fulfill({ json: { conversation: current, runs: [...savedRuns.values()] } }));
+  await page.route(`**/api/v1/agent/conversations/${current.id}/turns`, (route) => {
+    const body = route.request().postDataJSON() as { requestId: string; prompt: string };
+    requests.push(body);
+    let saved = savedRuns.get(body.requestId);
+    if (!saved) {
+      saved = { ...run(randomUUID(), current.id, body.prompt, "succeeded"), result: { summary, recommendations: [], safetyWarnings: [] } };
+      savedRuns.set(body.requestId, saved);
+    }
+    if (requests.length === 1) return route.fulfill({
+      status: 503, headers: { "Retry-After": "60" },
+      json: { error: "AGENT_WAKE_DEFERRED", message: "실행기가 복구 대기 중입니다. 잠시 후 기존 요청의 상태를 확인해주세요.", details: { runId: saved.id, requestId: body.requestId, delivery: "deferred" } },
+    });
+    return route.fulfill({ status: 202, json: { run: saved } });
+  });
+  await page.goto("/chat");
+  const card = page.locator("#agent-conversation");
+  await expect(card.getByText("이 대화의 첫 질문을 남겨보세요.", { exact: false })).toBeVisible();
+  const prompt = "복구 대기 중인 요청을 중복 생성하지 않고 이어서 확인해주세요.";
+  const input = card.getByLabel("질문", { exact: true });
+  const send = card.getByRole("button", { name: "질문 보내기", exact: true });
+  await input.fill(prompt);
+  await send.click();
+  await expect(card.getByRole("alert")).toHaveText("실행기가 복구 대기 중입니다. 잠시 후 기존 요청의 상태를 확인해주세요.");
+  await expect(input).toHaveValue(prompt);
+  await expect(send).toBeEnabled();
+  await card.getByRole("alert").scrollIntoViewIfNeeded();
+  await assertClear(card.getByRole("alert"));
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  expect(viewport).toEqual(page.viewportSize());
+  await testInfo.attach("wake-deferred-viewport", { body: JSON.stringify(viewport), contentType: "application/json" });
+  await page.screenshot({ path: testInfo.outputPath("conversation-wake-deferred.png"), scale: "css" });
+  expect(requests).toHaveLength(1);
+  expect(requests[0].requestId).toMatch(/^[a-f0-9-]{36}$/);
+  await page.clock.fastForward(120_001);
+  expect(requests).toHaveLength(1);
+  await expect(input).toHaveValue(prompt);
+  await send.click();
+  await expect(card.getByText(summary, { exact: true })).toBeVisible();
+  await expect(input).toHaveValue("");
+  await expect(card.getByRole("alert")).toHaveCount(0);
+  await expect(card.getByLabel("대화 내용", { exact: true }).getByText(prompt, { exact: true })).toHaveCount(1);
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual(requests[0]);
+  expect(savedRuns.size).toBe(1);
+});
+
 test("keeps the selected conversation and its draft across panel close and app navigation", async ({ page }) => {
   const first = conversation();
   const second = { ...conversation(), title: "다른 대화의 초안" };

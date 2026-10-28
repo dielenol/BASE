@@ -88,6 +88,47 @@ test("restores saved agent recommendations without invoking a model", async ({ p
   }
 });
 
+test("shows deferred wake feedback without automatic resubmission and reuses the Today request on retry", async ({ page }, testInfo) => {
+  const requests: Array<{ requestId: string }> = [];
+  const savedRuns = new Map<string, ReturnType<typeof pollingRun>>();
+  await page.clock.install();
+  await page.route("**/api/v1/agent/runs", (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { runs: [], enabled: true } });
+    const body = route.request().postDataJSON() as { requestId: string };
+    requests.push(body);
+    let saved = savedRuns.get(body.requestId);
+    if (!saved) { saved = pollingRun("succeeded"); savedRuns.set(body.requestId, saved); }
+    if (requests.length === 1) return route.fulfill({
+      status: 503, headers: { "Retry-After": "60" },
+      json: { error: "AGENT_WAKE_DEFERRED", message: "실행기가 복구 대기 중입니다. 잠시 후 기존 요청의 상태를 확인해주세요.", details: { runId: saved.id, requestId: body.requestId, delivery: "deferred" } },
+    });
+    return route.fulfill({ status: 202, json: { run: saved } });
+  });
+  await page.route("**/api/v1/agent/runs/*/plan", (route) => route.fulfill({ json: { proposals: [] } }));
+  await page.goto("/today");
+  const card = todayAgentCard(page);
+  const start = card.getByRole("button", { name: "오늘 정리", exact: true });
+  await expect(start).toBeEnabled();
+  await start.click();
+  await expect(card.getByRole("alert")).toHaveText("실행기가 복구 대기 중입니다. 잠시 후 기존 요청의 상태를 확인해주세요.");
+  await expect(start).toBeEnabled();
+  await centerForEvidence(card.getByRole("alert"));
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  expect(viewport).toEqual(page.viewportSize());
+  await testInfo.attach("wake-deferred-viewport", { body: JSON.stringify(viewport), contentType: "application/json" });
+  await page.screenshot({ path: testInfo.outputPath("today-wake-deferred.png"), fullPage: false });
+  expect(requests).toHaveLength(1);
+  expect(requests[0].requestId).toMatch(/^[a-f0-9-]{36}$/);
+  await page.clock.fastForward(120_001);
+  expect(requests).toHaveLength(1);
+  await start.click();
+  await expect(card.getByText("저장한 오늘 정리 결과", { exact: true })).toBeVisible();
+  await expect(card.getByRole("alert")).toHaveCount(0);
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual(requests[0]);
+  expect(savedRuns.size).toBe(1);
+});
+
 test("shows the read-only integration settings and wraps the connection address", async ({ page }) => {
   await page.goto("/settings#settings-agent");
   const card = page.getByRole("main").locator("#settings-agent");

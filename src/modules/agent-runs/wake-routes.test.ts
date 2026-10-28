@@ -39,6 +39,19 @@ describe("durable enqueue and idle wake contract", () => {
     mocks.requireConfig.mockImplementation(() => { throw new PublicHttpError(503, "AGENT_WAKE_NOT_CONFIGURED", "not ready"); });
     expect((await runPost(request({ requestId: randomUUID() }))).status).toBe(503); expect(mocks.create).not.toHaveBeenCalled();
   });
+  it.each(["digest", "chat"])("returns a deferred %s request with its identity and retry deadline", async (kind) => {
+    const requestId = randomUUID();
+    mocks.wake.mockRejectedValue(new PublicHttpError(503, "AGENT_WAKE_DEFERRED", "wait", {
+      runId: "run", requestId, delivery: "deferred",
+    }, 3600));
+    const response = kind === "digest" ? await runPost(request({ requestId }))
+      : await turnPost(request({ requestId, prompt: "hello" }), { params: Promise.resolve({ id: randomUUID() }) });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("3600");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({ error: "AGENT_WAKE_DEFERRED", details: { runId: "run", requestId, delivery: "deferred" } });
+    expect(kind === "digest" ? mocks.create : mocks.turn).toHaveBeenCalledOnce();
+  });
   it("keeps completed idempotent replays asleep", async () => {
     mocks.create.mockResolvedValue({ status: "succeeded" }); expect((await runPost(request({ requestId: randomUUID() }))).status).toBe(202); expect(mocks.wake).not.toHaveBeenCalled();
   });

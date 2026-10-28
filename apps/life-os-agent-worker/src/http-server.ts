@@ -11,7 +11,7 @@ const WAKE_INTERVAL_MS = 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 class RequestError extends Error {
-  constructor(readonly status: number) { super("INVALID_WAKE_REQUEST"); }
+  constructor(readonly status: number, readonly retryAfterSeconds?: number) { super("INVALID_WAKE_REQUEST"); }
 }
 
 function readBody(request: IncomingMessage): Promise<string> {
@@ -60,6 +60,11 @@ export function createWorkerRequestHandler(config: Pick<WorkerConfig, "secret" |
     if (delay <= 0) triggerWake();
     else wakeTimer = setTimeout(triggerWake, delay);
   };
+  const requireAdmission = () => {
+    if (state.stopping || closed) throw new RequestError(503);
+    const remaining = (state.retryNotBefore ?? Date.now()) - Date.now();
+    if (!state.controlHealthy || remaining > 0) throw new RequestError(503, Math.max(1, Math.ceil(remaining / 1_000)));
+  };
   const handle: RequestListener = (request, response) => {
     if (request.method === "GET" && ["/healthz", "/readyz"].includes(request.url ?? "")) {
       const ready = !state.stopping && (request.url === "/healthz" || state.controlHealthy);
@@ -100,13 +105,15 @@ export function createWorkerRequestHandler(config: Pick<WorkerConfig, "secret" |
         // Never evict a live nonce: overload must not reopen the replay window.
         if (seen.size >= MAX_REPLAY_ENTRIES) throw new RequestError(429);
         seen.set(nonce, Number(timestamp) + AUTH_WINDOW_MS);
-        if (state.stopping || closed) throw new RequestError(503);
+        requireAdmission();
         await wake.persist();
+        // A control failure during fsync must not become a successful delivery ACK.
+        requireAdmission();
         scheduleWake();
         response.writeHead(202, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ wakeProtocol: WAKE_PROTOCOL, durable: true }));
       } catch (error) {
         request.resume();
-        response.writeHead(error instanceof RequestError ? error.status : 503, { "cache-control": "no-store", connection: "close" }).end();
+        response.writeHead(error instanceof RequestError ? error.status : 503, { "cache-control": "no-store", connection: "close", ...(error instanceof RequestError && error.retryAfterSeconds ? { "retry-after": String(error.retryAfterSeconds) } : {}) }).end();
       }
     })();
   };

@@ -61,6 +61,27 @@ describe("requestJson", () => {
       .rejects.toMatchObject({ message: "작업을 저장하지 못했습니다.", status: 500 });
   });
 
+  it.each([
+    ["AGENT_WAKE_DEFERRED", "실행기가 복구 대기 중입니다. 잠시 후 기존 요청의 상태를 확인해주세요."],
+    ["BACKGROUND_BUDGET_PAUSED", "월간 사용량을 보호하기 위해 자동 작업을 쉬고 있습니다. 직접 사용하는 기능은 계속 이용할 수 있습니다."],
+  ])("explains %s with safe client-owned copy and preserves recovery details", async (code, message) => {
+    const details = { runId: "existing-run", requestId: "existing-request", delivery: "deferred" };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(
+      { error: code, message: "postgresql://private-user:private-password@db", details },
+      { status: 503, headers: { "retry-after": "3600" } },
+    )));
+    await expect(requestJson("/api/v1/agent/runs"))
+      .rejects.toMatchObject({ message, code, status: 503, payload: { details } });
+  });
+
+  it.each(["UNKNOWN_PAUSE", "toString", "__proto__"])("keeps unknown 503 code %s private", async (code) => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(
+      { error: code, message: "private failure" }, { status: 503 },
+    )));
+    await expect(requestJson("/api/v1/tasks", undefined, "작업을 저장하지 못했습니다."))
+      .rejects.toMatchObject({ message: "작업을 저장하지 못했습니다.", status: 503 });
+  });
+
   it("reports invalid successful JSON as a safe response error", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>proxy error</html>", { status: 200 })));
 

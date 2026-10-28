@@ -27,6 +27,8 @@ CLI/SDK를 사용한다고 API 키가 필수인 것은 아니다. 기본은 BASE
 
 웹은 wake 전달을 최대 세 번 시도한다. 확인에 실패하면 `AGENT_WAKE_DELIVERY_UNCONFIRMED`와 같은 요청으로 재시도하라는 응답을 보낸다. ACK 유실 전 작업이 저장되거나 wake가 영속화됐을 수 있으므로 작업을 취소했다고 해석하지 않는다. 클라이언트는 같은 요청 ID로 재시도해 중복 실행을 막는다. 기존 5초 조회로 전환하는 fallback은 없다. pending wake는 프로세스 재시작 뒤에도 복구하며, 진행 중인 claim과 겹친 새 epoch를 오래된 claim이 지우지 않는다.
 
+실행기가 시작 중이거나 오류 후 재시도·재검증 중이면 wake를 `503 + Retry-After`로 보류한다. 대기 시간이 끝나도 claim 검증에 성공하기 전에는 접수 성공을 반환하지 않는다. 웹은 이 대기 응답에 즉시 재시도하지 않고 `AGENT_WAKE_DEFERRED`, 기존 `runId/requestId`, `Retry-After`를 전달한다. 이미 DB에 저장된 요청은 남으므로 상태 조회나 같은 요청 ID의 재시도로 확인한다. 대기 중 새 요청을 접수 완료로 표시한 뒤 10분 TTL이 먼저 끝나는 일을 방지하며, 오류 대기 하한이나 월간 예산을 우회하지 않는다.
+
 웹과 알림 worker에는 `LIFE_OS_NEON_API_KEY`, `LIFE_OS_NEON_PROJECT_ID`를 설정해 동일 프로젝트의 월간 예산을 확인한다. 원격 DB에서 이 설정이나 지표를 확인할 수 없으면 새 AI 작업·claim을 중지한다. 진행 중 작업의 완료와 직접 사용하는 기능은 유지한다. 70 CUh 경계, 일별 속도와 실제 계측의 한계는 [월간 데이터베이스 예산](database-budget.md)을 따른다.
 
 Google 토큰, DB URL, Auth.js 비밀값 등 웹 앱 환경을 worker에 복사하지 않는다. 기존 알림 worker의 자격증명과 포트, 큐를 공유하지 않는다.
