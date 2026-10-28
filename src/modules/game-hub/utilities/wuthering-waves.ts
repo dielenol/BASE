@@ -17,7 +17,7 @@ export const ECHO_WEIGHT_FIELDS: readonly GameField[] = ECHO_STATS.map((stat) =>
 export const ECHO_CANDIDATES: GameTable = {
   key: "echoCandidates", label: "에코 비교 후보", rowLabel: "후보", maxRows: 100,
   description: "부 옵션 수치를 입력하세요. 빈 부 옵션은 해당 옵션 없음(0)으로 계산합니다. 주 옵션·슬롯·역할을 맞춰 비교하세요.",
-  columns: [{ key: "name", label: "후보 이름" }, { key: "slot", label: "슬롯 · 코스트" }, { key: "set", label: "소나타 세트" }, { key: "main", label: "주 옵션 (수치 포함)" }, { key: "role", label: "팀 역할" }, ...ECHO_STATS.map((stat) => numberField(stat.key, stat.label))],
+  columns: [{ key: "name", label: "후보 이름" }, { key: "slot", label: "슬롯 · 코스트" }, { key: "set", label: "소나타 세트" }, { key: "main", label: "주 옵션 (수치 포함)" }, { key: "role", label: "팀 역할" }, ...ECHO_STATS.map((stat) => numberField(stat.key, stat.label)), { key: "id", label: "보관 식별자" }, { key: "echoId", label: "도감 에코" }, { key: "setId", label: "도감 소나타" }],
 };
 export const STAT_TARGETS: GameTable = {
   key: "statTargets", label: "능력치 목표 계산", description: "같은 단위로 현재와 목표를 입력하세요. 미입력 값은 계산하지 않습니다.", rowLabel: "능력치", maxRows: 100,

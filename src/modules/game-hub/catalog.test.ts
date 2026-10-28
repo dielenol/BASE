@@ -46,7 +46,7 @@ describe("specialized game profiles", () => {
       arknights: { fields: ["stage", "server", "objective", "constraints", "version"], tables: ["squad", "deployment", "goals", "roster", "alternatives"] },
       "fate-grand-order": { fields: ["quest", "server", "mode", "mysticCode", "enemy"], tables: ["party", "turns", "goals", "npActors", "npActions", "npConditions"] },
       "limbus-company": { fields: ["keyword", "content", "version", "objective", "constraints", "shareCode", "favorite"], tables: ["team", "tactics", "goals", "gifts", "alternates"] },
-      "wuthering-waves": { fields: ["resonator", "weapon", "chain", "version", "role", "team", "stats", "weight_critRate", "weight_critDamage", "weight_atkPercent", "weight_flatAtk", "weight_efficiency", "weight_basic", "weight_heavy", "weight_skill", "weight_liberation"], tables: ["echoes", "rotation", "goals", "echoCandidates", "statTargets"] },
+      "wuthering-waves": { fields: ["clientId", "resonatorId", "weaponId", "level", "targetLevel", "phase", "targetPhase", "weaponLevel", "weaponRank", "weaponPhase", "targetWeaponPhase", "resonator", "weapon", "chain", "version", "role", "team", "stats", "weight_critRate", "weight_critDamage", "weight_atkPercent", "weight_flatAtk", "weight_efficiency", "weight_basic", "weight_heavy", "weight_skill", "weight_liberation"], tables: ["equippedEchoes", "trainingInventory", "skillTargets", "nodeTargets", "teamMembers", "echoes", "rotation", "goals", "echoCandidates", "statTargets"] },
       rimworld: { fields: ["version", "dlc"], tables: ["mods"] },
     };
     for (const profile of GAME_PROFILES) {

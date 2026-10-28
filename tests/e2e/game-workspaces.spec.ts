@@ -256,7 +256,7 @@ for (const profile of GAME_PROFILES.filter((profile) => profile.key !== "monster
     const input = populatedFixture(profile, marker);
     try {
       await createRecord(page.request, profile, input);
-      await page.goto(`/games/workspaces/${profile.key}${["fate-grand-order", "arknights", "limbus-company"].includes(profile.key) ? "?view=records" : ""}`);
+      await page.goto(`/games/workspaces/${profile.key}${["fate-grand-order", "arknights", "limbus-company", "wuthering-waves"].includes(profile.key) ? "?view=records" : ""}`);
       await expect(page.getByRole("heading", { level: 1, name: profile.name, exact: true })).toBeVisible();
       await selectRecord(page, profile, marker);
       const details = detailsFor(page);

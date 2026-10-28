@@ -173,6 +173,17 @@ const BASE_GAME_PROFILES: readonly GameProfile[] = [
     description: "공명자별 무기·돌파·에코 세팅과 팀 로테이션을 관리합니다.",
     recordLabel: "빌드", recordPlural: "공명자 빌드", titlePlaceholder: "예: 주력 공명자 에코 · 팀 로테이션", accent: "teal",
     fields: [
+      { key: "clientId", label: "빌드 식별자" },
+      { key: "resonatorId", label: "공명자 식별자" },
+      { key: "weaponId", label: "무기 식별자" },
+      { key: "level", label: "현재 레벨", inputType: "number", min: 1, max: 90, initialValue: "1" },
+      { key: "targetLevel", label: "목표 레벨", inputType: "number", min: 1, max: 90, initialValue: "90" },
+      { key: "phase", label: "현재 돌파", inputType: "number", min: 0, max: 6, initialValue: "0" },
+      { key: "targetPhase", label: "목표 돌파", inputType: "number", min: 0, max: 6, initialValue: "6" },
+      { key: "weaponLevel", label: "무기 레벨", inputType: "number", min: 1, max: 90, initialValue: "1" },
+      { key: "weaponRank", label: "무기 공명 단계", inputType: "number", min: 1, max: 5, initialValue: "1" },
+      { key: "weaponPhase", label: "현재 무기 돌파", inputType: "number", min: 0, max: 6, initialValue: "0" },
+      { key: "targetWeaponPhase", label: "목표 무기 돌파", inputType: "number", min: 0, max: 6, initialValue: "6" },
       { key: "resonator", label: "공명자", placeholder: "이름 · 레벨" },
       { key: "weapon", label: "무기", placeholder: "이름 · 레벨 · 공명 단계" },
       { key: "chain", label: "공명 체인", placeholder: "해금한 체인 단계" },
@@ -182,6 +193,26 @@ const BASE_GAME_PROFILES: readonly GameProfile[] = [
       { key: "stats", label: "현재 · 목표 능력치", placeholder: "공격력, 치명타 확률·피해, 공명 효율: 현재 → 목표", multiline: true },
     ],
     tables: [
+      {
+        key: "equippedEchoes", label: "장착 에코", description: "비교 후보를 슬롯별로 연결합니다.", rowLabel: "장착 슬롯", maxRows: 5,
+        columns: [{ key: "slot", label: "슬롯", inputType: "number", min: 1, max: 5 }, { key: "candidateId", label: "에코 후보 식별자" }],
+      },
+      {
+        key: "trainingInventory", label: "육성 재료 보유량", description: "이 빌드에 배정한 재료 보유량을 기록합니다.", rowLabel: "재료", maxRows: 300,
+        columns: [{ key: "itemId", label: "재료 식별자" }, { key: "owned", label: "보유량", inputType: "number", min: 0, max: 1_000_000_000, initialValue: "0" }],
+      },
+      {
+        key: "skillTargets", label: "스킬 육성 목표", description: "현재와 목표 스킬 레벨을 기록합니다.", rowLabel: "스킬", maxRows: 20,
+        columns: [{ key: "skillId", label: "스킬 식별자" }, { key: "current", label: "현재 레벨", inputType: "number", min: 1, max: 10, initialValue: "1" }, { key: "target", label: "목표 레벨", inputType: "number", min: 1, max: 10, initialValue: "10" }],
+      },
+      {
+        key: "nodeTargets", label: "추가 능력 해금 목표", description: "현재 미해금인 추가 능력의 해금 목표를 기록합니다.", rowLabel: "추가 능력", maxRows: 20,
+        columns: [{ key: "nodeId", label: "추가 능력 식별자" }],
+      },
+      {
+        key: "teamMembers", label: "팀 공명자", description: "최대 세 명의 공명자와 역할을 기록합니다.", rowLabel: "팀원", maxRows: 3,
+        columns: [{ key: "resonatorId", label: "공명자 식별자" }, { key: "role", label: "역할" }],
+      },
       {
         key: "echoes", label: "에코 세팅", description: "각 슬롯의 에코·코스트·세트, 주 옵션과 부 옵션을 기록하세요.", rowLabel: "에코",
         columns: [

@@ -6,6 +6,9 @@ import { ArknightsHub } from "@/components/arknights-hub";
 import { FgoWorkspace } from "@/components/fgo/workspace";
 import { GameWorkspace } from "@/components/game-workspace";
 import { LimbusWorkspace } from "@/components/limbus/workspace";
+import { WuwaWorkspace } from "@/components/wuthering-waves/workspace";
+import { wuwaCatalog } from "@/modules/wuthering-waves/catalog";
+import type { GameRecord } from "@/modules/game-hub/types";
 import { limbusCatalog } from "@/modules/limbus/catalog";
 import { getLimbusWorkspace } from "@/modules/limbus/repository";
 import { limbusWeekKey } from "@/modules/limbus/planning";
@@ -26,8 +29,15 @@ export default async function GameWorkspacePage({ params, searchParams }: { para
   const { gameKey } = await params;
   const profile = getGameProfile(gameKey);
   if (!profile) notFound();
-  const records = await listGameRecordSummaries(user.id, profile.key);
   const query = await searchParams;
+  if (profile.key === "wuthering-waves" && query.view !== "records" && !query.recordId) {
+    let initialRecords: GameRecord[] = [];
+    let initialError: string | undefined;
+    try { initialRecords = await listGameRecords(user.id, profile.key); }
+    catch { initialError = "저장한 빌드를 불러오지 못했습니다. 도감과 계산 도구를 이용할 수 있으며, 새 입력은 이 탭에 임시 보관합니다. 연결이 복구되면 직접 불러오거나 저장하세요."; }
+    return <WuwaWorkspace userId={user.id} catalog={wuwaCatalog} initialRecords={initialRecords} initialError={initialError} initialTab={typeof query.tab === "string" ? query.tab : undefined} />;
+  }
+  const records = await listGameRecordSummaries(user.id, profile.key);
   if (profile.key === "limbus-company" && query.view !== "records" && !query.recordId) {
     const initial = await getLimbusWorkspace(user.id);
     return <LimbusWorkspace userId={user.id} catalog={limbusCatalog} initial={initial} legacyRecords={records} initialTab={typeof query.tab === "string" ? query.tab : undefined} currentWeek={limbusWeekKey()} />;
