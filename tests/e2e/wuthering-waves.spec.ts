@@ -249,6 +249,86 @@ test("creates a new build from a catalog character with one explicit POST", asyn
   } finally { await cleanupRecords(request, marker); }
 });
 
+test("preserves legacy weapon and chain text when first linking a catalog character", async ({ page, browser, request }, info) => {
+  test.skip(info.project.name !== "desktop-chromium", "Legacy behavior and explicit Galaxy Fold contexts run once");
+  test.setTimeout(150_000);
+  const marker = markerFor(info, "LEGACY");
+  const legacyWeapon = "가을의 무늬 · Lv90 · 공명3";
+  const linkedCharacter = catalog.characters.find((entry) => entry.name === "양양")!;
+  const input = createWuwaBuild(undefined, catalog.version);
+  input.title = `${marker} 기존 텍스트 빌드`;
+  Object.assign(input.fields, { resonatorId: "", weaponId: "", resonator: "양양", weapon: legacyWeapon, chain: "2돌" });
+  const assertLegacy = async (view: Page) => {
+    await expect(panel(view).getByText(`기존 무기 기록: ${legacyWeapon}`, { exact: true })).toBeVisible();
+    await expect(panel(view).getByRole("combobox", { name: "공명 체인", exact: true })).toHaveText("기존 기록 확인");
+    await expect(panel(view).getByRole("combobox", { name: "공명 체인", exact: true })).not.toHaveText("0단계");
+    await expect(panel(view).getByText("기존 공명 체인 기록: 2돌", { exact: true })).toBeVisible();
+  };
+  try {
+    const created = await createRecord(request, input);
+    await page.goto(workspaceUrl);
+    await selectBuild(page, input.title);
+    await assertLegacy(page);
+    await panel(page).getByRole("combobox", { name: "공명자 선택", exact: true }).click();
+    await page.getByPlaceholder("공명자 검색", { exact: true }).fill(linkedCharacter.name);
+    await page.getByRole("option", { name: new RegExp(`^${escape(linkedCharacter.name)}(?: |$)`) }).first().click();
+    await expect(panel(page).getByRole("combobox", { name: "공명자 선택", exact: true })).toContainText(linkedCharacter.name);
+    await assertLegacy(page);
+    const linked = await save(page, "PATCH");
+    expect(linked.id).toBe(created.id);
+    expect(linked.fields).toMatchObject({ resonatorId: linkedCharacter.id, resonator: linkedCharacter.name, weaponId: "", weapon: legacyWeapon, chain: "2돌" });
+    expect((await readRecords(request)).find((record) => record.id === created.id)).toEqual(linked);
+    await page.reload();
+    await selectBuild(page, input.title);
+    await assertLegacy(page);
+
+    const storageState = await page.context().storageState();
+    const profiles = [
+      { name: "desktop-1280", options: { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 } },
+      { name: "fold-cover-344", options: { ...devices["Galaxy Z Fold 7 Cover"], viewport: { width: 344, height: 882 }, screen: { width: 344, height: 882 }, deviceScaleFactor: 1 } },
+      { name: "fold-main-690", options: { ...devices["Galaxy Z Fold 7"], viewport: { width: 690, height: 829 }, screen: { width: 690, height: 829 }, deviceScaleFactor: 1 } },
+    ];
+    for (const profile of profiles) {
+      const context = await browser.newContext({ ...profile.options, baseURL: info.project.use.baseURL, storageState });
+      try {
+        const view = await context.newPage();
+        let writes = 0;
+        view.on("request", (entry) => { if (new URL(entry.url()).pathname.startsWith(endpoint) && entry.method() !== "GET") writes++; });
+        await view.goto(workspaceUrl);
+        expect(await view.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual(profile.options.viewport);
+        if (profile.name.startsWith("fold-")) expect(await view.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+        await selectBuild(view, input.title);
+        await assertLegacy(view);
+        await assertLayout(view);
+        const weaponField = panel(view).getByRole("combobox", { name: "무기 선택", exact: true }).locator("..");
+        await capture(view, info, `${profile.name}-linked-before-chain-normalization`, weaponField);
+        const textRows = [panel(view).getByText(`기존 무기 기록: ${legacyWeapon}`, { exact: true }), panel(view).getByText("기존 공명 체인 기록: 2돌", { exact: true })];
+        for (const row of [...textRows, panel(view).getByText("무기 선택", { exact: true }), panel(view).getByText("공명 체인", { exact: true })]) {
+          await expect(row).toBeInViewport();
+          expect(await row.evaluate((element) => {
+            const box = element.getBoundingClientRect(), parent = element.parentElement!.getBoundingClientRect();
+            return box.left >= 0 && box.right <= innerWidth + 1 && box.top >= 0 && box.bottom <= innerHeight + 1
+              && box.left >= parent.left - 1 && box.right <= parent.right + 1 && box.top >= parent.top - 1 && box.bottom <= parent.bottom + 1
+              && element.scrollWidth <= element.clientWidth;
+          })).toBe(true);
+        }
+        const boxes = await Promise.all(textRows.map((row) => row.boundingBox()));
+        expect(boxes.every(Boolean)).toBe(true);
+        expect(boxes.some((a, index) => boxes.slice(index + 1).some((b) => a && b && Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 1))).toBe(false);
+        expect(writes).toBe(0);
+      } finally { await context.close(); }
+    }
+
+    await panel(page).getByRole("combobox", { name: "공명 체인", exact: true }).click();
+    await page.getByRole("option", { name: "2단계", exact: true }).click();
+    await expect(panel(page).getByRole("combobox", { name: "공명 체인", exact: true })).toHaveText("2단계");
+    await expect(panel(page).getByText("기존 공명 체인 기록: 2돌", { exact: true })).toHaveCount(0);
+    const normalized = await save(page, "PATCH");
+    expect(normalized.fields).toMatchObject({ resonatorId: linkedCharacter.id, weaponId: "", weapon: legacyWeapon, chain: "2" });
+    expect((await readRecords(request)).find((record) => record.id === created.id)).toEqual(normalized);
+  } finally { await cleanupRecords(request, marker); }
+});
+
 test("keeps failed drafts through tab switches and explicit recovery without automatic records requests", async ({ page, request }, info) => {
   test.setTimeout(120_000);
   const marker = markerFor(info, "RECOVERY");
