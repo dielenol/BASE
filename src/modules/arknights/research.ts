@@ -13,6 +13,7 @@ export type BannerReference = {
   planning: string;
   sources: ResearchSource[];
   exchange?: { contracts: number; operators: string[] }[];
+  artwork?: { src: string; alt: string; width: number; height: number; caption: string };
 };
 const cn = (id: string, label = "중국 공식 공지"): ResearchSource => ({ label, url: `https://ak.hypergryph.com/news/${id}` });
 const global = (id: string, label = "글로벌 공식 공지"): ResearchSource => ({ label, url: `https://arknights.global/news/${id}` });
@@ -79,6 +80,7 @@ export const ARKNIGHTS_BANNER_REFERENCES: BannerReference[] = [
   },
   {
     id: "talulah-cn-7-5", title: "중국 7.5주년 · 탈룰라 / 토스카", window: "한국 2027년 4월 전후 예상", certainty: "cn-reference", operators: ["탈룰라 (塔露拉)", "토스카 (冻河)"],
+    artwork: { src: "/images/arknights/research/talulah-tosca-banner.jpg", alt: "토스카와 탈룰라가 등장하는 중국 7.5주년 공식 픽업 배너", width: 1560, height: 500, caption: "중국 공식 배너 · 왼쪽 토스카 / 오른쪽 탈룰라" },
     acquisition: "중국 일정은 2026.11.01~11.15. 한국 자체 7.5주년(2027년 여름)과 구분하세요. 신규 성능 평가는 출시 전입니다.",
     guarantee: "300회 탈룰라 추가 지급 + 별도 계약 교환. 계약 300장으로 은재 이격을 선택할 수 있습니다.",
     planning: "중국 무료 24회 조건이 같으면 자가 재화 276회. 탈룰라 추가 지급과 은재 교환을 함께 할 수 있지만 토스카까지 확정되지는 않습니다.",

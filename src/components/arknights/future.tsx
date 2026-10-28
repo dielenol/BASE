@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUpRight, CalendarDays, Pencil, Plus, Ticket, Trash2 } from "lucide-react";
+import Image from "next/image";
 import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +14,7 @@ import { ARKNIGHTS_BANNER_REFERENCES, ARKNIGHTS_MIXED_BANNER_REFERENCES, ARKNIGH
 import { forecastBudget } from "@/modules/arknights/planning";
 import type { ArknightsAccountState, FuturePlan } from "@/modules/arknights/state";
 import { Choice, dayText, Empty, Field, NumberField, numberText, Panel } from "./primitives";
+import { MixedResearchOperators, ResearchOperators } from "./research-operators";
 
 export function FuturePanel({ state, onChange, disabled }: { state: ArknightsAccountState; onChange: (state: ArknightsAccountState) => void; disabled: boolean }) {
   const [editor, setEditor] = useState<FuturePlan>();
@@ -41,14 +43,15 @@ function BannerReferences() {
     <div className="grid items-start gap-3 xl:grid-cols-2">{ARKNIGHTS_BANNER_REFERENCES.map((banner) => <article key={banner.id} className="min-w-0 rounded-xl border p-4">
       <div className="flex flex-wrap items-center gap-2"><Badge variant="outline">{banner.certainty === "global-confirmed" ? "글로벌 공지 · 한국 확인 필요" : "중국 공개 · 한국 예상"}</Badge><span className="text-xs text-muted-foreground">{banner.window}</span></div>
       <h3 className="mt-3 text-sm font-semibold break-words">{banner.title}</h3>
-      <p className="mt-1 text-xs leading-relaxed text-cyan-700 dark:text-cyan-400">{banner.operators.join(" · ")}</p>
+      {banner.artwork && <figure className="mt-3"><Image src={banner.artwork.src} width={banner.artwork.width} height={banner.artwork.height} alt={banner.artwork.alt} className="h-auto w-full rounded-lg" /><figcaption className="mt-1 text-[10px] leading-relaxed text-muted-foreground">{banner.artwork.caption}</figcaption></figure>}
+      <div className="mt-3"><ResearchOperators names={banner.operators} variant="featured" label="픽업 오퍼레이터" /></div>
       <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{banner.acquisition}</p>
       <p className="mt-2 text-xs leading-relaxed"><span className="font-medium">획득 보장 </span>{banner.guarantee}</p>
-      {banner.exchange && <div className="mt-3 space-y-2 rounded-lg bg-muted/40 p-3">{banner.exchange.map((pool) => <p key={pool.contracts} className="text-xs leading-relaxed"><span className="font-medium">계약 {pool.contracts}장 · </span><span className="text-muted-foreground">{pool.operators.join(" · ")}</span></p>)}</div>}
+      {banner.exchange && <div className="mt-3 space-y-3 rounded-lg bg-muted/40 p-3">{banner.exchange.map((pool) => <div key={pool.contracts} className="space-y-2"><p className="text-xs font-medium leading-relaxed">계약 {pool.contracts}장</p><ResearchOperators names={pool.operators} label={`계약 ${pool.contracts}장 교환 오퍼레이터`} /></div>)}</div>}
       <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{banner.planning}</p>
       <div className="mt-2 flex flex-wrap gap-2">{banner.sources.map((source) => <Button key={source.url} asChild variant="link" size="content" className="px-0 text-xs"><a href={source.url} target="_blank" rel="noreferrer">{source.label}<ArrowUpRight /></a></Button>)}</div>
     </article>)}</div>
-    <div className="mt-4 rounded-xl border p-4"><h3 className="text-sm font-semibold">사이에 배치될 수 있는 혼합 픽업</h3><p className="mt-1 text-xs leading-relaxed text-muted-foreground">중국 원본 구성입니다. 한국 편성과 시점은 바뀔 수 있으며 특정 한 명의 확정 천장은 없습니다. 여러 미보유 중 누구를 얻어도 좋은지 비교하세요.</p><div className="mt-3 space-y-3">{ARKNIGHTS_MIXED_BANNER_REFERENCES.map((banner) => <div key={banner.id} className="min-w-0 border-t pt-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-medium">{banner.window} · {banner.title}</p><Button asChild variant="link" size="content" className="px-0 text-xs"><a href={banner.source.url} target="_blank" rel="noreferrer">중국 공식<ArrowUpRight /></a></Button></div><p className="text-xs leading-relaxed break-words text-muted-foreground">{banner.operators}</p></div>)}</div></div>
+    <div className="mt-4 rounded-xl border p-4"><h3 className="text-sm font-semibold">사이에 배치될 수 있는 혼합 픽업</h3><p className="mt-1 text-xs leading-relaxed text-muted-foreground">중국 원본 구성입니다. 한국 편성과 시점은 바뀔 수 있으며 특정 한 명의 확정 천장은 없습니다. 여러 미보유 중 누구를 얻어도 좋은지 비교하세요.</p><div className="mt-3 space-y-3">{ARKNIGHTS_MIXED_BANNER_REFERENCES.map((banner) => <div key={banner.id} className="min-w-0 border-t pt-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-medium">{banner.window} · {banner.title}</p><Button asChild variant="link" size="content" className="px-0 text-xs"><a href={banner.source.url} target="_blank" rel="noreferrer">중국 공식<ArrowUpRight /></a></Button></div><MixedResearchOperators operators={banner.operators} /></div>)}</div></div>
     <p className="mt-4 text-xs leading-relaxed text-muted-foreground">아래 개인 플래너에서 선택한 일정과 자가 재화 예산을 직접 등록할 수 있습니다. 이 참고표는 보유 정보나 예산을 변경하지 않습니다.</p>
   </Panel>;
 }
