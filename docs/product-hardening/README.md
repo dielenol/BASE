@@ -390,7 +390,7 @@ Calendar 대기열은 DB timestamp의 microsecond 정밀도와 앱 시계 차이
 
 ### 배포 검사에서 발견한 브라우저 회귀
 
-첫 push `d6c0368`의 [GitHub CI](https://github.com/dielenol/life-os/actions/runs/38354761177)는 `pnpm check`와 학습 브라우저 검사를 통과했지만 전체 E2E에서 실패했다. Vercel 빌드는 완료됐으나 `quality` Deployment Check가 운영 별칭 갱신을 차단해 `lenol.me`는 이전 정상 배포를 유지했다. 이 빌드에서 운영 스키마 27개 마이그레이션과 신규 테이블·문서 조회 인덱스 적용은 확인했다.
+첫 push `d6c0368`의 [GitHub CI](https://github.com/dielenol/BASE/actions/runs/38354761177)는 `pnpm check`와 학습 브라우저 검사를 통과했지만 전체 E2E에서 실패했다. Vercel 빌드는 완료됐으나 `quality` Deployment Check가 운영 별칭 갱신을 차단해 `lenol.me`는 이전 정상 배포를 유지했다. 이 빌드에서 운영 스키마 27개 마이그레이션과 신규 테이블·문서 조회 인덱스 적용은 확인했다.
 
 - 알림 설정 테스트는 보이는 본문과 숨은 streaming 사본의 안내 버튼을 동시에 선택했다. 대출 상태 테스트도 같은 원인으로 간헐 실패했다. 두 선택자를 접근 가능한 `main`으로 한정했고, 운영 빌드에서 각 파일을 3회 반복해 27개 통과·기존 기기 중복 제외 3개를 확인했다.
 - Calendar 시간 범위 테스트의 Galaxy Z Fold cover trace에서는 날짜 선택창의 닫힘 애니메이션 뒤 실행되는 포커스 복원이 이미 열린 시간 선택창을 닫았다. 첫 번째 기기에서 발생한 실제 포커스 경합이며 전체 테스트 시간 부족으로 분류하지 않았다. 테스트 fixture 정리는 브라우저 context와 독립된 인증 API context를 사용해 실패 원인을 추가 정리 오류가 가리지 않게 했다.

@@ -8,7 +8,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-## Life OS Completion Workflow
+## BASE Completion Workflow
 
 Apply this project-local workflow to every file-changing task. Classify the task before implementation and keep the classification stable unless the scope materially expands.
 

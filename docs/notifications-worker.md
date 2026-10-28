@@ -1,10 +1,12 @@
-# Life OS notification worker 운영 가이드
+# BASE notification worker 운영 가이드
 
 ## 책임과 배포 경계
 
-`life-os-worker`는 Life OS Web Push 예약과 전달만 처리하는 장기 실행 프로세스다. Next.js는 사용자 인증, 설정, 시간 블록 mutation과 durable job 생성을 맡고 worker는 PostgreSQL에서 due job을 claim한다. StarGate worker나 다채봇과는 물리 호스트만 공유하며 컨테이너, 환경변수, DB role, 배포와 롤백을 공유하지 않는다.
+`BASE Worker`는 BASE Web Push 예약과 전달만 처리하는 장기 실행 프로세스다. Next.js는 사용자 인증, 설정, 시간 블록 mutation과 durable job 생성을 맡고 worker는 PostgreSQL에서 due job을 claim한다. StarGate worker나 다채봇과는 물리 호스트만 공유하며 컨테이너, 환경변수, DB role, 배포와 롤백을 공유하지 않는다.
 
-- Dokploy Application: `life-os-worker`
+- Dokploy Project: `BASE`
+- Dokploy Application: `BASE Worker`
+- Git repository: `git@github.com:dielenol/BASE.git`
 - Docker build context: 저장소 root
 - Dockerfile: `apps/life-os-worker/Dockerfile`
 - replica: `1` (DB lease가 배포 중 start-first overlap을 보호한다)
