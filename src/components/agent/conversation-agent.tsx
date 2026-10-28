@@ -10,7 +10,7 @@ import { AgentAnswer, statuses } from "./agent-answer";
 import { ConversationList } from "./conversation-list";
 
 export function ConversationAgent({ controller, onNavigate, layout = "page" }: { controller: AgentConversationController; onNavigate?: () => void; layout?: "page" | "panel" }) {
-  const { conversations, enabled, loaded, selectedId, detail, draft, pending, error, warnings, active, loadingMore, loadOlder, refreshRun, choose, change, setDraft, retry } = controller;
+  const { conversations, enabled, loaded, selectedId, detail, draft, pending, error, warnings, active, observationStopped, loadingMore, loadOlder, refreshRun, choose, change, setDraft, retry } = controller;
   const messages = useRef<HTMLDivElement>(null);
   const listToggle = useRef<HTMLButtonElement>(null);
   const [listOpen, setListOpen] = useState(false);
@@ -73,6 +73,7 @@ export function ConversationAgent({ controller, onNavigate, layout = "page" }: {
               {detail ? (
                 <div className="shrink-0 space-y-2 border-t pt-3">
                   {active ? <div className="flex flex-wrap items-center gap-2"><p role="status" className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">{statuses[active.status]}. 화면을 닫아도 나중에 이어서 볼 수 있습니다.</p><Button size="content" variant="outline" disabled={pending} onClick={() => void change("cancel")}>답변 취소</Button></div> : null}
+                  {active && observationStopped ? <div className="space-y-2"><p role="status" className="text-xs leading-relaxed text-muted-foreground">자동 상태 확인을 잠시 멈췄습니다. 나중에 다시 확인해주세요.</p><Button size="content" variant="outline" disabled={pending} onClick={retry}>실행 상태 다시 확인</Button></div> : null}
                   <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); if (!pending && !active && draft.trim()) void change("send"); }}>
                     <Label htmlFor="agent-conversation-prompt">질문</Label>
                     <Textarea id="agent-conversation-prompt" value={draft} maxLength={4000} rows={3} className="field-sizing-fixed max-h-32 resize-y" disabled={pending} placeholder="무엇부터 하면 좋을까요?" onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => {

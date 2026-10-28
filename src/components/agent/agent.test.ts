@@ -5,13 +5,90 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { hydrateRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { TodayAgent } from "./today-agent";
+import { AgentPlan, TodayAgent } from "./today-agent";
 import { IntegrationSettings } from "./integration-settings";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 const run = { id: "run-1", status: "queued", context: { timeZone: "Asia/Seoul", asOf: "2026-10-16T01:00:00Z", tasks: [] }, result: null };
 const integration = { id: "integration-1", name: "내 Codex", scopes: ["read"], createdAt: "2026-10-18T00:00:00.000Z", expiresAt: "2099-01-01T00:00:00.000Z", revokedAt: null, lastUsedAt: null };
+const appliedPlan = { id: "plan-1", runId: "run-1", status: "applied", payloadHash: "hash", expiresAt: "2099-01-01T00:00:00.000Z", preview: { period: { start: "2026-10-26", end: "2026-11-01" }, timeZone: "Asia/Seoul", proposals: [], skipped: [] }, selectedTaskIds: [], applicationResult: { timeBlockIds: [] }, syncStatus: "pending" };
+
+describe("agent plan sync polling", () => {
+  async function mountPlan(fetch: ReturnType<typeof vi.fn>) {
+    vi.useFakeTimers();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    vi.stubGlobal("fetch", fetch);
+    let view: ReturnType<typeof render>;
+    await act(async () => { view = render(createElement(AgentPlan, { runId: "run-1" })); });
+    return view!;
+  }
+
+  it("offers an explicit retry after bounded reads without declaring sync failure", async () => {
+    const fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ proposals: [appliedPlan] })));
+    await mountPlan(fetch);
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(fetch).toHaveBeenCalledTimes(7);
+    expect(screen.getByText(/자동 상태 확인을 잠시 멈췄습니다/)).toHaveTextContent("동기화는 계속될 수");
+    const retry = screen.getByRole("button", { name: "동기화 상태 다시 확인" });
+    expect(retry).toHaveAttribute("data-slot", "button");
+    expect(retry).toHaveAttribute("data-size", "content");
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
+    expect(fetch).toHaveBeenCalledTimes(7);
+    fireEvent.click(retry);
+    expect(screen.queryByRole("button", { name: "동기화 상태 다시 확인" })).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(fetch).toHaveBeenCalledTimes(8);
+  });
+
+  it("stops when sync completes and aborts a pending read on unmount", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ proposals: [appliedPlan] })).mockResolvedValueOnce(Response.json({ proposals: [{ ...appliedPlan, syncStatus: "synced" }] }));
+    const view = await mountPlan(fetch);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(screen.getByText(/Google Calendar 동기화 완료/)).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(150_000); });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "동기화 상태 다시 확인" })).not.toBeInTheDocument();
+    view.unmount();
+    const stalled = vi.fn().mockResolvedValueOnce(Response.json({ proposals: [appliedPlan] })).mockImplementation(() => new Promise(() => {}));
+    const pending = await mountPlan(stalled);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    const signal = stalled.mock.calls[1][1].signal as AbortSignal;
+    pending.unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("ignores a delayed poll after a newer preview replaces the proposal", async () => {
+    let resolvePoll: (response: Response) => void = () => {};
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ proposals: [appliedPlan] })).mockImplementationOnce(() => new Promise<Response>((resolve) => { resolvePoll = resolve; })).mockResolvedValueOnce(Response.json({ proposal: { ...appliedPlan, id: "plan-2", applicationResult: null, syncStatus: null } }));
+    await mountPlan(fetch);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "일정 배치 미리보기" })); });
+    expect(screen.getByText("배치 가능한 추천 작업이 없습니다. 예상 시간과 빈 시간을 확인해주세요.")).toBeVisible();
+    await act(async () => { resolvePoll(Response.json({ proposals: [{ ...appliedPlan, syncStatus: "synced" }] })); });
+    expect(screen.queryByText(/Google Calendar 동기화 완료/)).not.toBeInTheDocument();
+    expect(screen.getByText("배치 가능한 추천 작업이 없습니다. 예상 시간과 빈 시간을 확인해주세요.")).toBeVisible();
+  });
+
+  it("ignores a read aborted while hidden after another read resumes", async () => {
+    let resolvePoll: (response: Response) => void = () => {};
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ proposals: [appliedPlan] })).mockImplementationOnce(() => new Promise<Response>((resolve) => { resolvePoll = resolve; })).mockImplementation(() => Promise.resolve(Response.json({ proposals: [appliedPlan] })));
+    await mountPlan(fetch);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    visibility.mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect((fetch.mock.calls[1][1].signal as AbortSignal).aborted).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    visibility.mockReturnValue("visible");
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); await vi.advanceTimersByTimeAsync(0); });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    await act(async () => { resolvePoll(Response.json({ proposals: [{ ...appliedPlan, syncStatus: "synced" }] })); });
+    expect(screen.queryByText(/Google Calendar 동기화 완료/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Google Calendar 동기화 중입니다/)).toBeVisible();
+  });
+});
 describe("agent browser lifecycle", () => {
   it("guards duplicate create clicks and preserves server error messages", async () => {
     let resolvePost: (response: Response) => void = () => {};
@@ -26,25 +103,38 @@ describe("agent browser lifecycle", () => {
     expect(screen.getByText("BASE에서 Calendar 동기화 후 다시 요청해주세요.")).toBeVisible();
   });
   it("cleans up polling and aborts pending reads on unmount", async () => {
-    const interval = vi.spyOn(globalThis, "setInterval");
-    const clear = vi.spyOn(globalThis, "clearInterval");
+    vi.useFakeTimers();
     const fetch = vi.fn().mockResolvedValueOnce(Response.json({ runs: [run], enabled: true })).mockImplementation(() => new Promise(() => {}));
     vi.stubGlobal("fetch", fetch);
     const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-    const view = render(createElement(TodayAgent));
-    await screen.findByRole("button", { name: "실행 취소" });
-    const poll = interval.mock.results.at(-1)?.value;
-    expect(poll).toBeDefined();
-    const pollCallback = interval.mock.calls.at(-1)![0] as () => void;
-    await act(async () => { pollCallback(); });
+    let view: ReturnType<typeof render>;
+    await act(async () => { view = render(createElement(TodayAgent)); });
+    expect(screen.getByRole("button", { name: "실행 취소" })).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
     expect(fetch).toHaveBeenCalledTimes(1);
     visibility.mockReturnValue("visible");
-    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); await vi.advanceTimersByTimeAsync(0); });
     expect(fetch).toHaveBeenCalledTimes(2);
     const signal = fetch.mock.calls[1][1].signal as AbortSignal;
-    view.unmount();
+    view!.unmount();
     expect(signal.aborted).toBe(true);
-    expect(clear).toHaveBeenCalledWith(poll);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("bounds active-run reads even when errors prevent server expiry recovery", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ runs: [run], enabled: true })).mockRejectedValue(new Error("offline"));
+    vi.stubGlobal("fetch", fetch);
+    await act(async () => { render(createElement(TodayAgent)); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(600_000); });
+    const count = fetch.mock.calls.length;
+    expect(count).toBeLessThan(25);
+    expect(screen.getByText(/자동 상태 확인을 잠시 멈췄습니다/)).toHaveTextContent("실행은 계속될 수");
+    await act(async () => { await vi.advanceTimersByTimeAsync(600_000); });
+    expect(fetch).toHaveBeenCalledTimes(count);
+    fireEvent.click(screen.getByRole("button", { name: "실행 상태 다시 확인" }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(fetch).toHaveBeenCalledTimes(count + 1);
   });
   it("reveals a newly issued token once and clears it when hidden or revoked", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string, init?: RequestInit) => {

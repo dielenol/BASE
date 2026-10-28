@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { ClientRequestError, getClientRequestMessage, requestJson } from "@/lib/client-request";
+import { startVisiblePolling } from "@/lib/visible-polling";
 import type { AgentRunDto } from "@/modules/agent-runs/repository";
 import type { AgentPlanDto } from "@/modules/agent-plans/types";
 
@@ -28,6 +29,8 @@ export function TodayAgent() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [pollingStoppedId, setPollingStoppedId] = useState<string | null>(null);
+  const [pollingCycle, setPollingCycle] = useState(0);
   const mutation = useRef(false);
   const sequence = useRef(0);
   const mounted = useRef(false);
@@ -46,25 +49,21 @@ export function TodayAgent() {
   useEffect(() => {
     if (!active || !runId) return;
     let stopped = false;
-    let busy = false;
-    let controller: AbortController | undefined;
     const id = runId;
-    async function poll() {
-      if (document.visibilityState !== "visible" || busy || mutation.current) return;
-      busy = true;
-      const current = ++sequence.current;
-      controller = new AbortController();
-      try {
-        const data = await requestJson<{ run: AgentRunDto }>(`/api/v1/agent/runs/${id}`, { signal: controller.signal });
-        if (!stopped && sequence.current === current) { setRun(data.run); setError(""); }
-      } catch (cause) { if (!stopped && !controller.signal.aborted && sequence.current === current) setError(getClientRequestMessage(cause)); }
-      finally { busy = false; }
-    }
-    const timer = setInterval(() => void poll(), 2000);
-    const visible = () => { if (document.visibilityState === "visible") void poll(); };
-    document.addEventListener("visibilitychange", visible);
-    return () => { stopped = true; clearInterval(timer); controller?.abort(); document.removeEventListener("visibilitychange", visible); };
-  }, [active, runId]);
+    const stop = startVisiblePolling({
+      maxElapsedMs: 600_000,
+      poll: async (signal) => {
+        if (mutation.current) return;
+        const current = ++sequence.current;
+        try {
+          const data = await requestJson<{ run: AgentRunDto }>(`/api/v1/agent/runs/${id}`, { signal });
+          if (!stopped && !signal.aborted && sequence.current === current) { setRun(data.run); setError(""); }
+        } catch (cause) { if (!stopped && !signal.aborted && sequence.current === current) setError(getClientRequestMessage(cause)); }
+      },
+      onExpire: () => setPollingStoppedId(id),
+    });
+    return () => { stopped = true; stop(); };
+  }, [active, runId, pollingCycle]);
   async function change(cancel = false) {
     if (mutation.current) return;
     mutation.current = true; sequence.current++; setPending(true); setError(""); setWarnings([]);
@@ -82,6 +81,7 @@ export function TodayAgent() {
       {!run ? <p className="text-sm text-muted-foreground">아직 정리한 결과가 없습니다. 페이지를 닫아도 실행은 계속됩니다.</p> : <>
         <p className="text-xs text-muted-foreground">조회 시점 {new Intl.DateTimeFormat("ko-KR", { dateStyle: "short", timeStyle: "short", timeZone: run.context.timeZone }).format(new Date(run.context.asOf))} · {run.context.timeZone}</p>
         {active ? <p role="status" className="text-sm">{labels[run.status]}. 나중에 이 화면에서 결과를 다시 볼 수 있습니다.</p> : null}
+        {active && pollingStoppedId === runId ? <div className="space-y-2"><p role="status" className="text-sm text-muted-foreground">자동 상태 확인을 잠시 멈췄습니다. 실행은 계속될 수 있으니 나중에 다시 확인해주세요.</p><Button size="content" variant="outline" disabled={pending} onClick={() => { setPollingStoppedId(null); setPollingCycle((cycle) => cycle + 1); }}>실행 상태 다시 확인</Button></div> : null}
         {["failed", "interrupted"].includes(run.status) ? <p role="status" className="text-sm">정리를 완료하지 못했습니다. 연결 상태를 확인하고 다시 실행해주세요.</p> : null}
         {run.status === "cancelled" ? <p role="status" className="text-sm">실행을 취소했습니다.</p> : null}
         {run.result ? <div className="space-y-4"><p className="whitespace-pre-wrap break-words text-sm">{run.result.summary}</p><ol className="space-y-3">{run.result.recommendations.map((item) => {
@@ -102,6 +102,8 @@ export function AgentPlan({ runId }: { runId: string }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [pollingStoppedId, setPollingStoppedId] = useState<string | null>(null);
+  const [pollingCycle, setPollingCycle] = useState(0);
   const lock = useRef(false);
   const mounted = useRef(false);
   const revision = useRef(0);
@@ -119,25 +121,20 @@ export function AgentPlan({ runId }: { runId: string }) {
   useEffect(() => {
     if (!syncPending || !proposalId) return;
     let stopped = false;
-    let busy = false;
-    let controller: AbortController | undefined;
-    async function poll() {
-      if (document.visibilityState !== "visible" || busy || lock.current) return;
-      busy = true;
-      const current = revision.current;
-      controller = new AbortController();
-      try {
-        const data = await requestJson<{ proposals: AgentPlanDto[] }>(`/api/v1/agent/runs/${runId}/plan`, { signal: controller.signal });
-        const latest = data.proposals.find(({ id }) => id === proposalId);
-        if (!stopped && current === revision.current && latest) setProposal(latest);
-      } catch (cause) { if (!stopped && !controller.signal.aborted && current === revision.current) setError(getClientRequestMessage(cause)); }
-      finally { busy = false; }
-    }
-    const timer = setInterval(() => void poll(), 2000);
-    const visible = () => { if (document.visibilityState === "visible") void poll(); };
-    document.addEventListener("visibilitychange", visible);
-    return () => { stopped = true; controller?.abort(); clearInterval(timer); document.removeEventListener("visibilitychange", visible); };
-  }, [runId, proposalId, syncPending]);
+    const stop = startVisiblePolling({
+      poll: async (signal) => {
+        if (lock.current) return;
+        const current = revision.current;
+        try {
+          const data = await requestJson<{ proposals: AgentPlanDto[] }>(`/api/v1/agent/runs/${runId}/plan`, { signal });
+          const latest = data.proposals.find(({ id }) => id === proposalId);
+          if (!stopped && !signal.aborted && current === revision.current && latest) { setProposal(latest); setError(""); }
+        } catch (cause) { if (!stopped && !signal.aborted && current === revision.current) setError(getClientRequestMessage(cause)); }
+      },
+      onExpire: () => setPollingStoppedId(proposalId),
+    });
+    return () => { stopped = true; stop(); };
+  }, [runId, proposalId, syncPending, pollingCycle]);
   async function act(action: "preview" | "approve" | "reject") {
     if (lock.current) return;
     lock.current = true; revision.current++; setPending(true); setError(""); setWarnings([]);
@@ -153,7 +150,7 @@ export function AgentPlan({ runId }: { runId: string }) {
   const applied = proposal?.applicationResult;
   return <div className="space-y-3 border-t pt-4"><p className="text-sm font-medium">추천 작업을 일정에 배치</p><div className="flex flex-wrap items-end gap-2"><div className="min-w-0 flex-1 space-y-1"><Label htmlFor={`agent-period-${runId}`}>배치 기간</Label><SearchableSelect id={`agent-period-${runId}`} value={mode} disabled={pending} onValueChange={setMode} options={[{ value: "current", label: "이번 주 남은 시간" }, { value: "next", label: "다음 주" }]} /></div><Button size="content" variant="outline" disabled={pending} onClick={() => void act("preview")}>일정 배치 미리보기</Button></div>
     {proposal ? <div className="space-y-3 rounded-lg border p-3">
-      {applied ? <p role="status" className="text-sm">BASE 반영 완료 · 시간 블록 {applied.timeBlockIds.length}개. {proposal.syncStatus === "synced" ? "Google Calendar 동기화 완료." : proposal.syncStatus === "failed" ? "Google Calendar 동기화 실패. BASE에 반영한 변경은 유지됩니다." : proposal.syncStatus === "pending" ? "Google Calendar 동기화 중입니다." : "Google Calendar 동기화 상태를 확인할 수 없습니다."} <Link href={proposal.syncStatus === "failed" ? "/settings#settings-calendar" : "/calendar"} className="underline">{proposal.syncStatus === "failed" ? "동기화 복구 확인" : "일정 확인"}</Link></p> : proposal.status === "rejected" ? <p role="status" className="text-sm">이 배치 제안을 거절했습니다.</p> : <>
+      {applied ? <><p role="status" className="text-sm">BASE 반영 완료 · 시간 블록 {applied.timeBlockIds.length}개. {proposal.syncStatus === "synced" ? "Google Calendar 동기화 완료." : proposal.syncStatus === "failed" ? "Google Calendar 동기화 실패. BASE에 반영한 변경은 유지됩니다." : proposal.syncStatus === "pending" ? "Google Calendar 동기화 중입니다." : "Google Calendar 동기화 상태를 확인할 수 없습니다."} <Link href={proposal.syncStatus === "failed" ? "/settings#settings-calendar" : "/calendar"} className="underline">{proposal.syncStatus === "failed" ? "동기화 복구 확인" : "일정 확인"}</Link></p>{syncPending && pollingStoppedId === proposalId ? <div className="space-y-2"><p role="status" className="text-sm text-muted-foreground">자동 상태 확인을 잠시 멈췄습니다. 동기화는 계속될 수 있으니 나중에 다시 확인해주세요.</p><Button size="content" variant="outline" disabled={pending} onClick={() => { setPollingStoppedId(null); setPollingCycle((cycle) => cycle + 1); }}>동기화 상태 다시 확인</Button></div> : null}</> : proposal.status === "rejected" ? <p role="status" className="text-sm">이 배치 제안을 거절했습니다.</p> : <>
         <p className="text-xs text-muted-foreground">{proposal.preview.timeZone} · {proposal.preview.period.start} ~ {proposal.preview.period.end} · 확인 후 선택한 일정만 반영합니다. · 만료 {new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", timeZone: proposal.preview.timeZone }).format(new Date(proposal.expiresAt))}</p>
         {proposal.preview.proposals.length ? proposal.preview.proposals.map((item) => <div key={item.taskId} className="flex items-start gap-3"><Checkbox id={`agent-plan-${item.taskId}`} disabled={pending} checked={selected.includes(item.taskId)} onCheckedChange={(checked) => setSelected((ids) => checked ? [...ids, item.taskId] : ids.filter((id) => id !== item.taskId))} /><div className="min-w-0 space-y-1"><Label htmlFor={`agent-plan-${item.taskId}`} className="break-words leading-5">{item.title}</Label><p className="text-xs text-muted-foreground">현재 계획일: {item.beforePlannedOn ?? "미지정"}<br />새 배치: {item.day} · {new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", timeZone: proposal.preview.timeZone }).format(new Date(item.startsAt))} ~ {new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", timeZone: proposal.preview.timeZone }).format(new Date(item.endsAt))} · {item.durationMinutes}분</p></div></div>) : <p className="text-sm">배치 가능한 추천 작업이 없습니다. 예상 시간과 빈 시간을 확인해주세요.</p>}
         <div className="flex flex-wrap gap-2"><Button size="content" disabled={pending || !selected.length} onClick={() => void act("approve")}>선택한 일정 반영</Button><Button size="content" variant="outline" disabled={pending} onClick={() => void act("reject")}>제안 거절</Button></div>

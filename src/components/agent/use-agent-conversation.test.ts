@@ -6,7 +6,7 @@ import { useAgentConversation } from "./use-agent-conversation";
 const first = { id: "first", title: "첫 대화", createdAt: "2026-10-18", updatedAt: "2026-10-18" };
 const second = { ...first, id: "second", title: "다른 대화" };
 const storageKey = "life-os:agent-chat:v1:deletion-test";
-afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 function responses(deleteResponse: () => Promise<Response>, pageResponse?: () => Promise<Response>) {
   return vi.fn((url: string, init?: RequestInit) => {
@@ -19,7 +19,7 @@ function responses(deleteResponse: () => Promise<Response>, pageResponse?: () =>
 
 describe("conversation deletion state", () => {
   it("refreshes the server title and ordering even when a fallback poll finishes before the detail refresh", async () => {
-    const intervals = vi.spyOn(globalThis, "setInterval");
+    const intervals = vi.spyOn(globalThis, "setTimeout");
     const older = { ...second, title: "새 대화", updatedAt: "2026-10-17T01:00:00.000Z" };
     const updated = { ...older, title: "서버에서 정한 대화 제목", updatedAt: "2026-10-19T01:00:00.000Z" };
     let accepted = false;
@@ -40,7 +40,7 @@ describe("conversation deletion state", () => {
     act(() => result.current.setDraft(run.prompt));
     await act(async () => { await result.current.change("send"); });
     await waitFor(() => expect(resolveDetail).toBeTypeOf("function"));
-    const poll = intervals.mock.calls.find(([, delay]) => delay === 2000)![0] as () => void;
+    const poll = intervals.mock.calls.find(([, delay]) => typeof delay === "number" && delay > 1_000 && delay <= 2_000)![0] as () => void;
     await act(async () => { poll(); });
     expect(result.current.detail?.runs[0].status).toBe("running");
     await act(async () => { resolveDetail(Response.json({ conversation: updated, runs: [] })); });
@@ -128,5 +128,88 @@ describe("conversation deletion state", () => {
     await waitFor(() => expect(result.current.active?.id).toBe("running"));
     await act(async () => { expect(await result.current.removeConversation(first.id)).toBe(false); });
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});
+
+class FakeEventSource {
+  static instances: FakeEventSource[] = [];
+  close = vi.fn();
+  onerror: (() => void) | null = null;
+  listeners = new Map<string, (event: MessageEvent<string>) => void>();
+  constructor() { FakeEventSource.instances.push(this); }
+  addEventListener(name: string, listener: (event: MessageEvent<string>) => void) { this.listeners.set(name, listener); }
+  emit(name: string, data: unknown = {}) { this.listeners.get(name)?.(new MessageEvent(name, { data: JSON.stringify(data) })); }
+}
+
+function activeConversation(readRun?: (init?: RequestInit) => Promise<Response>) {
+  FakeEventSource.instances = [];
+  vi.stubGlobal("EventSource", FakeEventSource);
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  const run = { id: "active-turn", status: "running", prompt: "질문", generation: 1, updatedAt: "2026-10-28" };
+  const fetch = vi.fn((url: string, init?: RequestInit) => {
+    if (url.includes("/runs/")) return readRun?.(init) ?? Promise.resolve(Response.json({ run }));
+    return Promise.resolve(Response.json(url.endsWith("/conversations") ? { conversations: [first], enabled: true } : { conversation: first, runs: [run] }));
+  });
+  vi.stubGlobal("fetch", fetch);
+  return { visibility, fetch, run };
+}
+const flushTimers = (milliseconds = 0) => act(async () => { await vi.advanceTimersByTimeAsync(milliseconds); });
+
+describe("bounded conversation subscriptions", () => {
+  it("closes hidden streams and prevents stale errors or rollover timers from reconnecting", async () => {
+    vi.useFakeTimers(); const { visibility, fetch } = activeConversation();
+    const view = renderHook(() => useAgentConversation(true)); await flushTimers();
+    expect(FakeEventSource.instances).toHaveLength(1);
+    const original = FakeEventSource.instances[0];
+    visibility.mockReturnValue("hidden"); act(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(original.close).toHaveBeenCalledOnce();
+    act(() => original.onerror?.()); await flushTimers(30_000);
+    expect(FakeEventSource.instances).toHaveLength(1); expect(fetch.mock.calls.filter(([url]) => url.includes("/runs/"))).toHaveLength(0);
+    visibility.mockReturnValue("visible"); act(() => document.dispatchEvent(new Event("visibilitychange"))); await flushTimers();
+    expect(FakeEventSource.instances).toHaveLength(2);
+    act(() => FakeEventSource.instances[1].emit("rollover"));
+    visibility.mockReturnValue("hidden"); act(() => document.dispatchEvent(new Event("visibilitychange"))); await flushTimers(5_000);
+    expect(FakeEventSource.instances).toHaveLength(2);
+    view.unmount(); expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("closes EventSource before starting a single fallback and aborts its hidden read", async () => {
+    vi.useFakeTimers(); let requestSignal!: AbortSignal;
+    const { visibility, fetch } = activeConversation((init) => { requestSignal = init!.signal!; return new Promise(() => {}); });
+    const view = renderHook(() => useAgentConversation(true)); await flushTimers();
+    const source = FakeEventSource.instances[0];
+    act(() => { source.onerror?.(); source.onerror?.(); });
+    expect(source.close).toHaveBeenCalledOnce(); await flushTimers(40_000);
+    expect(fetch.mock.calls.filter(([url]) => url.includes("/runs/"))).toHaveLength(1); expect(FakeEventSource.instances).toHaveLength(1);
+    visibility.mockReturnValue("hidden"); act(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(requestSignal.aborted).toBe(true); await flushTimers(40_000);
+    expect(fetch.mock.calls.filter(([url]) => url.includes("/runs/"))).toHaveLength(1);
+    view.unmount(); expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("counts hidden time toward ten minutes and requires manual retry after expiry", async () => {
+    vi.useFakeTimers(); const { visibility, run } = activeConversation();
+    const view = renderHook(() => useAgentConversation(true)); await flushTimers();
+    await flushTimers(9 * 60_000);
+    visibility.mockReturnValue("hidden"); act(() => document.dispatchEvent(new Event("visibilitychange"))); await flushTimers(2 * 60_000);
+    expect(view.result.current.observationStopped).toBe(true); expect(view.result.current.error).toBe("");
+    visibility.mockReturnValue("visible"); act(() => document.dispatchEvent(new Event("visibilitychange"))); await flushTimers();
+    expect(FakeEventSource.instances).toHaveLength(1);
+    act(() => view.result.current.retry()); await flushTimers();
+    expect(view.result.current.observationStopped).toBe(false); expect(FakeEventSource.instances).toHaveLength(2);
+    act(() => FakeEventSource.instances[1].emit("run", { run: { ...run, status: "cancelled" } })); await flushTimers();
+    expect(view.result.current.active).toBeUndefined(); expect(FakeEventSource.instances[1].close).toHaveBeenCalledOnce();
+    view.unmount(); expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("gives a late stream failure only the remaining observation time", async () => {
+    vi.useFakeTimers(); const { fetch } = activeConversation();
+    const view = renderHook(() => useAgentConversation(true)); await flushTimers(); await flushTimers(590_000);
+    act(() => FakeEventSource.instances[0].onerror?.()); await flushTimers(10_000);
+    expect(view.result.current.observationStopped).toBe(true);
+    const reads = fetch.mock.calls.filter(([url]) => url.includes("/runs/")).length;
+    await flushTimers(60_000);
+    expect(fetch.mock.calls.filter(([url]) => url.includes("/runs/"))).toHaveLength(reads); expect(reads).toBe(2);
+    view.unmount(); expect(vi.getTimerCount()).toBe(0);
   });
 });

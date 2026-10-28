@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { startVisiblePolling } from "@/lib/visible-polling";
 import { ClientRequestError, getClientRequestMessage, requestJson } from "@/lib/client-request";
 import type { AgentRunDto } from "@/modules/agent-runs/repository";
 
@@ -71,6 +72,8 @@ export function useAgentConversation(visible: boolean, userId?: string) {
   const [error, setError] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
   const [retryVersion, setRetryVersion] = useState(0);
+  const [pollingStoppedId, setPollingStoppedId] = useState<string | null>(null);
+  const observationWindow = useRef<{ id: string; retryVersion: number; deadline: number } | null>(null);
   const mounted = useRef(false);
   const selected = useRef("");
   const readVersion = useRef(0);
@@ -167,46 +170,84 @@ export function useAgentConversation(visible: boolean, userId?: string) {
   }, [canRead, selectedId, retryVersion, storageReady, updateConversations]);
 
   useEffect(() => {
-    if (!canRead || !activeId || !selectedId) return;
+    if (!activeId || !selectedId) return;
+    if (observationWindow.current?.id !== activeId || observationWindow.current.retryVersion !== retryVersion) {
+      observationWindow.current = { id: activeId, retryVersion, deadline: Date.now() + 10 * 60_000 };
+    }
+    const deadline = observationWindow.current.deadline;
     let stopped = false;
-    let busy = false;
-    let controller: AbortController | undefined;
-    async function poll() {
-      if (stopped || document.visibilityState !== "visible" || busy || mutation.current) return;
-      busy = true;
-      // Polling shares the current selection/mutation epoch, but must not
-      // invalidate a slower conversation metadata refresh in that epoch.
+    let expired = false;
+    let source: EventSource | undefined;
+    let stopFallback: (() => void) | undefined;
+    let rolloverTimer: ReturnType<typeof setTimeout> | undefined;
+    const readable = () => !stopped && !expired && visible && document.visibilityState === "visible" && Date.now() < deadline;
+    const closeSource = () => { source?.close(); source = undefined; };
+    const pause = () => { closeSource(); stopFallback?.(); stopFallback = undefined; clearTimeout(rolloverTimer); };
+    const expire = () => {
+      if (stopped || expired) return;
+      expired = true;
+      pause();
+      setError("");
+      setPollingStoppedId(activeId);
+    };
+    async function poll(signal: AbortSignal) {
+      if (!readable() || mutation.current) return;
+      // Polling shares the selection/mutation epoch without invalidating a slower detail refresh.
       const version = readVersion.current;
-      controller = new AbortController();
       try {
-        const { run } = await requestJson<{ run: AgentRunDto }>(`/api/v1/agent/runs/${activeId}`, { signal: controller.signal });
-        if (!stopped && mounted.current && selected.current === selectedId && version === readVersion.current) {
+        const { run } = await requestJson<{ run: AgentRunDto }>(`/api/v1/agent/runs/${activeId}`, { signal });
+        if (readable() && !signal.aborted && mounted.current && selected.current === selectedId && version === readVersion.current) {
           setDetail((current) => current?.conversation.id === selectedId ? { ...current, runs: current.runs.map((item) => item.id === run.id ? mergeRun(item, run) : item) } : current);
           setError("");
         }
       } catch (cause) {
-        if (!stopped && !controller.signal.aborted && selected.current === selectedId && version === readVersion.current) setError(getClientRequestMessage(cause));
-      } finally { busy = false; }
+        if (readable() && !signal.aborted && selected.current === selectedId && version === readVersion.current) setError(getClientRequestMessage(cause));
+      }
     }
-    let source: EventSource | undefined;
-    let fallback = typeof EventSource === "undefined";
-    if (!fallback) {
+    function fallback() {
+      // Closing first prevents EventSource's automatic reconnect from competing with polling.
+      closeSource();
+      clearTimeout(rolloverTimer);
+      if (!readable() || stopFallback) return;
+      stopFallback = startVisiblePolling({ poll, onExpire: expire, maxElapsedMs: deadline - Date.now() });
+    }
+    function connect() {
+      if (!readable() || source || stopFallback) return;
+      if (typeof EventSource === "undefined") { fallback(); return; }
       try {
-        source = new EventSource(`/api/v1/agent/runs/${activeId}/stream`);
-        source.addEventListener("run", (event) => {
+        const connection = new EventSource(`/api/v1/agent/runs/${activeId}/stream`);
+        source = connection;
+        connection.addEventListener("run", (event) => {
+          if (!readable() || source !== connection || !mounted.current || selected.current !== selectedId || mutation.current) return;
           try {
             const { run } = JSON.parse((event as MessageEvent<string>).data) as { run: AgentRunDto };
-            if (!run || run.id !== activeId || stopped || !mounted.current || selected.current !== selectedId) return;
+            if (!run || run.id !== activeId) return;
             setDetail((current) => current?.conversation.id === selectedId ? { ...current, runs: current.runs.map((item) => item.id === run.id ? mergeRun(item, run) : item) } : current);
-            fallback = false;
-          } catch { fallback = true; }
+          } catch { fallback(); }
         });
-        source.onerror = () => { fallback = true; };
-      } catch { fallback = true; }
+        connection.addEventListener("rollover", () => {
+          if (source !== connection) return;
+          closeSource();
+          if (readable()) rolloverTimer = setTimeout(connect, Math.min(2_000, deadline - Date.now()));
+        });
+        connection.addEventListener("reconnect", () => { if (source === connection) fallback(); });
+        connection.onerror = () => { if (source === connection) fallback(); };
+      } catch { fallback(); }
     }
-    const timer = setInterval(() => { if (fallback) void poll(); }, 2000);
-    return () => { stopped = true; source?.close(); clearInterval(timer); controller?.abort(); };
-  }, [canRead, activeId, selectedId]);
+    function visibilityChanged() {
+      if (!readable()) pause();
+      else connect();
+    }
+    const expiryTimer = setTimeout(expire, Math.max(0, deadline - Date.now()));
+    document.addEventListener("visibilitychange", visibilityChanged);
+    connect();
+    return () => {
+      stopped = true;
+      pause();
+      clearTimeout(expiryTimer);
+      document.removeEventListener("visibilitychange", visibilityChanged);
+    };
+  }, [visible, activeId, selectedId, retryVersion]);
 
   async function change(action: "create" | "send" | "cancel") {
     if (mutation.current || (action === "send" && (!detail || !draft.trim() || active))) return;
@@ -321,10 +362,11 @@ export function useAgentConversation(visible: boolean, userId?: string) {
 
   return {
     conversations, enabled, loaded, selectedId, detail, draft, pending, error, warnings, active, nextCursor, loadingMore,
+    observationStopped: !!activeId && pollingStoppedId === activeId,
     loadMoreConversations, loadOlder, refreshRun, removeConversation,
     choose, change,
     setDraft: (value: string) => setDrafts((current) => ({ ...current, [selectedId]: value.slice(0, 4000) })),
-    retry: () => { setError(""); setRetryVersion((current) => current + 1); },
+    retry: () => { setError(""); setPollingStoppedId(null); setRetryVersion((current) => current + 1); },
   };
 }
 

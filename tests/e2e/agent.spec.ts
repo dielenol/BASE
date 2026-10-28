@@ -106,6 +106,138 @@ const evidenceViewports = [
   { name: "fold-main", width: 690, height: 829 },
 ];
 
+function pollingRun(status: "queued" | "succeeded") {
+  const now = new Date().toISOString();
+  return {
+    id: randomUUID(), status, context: { asOf: now, timeZone: "Asia/Seoul", tasks: [] },
+    result: status === "succeeded" ? { summary: "저장한 오늘 정리 결과", recommendations: [], safetyWarnings: [] } : null,
+  };
+}
+
+async function emulateDocumentVisibility(page: Page, visibility: "visible" | "hidden") {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, visibility);
+}
+
+test("bounds active-run polling after ten minutes and lets the user check again", async ({ page }, testInfo) => {
+  const run = pollingRun("queued");
+  let reads = 0;
+  let complete = false;
+  const viewport = evidenceViewports[testInfo.project.name === "mobile-chromium" ? 1 : 0];
+  await page.setViewportSize(viewport);
+  await page.clock.install();
+  await page.route("**/api/v1/agent/runs", (route) => route.fulfill({ json: { runs: [run], enabled: true } }));
+  await page.route(`**/api/v1/agent/runs/${run.id}`, (route) => {
+    reads++;
+    // A failed read cannot trigger the server's expiry recovery. The client
+    // must still stop automatically, without declaring the execution failed.
+    return route.fulfill(complete
+      ? { json: { run: { ...run, status: "cancelled" } } }
+      : { status: 503, json: { message: "일시적으로 상태를 확인할 수 없습니다." } });
+  });
+  await page.goto("/today");
+  const card = todayAgentCard(page);
+  await expect(card.getByRole("button", { name: "실행 취소" })).toBeVisible();
+  await page.clock.runFor(2_100);
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  await page.clock.fastForward(600_000);
+  const retry = card.getByRole("button", { name: "실행 상태 다시 확인" });
+  await expect(retry).toBeEnabled();
+  await expect(card.getByText("자동 상태 확인을 잠시 멈췄습니다. 실행은 계속될 수 있으니 나중에 다시 확인해주세요.")).toBeVisible();
+  const stoppedReads = reads;
+  await page.clock.fastForward(600_000);
+  expect(reads).toBe(stoppedReads);
+  expect(reads).toBeLessThan(25);
+  expect(await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual({ width: viewport.width, height: viewport.height });
+  await centerForEvidence(retry.locator(".."));
+  await retry.focus();
+  await expect(retry).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath(`today-run-polling-paused-${viewport.name}.png`), fullPage: false });
+  complete = true;
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await page.clock.runFor(2_100);
+  await expect(card.getByText("실행을 취소했습니다.", { exact: true })).toBeVisible();
+  expect(reads).toBe(stoppedReads + 1);
+  await page.clock.fastForward(600_000);
+  expect(reads).toBe(stoppedReads + 1);
+});
+
+test("bounds pending Calendar sync polling after two minutes and lets the user check again", async ({ page }, testInfo) => {
+  const run = pollingRun("succeeded");
+  const proposal = {
+    id: randomUUID(), runId: run.id, status: "applied", payloadHash: "a".repeat(64), expiresAt: "2099-01-01T00:00:00Z",
+    preview: { period: { start: "2026-10-28", end: "2026-11-01" }, timeZone: "Asia/Seoul", proposals: [], skipped: [] },
+    selectedTaskIds: [], applicationResult: { timeBlockIds: [randomUUID()], queued: true, replayed: false }, syncStatus: "pending",
+  };
+  let reads = 0;
+  const viewport = evidenceViewports[testInfo.project.name === "mobile-chromium" ? 1 : 0];
+  await page.setViewportSize(viewport);
+  await page.clock.install();
+  await page.route("**/api/v1/agent/runs", (route) => route.fulfill({ json: { runs: [run], enabled: true } }));
+  await page.route(`**/api/v1/agent/runs/${run.id}/plan`, (route) => {
+    reads++;
+    return route.fulfill({ json: { proposals: [proposal] } });
+  });
+  await page.goto("/today");
+  const card = todayAgentCard(page);
+  await expect(card.getByText(/Google Calendar 동기화 중입니다/)).toBeVisible();
+  await page.clock.runFor(2_100);
+  await expect.poll(() => reads).toBeGreaterThan(1);
+  await page.clock.fastForward(120_000);
+  const retry = card.getByRole("button", { name: "동기화 상태 다시 확인" });
+  await expect(retry).toBeEnabled();
+  await expect(card.getByText("자동 상태 확인을 잠시 멈췄습니다. 동기화는 계속될 수 있으니 나중에 다시 확인해주세요.")).toBeVisible();
+  const stoppedReads = reads;
+  await page.clock.fastForward(120_000);
+  expect(reads).toBe(stoppedReads);
+  expect(reads).toBeLessThanOrEqual(7);
+  expect(await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual({ width: viewport.width, height: viewport.height });
+  await centerForEvidence(retry.locator(".."));
+  await retry.focus();
+  await expect(retry).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath(`today-sync-polling-paused-${viewport.name}.png`), fullPage: false });
+  proposal.syncStatus = "synced";
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await page.clock.runFor(2_100);
+  await expect(card.getByText(/Google Calendar 동기화 완료/)).toBeVisible();
+  expect(reads).toBe(stoppedReads + 1);
+  await page.clock.fastForward(120_000);
+  expect(reads).toBe(stoppedReads + 1);
+});
+
+test("pauses polling while hidden, resumes within budget and expires while still hidden", async ({ page }) => {
+  const run = pollingRun("queued");
+  let reads = 0;
+  await page.clock.install();
+  await page.route("**/api/v1/agent/runs", (route) => route.fulfill({ json: { runs: [run], enabled: true } }));
+  await page.route(`**/api/v1/agent/runs/${run.id}`, (route) => {
+    reads++;
+    return route.fulfill({ json: { run } });
+  });
+  await page.goto("/today");
+  const card = todayAgentCard(page);
+  await expect(card.getByRole("button", { name: "실행 취소" })).toBeVisible();
+  await page.clock.runFor(2_100);
+  await expect.poll(() => reads).toBe(1);
+  await emulateDocumentVisibility(page, "hidden");
+  await page.clock.runFor(60_000);
+  expect(reads).toBe(1);
+  await emulateDocumentVisibility(page, "visible");
+  await page.clock.runFor(1);
+  await expect.poll(() => reads).toBe(2);
+  await emulateDocumentVisibility(page, "hidden");
+  await page.clock.fastForward(600_000);
+  expect(reads).toBe(2);
+  await emulateDocumentVisibility(page, "visible");
+  await page.clock.runFor(30_000);
+  expect(reads).toBe(2);
+  await expect(card.getByRole("button", { name: "실행 상태 다시 확인" })).toBeVisible();
+});
+
 test.describe("one-time token lifecycle", () => {
  test("issues a token once, hides it across reload and revokes the real integration", async ({ page }, testInfo) => {
   // The server creates a real integration, but the raw credential never reaches

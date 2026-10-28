@@ -181,8 +181,8 @@ describe("global BASE conversation surfaces", () => {
   });
 
   it("aborts polling on panel close and immediately refreshes the finished answer on reopen", async () => {
-    const intervals = vi.spyOn(globalThis, "setInterval");
-    const cleared = vi.spyOn(globalThis, "clearInterval");
+    const intervals = vi.spyOn(globalThis, "setTimeout");
+    const cleared = vi.spyOn(globalThis, "clearTimeout");
     let finished = false;
     const fetch = vi.fn().mockImplementation((url: string) => {
       if (url.includes("/runs/")) return new Promise<Response>(() => {});
@@ -192,8 +192,9 @@ describe("global BASE conversation surfaces", () => {
     render(app());
     await openChat();
     await screen.findByRole("button", { name: "답변 취소" });
-    const timer = intervals.mock.results.at(-1)!.value;
-    await act(async () => (intervals.mock.calls.at(-1)![0] as () => void)());
+    const timerIndex = intervals.mock.calls.findIndex(([, delay]) => typeof delay === "number" && delay > 1_000 && delay <= 2_000);
+    const timer = intervals.mock.results[timerIndex]!.value;
+    await act(async () => (intervals.mock.calls[timerIndex]![0] as () => void)());
     const pollSignal = fetch.mock.calls.at(-1)![1].signal as AbortSignal;
     await closeChat();
     expect(pollSignal.aborted).toBe(true);

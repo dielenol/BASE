@@ -365,6 +365,84 @@ test("loads lazily and polls only while the conversation and document are visibl
   expect(polls).toBe(completedPolls);
 });
 
+test("pauses conversation status checks after ten minutes and restores the answer on manual retry", async ({ browser, page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Desktop and Fold cover contexts provide the two distinct viewport cases");
+  test.setTimeout(60_000);
+  const storageState = await page.context().storageState();
+  for (const [profile, options] of [
+    ["desktop", { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 900 } }],
+    ["fold-cover", { ...devices["Galaxy Z Fold 7 Cover"], viewport: { width: 344, height: 882 } }],
+  ] as const) {
+    const context = await browser.newContext({ ...options, baseURL: testInfo.project.use.baseURL, storageState, serviceWorkers: "block" });
+    try {
+      const devicePage = await context.newPage();
+      const current = conversation();
+      let latest = run(randomUUID(), current.id, "진행 중인 답변을 나중에 다시 확인해주세요.");
+      let details = 0;
+      let polls = 0;
+      let streams = 0;
+      await devicePage.clock.install();
+      await devicePage.route("**/api/v1/agent/conversations", (route) => route.fulfill({ json: { conversations: [current], enabled: true } }));
+      await devicePage.route(`**/api/v1/agent/conversations/${current.id}`, (route) => {
+        details++;
+        return route.fulfill({ json: { conversation: current, runs: [latest] } });
+      });
+      await devicePage.route(`**/api/v1/agent/runs/${latest.id}/stream`, (route) => {
+        streams++;
+        // Exercise the browser's native EventSource error and polling fallback.
+        return route.fulfill({ status: 503, contentType: "text/plain", body: "Temporarily unavailable" });
+      });
+      await devicePage.route(`**/api/v1/agent/runs/${latest.id}`, (route) => {
+        polls++;
+        return route.fulfill({ json: { run: latest } });
+      });
+      await devicePage.goto("/chat");
+      const card = devicePage.locator("#agent-conversation");
+      await expect(card.getByRole("button", { name: "답변 취소", exact: true })).toBeVisible();
+      await expect.poll(() => streams).toBe(1);
+      await devicePage.clock.runFor(2_100);
+      await expect.poll(() => polls).toBeGreaterThan(0);
+      await devicePage.clock.fastForward(600_001);
+      const notice = card.getByText("자동 상태 확인을 잠시 멈췄습니다. 나중에 다시 확인해주세요.", { exact: true });
+      const retry = card.getByRole("button", { name: "실행 상태 다시 확인", exact: true });
+      await expect(notice).toBeVisible();
+      await expect(retry).toBeEnabled();
+      // Pausing observation must leave the running answer cancellable.
+      await expect(card.getByRole("button", { name: "답변 취소", exact: true })).toBeEnabled();
+      const stoppedReads = { details, polls, streams };
+      await devicePage.clock.fastForward(600_001);
+      expect({ details, polls, streams }).toEqual(stoppedReads);
+      expect(streams).toBe(1);
+      expect(polls).toBeLessThan(25);
+      const viewport = await devicePage.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+      expect(viewport).toEqual(options.viewport);
+      await testInfo.attach(`conversation-paused-${profile}-viewport`, { body: JSON.stringify(viewport), contentType: "application/json" });
+      await retry.scrollIntoViewIfNeeded();
+      await assertClear(retry.locator(".."));
+      await assertClear(notice);
+      await assertClear(retry);
+      expect(await retry.evaluate((element) => {
+        const card = element.closest("#agent-conversation")!.getBoundingClientRect();
+        const button = element.getBoundingClientRect();
+        return button.left >= card.left && button.right <= card.right && button.top >= card.top && button.bottom <= card.bottom;
+      })).toBe(true);
+      await retry.focus();
+      await expect(retry).toBeFocused();
+      await devicePage.screenshot({ path: testInfo.outputPath(`conversation-polling-paused-${profile}.png`), scale: "css" });
+      latest = { ...latest, status: "succeeded", result: { summary: "수동 확인으로 저장된 답변을 불러왔습니다.", recommendations: [], safetyWarnings: [] } };
+      await retry.click();
+      await expect(card.getByText(latest.result!.summary, { exact: true })).toBeVisible();
+      await expect(retry).toHaveCount(0);
+      expect(details).toBe(stoppedReads.details + 1);
+      const completedReads = { details, polls, streams };
+      await devicePage.clock.fastForward(600_001);
+      expect({ details, polls, streams }).toEqual(completedReads);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 test("keeps the popup contained across the launcher breakpoint and in a short window", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Measured desktop viewport cases");
   const current = conversation();

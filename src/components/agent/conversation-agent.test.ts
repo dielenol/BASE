@@ -9,7 +9,7 @@ function TestConversationAgent() { return createElement(ConversationAgent, { con
 const first = { id: "conversation-1", title: "첫 대화", createdAt: "2026-10-18", updatedAt: "2026-10-18" };
 const second = { ...first, id: "conversation-2", title: "다른 대화" };
 const queued = { id: "run-1", status: "queued", prompt: "내 질문", result: null, context: { tasks: [] } };
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 describe("conversation request lifecycle", () => {
   it("explains shared conversation history and the separate context of a fresh conversation", async () => {
     const fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => Promise.resolve(Response.json(
@@ -66,8 +66,8 @@ describe("conversation request lifecycle", () => {
     expect(screen.getByText("다른 대화 질문")).toBeVisible();
   });
   it("does not poll while hidden and aborts the visible read on unmount", async () => {
-    const intervals = vi.spyOn(globalThis, "setInterval");
-    const cleared = vi.spyOn(globalThis, "clearInterval");
+    const intervals = vi.spyOn(globalThis, "setTimeout");
+    const cleared = vi.spyOn(globalThis, "clearTimeout");
     const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     const fetch = vi.fn().mockImplementation((url: string) => {
       if (url.includes("/runs/")) return new Promise(() => {});
@@ -78,16 +78,16 @@ describe("conversation request lifecycle", () => {
     await screen.findByRole("button", { name: "답변 취소" });
     visibility.mockReturnValue("hidden");
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
-    expect(cleared).toHaveBeenCalledWith(intervals.mock.results.at(-1)!.value);
+    expect(cleared).toHaveBeenCalledWith(intervals.mock.results[intervals.mock.calls.findIndex(([, delay]) => typeof delay === "number" && delay > 1_000 && delay <= 2_000)]!.value);
     expect(fetch).toHaveBeenCalledTimes(2);
     visibility.mockReturnValue("visible");
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
     expect(fetch).toHaveBeenCalledTimes(3);
-    await act(async () => (intervals.mock.calls.at(-1)![0] as () => void)());
+    await act(async () => (intervals.mock.calls.findLast(([, delay]) => typeof delay === "number" && delay > 1_000 && delay <= 2_000)![0] as () => void)());
     const signal = fetch.mock.calls.at(-1)![1].signal as AbortSignal;
     view.unmount();
     expect(signal.aborted).toBe(true);
-    expect(cleared).toHaveBeenCalledWith(intervals.mock.results.at(-1)!.value);
+    expect(cleared).toHaveBeenCalledWith(intervals.mock.results[intervals.mock.calls.findIndex(([, delay]) => typeof delay === "number" && delay > 1_000 && delay <= 2_000)]!.value);
   });
   it("shows an explicit disabled state without offering new conversations", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ conversations: [], enabled: false })));
@@ -108,7 +108,7 @@ it("merges streamed revisions, falls back on stream failure, and closes the subs
   }
   vi.stubGlobal("EventSource", FakeEventSource);
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
-  const intervals = vi.spyOn(globalThis, "setInterval");
+  const intervals = vi.spyOn(globalThis, "setTimeout");
   const progressing = { ...queued, generation: 1, progress: { revision: 2, phase: "drafting", draftText: "새 초안" } };
   const fetch = vi.fn().mockImplementation((url: string) => Promise.resolve(Response.json(url.endsWith("/conversations") ? { conversations: [first], enabled: true } : url.includes("/runs/") ? { run: progressing } : { conversation: first, runs: [queued] })));
   vi.stubGlobal("fetch", fetch);
@@ -120,10 +120,11 @@ it("merges streamed revisions, falls back on stream failure, and closes the subs
   await act(async () => emit({ ...progressing, progress: { ...progressing.progress, revision: 1, draftText: "오래된 초안" } }));
   expect(screen.queryByText("오래된 초안")).not.toBeInTheDocument();
   expect(fetch).toHaveBeenCalledTimes(2);
-  const poll = intervals.mock.calls.find(([,_delay]) => _delay === 2000)![0] as () => void;
-  await act(async () => poll());
-  expect(fetch).toHaveBeenCalledTimes(2);
-  await act(async () => { instances[0].onerror?.(); poll(); });
+  expect(intervals.mock.calls.some(([, delay]) => typeof delay === "number" && delay > 1_000 && delay <= 2_000)).toBe(false);
+  await act(async () => { instances[0].onerror?.(); });
+  expect(instances[0].close).toHaveBeenCalledOnce();
+  const poll = intervals.mock.calls.find(([, delay]) => typeof delay === "number" && delay > 1_000 && delay <= 2_000)![0] as () => void;
+  await act(async () => { poll(); });
   expect(fetch).toHaveBeenCalledTimes(3);
   visibility.mockReturnValue("hidden");
   await act(async () => document.dispatchEvent(new Event("visibilitychange")));
@@ -284,4 +285,22 @@ it("preserves plain Enter and ignores IME composition, repeat, and empty shortcu
   expect(requestSubmit).not.toHaveBeenCalled();
   expect(input).toHaveValue("한글 입력");
   expect(screen.getByText(/⌘\/Ctrl \+ Enter로 전송/)).toBeVisible();
+});
+
+
+it("shows expiry as a notice and resumes only through the manual status button", async () => {
+  vi.useFakeTimers();
+  const fetch = vi.fn((url: string) => Promise.resolve(Response.json(url.endsWith("/conversations") ? { conversations: [first], enabled: true } : url.includes("/runs/") ? { run: queued } : { conversation: first, runs: [queued] })));
+  vi.stubGlobal("fetch", fetch);
+  render(createElement(TestConversationAgent));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(screen.getByRole("button", { name: "답변 취소" })).toBeVisible();
+  await act(async () => { await vi.advanceTimersByTimeAsync(600_000); });
+  expect(screen.getByText("자동 상태 확인을 잠시 멈췄습니다. 나중에 다시 확인해주세요.")).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  const reads = fetch.mock.calls.filter(([url]) => url.includes("/runs/")).length;
+  fireEvent.click(screen.getByRole("button", { name: "실행 상태 다시 확인" }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+  expect(screen.queryByText("자동 상태 확인을 잠시 멈췄습니다. 나중에 다시 확인해주세요.")).not.toBeInTheDocument();
+  expect(fetch.mock.calls.filter(([url]) => url.includes("/runs/"))).toHaveLength(reads + 1);
 });
