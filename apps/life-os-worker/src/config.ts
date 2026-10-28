@@ -11,6 +11,8 @@ export interface WorkerConfig {
   port: number;
   instanceId: string;
   databaseUrl: string;
+  neonApiKey?: string;
+  neonProjectId?: string;
   databasePoolMax: 2;
   databaseIdleTimeoutMs: number;
   databaseConnectionTimeoutMs: number;
@@ -150,6 +152,10 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
       required(env, "DATABASE_URL"),
       env.NODE_ENV === "production",
     ),
+    ...(env.LIFE_OS_NEON_API_KEY?.trim()
+      ? { neonApiKey: env.LIFE_OS_NEON_API_KEY.trim() } : {}),
+    ...(env.LIFE_OS_NEON_PROJECT_ID?.trim()
+      ? { neonProjectId: env.LIFE_OS_NEON_PROJECT_ID.trim() } : {}),
     databasePoolMax: 2,
     databaseIdleTimeoutMs: integerInRange(
       env,

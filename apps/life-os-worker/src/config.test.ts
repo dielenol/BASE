@@ -15,6 +15,17 @@ const REQUIRED_ENV: NodeJS.ProcessEnv = {
 };
 
 describe("loadWorkerConfig", () => {
+  it("keeps budget credentials optional and trims supplied values", () => {
+    const missing = loadWorkerConfig(REQUIRED_ENV);
+    expect(missing.neonApiKey).toBeUndefined();
+    expect(missing.neonProjectId).toBeUndefined();
+    const configured = loadWorkerConfig({
+      ...REQUIRED_ENV, LIFE_OS_NEON_API_KEY: " key ", LIFE_OS_NEON_PROJECT_ID: " project ",
+    });
+    expect(configured.neonApiKey).toBe("key");
+    expect(configured.neonProjectId).toBe("project");
+  });
+
   it("uses isolated Life OS worker names and production defaults", () => {
     const config = loadWorkerConfig({
       ...REQUIRED_ENV,

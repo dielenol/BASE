@@ -4,6 +4,8 @@ import { z } from "zod";
 
 const serverEnvSchema = z.object({
   DATABASE_URL: z.string().min(1),
+  LIFE_OS_NEON_API_KEY: z.string().optional(),
+  LIFE_OS_NEON_PROJECT_ID: z.string().optional(),
   AUTH_SECRET: z.string().min(16).optional(),
   AUTH_GOOGLE_ID: z.string().optional(),
   AUTH_GOOGLE_SECRET: z.string().optional(),

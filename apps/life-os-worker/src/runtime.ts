@@ -1,3 +1,5 @@
+import { createBackgroundBudgetGuard, type BackgroundBudgetDecision } from "@life-os/notification-core";
+
 import type { WorkerConfig } from "./config.js";
 import { ConsumerRegistry, NotificationConsumer } from "./consumer.js";
 import { PostgresNotificationStore, type NotificationStore } from "./database.js";
@@ -14,6 +16,7 @@ export interface WorkerRuntimeDependencies {
   push?: PushGateway;
   logger?: WorkerLogger;
   sourceRevision?: string;
+  budgetGuard?: () => Promise<BackgroundBudgetDecision>;
 }
 
 export class WorkerRuntime {
@@ -24,6 +27,8 @@ export class WorkerRuntime {
   readonly #scheduler: NotificationScheduler;
   readonly #http: WorkerHttpServer;
   #stopPromise: Promise<void> | null = null;
+  #connected = false;
+  #initialized = false;
 
   constructor(
     private readonly config: WorkerConfig,
@@ -55,6 +60,28 @@ export class WorkerRuntime {
       this.#health,
       this.#monitor,
       this.#logger,
+      {
+        budgetGuard: dependencies.budgetGuard ?? createBackgroundBudgetGuard({
+          databaseUrl: config.databaseUrl,
+          ...(config.neonApiKey ? { apiKey: config.neonApiKey } : {}),
+          ...(config.neonProjectId ? { projectId: config.neonProjectId } : {}),
+        }),
+        initialize: async () => {
+          if (!this.#connected) {
+            await this.#store.connect();
+            this.#connected = true;
+          }
+          if (!this.#initialized) {
+            await this.#store.initializeHeartbeat({
+              instanceId: this.config.instanceId,
+              mode: this.config.mode,
+              sourceRevision: this.#health.sourceRevision,
+              now: new Date(),
+            });
+            this.#initialized = true;
+          }
+        },
+      },
     );
     this.#http = new WorkerHttpServer(config, this.#health, this.#scheduler, this.#logger);
   }
@@ -66,14 +93,6 @@ export class WorkerRuntime {
         host: this.config.host,
         port,
         mode: this.config.mode,
-      });
-      await this.#store.connect();
-      this.#health.setComponent("database", true);
-      await this.#store.initializeHeartbeat({
-        instanceId: this.config.instanceId,
-        mode: this.config.mode,
-        sourceRevision: this.#health.sourceRevision,
-        now: new Date(),
       });
       await this.#scheduler.start();
       this.#health.setProcessState("RUNNING");

@@ -26,6 +26,7 @@ type Job = { id: string; generation: number; toolToken: string; mcpUrl: string; 
 let primary: { user: typeof users.$inferSelect; task: typeof tasks.$inferSelect } | undefined;
 
 async function fixture(foreign = false) {
+  vi.stubEnv("LIFE_OS_AGENT_WORKER_URL", "https://agent.example.test");
   vi.stubGlobal("fetch", vi.fn(() => { throw new Error("External HTTP is forbidden in control integration tests"); }));
   if (!foreign && primary) return primary;
   const [user] = await getDb().insert(users).values({ email: `agent-control-${randomUUID()}@life-os.local` }).returning();
@@ -46,7 +47,7 @@ function signed(input: object) {
   const timestamp = String(Date.now());
   const requestId = randomUUID(); nonces.push(requestId);
   const signature = createHmac("sha256", secret).update(`${timestamp}\n${requestId}\n${raw}`).digest("hex");
-  return () => new Request("https://life-os.test/api/internal/agent-worker", { method: "POST", headers: { "x-agent-timestamp": timestamp, "x-agent-request-id": requestId, "x-agent-signature": signature }, body: raw });
+  return () => new Request("https://life-os.test/api/internal/agent-worker", { method: "POST", headers: { "x-agent-wake-protocol": "2", "x-agent-timestamp": timestamp, "x-agent-request-id": requestId, "x-agent-signature": signature }, body: raw });
 }
 const send = (input: object) => workerPost(signed(input)());
 async function claim(): Promise<Job> {
@@ -86,18 +87,17 @@ describe("actual worker route → MCP → durable completion", () => {
     vi.stubEnv("LIFE_OS_AGENT_WORKER_URL", "https://agent.example.test");
     const check = async () => {
       const request = signed({ action: "claim", workerId })();
-      request.headers.set("x-agent-wake-capable", "1");
       const response = await workerPost(request);
       expect(response.status).toBe(200);
       return response.json();
     };
     try {
-      expect(await check()).toMatchObject({ job: null, idlePollMs: 360_000 });
+      expect(await check()).toMatchObject({ job: null, wakeProtocol: 2, queueIdle: true, idlePollMs: 3_600_000 });
       const run = await createAgentRun(user.id, { requestId: randomUUID() });
       expect((await check()).job.id).toBe(run.id);
-      expect(await check()).toMatchObject({ job: null, idlePollMs: 5_000 });
+      expect(await check()).toMatchObject({ job: null, wakeProtocol: 2, queueIdle: false, idlePollMs: 30_000 });
       await cancelAgentRun(user.id, run.id);
-      expect(await check()).toMatchObject({ job: null, idlePollMs: 360_000 });
+      expect(await check()).toMatchObject({ job: null, wakeProtocol: 2, queueIdle: true, idlePollMs: 3_600_000 });
     } finally { vi.stubEnv("LIFE_OS_AGENT_WORKER_URL", ""); }
   });
   it("claims a run, serves its fixed snapshot through both tools, completes once and deduplicates transport retries", async () => {
@@ -181,7 +181,7 @@ describe("actual worker route → MCP → durable completion", () => {
     expect(await getDb().select().from(agentRuns).where(eq(agentRuns.userId, user.id))).toHaveLength(0);
     const response = await send({ action: "claim", workerId });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ job: null });
+    expect(await response.json()).toEqual({ job: null, wakeProtocol: 2, queueIdle: true, idlePollMs: 3_600_000 });
   });
 
   it("maps the real control client's failure codes to retryable and terminal server states", async () => {

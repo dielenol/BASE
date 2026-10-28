@@ -20,7 +20,7 @@ export function jsonError(error: unknown) {
   if (error instanceof PublicHttpError) {
     return Response.json(
       { error: error.code, message: error.message, details: error.details },
-      { status: error.status },
+      { status: error.status, headers: error.retryAfterSeconds ? { "retry-after": String(error.retryAfterSeconds), "cache-control": "no-store" } : undefined },
     );
   }
 

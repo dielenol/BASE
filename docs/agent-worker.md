@@ -6,9 +6,9 @@ CLI/SDK를 사용한다고 API 키가 필수인 것은 아니다. 기본은 BASE
 
 ## 실행과 환경
 
-웹 서버에는 `LIFE_OS_AGENT_OWNER_ID`(기존 BASE 사용자의 UUID), `LIFE_OS_AGENT_WORKER_ID`, `LIFE_OS_AGENT_WORKER_SECRET`, 기존 `AUTH_SECRET`과 공개 `APP_URL`을 설정한다. 설정한 사용자만 웹에서 오늘 정리를 실행할 수 있다. UUID는 사용자 레코드의 `id`이며 이메일이나 Google 토큰을 넣지 않는다. 실행 연결이 없는 환경에서도 설정의 읽기 전용 MCP 연결은 사용할 수 있다.
+웹 서버에는 `LIFE_OS_AGENT_OWNER_ID`(기존 BASE 사용자의 UUID), `LIFE_OS_AGENT_WORKER_ID`, `LIFE_OS_AGENT_WORKER_SECRET`, `LIFE_OS_AGENT_WORKER_URL`, 기존 `AUTH_SECRET`과 공개 `APP_URL`을 설정한다. 설정한 사용자만 웹에서 오늘 정리를 실행할 수 있다. UUID는 사용자 레코드의 `id`이며 이메일이나 Google 토큰을 넣지 않는다. 실행 연결이 없는 환경에서도 설정의 읽기 전용 MCP 연결은 사용할 수 있다.
 
-먼저 웹의 DB migration을 적용하고 웹을 배포한 다음 worker를 연결한다. 루트 `pnpm check`에는 agent-worker의 타입·프로세스 검사와 빌드가 포함된다. 다음은 실제 배포 승인을 대신하지 않는 운영 절차다.
+필요한 DB migration을 먼저 적용하고 웹과 worker를 wake protocol 2에 맞춰 함께 전환한다. 구버전 제어 요청은 426으로 거절되므로 양쪽을 교체하는 동안 신규 실행이 잠시 중단될 수 있다. 루트 `pnpm check`에는 agent-worker의 타입·프로세스 검사와 빌드가 포함된다. 다음은 실제 배포 승인을 대신하지 않는 운영 절차다.
 
 저장소 루트에서 `pnpm --filter @life-os/agent-worker check`로 타입, 단위/프로세스 테스트와 빌드를 검사한다. 빌드 후 `pnpm --filter @life-os/agent-worker start`로 시작한다. `.env.local`은 자동으로 읽지 않는다. 배포 서비스 환경에 필요한 값만 설정한다.
 
@@ -21,9 +21,13 @@ CLI/SDK를 사용한다고 API 키가 필수인 것은 아니다. 기본은 BASE
 - `LIFE_OS_AGENT_MODEL`: 선택적 모델 ID. 생략하면 고정 SDK/CLI가 선택하는 기본값을 사용한다. 배포 계정의 모델 접근과 비용 한도는 운영자가 별도로 확인한다.
 - `LIFE_OS_AGENT_WORKER_PORT`: health 포트. 기본 `3003`.
 
-웹 서버의 선택 환경변수 `LIFE_OS_AGENT_WORKER_URL`에 agent-worker의 HTTPS origin을 설정하면 유휴 DB 조회를 줄인다. 예: `https://agent.example.com` (경로·query·사용자 정보는 허용하지 않음). 알림 worker의 URL이 아니라 포트 `3003`에 연결된 별도 origin이어야 한다. 새 worker 배포 후 프록시에서 `POST /internal/wake`를 전달하도록 설정하고, 웹에 이 URL을 추가한다. 기존 `LIFE_OS_AGENT_WORKER_SECRET`과 `LIFE_OS_AGENT_WORKER_ID`가 양쪽에서 일치해야 한다. 추가 DB 권한은 필요하지 않다.
+웹 서버의 `LIFE_OS_AGENT_WORKER_URL`에는 agent-worker의 HTTPS origin을 설정한다. 예: `https://agent.example.com` (경로·query·사용자 정보는 허용하지 않음). 새 실행 생성과 worker의 claim에 필요한 설정이며, URL 누락·오류 시 신규 실행을 거절한다. 알림 worker의 URL이 아니라 포트 `3003`에 연결된 별도 origin이어야 한다. 프록시에서 `POST /internal/wake`를 전달하고 `LIFE_OS_AGENT_WORKER_SECRET`과 `LIFE_OS_AGENT_WORKER_ID`를 양쪽에 일치시킨다. 추가 DB 권한은 필요하지 않다.
 
-웹은 작업 저장이 성공한 뒤 고정 본문 `{"action":"wake","workerId":"<설정된 ID>"}`을 기존 HMAC 헤더 형식으로 보낸다. worker는 시각·서명·실행기 ID·재전송·본문 크기를 검증하고 메모리 대기를 해제한다. URL 미설정·잘못된 설정·구버전 worker는 기존 5초 확인을 유지한다. 먼저 새 worker의 wake endpoint를 배포·확인하고 웹 URL을 설정한다. 잘못된 대상이나 프록시 설정으로 wake가 유실되면 새 요청 시작이 최대 6분 늦어질 수 있다.
+웹은 작업 저장이 성공한 뒤 고정 본문 `{"action":"wake","workerId":"<설정된 ID>"}`을 기존 HMAC 헤더 형식으로 보내고 응답을 기다린다. worker는 시각·서명·실행기 ID·재전송·본문 크기를 검증한다. 이어 영속 프로필의 `base-worker/wake.json`에 pending·epoch를 원자적으로 저장하고 파일과 디렉터리를 fsync한 후 `202 {"wakeProtocol":2,"durable":true}`를 반환한다. 이 영속 ACK를 받은 뒤 웹이 실행 접수 성공을 응답한다. wake는 실행 중인 작업을 중단하지 않는다.
+
+웹은 wake 전달을 최대 세 번 시도한다. 확인에 실패하면 `AGENT_WAKE_DELIVERY_UNCONFIRMED`와 같은 요청으로 재시도하라는 응답을 보낸다. ACK 유실 전 작업이 저장되거나 wake가 영속화됐을 수 있으므로 작업을 취소했다고 해석하지 않는다. 클라이언트는 같은 요청 ID로 재시도해 중복 실행을 막는다. 기존 5초 조회로 전환하는 fallback은 없다. pending wake는 프로세스 재시작 뒤에도 복구하며, 진행 중인 claim과 겹친 새 epoch를 오래된 claim이 지우지 않는다.
+
+웹과 알림 worker에는 `LIFE_OS_NEON_API_KEY`, `LIFE_OS_NEON_PROJECT_ID`를 설정해 동일 프로젝트의 월간 예산을 확인한다. 원격 DB에서 이 설정이나 지표를 확인할 수 없으면 새 AI 작업·claim을 중지한다. 진행 중 작업의 완료와 직접 사용하는 기능은 유지한다. 70 CUh 경계, 일별 속도와 실제 계측의 한계는 [월간 데이터베이스 예산](database-budget.md)을 따른다.
 
 Google 토큰, DB URL, Auth.js 비밀값 등 웹 앱 환경을 worker에 복사하지 않는다. 기존 알림 worker의 자격증명과 포트, 큐를 공유하지 않는다.
 
@@ -71,15 +75,15 @@ codex mcp add base --url https://YOUR_BASE_HOST/api/agent/mcp --bearer-token-env
 
 HTTP redirect는 거부하고 TLS 검증을 유지한다. 제어 요청 전체는 5초로 제한하며 요청 본문과 응답은 각각 256KiB를 넘기지 않는다. 완료·실패 응답은 실행 ID·generation·상태만 돌려주고, 큰 출처·변경안은 브라우저 조회에서 받는다. 인증/재전송/잘못된 응답은 실패로 처리한다. 확보 응답의 `mcpUrl`은 같은 서버 origin의 `/api/agent/mcp`여야 한다.
 
-동시 실행은 프로세스당 하나다. 기본 조회 간격은 5초이며, wake가 설정되고 worker가 지원을 알린 경우 웹이 queued/running 작업이 전혀 없는지 확인한 뒤 최대 6분 유휴 대기를 허용한다. 구버전 응답·오류·남은 실행이 있으면 5초로 복귀한다. 새 요청의 wake는 대기 중이나 claim과 대기 사이에 도착해도 다음 확인을 앞당긴다. 실행 중 wake는 작업을 중단하지 않는다.
+동시 실행은 프로세스당 하나다. protocol 2의 빈 claim에서 웹이 queued/running 작업이 없다고 확인한 경우 1시간 유휴 대기를 허용한다. 남은 실행이 있으면 30초 간격으로 복구 상태를 확인한다. 새 요청의 wake는 대기 중이나 claim과 대기 사이에 도착해도 다음 확인을 앞당긴다. 실행이 끝나면 다음 작업을 바로 확보하고 성공한 빈 claim 뒤에만 쉰다.
 
-유휴 agent만 DB를 사용하는 이상적인 조건에서 6분 간격은 Neon의 5분 절전 대기 후 약 1분 수면을 허용한다. 상시 실행 대비 약 1/6 절감의 이론값이며 다른 트래픽·알림 워커와 겹치면 줄어든다. 무료 100 CU-hours 이내를 보장하지 않는다. wake가 유실되더라도 6분 뒤 확인하므로 기존 10분 TTL 안에 첫 3분 실행을 마칠 여유가 있다. 두 번의 최대 길이 재시도까지 보장하지 않으며 TTL을 늘리지는 않는다.
+오류 시 30초부터 지수적으로 대기를 늘리며, 평상시 상한은 1시간이다. pending 작업 복구 구간의 일반 오류 상한은 1분이지만 인증·프로토콜·요청 제한과 서버의 `Retry-After`는 더 긴 재시도 하한을 적용한다. 새 wake가 와도 오류 대기 하한을 우회하지 않는다. 작업의 10분 TTL과 최대 실행 시간은 그대로이므로 장시간 장애·예산 중지 뒤에도 작업이 유효하다고 가정하지 않는다. 유휴 1시간 조회의 월간 계산과 두 워커의 합산은 [월간 데이터베이스 예산](database-budget.md)에 기록한다.
 
 실행은 서버 deadline과 180초 중 먼저 도달하는 시간까지 허용한다. 10초마다 heartbeat를 보내며 서버 임대의 기본 30초보다 짧게 유지한다. heartbeat가 실패하거나 `continue:false`이면 자식을 중단한다. 빠른 실행도 완료 제출 직전에 heartbeat로 소유권을 확인한다. 완료 저장과 취소/generation의 최종 판정은 서버가 담당한다.
 
 SIGTERM/SIGINT는 신규 확보를 중단하고 실행 중 자식 그룹에 SIGTERM을 보낸다. 자식이 10초 안에 종료하지 않으면 그룹 전체에 SIGKILL을 보낸다. 정상 또는 비정상 자식 종료 뒤 남은 하위 프로세스도 종료한다. 제어 요청의 최대 대기까지 고려해 배포 stop grace period는 최소 30초로 둔다. 서버에서 임대가 만료된 실행을 복구하므로 강제 종료 직전 실패 제출의 성공을 전제하지 않는다.
 
-`GET /healthz`는 supervisor 생존을 확인하며 종료 중에는 503이다. `GET /readyz`는 설정과 선택한 로그인 방식 확인, 제어 API 확보 요청이 성공한 이후에만 200이다. 로그인·제어 요청 오류 또는 종료 중에는 503이다. readiness는 모델 접근 권한이나 전체 MCP 실행 성공을 보장하지 않는다. health 응답과 로그에는 개인 데이터나 원문 오류를 포함하지 않는다.
+`GET /healthz`는 supervisor 생존을 확인하며 종료 중에는 503이다. `GET /readyz`는 설정과 선택한 로그인 방식 확인, 제어 API 확보 요청이 성공한 이후에만 200이다. 로그인·제어 요청 오류 또는 종료 중에는 503이다. 응답의 `wakeProtocol: 2`, `idlePollMs: 3600000`, 실제 배포 커밋과 같은 `sourceRevision`을 함께 확인한다. `sourceRevision: "unknown"`은 배포 확인 근거가 아니다. readiness는 모델 접근 권한이나 전체 MCP 실행 성공을 보장하지 않는다. health 응답과 로그에는 개인 데이터나 원문 오류를 포함하지 않는다.
 
 ## 모델 프로세스 경계
 
@@ -101,8 +105,10 @@ Today 성공에는 `turn.completed`, 필수 두 도구의 성공, schema에 맞�
 
 빌드 context는 저장소 루트, Dockerfile은 `apps/life-os-agent-worker/Dockerfile`, 내부 포트는 `3003`이다. 모델 실행 서비스 하나를 별도로 만들고 위 환경만 주입한다. 비루트 `node` 사용자와 `dumb-init`으로 실행한다. 컨테이너 메모리/CPU/PID 제한 및 네트워크 egress 정책을 설정한다. MCP 서버와 OpenAI 모델 endpoint 접근이 필요하며 범용 인터넷 차단은 배포 네트워크 계층에서 적용한다. 이미지에 개인 설정이나 인증 원문을 넣지 않는다. BASE 전용 CODEX_HOME만 소유자 전용 영속 볼륨으로 연결하고 다른 앱·사용자의 프로필을 함께 마운트하지 않는다.
 
+Docker 빌드 인자 `SOURCE_COMMIT`에 실제 배포 커밋 SHA를 전달한다. 이미지가 `LIFE_OS_AGENT_SOURCE_REVISION`으로 이를 노출하므로 배포 후 health/readiness 응답과 대조한다. 기본 `unknown`을 그대로 둔 이미지는 revision 확인을 마친 것으로 처리하지 않는다. 웹의 GitHub `quality`와 Vercel `Deployment Checks`도 통과해야 한다. 알림 worker는 별도 내용 기반 `sourceRevision`을 쓰므로 해당 목표 해시를 인증된 `/readyz`와 수동 대조한다.
+
 배포 이미지에는 빌드된 실행 파일이 있으므로 컨테이너의 같은 사용자·환경·영속 볼륨에서 `node dist/auth-entry.js login --device-auth`로 로그인하고 `node dist/auth-entry.js status`로 확인한다. 브라우저 승인은 운영자가 완료한다. worker를 재시작해도 해당 볼륨의 인증과 대화 파일을 유지한다.
 
-macOS 로컬 검사에서는 HMAC/URL/환경 계약, SDK 옵션과 이벤트 검증, 실제 Node 자식 및 손자 프로세스의 취소/timeout/종료를 모델 호출 없이 검증한다. 고정 CLI의 설정 파싱과 빈 프로필의 app-server 초기화·계정 조회도 별도로 확인한다. Docker 빌드, 실제 Linux 컨테이너 sandbox/파일/셸/네트워크 접근과 SIGTERM, ChatGPT 로그인 후 실제 모델→MCP 답변은 이 검사만으로 검증되지 않는다. 배포 전 해당 환경에서 확인해야 한다. 전역 대화는 독립적인 BASE 이력을 사용하며 Codex 앱 채팅을 공유하지 않는다. 새 웹의 migration·배포 검사·운영 별칭 연결을 확인한 뒤 새 진행 제어 계약을 사용하는 worker를 교체한다.
+macOS 로컬 검사에서는 HMAC/URL/환경 계약, SDK 옵션과 이벤트 검증, 실제 Node 자식 및 손자 프로세스의 취소/timeout/종료를 모델 호출 없이 검증한다. 고정 CLI의 설정 파싱과 빈 프로필의 app-server 초기화·계정 조회도 별도로 확인한다. Docker 빌드, 실제 Linux 컨테이너 sandbox/파일/셸/네트워크 접근과 SIGTERM, ChatGPT 로그인 후 실제 모델→MCP 답변은 이 검사만으로 검증되지 않는다. 배포 전 해당 환경에서 확인해야 한다. 전역 대화는 독립적인 BASE 이력을 사용하며 Codex 앱 채팅을 공유하지 않는다. 새 웹의 migration·배포 검사·운영 별칭 연결과 worker의 protocol·revision을 함께 확인한다. 실제 Neon 월간 소비를 계측하기 전에는 무료 한도를 월말까지 유지하는 운영 목표를 검증했다고 선언하지 않는다.
 
 공식 근거: [Codex 인증](https://learn.chatgpt.com/docs/auth), [Codex SDK](https://learn.chatgpt.com/docs/codex-sdk), [Codex app-server](https://learn.chatgpt.com/docs/app-server), [Codex configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference). 실제 지원 옵션과 JSON-RPC 계약은 설치된 SDK/CLI `0.163.0` 선언·schema generator와 대조한다.

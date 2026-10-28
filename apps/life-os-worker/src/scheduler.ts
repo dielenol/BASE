@@ -4,19 +4,29 @@ import type { NotificationStore } from "./database.js";
 import type { WorkerHealthState } from "./health.js";
 import type { WorkerLogger } from "./logger.js";
 import type { OperationalMonitor } from "./monitoring.js";
+import type { BackgroundBudgetDecision } from "@life-os/notification-core";
 
 const FAILURE_RETRY_BASE_MS = 30_000;
+const NO_PROGRESS_RETRY_BASE_MS = 30_000;
 const CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1_000;
+
+export interface SchedulerHooks {
+  budgetGuard: () => Promise<BackgroundBudgetDecision>;
+  initialize?: () => Promise<void>;
+}
 
 export class NotificationScheduler {
   #running = false;
-  #inFlight: Promise<number> | null = null;
+  #inFlight: Promise<void> | null = null;
   #timer: NodeJS.Timeout | null = null;
   #rerun = false;
   #forceRecovery = true;
   #lastRecoveryAt: number | null = null;
   #lastCleanupAt: number | null = null;
   #consecutiveFailures = 0;
+  #consecutiveNoProgress = 0;
+  #retryNotBefore = 0;
+  #budgetPauseReason: string | null = null;
   #recoveryIntervalMs: number;
 
   constructor(
@@ -26,6 +36,7 @@ export class NotificationScheduler {
     private readonly health: WorkerHealthState,
     private readonly monitor: OperationalMonitor,
     private readonly logger: WorkerLogger,
+    private readonly hooks: SchedulerHooks,
     private readonly clock: () => Date = () => new Date(),
   ) {
     this.#recoveryIntervalMs = config.recoveryIntervalMs;
@@ -59,12 +70,48 @@ export class NotificationScheduler {
       this.#rerun = true;
       return;
     }
-    const run = this.#runCycle();
+    // Long pauses can exceed Node's timer limit and need multiple timer legs.
+    if (this.#retryNotBefore > this.clock().getTime()) {
+      this.#schedule(0);
+      return;
+    }
+    const run = this.#runAndSchedule();
     this.#inFlight = run;
+    await run;
+  }
+
+  async #runAndSchedule(): Promise<void> {
     let delay = this.config.recoveryIntervalMs;
     try {
-      delay = await run;
-      this.#consecutiveFailures = 0;
+      // This check must precede initialization, claims, and even error writes.
+      const budget = await Promise.resolve().then(() => this.hooks.budgetGuard()).catch(() => ({
+        allowed: false,
+        reason: "budget_check_failed",
+        retryAfterMs: this.config.idleScanIntervalMs,
+      }));
+      if (!this.#running) return;
+      if (!budget.allowed) {
+        delay = Number.isFinite(budget.retryAfterMs)
+          ? Math.max(FAILURE_RETRY_BASE_MS, budget.retryAfterMs)
+          : this.config.idleScanIntervalMs;
+        this.#retryNotBefore = this.clock().getTime() + delay;
+        const retryAt = new Date(this.#retryNotBefore);
+        this.health.pauseForBudget(budget.reason, retryAt);
+        if (this.#budgetPauseReason !== budget.reason) {
+          this.logger.warn("worker_budget_paused", { reason: budget.reason, retryAt });
+        }
+        this.#budgetPauseReason = budget.reason;
+        this.#forceRecovery = true;
+      } else {
+        this.health.clearBudgetPause();
+        if (this.#budgetPauseReason !== null) this.logger.info("worker_budget_resumed");
+        this.#budgetPauseReason = null;
+        await this.hooks.initialize?.();
+        // stop() may have arrived while the guard or initialization was pending.
+        if (this.#running) delay = await this.#runCycle();
+        this.#consecutiveFailures = 0;
+        this.#retryNotBefore = 0;
+      }
     } catch (error) {
       this.#consecutiveFailures += 1;
       this.#forceRecovery = true;
@@ -81,6 +128,7 @@ export class NotificationScheduler {
         FAILURE_RETRY_BASE_MS * 2 ** Math.min(this.#consecutiveFailures - 1, 5),
         this.config.recoveryIntervalMs,
       );
+      this.#retryNotBefore = this.clock().getTime() + delay;
     } finally {
       this.#inFlight = null;
     }
@@ -143,8 +191,20 @@ export class NotificationScheduler {
       : this.config.recoveryIntervalMs;
     const nextRecoveryAt = (this.#lastRecoveryAt ?? completedAt.getTime())
       + this.#recoveryIntervalMs;
-    const nextAt = consumerResult.hasMore ? completedAt.getTime()
+    let nextAt = consumerResult.hasMore ? completedAt.getTime()
       : Math.min(nextDueAt?.getTime() ?? nextRecoveryAt, nextRecoveryAt);
+    // SKIP LOCKED can leave already-due work visible while another transaction
+    // owns every claim. Back off empty claims without delaying recovery scans.
+    const noProgress = consumerResult.claimed === 0 && !consumerResult.hasMore
+      && nextDueAt !== null && nextDueAt.getTime() <= completedAt.getTime();
+    this.#consecutiveNoProgress = noProgress ? this.#consecutiveNoProgress + 1 : 0;
+    if (noProgress) {
+      const retryDelay = Math.min(
+        NO_PROGRESS_RETRY_BASE_MS * 2 ** Math.min(this.#consecutiveNoProgress - 1, 5),
+        this.config.recoveryIntervalMs,
+      );
+      nextAt = Math.min(completedAt.getTime() + retryDelay, nextRecoveryAt);
+    }
     await this.store.recordScan(
       this.config.instanceId, completedAt, new Date(Math.max(completedAt.getTime(), nextAt)),
     );
@@ -172,7 +232,10 @@ export class NotificationScheduler {
 
   #schedule(delayMs: number): void {
     this.#clearTimer();
-    const boundedDelayMs = Math.min(Math.max(0, delayMs), 2_147_483_647);
+    // Wake signals coalesce into the existing retry deadline during an outage.
+    const boundedDelayMs = Math.min(Math.max(
+      0, delayMs, this.#retryNotBefore - this.clock().getTime(),
+    ), 2_147_483_647);
     this.health.scheduleScan(new Date(this.clock().getTime() + boundedDelayMs));
     this.#timer = setTimeout(() => {
       this.#timer = null;

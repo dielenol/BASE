@@ -1,7 +1,7 @@
 import "server-only";
 
 import { addMinutes } from "date-fns";
-import { and, eq, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
 import {
@@ -97,7 +97,29 @@ export async function discoverCalendars(userId: string) {
   return remoteCalendars;
 }
 
-export async function syncCalendar(userId: string, calendarRecordId: string, forceFull = false) {
+const AUTOMATIC_SYNC_RETRY_MINUTES = 15;
+
+function automaticSyncSkipReason(
+  calendar: typeof externalCalendars.$inferSelect,
+  staleBefore?: Date,
+) {
+  if (calendar.permissionLostAt) return "permission_lost" as const;
+  // Failures already persist updatedAt with syncError. Keep that durable retry
+  // boundary separate from lastSyncedAt, which must only describe successful syncs.
+  // Metadata edits while the error remains can conservatively extend the wait.
+  if (calendar.syncError !== null
+    && calendar.updatedAt > addMinutes(new Date(), -AUTOMATIC_SYNC_RETRY_MINUTES)) {
+    return "retry_cooldown" as const;
+  }
+  if (staleBefore && calendar.lastSyncedAt && calendar.lastSyncedAt >= staleBefore) return "fresh" as const;
+}
+
+export async function syncCalendar(
+  userId: string,
+  calendarRecordId: string,
+  forceFull = false,
+  options: { automatic?: boolean; staleBefore?: Date } = {},
+) {
   const db = getDb();
   const [calendar] = await db
     .select()
@@ -109,7 +131,18 @@ export async function syncCalendar(userId: string, calendarRecordId: string, for
 
   if (!calendar) throw new Error("Calendar not found.");
 
+  if (options.automatic || options.staleBefore) {
+    const reason = automaticSyncSkipReason(calendar, options.staleBefore);
+    if (reason) return { calendarId: calendar.id, skipped: true as const, reason };
+  }
+
   const lease = await withCalendarOperationLease(calendar, async (lockedCalendar) => {
+    // Another request may have finished after the initial read. The lease returns
+    // the current persisted row, so recheck before making another Google request.
+    if (options.automatic || options.staleBefore) {
+      const reason = automaticSyncSkipReason(lockedCalendar, options.staleBefore);
+      if (reason) return { calendarId: lockedCalendar.id, skipped: true as const, reason };
+    }
     try {
       try {
         return await performCalendarSync(userId, lockedCalendar, forceFull);
@@ -336,6 +369,7 @@ async function cancelTimeBlocksForExternalEvents(
 
 export async function reconcileStaleCalendars(userId: string, staleMinutes = 15) {
   const staleBefore = addMinutes(new Date(), -staleMinutes);
+  const retryBefore = addMinutes(new Date(), -AUTOMATIC_SYNC_RETRY_MINUTES);
   const calendars = await getDb()
     .select({ id: externalCalendars.id })
     .from(externalCalendars)
@@ -343,6 +377,8 @@ export async function reconcileStaleCalendars(userId: string, staleMinutes = 15)
       and(
         eq(externalCalendars.userId, userId),
         eq(externalCalendars.isSelected, true),
+        isNull(externalCalendars.permissionLostAt),
+        or(isNull(externalCalendars.syncError), lte(externalCalendars.updatedAt, retryBefore)),
         or(isNull(externalCalendars.lastSyncedAt), lt(externalCalendars.lastSyncedAt, staleBefore)),
       ),
     );
@@ -350,7 +386,7 @@ export async function reconcileStaleCalendars(userId: string, staleMinutes = 15)
   const results = [];
   for (const calendar of calendars) {
     try {
-      results.push(await syncCalendar(userId, calendar.id));
+      results.push(await syncCalendar(userId, calendar.id, false, { staleBefore }));
     } catch {
       results.push({ calendarId: calendar.id, error: true });
     }

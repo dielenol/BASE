@@ -10,7 +10,8 @@ RUN pnpm --filter=@life-os/agent-worker build \
  && pnpm --config.inject-workspace-packages=true --filter=@life-os/agent-worker deploy --prod /repo/deploy
 
 FROM node:24-bookworm-slim AS runner
-ENV NODE_ENV=production TZ=Asia/Seoul LIFE_OS_AGENT_WORKER_PORT=3003
+ARG SOURCE_COMMIT=unknown
+ENV NODE_ENV=production TZ=Asia/Seoul LIFE_OS_AGENT_WORKER_PORT=3003 LIFE_OS_AGENT_SOURCE_REVISION=$SOURCE_COMMIT
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates dumb-init \
  && rm -rf /var/lib/apt/lists/*

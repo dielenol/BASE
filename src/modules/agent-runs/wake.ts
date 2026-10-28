@@ -1,8 +1,9 @@
 import "server-only";
 
 import { createHmac, randomUUID } from "node:crypto";
+import { PublicHttpError } from "@/lib/errors";
 
-export const AGENT_IDLE_POLL_MS = 6 * 60_000;
+export const AGENT_IDLE_POLL_MS = 60 * 60_000;
 
 export function getAgentWorkerWakeConfig(env: NodeJS.ProcessEnv = process.env) {
   if (!env.LIFE_OS_AGENT_WORKER_URL || !env.LIFE_OS_AGENT_WORKER_SECRET
@@ -19,12 +20,14 @@ export function getAgentWorkerWakeConfig(env: NodeJS.ProcessEnv = process.env) {
   } catch { return null; }
 }
 
-export async function scheduleAgentWorkerWake() {
+export function requireAgentWorkerWakeConfig() {
   const config = getAgentWorkerWakeConfig();
-  if (!config) {
-    if (process.env.LIFE_OS_AGENT_WORKER_URL) console.error("Agent worker wake configuration is invalid");
-    return;
-  }
+  if (!config) throw new PublicHttpError(503, "AGENT_WAKE_NOT_CONFIGURED", "실행 알림 연결이 준비되지 않았습니다.");
+  return config;
+}
+
+export async function scheduleAgentWorkerWake(delivery?: { runId: string; requestId: string }) {
+  const config = requireAgentWorkerWakeConfig();
   const body = JSON.stringify({ action: "wake", workerId: config.workerId });
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const timestamp = String(Date.now());
@@ -44,12 +47,15 @@ export async function scheduleAgentWorkerWake() {
         redirect: "error",
         signal: AbortSignal.timeout(1_500),
       });
-      await response.body?.cancel();
-      if (response.status === 202) return;
+      if (response.status === 202) {
+        const acknowledgement: unknown = await response.json();
+        if (acknowledgement && typeof acknowledgement === "object" && "wakeProtocol" in acknowledgement && acknowledgement.wakeProtocol === 2 &&
+          "durable" in acknowledgement && acknowledgement.durable === true) return;
+      } else await response.body?.cancel();
       if (response.status >= 400 && response.status < 500 && response.status !== 429) break;
     } catch {
-      // Bounded retries are best effort; the worker still checks within six minutes.
+      // A lost acknowledgement can follow a durable delivery; never cancel the committed run.
     }
   }
-  console.error("Agent worker wake failed", { code: "AGENT_WAKE_UNAVAILABLE" });
+  throw new PublicHttpError(503, "AGENT_WAKE_DELIVERY_UNCONFIRMED", "실행 요청의 전달 확인을 받지 못했습니다. 같은 요청으로 다시 시도해주세요.", { ...delivery, delivery: "unconfirmed" });
 }

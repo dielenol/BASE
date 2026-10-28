@@ -1,11 +1,11 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { WorkerConfig } from "./config.js";
 import { isAuthReady } from "./auth-status.js";
-import type { ControlClient } from "./control-client.js";
+import { ControlRequestError, type ControlClient } from "./control-client.js";
 import { parseProgress, type ProgressCallback, type RuntimeProgress } from "./progress.js";
 import { WorkerError, type AgentJob, type RuntimeResult } from "./contracts.js";
 import { runIsolatedProcess } from "./process-runner.js";
-import { createWakeSignal, type WakeSignal } from "./wake-signal.js";
+import { createWakeSignal, IDLE_POLL_MS, RECOVERY_POLL_MS, type WakeSignal } from "./wake-signal.js";
 
 export type Runtime = (config: WorkerConfig, job: AgentJob, signal: AbortSignal, onProgress?: ProgressCallback) => Promise<RuntimeResult>;
 export interface SupervisorState { stopping: boolean; controlHealthy: boolean; active: boolean }
@@ -103,29 +103,52 @@ export async function executeJob(config: WorkerConfig, client: ControlClient, jo
 export async function runSupervisor(config: WorkerConfig, client: ControlClient, shutdown: AbortSignal,
   state: SupervisorState, runtime: Runtime = runIsolatedProcess, authReady: (config: WorkerConfig) => Promise<boolean> = isAuthReady,
   wake: WakeSignal = createWakeSignal()): Promise<void> {
+  let failures = 0;
+  let recoveryUntil = wake.isPending() ? Date.now() + 10 * 60_000 : 0;
+  let observedEpoch = wake.epoch();
   while (!shutdown.aborted) {
-    let pollMs = 5000;
+    let pollMs = IDLE_POLL_MS;
+    let retryFloor = false;
+    const epoch = wake.epoch();
+    if (epoch !== observedEpoch) { recoveryUntil = Date.now() + 10 * 60_000; observedEpoch = epoch; }
     try {
-      if (!await authReady(config)) {
-        state.controlHealthy = false;
-        await sleep(5000, undefined, { signal: shutdown }).catch(() => {});
-        continue;
-      }
+      if (!await authReady(config)) throw new ControlRequestError(401, 15 * 60_000);
       if (shutdown.aborted) break;
       const job = await client.claim();
+      failures = 0;
       state.controlHealthy = true;
       if (job) {
+        recoveryUntil = Date.now() + 10 * 60_000;
         state.active = true;
         await executeJob(config, client, job, shutdown, runtime);
         state.active = false;
-      } else if (typeof client.idlePollMs === "number" && Number.isSafeInteger(client.idlePollMs) && client.idlePollMs >= 5000 && client.idlePollMs <= 360_000) {
-        pollMs = client.idlePollMs;
+        // Drain committed work immediately; only a successful empty claim permits sleep.
+        continue;
       }
-    } catch {
+      if (client.queueIdle === false) {
+        recoveryUntil = Date.now() + 10 * 60_000;
+        pollMs = RECOVERY_POLL_MS;
+      } else {
+        await wake.clear(epoch);
+        recoveryUntil = 0;
+      }
+    } catch (error) {
       state.controlHealthy = false;
       state.active = false;
+      failures += 1;
+      const cap = Date.now() < recoveryUntil ? 60_000 : IDLE_POLL_MS;
+      pollMs = Math.min(cap, 30_000 * 2 ** Math.min(failures - 1, 7));
+      if (error instanceof ControlRequestError) {
+        const authOrQuota = [401, 403, 426, 429].includes(error.status ?? 0);
+        pollMs = Math.max(pollMs, error.retryAfterMs, authOrQuota ? 15 * 60_000 : 0);
+      }
+      // A wake remains pending, but cannot defeat the outage/rate-limit retry floor.
+      retryFloor = true;
     }
-    if (!shutdown.aborted) await wake.wait(pollMs, shutdown);
+    if (!shutdown.aborted) {
+      if (retryFloor) await createWakeSignal().wait(pollMs, shutdown);
+      else await wake.wait(pollMs, shutdown);
+    }
   }
   state.stopping = true;
 }

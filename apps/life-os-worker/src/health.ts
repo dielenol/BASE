@@ -14,6 +14,7 @@ export class WorkerHealthState {
   #state: ProcessState = "STARTING";
   #lastScanAt: Date | null = null;
   #nextScanAt: Date | null = null;
+  #budgetPause: { reason: string; retryAt: string } | null = null;
 
   constructor(
     readonly mode: WorkerMode,
@@ -40,11 +41,22 @@ export class WorkerHealthState {
     this.#nextScanAt = at;
   }
 
+  pauseForBudget(reason: string, retryAt: Date): void {
+    this.#budgetPause = { reason, retryAt: retryAt.toISOString() };
+    this.#components.database = false;
+    this.#components.scheduler = false;
+  }
+
+  clearBudgetPause(): void {
+    this.#budgetPause = null;
+  }
+
   health(): Record<string, unknown> {
     return {
       service: "life-os-worker",
       state: this.#state,
       uptimeSeconds: Math.max(0, Math.floor((Date.now() - this.#startedAt) / 1_000)),
+      budget: this.#budgetPause ? { paused: true, ...this.#budgetPause } : { paused: false },
     };
   }
 
@@ -55,6 +67,7 @@ export class WorkerHealthState {
         ? this.#nextScanAt.getTime() + SCAN_GRACE_MS
         : this.#lastScanAt.getTime() + this.scanFreshnessMs);
     const ready = this.#state === "RUNNING"
+      && this.#budgetPause === null
       && scanFresh
       && Object.values(components).every(Boolean);
     return {

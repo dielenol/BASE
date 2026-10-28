@@ -86,3 +86,12 @@ Apply this gate to UI changes and visual regressions. Keep code review, interact
 - Stage only explicit task-owned files. Never absorb unrelated or user-owned changes, secrets, environment files, or generated artifacts.
 - Run the relevant verification before committing and finish with `git status --short --branch`.
 - Never push unless the user explicitly requests it.
+
+### Monthly Database Budget
+
+- Preserve the user's month-long Neon Free allowance of 100 CU-hours. A lower short-term wake rate alone does not meet this goal; model the entire billing period and all workers.
+- Pause automatic work first and keep direct page reads/writes, manual calendar sync/backup, and completion of already-running agent jobs available. New AI jobs and agent claims use the automatic-work budget.
+- The shared guard uses total project usage, a 70 CU-hour monthly ceiling, daily pacing, and 65 minutes of aggregate maximum endpoint CU headroom. This leaves a planned 30 CU-hour reserve for direct use; it is not a billing guarantee.
+- Remote automatic work stays paused when Neon API configuration, identity, or metrics cannot be verified. Only explicit loopback databases bypass the guard. Keep `LIFE_OS_NEON_API_KEY` and `LIFE_OS_NEON_PROJECT_ID` server-only and aligned between the web server and notification worker.
+- Preserve agent wake protocol 2, durable acknowledgement before acceptance, one-hour idle checks, and failure/Retry-After backoff. Do not restore a five-second fallback or a six-minute idle cadence.
+- Read `docs/database-budget.md` for the model and operational checks. Do not claim the monthly operating goal is verified until the deployed revisions, required CI/deployment checks, and actual consumption measurements have been inspected. Unlimited direct use, other consumers, and added endpoints can still exceed 100 CU-hours.

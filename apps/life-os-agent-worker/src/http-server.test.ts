@@ -12,7 +12,7 @@ const body = JSON.stringify({ action: "wake", workerId: config.workerId });
 const cleanup: (() => Promise<void>)[] = [];
 
 async function fixture() {
-  const wake = { wake: vi.fn() };
+  const wake = { wake: vi.fn(), persist: vi.fn(async () => {}) };
   const state: SupervisorState = { stopping: false, controlHealthy: false, active: false };
   const handler = createWorkerRequestHandler(config, state, wake);
   const server: Server = createServer(handler.handle);
@@ -46,6 +46,19 @@ describe("signed worker wake receiver", () => {
     expect((await fetch(`${url}/readyz`)).status).toBe(503);
     expect((await fetch(`${url}/internal/wake`)).status).toBe(404);
     expect((await fetch(`${url}/internal/wake?extra=1`, { method: "POST" })).status).toBe(404);
+  });
+  it("acknowledges only after the durable write succeeds and refuses failed persistence", async () => {
+    const { post, wake } = await fixture();
+    let persist!: () => void;
+    wake.persist.mockImplementationOnce(() => new Promise<void>((resolve) => { persist = resolve; }));
+    let settled = false;
+    const pending = post().then((response) => { settled = true; return response; });
+    await vi.waitFor(() => expect(wake.persist).toHaveBeenCalledOnce());
+    expect(settled).toBe(false); expect(wake.wake).not.toHaveBeenCalled();
+    persist(); const response = await pending;
+    expect(response.status).toBe(202); expect(await response.json()).toEqual({ wakeProtocol: 2, durable: true });
+    wake.persist.mockRejectedValueOnce(new Error("disk unavailable"));
+    expect((await post()).status).toBe(503);
   });
   it("rejects absent, malformed, tampered, stale and foreign-worker requests without waking", async () => {
     const { post, wake } = await fixture();

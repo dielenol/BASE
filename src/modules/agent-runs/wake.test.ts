@@ -22,7 +22,7 @@ describe("agent worker wake", () => {
     expect(getAgentWorkerWakeConfig()).toBeNull();
   });
   it("delivers the web signature to the actual worker HTTP handler without a DB request", async () => {
-    const wake = { wake: vi.fn() };
+    const wake = { wake: vi.fn(), persist: vi.fn(async () => {}) };
     const handler = createWorkerRequestHandler({ secret: process.env.LIFE_OS_AGENT_WORKER_SECRET!, workerId: "base-agent-1" },
       { active: false, controlHealthy: true, stopping: false }, wake);
     const server = createServer(handler.handle);
@@ -42,14 +42,14 @@ describe("agent worker wake", () => {
     vi.stubEnv("LIFE_OS_AGENT_WORKER_URL", url);
     const fetcher = vi.fn(); vi.stubGlobal("fetch", fetcher);
     expect(getAgentWorkerWakeConfig()).toBeNull();
-    await scheduleAgentWorkerWake();
+    await expect(scheduleAgentWorkerWake()).rejects.toMatchObject({ code: "AGENT_WAKE_NOT_CONFIGURED" });
     expect(fetcher).not.toHaveBeenCalled();
   });
 
   it("uses a purpose-bound signed request and bounded retries with fresh nonces", async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
-      .mockResolvedValueOnce(new Response(null, { status: 202 }));
+      .mockResolvedValueOnce(Response.json({ wakeProtocol: 2, durable: true }, { status: 202 }));
     vi.stubGlobal("fetch", fetcher);
     await scheduleAgentWorkerWake();
     expect(fetcher).toHaveBeenCalledTimes(2);
@@ -66,15 +66,23 @@ describe("agent worker wake", () => {
     expect(new Set(ids).size).toBe(2);
   });
 
-  it("bounds an unavailable worker to three attempts and never rejects the committed job", async () => {
+  it("reports ambiguous delivery after three attempts without claiming enqueue success", async () => {
     const fetcher = vi.fn().mockRejectedValue(new Error("offline")); vi.stubGlobal("fetch", fetcher);
-    await expect(scheduleAgentWorkerWake()).resolves.toBeUndefined();
+    await expect(scheduleAgentWorkerWake()).rejects.toMatchObject({ status: 503, code: "AGENT_WAKE_DELIVERY_UNCONFIRMED" });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it("rejects a legacy 202 without a durable protocol acknowledgement", async () => {
+    const fetcher = vi.fn(async () => new Response(null, { status: 202 })); vi.stubGlobal("fetch", fetcher);
+    await expect(scheduleAgentWorkerWake({ runId: "run-1", requestId: "request-1" })).rejects.toMatchObject({
+      status: 503, code: "AGENT_WAKE_DELIVERY_UNCONFIRMED", details: { runId: "run-1", requestId: "request-1", delivery: "unconfirmed" },
+    });
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
   it("does not retry an authentication rejection", async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(null, { status: 401 })); vi.stubGlobal("fetch", fetcher);
-    await scheduleAgentWorkerWake();
+    await expect(scheduleAgentWorkerWake()).rejects.toMatchObject({ status: 503 });
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });

@@ -13,7 +13,6 @@ import { recordAgentTaskSources } from "@/modules/agent-tools/retrieval";
 import { proposeAgentAction } from "@/modules/agent-actions/repository";
 
 const browser = vi.hoisted(() => ({ userId: "" }));
-vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/modules/auth/session", () => {
   class AuthenticationError extends Error {}
   return { AuthenticationError, requireUser: vi.fn(async () => {
@@ -35,9 +34,23 @@ afterEach(async () => {
   if (nonces.length) await getDb().delete(agentWorkerNonces).where(inArray(agentWorkerNonces.requestId, nonces.splice(0)));
   if (ids.length) await getDb().delete(users).where(inArray(users.id, ids.splice(0)));
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 afterAll(async () => { await getPool().end(); });
 async function fixture() {
+  vi.stubEnv("LIFE_OS_AGENT_WORKER_URL", "https://conversation-wake.example.test");
+  // Only the external delivery boundary is synthetic: route validation, HMAC,
+  // queue transactions and worker nonce/lease handling remain real.
+  vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    expect(String(url)).toBe("https://conversation-wake.example.test/internal/wake");
+    expect(init?.method).toBe("POST");
+    const raw = String(init?.body);
+    expect(JSON.parse(raw)).toEqual({ action: "wake", workerId });
+    const headers = new Headers(init?.headers);
+    expect(headers.get("x-agent-signature")).toBe(createHmac("sha256", secret)
+      .update(`${headers.get("x-agent-timestamp")}\n${headers.get("x-agent-request-id")}\n${raw}`).digest("hex"));
+    return Response.json({ wakeProtocol: 2, durable: true }, { status: 202 });
+  }));
   const now = new Date();
   const [user, stranger] = await getDb().insert(users).values([{ email: `agent-chat-${randomUUID()}@life-os.local` }, { email: `agent-chat-stranger-${randomUUID()}@life-os.local` }]).returning();
   ids.push(user.id, stranger.id);
@@ -60,7 +73,7 @@ async function control(body: object) {
   const timestamp = String(Date.now());
   const requestId = randomUUID(); nonces.push(requestId);
   const signature = createHmac("sha256", secret).update(`${timestamp}\n${requestId}\n${raw}`).digest("hex");
-  return workerRoute(new Request("https://life-os.test/api/internal/agent-worker", { method: "POST", headers: { "x-agent-timestamp": timestamp, "x-agent-request-id": requestId, "x-agent-signature": signature }, body: raw }));
+  return workerRoute(new Request("https://life-os.test/api/internal/agent-worker", { method: "POST", headers: { "x-agent-wake-protocol": "2", "x-agent-timestamp": timestamp, "x-agent-request-id": requestId, "x-agent-signature": signature }, body: raw }));
 }
 async function anchor(id: string) { return (await getDb().select().from(agentConversations).where(eq(agentConversations.id, id)))[0]; }
 
@@ -272,6 +285,7 @@ describe("durable scoped conversations and committed runtime anchors", () => {
     const { user, conversation, task } = await fixture();
     const run = await createAgentConversationTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "경계 확인" });
     const response = await control({ action: "claim", workerId });
+    expect(response.status).toBe(200);
     const { job } = await response.json();
     expect(job.id).toBe(run.id);
     await recordAgentTaskSources({ userId: user.id, runId: run.id, generation: job.generation, workerId }, [task.id]);

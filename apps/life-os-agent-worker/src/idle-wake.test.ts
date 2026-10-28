@@ -1,137 +1,118 @@
 import { getEventListeners } from "node:events";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkerConfig } from "./config.js";
-import { createControlClient, type ControlClient } from "./control-client.js";
+import { ControlRequestError, createControlClient, type ControlClient } from "./control-client.js";
 import type { AgentJob } from "./contracts.js";
 import { runSupervisor, type SupervisorState } from "./supervisor.js";
-import { createWakeSignal } from "./wake-signal.js";
+import { createDurableWakeSignal, createWakeSignal, IDLE_POLL_MS } from "./wake-signal.js";
 
 const config: WorkerConfig = { authMode: "api-key", codexHome: "/tmp/idle-agent-test", baseUrl: "https://base.example", secret: "worker-secret-".repeat(3), workerId: "test-worker", apiKey: "test-key", port: 3003 };
 const state = (): SupervisorState => ({ stopping: false, controlHealthy: false, active: false });
-const client = (idlePollMs = 360_000): ControlClient => ({ idlePollMs, claim: vi.fn(async () => null), heartbeat: vi.fn(async () => true), complete: vi.fn(async () => {}), fail: vi.fn(async () => {}) });
-const job = (): AgentJob => ({ id: "run-1", userId: "user-1", generation: 1, deadlineAt: new Date(Date.now() + 180_000).toISOString(), context: { tasks: [] }, toolToken: "job-token", mcpUrl: "https://base.example/api/agent/mcp" });
+const client = (): ControlClient => ({ queueIdle: true, claim: vi.fn(async () => null), heartbeat: vi.fn(async () => true), complete: vi.fn(async () => {}), fail: vi.fn(async () => {}) });
 const result = { summary: "완료", recommendations: [], safetyWarnings: [], sourceIds: [], actionIds: [] };
-
 afterEach(() => { vi.useRealTimers(); });
 
-describe("idle response compatibility", () => {
-  it("announces wake support only on claims and resets omitted, invalid and failed responses to five seconds", async () => {
-    const responses: unknown[] = [{ job: null, idlePollMs: 360_000 }, { job: null }, { job: null, idlePollMs: 360_000 }, { job: null, idlePollMs: 360_001 },
-      { job: null, idlePollMs: 4999 }, { job: null, idlePollMs: "360000" }, { job: null, idlePollMs: 10_000.5 }, { job: null, idlePollMs: null },
-      { job: job(), idlePollMs: 360_000 }, { job: null, idlePollMs: 360_000 }, {}];
-    const fetcher = vi.fn<typeof fetch>(async () => Response.json(responses.shift()));
+describe("negotiated monthly idle policy", () => {
+  it("requires protocol 2 and never falls back to a five second legacy loop", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ job: null }))
+      .mockResolvedValueOnce(Response.json({ job: null, wakeProtocol: 2, queueIdle: true, idlePollMs: IDLE_POLL_MS }));
     const control = createControlClient(config, fetcher);
-    for (const expected of [360_000, 5000, 360_000, 5000, 5000, 5000, 5000, 5000, 5000, 360_000]) {
-      await control.claim();
-      expect(control.idlePollMs).toBe(expected);
+    await expect(control.claim()).rejects.toMatchObject({ status: 426 });
+    expect(control.idlePollMs).toBe(IDLE_POLL_MS);
+    expect(await control.claim()).toBeNull();
+    expect(new Headers(fetcher.mock.calls[0]![1]!.headers).get("x-agent-wake-protocol")).toBe("2");
+  });
+  it("preserves status and Retry-After for numeric and HTTP-date responses", async () => {
+    const now = Date.now(); vi.spyOn(Date, "now").mockReturnValue(now);
+    for (const value of ["3600", new Date(now + 3600000).toUTCString()]) {
+      const control = createControlClient(config, vi.fn(async () => new Response(null, { status: 503, headers: { "retry-after": value } })));
+      try { await control.claim(); throw new Error("expected rejection"); } catch (error) {
+        expect(error).toBeInstanceOf(ControlRequestError);
+        expect((error as ControlRequestError).status).toBe(503);
+        expect((error as ControlRequestError).retryAfterMs).toBeGreaterThanOrEqual(3599000);
+        expect((error as ControlRequestError).retryAfterMs).toBeLessThanOrEqual(3600000);
+      }
     }
-    await expect(control.claim()).rejects.toThrow("RUNTIME_FAILED");
-    expect(control.idlePollMs).toBe(5000);
-    const claimHeaders = fetcher.mock.calls[0]![1]!.headers as Record<string, string>;
-    expect(claimHeaders["x-agent-wake-capable"]).toBe("1");
-    fetcher.mockImplementation(async () => Response.json({ continue: true }));
-    await control.heartbeat(job());
-    expect(fetcher.mock.lastCall![1]!.headers).not.toHaveProperty("x-agent-wake-capable");
+    vi.restoreAllMocks();
+  });
+  it("makes at most 744 claims over 31 idle days, including startup", async () => {
+    vi.useFakeTimers(); const control = client(); const shutdown = new AbortController();
+    const running = runSupervisor(config, control, shutdown.signal, state(), undefined, async () => true);
+    await vi.advanceTimersByTimeAsync(31 * 24 * IDLE_POLL_MS - 1);
+    expect(control.claim).toHaveBeenCalledTimes(744);
+    shutdown.abort(); await running;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("uses exponential outage backoff and wakes cannot bypass a quota retry floor", async () => {
+    vi.useFakeTimers(); const control = client(); const shutdown = new AbortController(); const wake = createWakeSignal();
+    control.claim = vi.fn().mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new ControlRequestError(503, IDLE_POLL_MS)).mockResolvedValue(null);
+    const running = runSupervisor(config, control, shutdown.signal, state(), undefined, async () => true, wake);
+    await vi.advanceTimersByTimeAsync(0); wake.wake();
+    await vi.advanceTimersByTimeAsync(29999); expect(control.claim).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1); expect(control.claim).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60000); expect(control.claim).toHaveBeenCalledTimes(3);
+    wake.wake(); await vi.advanceTimersByTimeAsync(IDLE_POLL_MS - 1); expect(control.claim).toHaveBeenCalledTimes(3);
+    shutdown.abort(); await running; expect(vi.getTimerCount()).toBe(0);
+  });
+  it("backs off a continuously unavailable idle control plane to at most one hourly request", async () => {
+    vi.useFakeTimers(); const control = client(); const shutdown = new AbortController();
+    control.claim = vi.fn().mockRejectedValue(new Error("offline"));
+    const running = runSupervisor(config, control, shutdown.signal, state(), undefined, async () => true);
+    await vi.advanceTimersByTimeAsync(31 * 24 * IDLE_POLL_MS - 1);
+    expect(vi.mocked(control.claim).mock.calls.length).toBeLessThanOrEqual(752);
+    shutdown.abort(); await running; expect(vi.getTimerCount()).toBe(0);
+  });
+  it("does not lose a wake received while a claim is in flight", async () => {
+    vi.useFakeTimers(); const control = client(); const shutdown = new AbortController(); const wake = createWakeSignal();
+    let release!: () => void;
+    control.claim = vi.fn().mockImplementationOnce(() => new Promise<null>((resolve) => { release = () => resolve(null); })).mockResolvedValue(null);
+    const running = runSupervisor(config, control, shutdown.signal, state(), undefined, async () => true, wake);
+    await vi.advanceTimersByTimeAsync(0); await wake.persist(); wake.wake(); release();
+    await vi.advanceTimersByTimeAsync(0); expect(control.claim).toHaveBeenCalledTimes(2);
+    shutdown.abort(); await running;
+  });
+  it("limits missing auth checks to a fifteen minute retry floor", async () => {
+    vi.useFakeTimers(); const control = client(); const shutdown = new AbortController(); const auth = vi.fn(async () => false);
+    const running = runSupervisor(config, control, shutdown.signal, state(), undefined, auth);
+    await vi.advanceTimersByTimeAsync(15 * 60000 - 1); expect(auth).toHaveBeenCalledOnce(); expect(control.claim).not.toHaveBeenCalled();
+    shutdown.abort(); await running;
+  });
+  it("drains jobs immediately, retries a nonempty unclaimable queue after thirty seconds", async () => {
+    vi.useFakeTimers(); const control = client(); const shutdown = new AbortController();
+    const job: AgentJob = { id: "run", userId: "user", generation: 1, deadlineAt: new Date(Date.now() + 180000).toISOString(), context: {}, toolToken: "token", mcpUrl: "https://base.example/api/agent/mcp" };
+    control.claim = vi.fn().mockResolvedValueOnce(job).mockResolvedValue(null); Object.assign(control, { queueIdle: false });
+    const running = runSupervisor(config, control, shutdown.signal, state(), async () => result, async () => true);
+    await vi.advanceTimersByTimeAsync(0); expect(control.claim).toHaveBeenCalledTimes(2); expect(control.complete).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(30000); expect(control.claim).toHaveBeenCalledTimes(3);
+    shutdown.abort(); await running;
+  });
+  it("cleans the interruptible idle timer and abort listener", async () => {
+    vi.useFakeTimers(); const wake = createWakeSignal(); const shutdown = new AbortController();
+    const waiting = wake.wait(IDLE_POLL_MS, shutdown.signal); expect(getEventListeners(shutdown.signal, "abort")).toHaveLength(1);
+    wake.wake(); await waiting; expect(getEventListeners(shutdown.signal, "abort")).toHaveLength(0); expect(vi.getTimerCount()).toBe(0);
   });
 });
 
-describe("interruptible idle supervisor", () => {
-  it("releases the idle timer and abort listener on wake and shutdown", async () => {
-    vi.useFakeTimers();
-    const wake = createWakeSignal(); const shutdown = new AbortController();
-    let waiting = wake.wait(360_000, shutdown.signal);
-    expect(getEventListeners(shutdown.signal, "abort")).toHaveLength(1);
-    wake.wake(); await waiting;
-    expect(getEventListeners(shutdown.signal, "abort")).toHaveLength(0);
-    expect(vi.getTimerCount()).toBe(0);
-    waiting = wake.wait(360_000, shutdown.signal);
-    shutdown.abort(); await waiting;
-    expect(getEventListeners(shutdown.signal, "abort")).toHaveLength(0);
-    expect(vi.getTimerCount()).toBe(0);
-  });
-  it("polls after six minutes only on an empty negotiated response and interrupts the wait on wake", async () => {
-    vi.useFakeTimers();
-    const control = client(); const shutdown = new AbortController(); const wake = createWakeSignal(); const status = state();
-    const running = runSupervisor(config, control, shutdown.signal, status, undefined, async () => true, wake);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(control.claim).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(359_999);
-    expect(control.claim).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(control.claim).toHaveBeenCalledTimes(2);
-    wake.wake();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(control.claim).toHaveBeenCalledTimes(3);
-    shutdown.abort();
-    await running;
-    expect(status.stopping).toBe(true);
-    expect(vi.getTimerCount()).toBe(0);
-  });
-  it.each([undefined, 4999, 360_001, NaN, 5000.5])("falls back to five seconds for missing or invalid interval %s", async (interval) => {
-    vi.useFakeTimers();
-    const control = client();
-    if (interval === undefined) delete (control as { idlePollMs?: number }).idlePollMs;
-    else Object.assign(control, { idlePollMs: interval });
-    const shutdown = new AbortController();
-    const running = runSupervisor(config, control, shutdown.signal, state(), undefined, async () => true);
-    await vi.advanceTimersByTimeAsync(4999);
-    expect(control.claim).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(control.claim).toHaveBeenCalledTimes(2);
-    shutdown.abort(); await running;
-  });
-  it("retains five-second retries after a claim failure even if the previous interval was long", async () => {
-    vi.useFakeTimers();
-    const control = client(); const shutdown = new AbortController(); const wake = createWakeSignal(); const status = state();
-    control.claim = vi.fn().mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("offline")).mockResolvedValue(null);
-    const running = runSupervisor(config, control, shutdown.signal, status, undefined, async () => true, wake);
-    await vi.advanceTimersByTimeAsync(0);
-    wake.wake(); await vi.advanceTimersByTimeAsync(0);
-    expect(status.controlHealthy).toBe(false);
-    await vi.advanceTimersByTimeAsync(4999);
-    expect(control.claim).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(control.claim).toHaveBeenCalledTimes(3);
-    shutdown.abort(); await running;
-  });
-  it("does not lose a wake arriving during a claim or a running job", async () => {
-    vi.useFakeTimers();
-    const control = client(); const shutdown = new AbortController(); const wake = createWakeSignal();
-    let releaseClaim!: (value: AgentJob | null) => void;
-    let releaseJob!: (value: typeof result) => void;
-    control.claim = vi.fn().mockImplementationOnce(() => new Promise<AgentJob | null>((resolve) => { releaseClaim = resolve; }))
-      .mockResolvedValueOnce(job()).mockResolvedValue(null);
-    const runtime = vi.fn(() => new Promise<typeof result>((resolve) => { releaseJob = resolve; }));
-    const running = runSupervisor(config, control, shutdown.signal, state(), runtime, async () => true, wake);
-    await vi.advanceTimersByTimeAsync(0);
-    wake.wake(); wake.wake(); releaseClaim(null);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(control.claim).toHaveBeenCalledTimes(2);
-    expect(runtime).toHaveBeenCalledOnce();
-    wake.wake(); wake.wake(); releaseJob(result);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(control.complete).toHaveBeenCalledOnce();
-    expect(control.claim).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(100);
-    expect(control.claim).toHaveBeenCalledTimes(3);
-    shutdown.abort(); await running;
-    expect(vi.getTimerCount()).toBe(0);
-  });
-  it("keeps the ownership renewal and five-second poll after a completed job", async () => {
-    vi.useFakeTimers();
-    const control = client(); const shutdown = new AbortController();
-    let releaseJob!: (value: typeof result) => void;
-    control.claim = vi.fn().mockResolvedValueOnce(job()).mockResolvedValue(null);
-    const running = runSupervisor(config, control, shutdown.signal, state(), () => new Promise<typeof result>((resolve) => { releaseJob = resolve; }), async () => true);
-    await vi.advanceTimersByTimeAsync(9999);
-    expect(control.heartbeat).not.toHaveBeenCalled();
-    releaseJob(result);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(control.heartbeat).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(4999);
-    expect(control.claim).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(control.claim).toHaveBeenCalledTimes(2);
-    shutdown.abort(); await running;
+describe("durable wake delivery", () => {
+  it("survives ACK loss/restart and does not clear a new wake received during a claim", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "agent-wake-"));
+    try {
+      let wake = await createDurableWakeSignal(directory);
+      await wake.persist(); // Simulate crash after fsync, before the HTTP ACK reaches the caller.
+      wake = await createDurableWakeSignal(directory);
+      expect(wake.epoch()).toBe(1);
+      const epoch = wake.epoch(); await wake.persist(); await wake.clear(epoch);
+      const path = join(directory, "base-worker", "wake.json");
+      expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ protocol: 2, epoch: 2, pending: true });
+      const control = client(); const shutdown = new AbortController();
+      control.claim = vi.fn(async () => { shutdown.abort(); return null; });
+      await runSupervisor(config, control, shutdown.signal, state(), undefined, async () => true, await createDurableWakeSignal(directory));
+      expect(control.claim).toHaveBeenCalledOnce();
+      expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ protocol: 2, epoch: 2, pending: false });
+    } finally { await rm(directory, { recursive: true, force: true }); }
   });
 });

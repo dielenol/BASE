@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { BackgroundBudgetDecision } from "@life-os/notification-core";
 
 import type { WorkerConfig } from "./config.js";
 import { ConsumerRegistry, type DueWorkConsumer } from "./consumer.js";
@@ -6,7 +7,7 @@ import type { NotificationStore } from "./database.js";
 import { WorkerHealthState } from "./health.js";
 import type { WorkerLogger } from "./logger.js";
 import type { OperationalMonitor } from "./monitoring.js";
-import { NotificationScheduler } from "./scheduler.js";
+import { NotificationScheduler, type SchedulerHooks } from "./scheduler.js";
 
 const silentLogger: WorkerLogger = {
   info: vi.fn(),
@@ -75,6 +76,9 @@ function makeIdleStore(
 function makeScheduler(
   store: ReturnType<typeof makeIdleStore>,
   config: WorkerConfig = makeConfig("active"),
+  hooks: SchedulerHooks = {
+    budgetGuard: async () => ({ allowed: true, reason: "local", retryAfterMs: 0 }),
+  },
 ) {
   const health = new WorkerHealthState(config.mode, "revision", 720_000);
   health.setComponent("push", true);
@@ -87,7 +91,7 @@ function makeScheduler(
   registry.register(consumer);
   const scheduler = new NotificationScheduler(
     config, store as unknown as NotificationStore,
-    registry, health, makeMonitor(), silentLogger,
+    registry, health, makeMonitor(), silentLogger, hooks,
   );
   return { scheduler, health, consumer };
 }
@@ -97,6 +101,119 @@ afterEach(() => {
 });
 
 describe("NotificationScheduler", () => {
+  it("makes no database calls through 31 days of denied budget checks", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-17T00:00:00.000Z"));
+    const store = makeIdleStore();
+    const budgetGuard = vi.fn<() => Promise<BackgroundBudgetDecision>>(async () => ({
+      allowed: false, reason: "budget_exhausted", retryAfterMs: 3_600_000,
+    }));
+    const initialize = vi.fn(async () => undefined);
+    const { scheduler, consumer, health } = makeScheduler(store, makeConfig("active"), {
+      budgetGuard, initialize,
+    });
+    await scheduler.start();
+    await vi.advanceTimersByTimeAsync(31 * 24 * 3_600_000);
+    expect(budgetGuard).toHaveBeenCalledTimes(31 * 24 + 1);
+    for (const query of Object.values(store)) expect(query).not.toHaveBeenCalled();
+    expect(consumer.runDueBatch).not.toHaveBeenCalled();
+    expect(initialize).not.toHaveBeenCalled();
+    expect(health.readiness()).toMatchObject({
+      ready: false, budget: { paused: true, reason: "budget_exhausted" },
+    });
+    expect(silentLogger.warn).toHaveBeenCalledTimes(1);
+    expect(silentLogger.error).not.toHaveBeenCalled();
+    await scheduler.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not let wakes bypass a budget pause and resumes after the next allowed check", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-17T00:00:00.000Z"));
+    const store = makeIdleStore();
+    const budgetGuard = vi.fn()
+      .mockResolvedValueOnce({ allowed: false, reason: "budget_exhausted", retryAfterMs: 3_600_000 })
+      .mockResolvedValue({ allowed: true, reason: "within_budget", retryAfterMs: 0 });
+    const initialize = vi.fn(async () => undefined);
+    const { scheduler, health } = makeScheduler(store, makeConfig("active"), {
+      budgetGuard, initialize,
+    });
+    await scheduler.start();
+    await vi.advanceTimersByTimeAsync(3_599_999);
+    scheduler.wake();
+    scheduler.wake();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(budgetGuard).toHaveBeenCalledTimes(1);
+    expect(initialize).not.toHaveBeenCalled();
+    for (const query of Object.values(store)) expect(query).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(budgetGuard).toHaveBeenCalledTimes(2);
+    expect(initialize).toHaveBeenCalledTimes(1);
+    expect(store.recordScan).toHaveBeenCalledTimes(1);
+    expect(health.readiness()).toMatchObject({ ready: true, budget: { paused: false } });
+    scheduler.wake();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(budgetGuard).toHaveBeenCalledTimes(3);
+    expect(store.recordScan).toHaveBeenCalledTimes(2);
+    await scheduler.stop();
+  });
+
+  it("fails closed without database writes or sensitive logs if the budget guard throws", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-17T00:00:00.000Z"));
+    const store = makeIdleStore();
+    const { scheduler, health } = makeScheduler(store, makeConfig("active"), {
+      budgetGuard: () => { throw new Error("private-api-key"); },
+    });
+    await scheduler.start();
+    for (const query of Object.values(store)) expect(query).not.toHaveBeenCalled();
+    expect(health.readiness()).toMatchObject({
+      ready: false, budget: { paused: true, reason: "budget_check_failed" },
+    });
+    expect(JSON.stringify(vi.mocked(silentLogger.warn).mock.calls)).not.toContain("private-api-key");
+    expect(silentLogger.error).not.toHaveBeenCalled();
+    await scheduler.stop();
+  });
+
+  it("preserves a pause longer than Node's maximum timer duration", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-17T00:00:00.000Z"));
+    const store = makeIdleStore();
+    const retryAfterMs = 31 * 24 * 3_600_000;
+    const budgetGuard = vi.fn<() => Promise<BackgroundBudgetDecision>>(async () => ({
+      allowed: false, reason: "budget_exhausted", retryAfterMs,
+    }));
+    const { scheduler } = makeScheduler(store, makeConfig("active"), { budgetGuard });
+    await scheduler.start();
+    scheduler.wake();
+    await vi.advanceTimersByTimeAsync(retryAfterMs - 1);
+    expect(budgetGuard).toHaveBeenCalledOnce();
+    for (const query of Object.values(store)) expect(query).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(budgetGuard).toHaveBeenCalledTimes(2);
+    await scheduler.stop();
+  });
+
+  it("does not initialize after stop arrives during an outstanding budget check", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-17T00:00:00.000Z"));
+    const store = makeIdleStore();
+    let resolveBudget!: (result: BackgroundBudgetDecision) => void;
+    const budgetGuard = vi.fn(() => new Promise<BackgroundBudgetDecision>((resolve) => {
+      resolveBudget = resolve;
+    }));
+    const initialize = vi.fn(async () => undefined);
+    const { scheduler } = makeScheduler(store, makeConfig("active"), { budgetGuard, initialize });
+    const starting = scheduler.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const stopping = scheduler.stop();
+    resolveBudget({ allowed: true, reason: "within_budget", retryAfterMs: 0 });
+    await Promise.all([starting, stopping]);
+    expect(initialize).not.toHaveBeenCalled();
+    for (const query of Object.values(store)) expect(query).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it.each([
     { mode: "shadow", owner: "worker" },
     { mode: "active", owner: "legacy" },
@@ -274,6 +391,160 @@ describe("NotificationScheduler", () => {
     await scheduler.stop();
   });
 
+  it("backs off unclaimable due work while preserving the recovery deadline", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-17T00:00:00.000Z"));
+    const store = makeIdleStore(1);
+    store.getNextDueAt.mockResolvedValue(new Date(Date.now() - 1));
+    const { scheduler, consumer, health } = makeScheduler(store);
+    await scheduler.start();
+
+    // Empty SKIP LOCKED claims must not turn a past due timestamp into a hot loop.
+    expect(health.readiness().nextScanAt).toBe("2026-08-17T00:00:30.000Z");
+    for (const delay of [30_000, 60_000, 120_000, 240_000, 150_000]) {
+      const attempts = consumer.runDueBatch.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(consumer.runDueBatch).toHaveBeenCalledTimes(attempts);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(consumer.runDueBatch).toHaveBeenCalledTimes(attempts + 1);
+    }
+    expect(store.recoverStaleLeases).toHaveBeenCalledTimes(2);
+    expect(store.expireOverdueJobs).toHaveBeenCalledTimes(2);
+    expect(health.readiness().nextScanAt).toBe("2026-08-17T00:20:00.000Z");
+    await scheduler.stop();
+  });
+
+  it("resets empty-claim backoff after progress and drains full batches immediately", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-17T00:00:00.000Z"));
+    const store = makeIdleStore(1);
+    store.getNextDueAt.mockResolvedValue(new Date(Date.now() - 1));
+    const { scheduler, consumer, health } = makeScheduler(store);
+    await scheduler.start();
+    await vi.advanceTimersByTimeAsync(30_000);
+    consumer.runDueBatch.mockResolvedValueOnce({ claimed: 50, processed: 50, hasMore: true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(consumer.runDueBatch).toHaveBeenCalledTimes(3);
+    expect(health.readiness().nextScanAt).toBe("2026-08-17T00:01:30.000Z");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(consumer.runDueBatch).toHaveBeenCalledTimes(4);
+    expect(health.readiness().nextScanAt).toBe("2026-08-17T00:02:00.001Z");
+    await scheduler.stop();
+  });
+
+  it("coalesces outage wakes without bypassing retry deadlines and resets after success", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-17T00:00:00.000Z"));
+    const store = makeIdleStore();
+    const { scheduler, health } = makeScheduler(store);
+    await scheduler.start();
+    store.getQueueMetrics.mockRejectedValue(new Error("database unavailable"));
+    scheduler.wake();
+    await vi.advanceTimersByTimeAsync(0);
+
+    for (const delay of [30_000, 60_000]) {
+      const attempts = store.getQueueMetrics.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      scheduler.wake();
+      scheduler.wake();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.getQueueMetrics).toHaveBeenCalledTimes(attempts);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(store.getQueueMetrics).toHaveBeenCalledTimes(attempts + 1);
+    }
+    store.getQueueMetrics.mockResolvedValue({
+      owner: "worker", pending: 0, recoveryNeeded: 0,
+      overdue: 0, dead: 0, oldestOverdueAt: null,
+    });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(health.readiness().ready).toBe(true);
+    const recoveredAttempts = store.getQueueMetrics.mock.calls.length;
+    scheduler.wake();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getQueueMetrics).toHaveBeenCalledTimes(recoveredAttempts + 1);
+
+    store.getQueueMetrics.mockRejectedValueOnce(new Error("database unavailable again"));
+    scheduler.wake();
+    await vi.advanceTimersByTimeAsync(0);
+    const failedAttempts = store.getQueueMetrics.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(store.getQueueMetrics).toHaveBeenCalledTimes(failedAttempts);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(store.getQueueMetrics).toHaveBeenCalledTimes(failedAttempts + 1);
+    expect(health.readiness().ready).toBe(true);
+    await scheduler.stop();
+  });
+
+  it("preserves failure backoff when wakes arrive during the failed cycle", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-17T00:00:00.000Z"));
+    const store = makeIdleStore();
+    let rejectMetrics!: (error: Error) => void;
+    store.getQueueMetrics.mockReturnValueOnce(new Promise((_, reject) => {
+      rejectMetrics = reject;
+    }));
+    const { scheduler } = makeScheduler(store);
+    const starting = scheduler.start();
+    scheduler.wake();
+    scheduler.wake();
+    rejectMetrics(new Error("database unavailable"));
+    await starting;
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(store.getQueueMetrics).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(store.getQueueMetrics).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(store.getQueueMetrics).toHaveBeenCalledTimes(2);
+    await scheduler.stop();
+  });
+
+  it("coalesces in-flight wakes into one follow-up cycle after success", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-17T00:00:00.000Z"));
+    const store = makeIdleStore();
+    const { scheduler, consumer } = makeScheduler(store);
+    let resolveBatch!: (result: { claimed: number; processed: number; hasMore: boolean }) => void;
+    consumer.runDueBatch.mockReturnValueOnce(new Promise((resolve) => {
+      resolveBatch = resolve;
+    }));
+    const starting = scheduler.start();
+    scheduler.wake();
+    scheduler.wake();
+    // Let startup reconciliation reach the deferred consumer.
+    await vi.advanceTimersByTimeAsync(0);
+    resolveBatch({ claimed: 0, processed: 0, hasMore: false });
+    await starting;
+    await vi.advanceTimersByTimeAsync(1);
+    expect(consumer.runDueBatch).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(1);
+    await scheduler.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("waits for failed-cycle diagnostics on stop and leaves no retry timer", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-17T00:00:00.000Z"));
+    const store = makeIdleStore();
+    store.getQueueMetrics.mockRejectedValueOnce(new Error("database unavailable"));
+    let resolveError!: () => void;
+    store.recordError.mockReturnValueOnce(new Promise((resolve) => {
+      resolveError = resolve;
+    }));
+    const { scheduler } = makeScheduler(store);
+    const starting = scheduler.start();
+    await vi.advanceTimersByTimeAsync(0);
+    let stopped = false;
+    const stopping = scheduler.stop().then(() => { stopped = true; });
+    scheduler.wake();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stopped).toBe(false);
+    resolveError();
+    await Promise.all([starting, stopping]);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(store.getQueueMetrics).toHaveBeenCalledTimes(1);
+  });
+
   it("runs exact due timers without repeating the full recovery scan", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-17T00:00:00.000Z"));
@@ -313,6 +584,7 @@ describe("NotificationScheduler", () => {
       health,
       makeMonitor(),
       silentLogger,
+      { budgetGuard: async () => ({ allowed: true, reason: "local", retryAfterMs: 0 }) },
     );
 
     await scheduler.start();
@@ -352,6 +624,7 @@ describe("NotificationScheduler", () => {
       new WorkerHealthState("shadow", "revision", 720_000),
       makeMonitor(),
       silentLogger,
+      { budgetGuard: async () => ({ allowed: true, reason: "local", retryAfterMs: 0 }) },
     );
 
     await scheduler.start();

@@ -40,6 +40,8 @@ async function fixture() {
   vi.stubEnv("LIFE_OS_AGENT_OWNER_ID", user.id);
   vi.stubEnv("LIFE_OS_AGENT_WORKER_SECRET", "telemetry-worker-synthetic-secret-32-characters");
   vi.stubEnv("LIFE_OS_AGENT_CHAT_ENABLED", "true");
+  vi.stubEnv("LIFE_OS_AGENT_WORKER_URL", "https://telemetry-wake.example.test");
+  vi.stubEnv("LIFE_OS_AGENT_WORKER_ID", worker);
   const conversation = await createAgentConversation(user.id);
   const run = await createAgentChatTurn(user.id, conversation.id, { requestId: randomUUID(), prompt: "이직 준비는 어디부터 시작할까요?" });
   const job = (await claimAgentRun(worker, user.id))!;

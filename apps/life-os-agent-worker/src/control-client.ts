@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from "node:crypto";
+import { IDLE_POLL_MS, RECOVERY_POLL_MS, WAKE_PROTOCOL } from "./wake-signal.js";
 import type { RuntimeProgress } from "./progress.js";
 import type { WorkerConfig } from "./config.js";
 import { parseJob, WorkerError, type AgentJob, type AgentResult, type ErrorCode, type RuntimeBinding } from "./contracts.js";
@@ -43,8 +44,19 @@ export async function boundedJson(response: Response, maxBytes = 256 * 1024): Pr
   }
 }
 
+export class ControlRequestError extends WorkerError {
+  constructor(readonly status?: number, readonly retryAfterMs = 0) { super("RUNTIME_FAILED"); }
+}
+
+function retryAfterMs(value: string | null): number {
+  if (!value) return 0;
+  const milliseconds = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(milliseconds) ? Math.max(0, milliseconds) : 0;
+}
+
 export interface ControlClient {
   readonly idlePollMs?: number;
+  readonly queueIdle?: boolean;
   claim(): Promise<AgentJob | null>;
   heartbeat(job: AgentJob): Promise<boolean>;
   complete(job: AgentJob, result: AgentResult, runtimeBinding?: RuntimeBinding, progress?: RuntimeProgress): Promise<void>;
@@ -53,18 +65,23 @@ export interface ControlClient {
 }
 
 export function createControlClient(config: WorkerConfig, fetcher: typeof fetch = fetch): ControlClient {
-  let idlePollMs = 5000;
+  let idlePollMs = IDLE_POLL_MS;
+  let queueIdle = true;
   const request = async (body: Record<string, unknown>): Promise<Record<string, unknown>> => {
     const rawBody = JSON.stringify({ ...body, workerId: config.workerId });
     try {
       const response = await fetcher(`${config.baseUrl}/api/internal/agent-worker`, {
-        method: "POST", headers: { ...signedHeaders(rawBody, config.secret), ...(body.action === "claim" ? { "x-agent-wake-capable": "1" } : {}) }, body: rawBody,
+        method: "POST", headers: { ...signedHeaders(rawBody, config.secret), "x-agent-wake-protocol": String(WAKE_PROTOCOL) }, body: rawBody,
         redirect: "error", signal: AbortSignal.timeout(5000),
       });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new ControlRequestError(response.status, retryAfterMs(response.headers.get("retry-after")));
+      }
       const parsed = await boundedJson(response);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new WorkerError("RUNTIME_FAILED");
       return parsed as Record<string, unknown>;
-    } catch { throw new WorkerError("RUNTIME_FAILED"); }
+    } catch (error) { throw error instanceof ControlRequestError ? error : new ControlRequestError(); }
   };
   const acknowledgedRun = (response: Record<string, unknown>, statuses: string[]) => {
     const run = response.run;
@@ -74,11 +91,15 @@ export function createControlClient(config: WorkerConfig, fetcher: typeof fetch 
   const identity = (job: AgentJob) => ({ id: job.id, generation: job.generation });
   return {
     get idlePollMs() { return idlePollMs; },
+    get queueIdle() { return queueIdle; },
     async claim() {
-      idlePollMs = 5000;
+      idlePollMs = IDLE_POLL_MS;
       const response = await request({ action: "claim" });
+      if (response.wakeProtocol !== WAKE_PROTOCOL || typeof response.queueIdle !== "boolean" ||
+        response.idlePollMs !== (response.queueIdle ? IDLE_POLL_MS : RECOVERY_POLL_MS)) throw new ControlRequestError(426, 15 * 60_000);
+      queueIdle = response.queueIdle;
+      idlePollMs = response.idlePollMs;
       if (response.job !== null) return parseJob(response.job, config.baseUrl);
-      if (typeof response.idlePollMs === "number" && Number.isSafeInteger(response.idlePollMs) && response.idlePollMs >= 5000 && response.idlePollMs <= 360_000) idlePollMs = response.idlePollMs;
       return null;
     },
     async heartbeat(job) {

@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, RequestListener } from "node:http";
 import type { WorkerConfig } from "./config.js";
 import type { SupervisorState } from "./supervisor.js";
-import type { WakeSignal } from "./wake-signal.js";
+import { IDLE_POLL_MS, WAKE_PROTOCOL, type WakeSignal } from "./wake-signal.js";
 
 const MAX_BODY_BYTES = 1024;
 const AUTH_WINDOW_MS = 60_000;
@@ -43,7 +43,7 @@ function readBody(request: IncomingMessage): Promise<string> {
 }
 
 export function createWorkerRequestHandler(config: Pick<WorkerConfig, "secret" | "workerId">,
-  state: SupervisorState, wake: Pick<WakeSignal, "wake">): { handle: RequestListener; close(): void } {
+  state: SupervisorState, wake: Pick<WakeSignal, "wake" | "persist">): { handle: RequestListener; close(): void } {
   const seen = new Map<string, number>();
   let wakeTimer: NodeJS.Timeout | undefined;
   let lastWakeAt = -Infinity;
@@ -64,7 +64,7 @@ export function createWorkerRequestHandler(config: Pick<WorkerConfig, "secret" |
     if (request.method === "GET" && ["/healthz", "/readyz"].includes(request.url ?? "")) {
       const ready = !state.stopping && (request.url === "/healthz" || state.controlHealthy);
       response.writeHead(ready ? 200 : 503, { "content-type": "application/json", "cache-control": "no-store" });
-      response.end(JSON.stringify({ status: ready ? "ok" : "unavailable" }));
+      response.end(JSON.stringify({ status: ready ? "ok" : "unavailable", wakeProtocol: WAKE_PROTOCOL, idlePollMs: IDLE_POLL_MS, sourceRevision: process.env.LIFE_OS_AGENT_SOURCE_REVISION || "unknown" }));
       return;
     }
     if (request.method !== "POST" || request.url !== "/internal/wake") {
@@ -100,11 +100,13 @@ export function createWorkerRequestHandler(config: Pick<WorkerConfig, "secret" |
         // Never evict a live nonce: overload must not reopen the replay window.
         if (seen.size >= MAX_REPLAY_ENTRIES) throw new RequestError(429);
         seen.set(nonce, Number(timestamp) + AUTH_WINDOW_MS);
+        if (state.stopping || closed) throw new RequestError(503);
+        await wake.persist();
         scheduleWake();
-        response.writeHead(202, { "cache-control": "no-store" }).end();
+        response.writeHead(202, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ wakeProtocol: WAKE_PROTOCOL, durable: true }));
       } catch (error) {
         request.resume();
-        response.writeHead(error instanceof RequestError ? error.status : 400, { "cache-control": "no-store", connection: "close" }).end();
+        response.writeHead(error instanceof RequestError ? error.status : 503, { "cache-control": "no-store", connection: "close" }).end();
       }
     })();
   };

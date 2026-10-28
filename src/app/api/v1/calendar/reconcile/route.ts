@@ -1,3 +1,4 @@
+import { requireBackgroundBudget } from "@/lib/background-budget";
 import { after } from "next/server";
 
 import { assertCronAuthorization, jsonError } from "@/lib/http";
@@ -12,6 +13,7 @@ import { generateAllRecurringTasks } from "@/modules/tasks/recurrence";
 export async function GET(request: Request) {
   try {
     assertCronAuthorization(request);
+    await requireBackgroundBudget();
     const mutations = await processCalendarMutationQueue();
     const dispatchOwner = await getNotificationDispatchOwner();
     const [sync, watches, notifications, recurringTasks] = await Promise.all([

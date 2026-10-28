@@ -55,7 +55,7 @@ describe("worker contract and credentials", () => {
   it("signs the exact raw body, timestamp and UUID and generates a new nonce each request", async () => {
     const headers = signedHeaders('{"action":"claim"}', config.secret, "1720000000000", "5fda3a67-75fb-41c6-9462-c2964e8abcbc");
     expect(headers["x-agent-signature"]).toBe(createHmac("sha256", config.secret).update('1720000000000\n5fda3a67-75fb-41c6-9462-c2964e8abcbc\n{"action":"claim"}').digest("hex"));
-    const fetcher = vi.fn(async () => Response.json({ job: null }));
+    const fetcher = vi.fn(async () => Response.json({ job: null, wakeProtocol: 2, queueIdle: true, idlePollMs: 3600000 }));
     const client = createControlClient(config, fetcher as typeof fetch);
     await client.claim(); await client.claim();
     const requests = fetcher.mock.calls as unknown as [string, RequestInit][];

@@ -1,3 +1,5 @@
+export { createBackgroundBudgetGuard, type BackgroundBudgetDecision } from "./resource-budget.js";
+
 export const NOTIFICATION_PREFERENCE_KINDS = [
   "today_digest",
   "time_block_reminder",

@@ -9,7 +9,7 @@ import { POST as mcpPost } from "@/app/api/agent/mcp/route";
 import { readAgentBody, requireAgentBrowser } from "@/modules/agent-auth/http";
 import { authenticateAgentIntegration, createAgentIntegration, listAgentIntegrations, revokeAgentIntegration } from "@/modules/agent-auth/integrations";
 import { authenticateAgentRunToken, consumeAgentToolCall, signAgentRunToken } from "@/modules/agent-auth/run-token";
-import { authenticateAgentWorker } from "@/modules/agent-auth/worker";
+import { authenticateAgentWorker, verifyAgentWorkerCredentials } from "@/modules/agent-auth/worker";
 import { cancelAgentRun, claimAgentRun, completeAgentRun, createAgentRun } from "@/modules/agent-runs/repository";
 
 // Auth.js requires a Next request runtime. These cases verify rejection before
@@ -110,6 +110,8 @@ describe("agent authorization across the actual MCP protocol and database", () =
     const requestId = randomUUID(); nonceIds.push(requestId);
     const signature = createHmac("sha256", secret).update(`${timestamp}\n${requestId}\n${raw}`).digest("hex");
     const request = () => new Request("https://life-os.test/api/internal/agent-worker", { method: "POST", headers: { "x-agent-timestamp": timestamp, "x-agent-request-id": requestId, "x-agent-signature": signature }, body: raw });
+    expect(verifyAgentWorkerCredentials(request(), raw)).toMatchObject({ userId: owner, workerId: "base-agent-1" });
+    expect(await getDb().select().from(agentWorkerNonces).where(eq(agentWorkerNonces.requestId, requestId))).toHaveLength(0);
     expect(await authenticateAgentWorker(request(), raw)).toMatchObject({ userId: owner, workerId: "base-agent-1" });
     await expect(authenticateAgentWorker(request(), raw)).rejects.toMatchObject({ code: "AGENT_WORKER_REPLAY" });
     await expect(authenticateAgentWorker(request(), raw + " ")).rejects.toMatchObject({ status: 401 });

@@ -1,3 +1,4 @@
+import { getBackgroundBudget } from "@/lib/background-budget";
 import { after, connection } from "next/server";
 
 import { AppShell } from "@/components/app-shell";
@@ -15,9 +16,10 @@ export default async function ProtectedLayout({ children }: { children: React.Re
 
   after(async () => {
     try {
+      if (!(await getBackgroundBudget()).allowed) return;
       const mutations = await processCalendarMutationQueue(10, user.id);
       const reconciled = await reconcileStaleCalendars(user.id);
-      if (mutations.length > 0 || reconciled.length > 0) {
+      if (mutations.length > 0 || reconciled.some((result) => "mode" in result)) {
         await scheduleWorkerWake();
       }
     } catch {

@@ -3,6 +3,25 @@ import { describe, expect, it } from "vitest";
 import { WorkerHealthState } from "./health.js";
 
 describe("WorkerHealthState scheduled scan freshness", () => {
+  it("exposes a budget pause without losing liveness and requires a successful scan to resume", () => {
+    const health = new WorkerHealthState("active", "revision", 720_000);
+    const now = new Date("2026-08-17T00:00:00.000Z");
+    health.setProcessState("RUNNING");
+    health.setComponent("push", true);
+    health.recordScan(now);
+    health.pauseForBudget("budget_exhausted", new Date("2026-08-17T01:00:00.000Z"));
+    expect(health.health()).toMatchObject({
+      state: "RUNNING", budget: {
+        paused: true, reason: "budget_exhausted", retryAt: "2026-08-17T01:00:00.000Z",
+      },
+    });
+    expect(health.readiness(now).ready).toBe(false);
+    health.clearBudgetPause();
+    expect(health.readiness(now).ready).toBe(false);
+    health.recordScan(now);
+    expect(health.readiness(now).ready).toBe(true);
+  });
+
   it("accepts a planned idle window but becomes unready after its two-minute grace", () => {
     const health = new WorkerHealthState("active", "revision", 720_000);
     const scannedAt = new Date("2026-08-17T00:00:00.000Z");
