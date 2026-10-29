@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { ExpandIcon, MessageCircleIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 import { ConversationAgent } from "./conversation-agent";
 import { useAgentConversation, type AgentConversationController } from "./use-agent-conversation";
 
@@ -37,13 +38,20 @@ export function AgentChatProvider({ children, userId }: { children?: ReactNode; 
 }
 
 export function AgentChatLauncher() {
+  const pathname = usePathname();
+  const workspaceToolbar = pathname === "/games/workspaces/arknights";
   const { controller, page, panelOpen, setPanelOpen } = useAgentChat();
   const titleId = useId();
   if (page) return null;
   return (
     <Popover open={panelOpen} onOpenChange={setPanelOpen} modal={false}>
       <PopoverTrigger asChild>
-        <Button aria-label="BASE와 대화 열기" size="content" className="fixed right-20 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 size-12 rounded-full p-0 shadow-lg lg:right-6 lg:bottom-6">
+        <Button aria-label="BASE와 대화 열기" size="content" className={cn(
+          "shrink-0 rounded-full p-0",
+          workspaceToolbar
+            ? "size-10"
+            : "fixed right-20 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 size-12 shadow-lg lg:right-6 lg:bottom-6",
+        )}>
           <MessageCircleIcon className="size-5" />
         </Button>
       </PopoverTrigger>

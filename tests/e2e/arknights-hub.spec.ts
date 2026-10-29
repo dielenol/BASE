@@ -715,3 +715,75 @@ test("keeps lower panels and dialog actions reachable on Galaxy Fold screens", a
     }
   } finally { await restoreAccount(request, original); }
 });
+
+test("keeps workspace launchers in the header without covering the account", async ({ page, browser, request }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Explicit web and Fold contexts run once");
+  test.setTimeout(180_000);
+  const original = await readAccount(request);
+  try {
+    await writeAccount(request, visualFixture(), original.updatedAt);
+    await page.goto(workspaceUrl);
+    const storageState = await page.context().storageState();
+    const profiles = [
+      { name: "fold-cover-344", device: devices["Galaxy Z Fold 7 Cover"], viewport: { width: 344, height: 882 } },
+      { name: "fold-main-690", device: devices["Galaxy Z Fold 7"], viewport: { width: 690, height: 829 } },
+      ...[479, 639, 1023, 1024, 1280].map((width) => ({ name: `web-${width}`, device: {}, viewport: { width, height: 900 } })),
+    ];
+    for (const { name, device, viewport } of profiles) {
+      const context = await browser.newContext({ ...device, viewport, screen: viewport, deviceScaleFactor: 1, baseURL: testInfo.project.use.baseURL, storageState });
+      try {
+        const view = await context.newPage();
+        await view.route("**/api/v1/agent/conversations", (route) => route.fulfill({ json: { conversations: [], enabled: true } }));
+        await view.goto(workspaceUrl);
+        expect(await view.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual(viewport);
+        const chat = view.getByRole("button", { name: "BASE와 대화 열기", exact: true });
+        const quick = view.getByRole("button", { name: "인박스에 빠르게 추가", exact: true });
+        for (const control of [chat, quick]) {
+          await expect(control).toHaveCount(1);
+          await control.click({ trial: true });
+          // A floating button can be clickable while still obscuring account values.
+          // Require each complete touch target to remain inside the actual header.
+          expect(await control.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            const header = element.closest("header")?.getBoundingClientRect();
+            return !!header && box.top >= header.top && box.bottom <= header.bottom && box.left >= header.left && box.right <= header.right;
+          })).toBe(true);
+        }
+        await assertLayout(view);
+        await capture(view, testInfo, `${name}-toolbar-entry`);
+        if (name.startsWith("fold") || name === "web-1024") {
+          await chat.click();
+          const conversation = view.getByRole("dialog", { name: "BASE와 대화", exact: true });
+          await assertDialogFits(view, conversation);
+          const triggerBox = await chat.boundingBox();
+          const panelBox = await conversation.boundingBox();
+          expect(panelBox!.y).toBeGreaterThanOrEqual(triggerBox!.y + triggerBox!.height);
+          await capture(view, testInfo, `${name}-toolbar-chat`);
+          await conversation.getByRole("button", { name: "대화 닫기", exact: true }).click();
+          await expect(chat).toBeFocused();
+        }
+        if (name.startsWith("fold")) {
+          await quick.click();
+          const dialog = view.getByRole("dialog", { name: "인박스 빠른 추가", exact: true });
+          await assertDialogFits(view, dialog);
+          await capture(view, testInfo, `${name}-toolbar-quick-add`);
+          await closeDialog(dialog);
+          await expect(quick).toBeFocused();
+          await currentPanel(view).getByRole("button", { name: "오퍼레이터 검색", exact: true }).scrollIntoViewIfNeeded();
+          await currentPanel(view).getByRole("button", { name: "오퍼레이터 검색", exact: true }).click({ trial: true });
+          await currentPanel(view).getByRole("button", { name: "오퍼레이터 검색", exact: true }).evaluate((element) => scrollTo(0, scrollY + element.getBoundingClientRect().top - 80));
+          expect(await view.evaluate(() => scrollY)).toBeGreaterThan(100);
+          await capture(view, testInfo, `${name}-toolbar-scrolled`);
+          await view.getByRole("link", { name: "BASE 홈", exact: true }).click();
+          await expect(view).toHaveURL(/\/today$/);
+          await expect(view.locator("[data-today-stats]")).toBeVisible();
+          for (const control of [chat, quick]) {
+            await control.click({ trial: true });
+            expect(await control.evaluate((element) => getComputedStyle(element).position)).toBe("fixed");
+          }
+          await capture(view, testInfo, `${name}-other-page-launchers`);
+        }
+      } finally { await context.close(); }
+    }
+  } finally { await restoreAccount(request, original); }
+});

@@ -20,9 +20,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
-/** `floating` is the phone FAB above the tab bar; `toolbar` sits in the desktop top bar. */
+/** `floating` uses the mobile header in Arknights and a FAB elsewhere; `toolbar` is desktop-only. */
 export function QuickAdd({ variant = "floating" }: { variant?: "floating" | "toolbar" }) {
   const pathname = usePathname();
+  const mobileToolbar = pathname === "/games/workspaces/arknights";
   const { captureTask } = useInboxSync();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
@@ -71,8 +72,11 @@ export function QuickAdd({ variant = "floating" }: { variant?: "floating" | "too
             aria-label="인박스에 빠르게 추가"
             data-quick-add
             className={cn(
-              "fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 size-12 rounded-full shadow-xl shadow-black/20 transition-opacity lg:hidden",
-              open && "pointer-events-none opacity-0",
+              "shrink-0 rounded-full transition-opacity lg:hidden",
+              mobileToolbar
+                ? "size-10"
+                : "fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 size-12 shadow-xl shadow-black/20",
+              !mobileToolbar && open && "pointer-events-none opacity-0",
             )}
           >
             <Plus className="size-5" />

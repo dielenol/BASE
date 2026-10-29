@@ -30,6 +30,38 @@ async function closeChat() {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); route.pathname = "/tasks"; });
 
 describe("global BASE conversation surfaces", () => {
+  it("keeps one lazy launcher and conversation when moving through the Arknights toolbar", async () => {
+    const fetch = mockConversations();
+    vi.stubGlobal("fetch", fetch);
+    const user = userEvent.setup();
+    const view = render(app());
+    const trigger = screen.getByRole("button", { name: "BASE와 대화 열기" });
+    expect(trigger).toHaveClass("fixed");
+    route.pathname = "/games/workspaces/arknights";
+    view.rerender(app());
+    expect(screen.getByRole("button", { name: "BASE와 대화 열기" })).toBe(trigger);
+    expect(trigger).not.toHaveClass("fixed");
+    expect(trigger).not.toHaveClass("hidden");
+    expect(trigger).toHaveClass("size-10", "shrink-0");
+    expect(fetch).not.toHaveBeenCalled();
+
+    fireEvent.change(await openChat(), { target: { value: "명일방주 대화 초안" } });
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    const reads = fetch.mock.calls.length;
+    route.pathname = "/games/workspaces/arknights/settings";
+    view.rerender(app());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "BASE와 대화 열기" })).toBe(trigger);
+    expect(trigger).toHaveClass("fixed");
+    route.pathname = "/games/workspaces/arknights";
+    view.rerender(app());
+    expect(fetch).toHaveBeenCalledTimes(reads);
+    expect(await openChat()).toHaveValue("명일방주 대화 초안");
+    await user.click(screen.getByRole("button", { name: "대화 닫기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+  });
+
   it("keeps the nonmodal popup open during background interaction and closes with Escape or the launcher", async () => {
     vi.stubGlobal("fetch", mockConversations());
     const user = userEvent.setup();

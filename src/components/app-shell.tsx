@@ -65,6 +65,8 @@ export function AppShell({ children, user, games, recoveryCount = 0 }: { childre
                     <QuickAdd variant="toolbar" />
                   </div>
                   <RecoveryIndicator calendarCount={recoveryCount} />
+                  <QuickAdd />
+                  <AgentChatLauncher />
                 </div>
               </header>
               <main id="app-main" className="mx-auto min-h-[calc(100dvh-3.5rem)] w-full outline-none max-w-[1500px] px-4 pb-28 pt-5 sm:px-6 lg:min-h-[calc(100dvh-4rem)] lg:px-8 lg:pb-12 lg:pt-7">
@@ -75,8 +77,6 @@ export function AppShell({ children, user, games, recoveryCount = 0 }: { childre
             <div className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 backdrop-blur lg:hidden">
               <MobileNavigation games={games} />
             </div>
-            <QuickAdd />
-            <AgentChatLauncher />
           </div>
         </AgentChatProvider>
       </InboxSyncProvider>
