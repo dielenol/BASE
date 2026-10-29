@@ -11,12 +11,19 @@ on:
         type: boolean
         default: false
 
+      deploy_agent_worker:
+        description: Reconcile the BASE AI worker after quality checks
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    # Opt-in fallback for an isolated, temporary runner when free hosted minutes
+    # are exhausted. Its immutable pre-job hook independently rejects PRs.
+    runs-on: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.BASE_CI_RUNNER_LABEL == 'base-ci-isolated' && 'base-ci-isolated' || 'ubuntu-latest' }}
     # The combined app runs the learning labs and the full browser suite too.
     timeout-minutes: 65
     env:
@@ -37,7 +44,9 @@ jobs:
       APP_TIME_ZONE: Asia/Seoul
     services:
       postgres:
-        image: postgres:17-alpine
+        # The isolated runner has its own loopback-only PostgreSQL. An empty
+        # service image tells Actions not to create a second database container.
+        image: ${{ !(github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.BASE_CI_RUNNER_LABEL == 'base-ci-isolated') && 'postgres:17-alpine' || '' }}
         env:
           POSTGRES_DB: life_os_e2e
           POSTGRES_USER: life_os
@@ -57,13 +66,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
+          cache: ${{ runner.environment != 'self-hosted' && 'pnpm' || '' }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm drizzle-kit migrate
       - name: Run shared quality gate
         run: pnpm check
       - run: pnpm tsx scripts/seed.ts
-      - run: pnpm exec playwright install --with-deps chromium
+      - name: Prepare Chromium
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            # Browser/OS dependencies are pinned and immutable in this image.
+            # Verify the package's expected browser launches without attempting
+            # to write Playwright's installation lock or .links as a job user.
+            node --input-type=module -e 'import { chromium } from "@playwright/test"; const browser = await chromium.launch(); await browser.close();'
+          else
+            pnpm exec playwright install --with-deps chromium
+          fi
       - run: pnpm learning:test:browser
       - name: Run full browser suite
         id: browser
@@ -94,7 +114,7 @@ jobs:
         timeout-minutes: 45
       - name: Preserve browser evidence
         # A step timeout is cancellation, not failure; retain flaky-run evidence too.
-        if: ${{ always() && steps.browser.outcome != 'skipped' && steps.browser.outcome != '' }}
+        if: ${{ always() && runner.environment != 'self-hosted' && steps.browser.outcome != 'skipped' && steps.browser.outcome != '' }}
         timeout-minutes: 5
         uses: actions/upload-artifact@v4
         with:
@@ -104,6 +124,17 @@ jobs:
             browser-resources.jsonl
           retention-days: 7
           if-no-files-found: ignore
+      - name: Preserve isolated runner browser evidence
+        # Avoid charged Actions artifact storage; collect this private task
+        # directory before removing the temporary runner. Failures stay failures.
+        if: ${{ always() && runner.environment == 'self-hosted' && steps.browser.outcome != 'skipped' && steps.browser.outcome != '' }}
+        env:
+          EVIDENCE_DIR: /runner-state/evidence/${{ github.run_id }}/${{ github.run_attempt }}
+        run: |
+          mkdir -p "$EVIDENCE_DIR"
+          for evidence in test-results browser-resources.jsonl; do
+            if [ -e "$evidence" ]; then cp -R "$evidence" "$EVIDENCE_DIR/"; fi
+          done
 
   deploy-worker:
     name: Deploy life-os-worker
@@ -111,7 +142,7 @@ jobs:
     # Compare live state after every successful main push, including recovery
     # after a worker-changing commit whose quality checks failed.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_worker))
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.BASE_CI_RUNNER_LABEL == 'base-ci-isolated' && 'base-ci-isolated' || 'ubuntu-latest' }}
     timeout-minutes: 15
     environment: life-os-worker-deploy
     concurrency:
@@ -154,3 +185,33 @@ jobs:
           EXPECTED_SOURCE_REVISION: ${{ steps.source-revision.outputs.value }}
           FORCE_WORKER_DEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_worker }}
         run: bash scripts/deploy-life-os-worker.sh
+
+
+  deploy-agent-worker:
+    name: Deploy life-os-agent-worker
+    needs: quality
+    # Always reconcile main after quality; an earlier failed run may have left
+    # the live worker behind even when this commit only changes the web UI.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_agent_worker))
+    runs-on: ${{ vars.BASE_CI_RUNNER_LABEL == 'base-ci-isolated' && 'base-ci-isolated' || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    environment: life-os-agent-worker-deploy
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: life-os-agent-worker-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconcile the fixed agent service and verify its readiness
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          LIFE_OS_AGENT_DEPLOY_HOST: ${{ secrets.LIFE_OS_AGENT_DEPLOY_HOST }}
+          LIFE_OS_AGENT_DEPLOY_USER: ${{ secrets.LIFE_OS_AGENT_DEPLOY_USER }}
+          LIFE_OS_AGENT_DEPLOY_PORT: ${{ secrets.LIFE_OS_AGENT_DEPLOY_PORT }}
+          LIFE_OS_AGENT_DEPLOY_SSH_KEY: ${{ secrets.LIFE_OS_AGENT_DEPLOY_SSH_KEY }}
+          LIFE_OS_AGENT_DEPLOY_KNOWN_HOSTS: ${{ secrets.LIFE_OS_AGENT_DEPLOY_KNOWN_HOSTS }}
+        run: bash scripts/deploy-life-os-agent-worker.sh

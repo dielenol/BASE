@@ -114,3 +114,42 @@ Docker 빌드 인자 `SOURCE_COMMIT`에 실제 배포 커밋 SHA를 전달한다
 macOS 로컬 검사에서는 HMAC/URL/환경 계약, SDK 옵션과 이벤트 검증, 실제 Node 자식 및 손자 프로세스의 취소/timeout/종료를 모델 호출 없이 검증한다. 고정 CLI의 설정 파싱과 빈 프로필의 app-server 초기화·계정 조회도 별도로 확인한다. Docker 빌드, 실제 Linux 컨테이너 sandbox/파일/셸/네트워크 접근과 SIGTERM, ChatGPT 로그인 후 실제 모델→MCP 답변은 이 검사만으로 검증되지 않는다. 배포 전 해당 환경에서 확인해야 한다. 전역 대화는 독립적인 BASE 이력을 사용하며 Codex 앱 채팅을 공유하지 않는다. 새 웹의 migration·배포 검사·운영 별칭 연결과 worker의 protocol·revision을 함께 확인한다. 실제 Neon 월간 소비를 계측하기 전에는 무료 한도를 월말까지 유지하는 운영 목표를 검증했다고 선언하지 않는다.
 
 공식 근거: [Codex 인증](https://learn.chatgpt.com/docs/auth), [Codex SDK](https://learn.chatgpt.com/docs/codex-sdk), [Codex app-server](https://learn.chatgpt.com/docs/app-server), [Codex configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference). 실제 지원 옵션과 JSON-RPC 계약은 설치된 SDK/CLI `0.163.0` 선언·schema generator와 대조한다.
+
+## GitHub Actions에서 AI worker 자동 배포
+
+AI worker 배포는 알림 worker의 Dokploy webhook과 분리한다. CI의 `deploy-agent-worker`는 `quality`가 성공한 main push 또는 main에서 `deploy_agent_worker=true`로 실행한 수동 workflow 뒤에만 동작한다. 매번 현재 main의 상태를 대조하므로, 이전 worker 변경의 CI가 실패했다가 후속 웹 변경에서 성공한 경우에도 누락된 배포를 복구한다. 배포 동시 실행은 별도 그룹에서 취소 없이 직렬화한다. CI 실행 요금·runner 가용성은 이 배포 코드와 별개이며, 실패하거나 실행되지 않은 `quality`를 건너뛰는 경로는 없다.
+
+GitHub environment `life-os-agent-worker-deploy`는 main만 허용하고 다음 전용 secrets를 설정한다. 기존 개인 SSH 키를 재사용하지 않는다.
+
+- `LIFE_OS_AGENT_DEPLOY_HOST`, `LIFE_OS_AGENT_DEPLOY_USER`(`deploy`), `LIFE_OS_AGENT_DEPLOY_PORT`.
+- `LIFE_OS_AGENT_DEPLOY_SSH_KEY`: 이 배포만 허용하는 전용 비공개 키.
+- `LIFE_OS_AGENT_DEPLOY_KNOWN_HOSTS`: 별도 확인한 서버 host key. 런타임 `ssh-keyscan`이나 host key 검증 해제는 사용하지 않는다.
+
+CI wrapper는 일회성 `GITHUB_TOKEN`(`contents:read`, `actions:read`)과 SHA·run ID·attempt만 크기가 제한된 JSON stdin으로 보낸다. 토큰을 인자·파일·로그에 넣거나 호스트 PAT로 보관하지 않는다. SSH 키·known_hosts는 CI의 소유자 전용 임시 디렉터리에 쓰고 종료 후 삭제한다. 원격 명령은 고정 문자열 `deploy-v1`뿐이다.
+
+서버 운영자가 다음 두 파일을 설치한다. main의 배포 스크립트 변경이 원격 배포 helper를 자동으로 교체하지 않으므로 helper 변경은 검토 후 별도 설치한다.
+
+- `scripts/life-os-agent-deploy.py` → `/home/deploy/.local/libexec/life-os-agent-deploy/deploy.py`, deploy(UID 1000) 소유, `0700`. 상위 작업 전용 디렉터리도 deploy 소유 `0700`으로 만든다. Python 3.12.3 표준 라이브러리만 사용한다.
+- `/home/deploy/.local/libexec/life-os-agent-deploy/config.json`, deploy 소유, `0600`, 내용은 `{"serviceId":"d117gxwdhwg946btpuqvmrax4"}`. 서비스 ID가 바뀌면 운영자가 확인 후 이 파일만 갱신한다. 요청 JSON으로 서비스나 경로를 선택할 수 없다.
+
+deploy의 `authorized_keys`에 전용 공개 키를 다음 제한으로 등록한다. placeholder에는 전용 키의 공개 부분만 넣는다.
+
+```text
+restrict,command="/home/deploy/.local/libexec/life-os-agent-deploy/deploy.py" ssh-ed25519 <dedicated-public-key>
+```
+
+helper는 deploy(UID 1000) 실행과 `SSH_ORIGINAL_COMMAND=deploy-v1`을 확인하며, 일반 shell·SFTP·임의 명령을 제공하지 않는다. Docker 접근은 로컬 `/var/run/docker.sock`으로 고정한다. 배포 권한은 검증된 main의 Dockerfile을 root Docker daemon에서 빌드할 수 있는 권한이므로 해당 main과 전용 키를 같은 운영 신뢰 경계로 관리한다.
+
+서비스는 기존 단일 Swarm node `vmi3243154`에 고정된 `life-os-agent-worker` 하나만 허용한다. 복제본 1개, update/rollback parallelism 1, `stop-first`, update failure action `rollback`, update/rollback monitor 30초, stop grace 30초를 사전에 설정한다. 다중 node, 다른 서비스 ID/이름, 정책 불일치, 서비스 환경의 `LIFE_OS_AGENT_SOURCE_REVISION` 덮어쓰기는 배포를 거절한다. 기존 환경, secret, CODEX_HOME 볼륨, 네트워크, 실행 명령은 자동 배포에서 바꾸지 않는다.
+
+원격 helper는 다음 근거를 GitHub API로 직접 확인한다. 저장소는 private `dielenol/BASE`의 숫자 ID `1300047178`로 고정하고 workflow 경로 `.github/workflows/ci.yml`, main branch, push/수동 event, SHA, 현재 run attempt, 같은 attempt의 `quality` job 성공을 대조한다. 배포 job 자신이 실행 중이므로 전체 workflow 완료는 요구하지 않는다. main이 바뀌면 이전 실행은 배포를 생략하고, main을 확인할 수 없으면 실패한다. 빌드 직전과 서비스 변경 직전에 다시 확인한다.
+
+소스는 고정 GitHub SHA archive API에서 받는다. HTTPS와 해당 SHA의 `codeload.github.com` redirect만 허용하며 redirect에는 Authorization을 전달하지 않는다. 압축 64MiB, 해제 256MiB, 항목 20,000개를 상한으로 삼는다. traversal, symlink/hardlink, 중복 경로, 특수 파일, 위험한 권한을 거부한다. root의 `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.dockerignore`와 `apps/life-os-agent-worker/`만 별도 `0700` 임시 디렉터리에 추출한다. CI가 임의 archive를 업로드하는 경로는 없다.
+
+선택한 build context의 경로·실행 비트·파일 길이·내용을 해시하고 이미지와 서비스의 `io.life-os.agent-worker.context-sha256`, `io.life-os.agent-worker.source-revision` label을 대조한다. context가 같고 현재 task의 실제 image ID와 `/readyz`까지 기존 revision으로 정상일 때만 빌드·재시작을 생략한다. 이때 로그는 `unchanged_ready source_revision=<기존 SHA> current_main=<현재 SHA>`로 구분하며 기존 이미지를 새 main SHA로 표시하지 않는다. 웹 코드만 바뀐 main push마다 AI 프로세스를 재시작하지 않는다.
+
+변경이 있으면 `SOURCE_COMMIT=<검증한 SHA>`로 서버에서 이미지를 빌드한다. 빌드 전 서비스 설정을 저장하고 변경 직전·완료 후에 대조한다. 이전 image ID에 전용 `life-os-agent-worker:rollback-<image ID>` tag를 고정해 같은 SHA를 다시 빌드해도 원본을 보존하며, 이미 같은 tag가 다른 ID를 가리키면 중단한다. 배포 이미지는 `life-os-agent-worker:image-<실제 image ID>`로 고정하고, 재빌드용 임시 tag는 운영 서비스가 참조하지 않는다. helper가 변경하는 것은 이미지와 위 두 관리 label뿐이다. Docker Unix API에 확인한 `Version.Index`를 함께 보내므로 확인 뒤 다른 운영자가 서비스를 변경하면 갱신이 충돌로 중단된다. 실제 서비스 task의 컨테이너 안에서 포트 `3003`의 `/readyz`를 호출해 HTTP 200, `status: "ok"`, `wakeProtocol: 2`, `idlePollMs: 3600000`, 기대 `sourceRevision`을 확인하고 Swarm update state `completed`까지 기다린다. `/healthz` 성공으로 `/readyz`의 503을 대신 통과시키지 않는다.
+
+호스트 파일 lock과 CI concurrency로 배포를 직렬화한다. 통상 작업은 780초, 실패 시 별도 rollback은 최대 180초로 제한하며 서버 hard deadline 1020초는 SSH 1100초·job 20분보다 짧다. 배포 변경 시도 후 실패·종료 신호는 서비스가 여전히 이번 배포의 이미지·관리 label·기존 설정을 유지할 때만 이전 이미지와 기존 관리 label로 복귀를 시도한다. 운영자의 후속 변경은 덮어쓰지 않는다. Swarm이 이미 자동 복귀한 경우 추가 갱신 없이 `rollback_completed` 상태와 이전 image ID·readiness를 확인한다. 복귀 revision의 실제 readiness까지 성공해야 `deployment_failed_rollback_ready`로 기록하고 배포 job은 실패한다. 월간 예산 차단 등으로 새 이미지와 이전 이미지가 모두 준비되지 않으면 `deployment_failed_rollback_unverified`이며 복구 성공이라고 보고하지 않는다. 로그인·영속 볼륨·웹 예산 설정을 이 배포 과정에서 우회하거나 교체하지 않는다.
+
+로컬에서 `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/deployment -p test_agent_deploy.py`로 오프라인 동작 검사를 실행할 수 있다. 같은 검사와 shell 문법·CI 조건 검사는 `src/lib/agent-worker-deployment.test.ts`를 통해 `pnpm check`에도 포함된다. 이 검사는 GitHub run 검증, 안전한 추출, 동일 context 생략, revision/readiness, 설정 보존, rollback, 비밀값 비출력을 다루며 실제 SSH·서버 빌드·운영 readiness의 성공 근거를 대신하지 않는다.
