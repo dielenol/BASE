@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 
-import { attachPoolErrorLogging, resolveDatabaseConnectionString } from "@/db/client";
+import { attachPoolErrorLogging, getPool, resolveDatabaseConnectionString } from "@/db/client";
 
 describe("resolveDatabaseConnectionString", () => {
   it("keeps local database URLs unchanged", () => {
@@ -43,5 +43,45 @@ describe("attachPoolErrorLogging", () => {
     });
 
     error.mockRestore();
+  });
+});
+
+describe("production database pool cleanup", () => {
+  it("settles installed Vercel release waitUntil work before 30 seconds after a late stream read", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("DATABASE_URL", "postgresql://test:test@127.0.0.1:55432/test");
+    vi.stubEnv("VERCEL_URL", "life-os.test");
+    vi.stubEnv("VERCEL_REGION", "icn1");
+    const contextKey = Symbol.for("@vercel/request-context");
+    const previousContext = Reflect.get(globalThis, contextKey);
+    const previousPool = Reflect.get(globalThis, "lifeOsPool");
+    const pending: Promise<unknown>[] = [];
+    Reflect.set(globalThis, contextKey, { get: () => ({ waitUntil: (promise: Promise<unknown>) => pending.push(promise) }) });
+    Reflect.deleteProperty(globalThis, "lifeOsPool");
+    const started = Date.now();
+    const pool = getPool();
+    try {
+      // Exercise the installed attachDatabasePool listener without opening a DB connection.
+      await vi.advanceTimersByTimeAsync(20_000);
+      pool.emit("release");
+      expect(pending).toHaveLength(1);
+      let settledAt: number | undefined;
+      void Promise.all(pending).then(() => { settledAt = Date.now(); });
+      await vi.advanceTimersByTimeAsync(6_099);
+      expect(settledAt).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settledAt).toBe(started + 26_100);
+      expect(settledAt! - started).toBeLessThan(30_000);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      await pool.end();
+      if (previousPool === undefined) Reflect.deleteProperty(globalThis, "lifeOsPool");
+      else Reflect.set(globalThis, "lifeOsPool", previousPool);
+      if (previousContext === undefined) Reflect.deleteProperty(globalThis, contextKey);
+      else Reflect.set(globalThis, contextKey, previousContext);
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    }
   });
 });

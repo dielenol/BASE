@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock("@/modules/agent-auth/http", () => ({ requireAgentBrowser: async () => ({ id: "owner" }) }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), auth: vi.fn() }));
+vi.mock("@/modules/agent-auth/http", () => ({ requireAgentBrowser: mocks.auth }));
 vi.mock("@/modules/agent-runs/repository", () => ({ getAgentRun: mocks.get }));
 vi.mock("@/modules/auth/session", () => ({ AuthenticationError: class extends Error {} }));
 vi.mock("node:timers/promises", () => ({ setTimeout: (milliseconds: number, _value: unknown, options: { signal: AbortSignal }) => new Promise<void>((resolve, reject) => {
@@ -11,7 +11,7 @@ vi.mock("node:timers/promises", () => ({ setTimeout: (milliseconds: number, _val
 }) }));
 import { GET } from "@/app/api/v1/agent/runs/[id]/stream/route";
 const queued = { id: randomUUID(), status: "queued", generation: 1 };
-beforeEach(() => { vi.useFakeTimers(); mocks.get.mockReset().mockResolvedValue(queued); });
+beforeEach(() => { vi.useFakeTimers(); mocks.get.mockReset().mockResolvedValue(queued); mocks.auth.mockReset().mockResolvedValue({ id: "owner" }); });
 afterEach(() => { vi.useRealTimers(); });
 async function stream() {
   const stop = new AbortController();
@@ -20,15 +20,49 @@ async function stream() {
 }
 const decode = (result: ReadableStreamReadResult<Uint8Array>) => new TextDecoder().decode(result.value);
 describe("bounded agent event stream", () => {
-  it("reads no faster than two seconds, slows unchanged state to five seconds, and rolls over by 25 seconds", async () => {
+  it("reads no faster than two seconds, slows unchanged state to five seconds, and rolls over by 20 seconds", async () => {
     const { reader } = await stream(); expect(decode(await reader.read())).toContain("event: run");
     await vi.advanceTimersByTimeAsync(1_999); expect(mocks.get).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(1); expect(mocks.get).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(4_999); expect(mocks.get).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(1); expect(mocks.get).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(18_000);
+    await vi.advanceTimersByTimeAsync(13_000);
     expect(decode(await reader.read())).toContain("event: rollover"); expect((await reader.read()).done).toBe(true);
     const reads = mocks.get.mock.calls.length; await vi.advanceTimersByTimeAsync(10_000); expect(mocks.get).toHaveBeenCalledTimes(reads); expect(vi.getTimerCount()).toBe(0);
+  });
+  it("includes authentication and the initial read in the 20-second budget", async () => {
+    mocks.auth.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 12_000));
+      return { id: "owner" };
+    });
+    mocks.get.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
+      return queued;
+    });
+    const opening = stream();
+    await vi.advanceTimersByTimeAsync(15_000);
+    const { reader } = await opening;
+    expect(decode(await reader.read())).toContain("event: run");
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(mocks.get).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(decode(await reader.read())).toContain("event: rollover");
+    expect((await reader.read()).done).toBe(true);
+    expect(mocks.get).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("immediately rolls over without polling when the initial read exceeds the deadline", async () => {
+    mocks.get.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 21_000));
+      return queued;
+    });
+    const opening = stream();
+    await vi.advanceTimersByTimeAsync(21_000);
+    const { reader } = await opening;
+    expect(decode(await reader.read())).toContain("event: rollover");
+    expect((await reader.read()).done).toBe(true);
+    expect(mocks.get).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
   });
   it("stops on request abort and never queries again", async () => {
     const { reader, stop } = await stream(); await reader.read(); stop.abort(); await vi.advanceTimersByTimeAsync(0);
@@ -36,7 +70,7 @@ describe("bounded agent event stream", () => {
   });
   it("closes by the deadline even if a subsequent database read stalls", async () => {
     mocks.get.mockResolvedValueOnce(queued).mockImplementation(() => new Promise(() => {}));
-    const { reader } = await stream(); await reader.read(); await vi.advanceTimersByTimeAsync(25_000);
+    const { reader } = await stream(); await reader.read(); await vi.advanceTimersByTimeAsync(20_000);
     expect(mocks.get).toHaveBeenCalledTimes(2); expect(decode(await reader.read())).toContain("event: rollover"); expect((await reader.read()).done).toBe(true); expect(vi.getTimerCount()).toBe(0);
   });
   it("honors abort while a database read is stalled and releases the stream timer", async () => {

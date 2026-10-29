@@ -62,7 +62,8 @@ export function getPool() {
   const pool = new Pool({
     connectionString: resolveDatabaseConnectionString(connectionString),
     max: process.env.NODE_ENV === "production" ? 5 : 10,
-    idleTimeoutMillis: 20_000,
+    // Vercel keeps release waitUntil work alive for this timeout plus 100ms.
+    idleTimeoutMillis: process.env.NODE_ENV === "production" ? 6_000 : 20_000,
     connectionTimeoutMillis: 10_000,
   });
 
