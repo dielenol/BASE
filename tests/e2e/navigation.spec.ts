@@ -276,19 +276,17 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
         const region = menu.getByRole("region", { name: label });
         await expect(region.getByRole("heading", { name: label })).toBeVisible();
         await expect(region.locator("a:not(li a)")).toHaveText([...links]);
-        const geometry = await region.evaluate((element) => {
+        // Wait for the sheet transform to settle before measuring touch targets.
+        await expect.poll(() => region.evaluate((element) => {
           const heading = element.querySelector("h3")!.getBoundingClientRect();
           const [first, second] = [...element.querySelector(".grid")!.children].map((tile) => tile.getBoundingClientRect());
           const links = [...element.querySelectorAll("a")].map((link) => link.getBoundingClientRect());
           return {
             aligned: Math.abs(first.top - second.top) < 1 && Math.abs(heading.left - first.left) < 1,
-            touchHeight: Math.min(...links.map((link) => link.height)),
+            touchSize: links.every((link) => link.height >= 44),
             separated: first.right <= second.left,
           };
-        });
-        expect(geometry.aligned).toBe(true);
-        expect(geometry.touchHeight).toBeGreaterThanOrEqual(44);
-        expect(geometry.separated).toBe(true);
+        })).toEqual({ aligned: true, touchSize: true, separated: true });
       }
       await expect(menu.locator("a:not(li a)")).toHaveCount(18);
       await expect(menu.getByRole("link", { name: "설정", exact: true })).toBeInViewport();

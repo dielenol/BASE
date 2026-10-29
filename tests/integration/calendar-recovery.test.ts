@@ -258,7 +258,9 @@ describe("calendar recovery transaction and concurrency regressions", () => {
     expect(stableId).toMatch(/^[a-f0-9]{32}$/);
     remoteRequest.mockRejectedValueOnce(new GoogleCalendarApiError(409, "duplicate"));
     remoteRequest.mockResolvedValueOnce(remoteEvent(first.event, { etag: "created", summary: (queued.payload as CalendarEventInput).summary, extendedProperties: (queued.payload as CalendarEventInput).extendedProperties }));
-    await getDb().update(calendarMutationQueue).set({ availableAt: new Date() }).where(eq(calendarMutationQueue.id, queued.id));
+    // The queue checks eligibility with the database clock; host/container
+    // clock skew must not turn this explicitly due retry into a future job.
+    await getDb().update(calendarMutationQueue).set({ availableAt: sql`now()` }).where(eq(calendarMutationQueue.id, queued.id));
     expect(await processCalendarMutationQueue(1, f.userId, queued.id)).toEqual([{ id: queued.id, status: "completed" }]);
     const posts = remoteRequest.mock.calls.filter((call) => call[2]?.method === "POST");
     expect(posts).toHaveLength(2); expect(JSON.parse(posts[0][2].body).id).toBe(stableId); expect(JSON.parse(posts[1][2].body).id).toBe(stableId);
