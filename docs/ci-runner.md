@@ -25,7 +25,7 @@ docker build -f ops/ci-runner/Dockerfile \
 호스트 운영자는 다음 경계를 구성한 뒤 컨테이너를 시작한다. 이 문서와 이미지 자체는 실제 네트워크 차단이나 자원 제한의 적용을 증명하지 않는다. 컨테이너의 실제 architecture·CPU·memory 제한과 browser 실행을 운영자가 확인한 뒤 CI 근거로 삼는다.
 
 - 전용 PID·mount·network namespace를 사용한다. host PID/network, privileged, Docker socket, host gateway, 운영 서비스 네트워크와 운영 볼륨은 연결하지 않는다.
-- 이번 로컬 Docker VM은 실제 aarch64, CPU 4개·약 8GiB 메모리이며 기존 사용자 컨테이너가 약 2GiB를 사용한다. 기존 서비스의 여유를 남기도록 runner는 CPU 3개·메모리 4GiB, 메모리+swap 합계 4GiB(추가 swap 없음), PID 1024개, `/dev/shm` 512MiB와 로그 크기를 제한한다. 이전 원격 runner의 CPU 2개·메모리 4GiB 제한과 구분한다. `/runner-state` 하나의 임시 named volume에 workspace, tool cache, home, temp, synthetic DB와 증거를 둔다. 이전 원격 호스트의 ext4에는 별도 hard disk quota를 적용할 수 없었으며, 로컬 Docker Desktop에서도 hard quota를 확인하기 전에는 여유 공간과 작업 디스크 사용량 watchdog으로 관측하고 초과 시 중단·정리한다. 이 경로를 엄격한 디스크 상한이라고 보고하지 않는다. swap·OOM·시간 초과를 성공으로 숨기지 않는다.
+- 이번 로컬 Docker VM은 실제 aarch64, CPU 4개·약 8GiB 메모리이며 기존 사용자 컨테이너가 약 2GiB를 사용한다. 기존 서비스의 여유를 남기도록 runner는 CPU 3개·메모리 5GiB, 메모리+swap 합계 5GiB(추가 swap 없음), PID 1024개, `/dev/shm` 512MiB와 로그 크기를 제한한다. 이전 원격 runner의 CPU 2개·메모리 4GiB 제한과 구분한다. `/runner-state` 하나의 임시 named volume에 workspace, tool cache, home, temp, synthetic DB와 증거를 둔다. 이전 원격 호스트의 ext4에는 별도 hard disk quota를 적용할 수 없었으며, 로컬 Docker Desktop에서도 hard quota를 확인하기 전에는 여유 공간과 작업 디스크 사용량 watchdog으로 관측하고 초과 시 중단·정리한다. 이 경로를 엄격한 디스크 상한이라고 보고하지 않는다. swap·OOM·시간 초과를 성공으로 숨기지 않는다.
 - 기본 capability를 모두 제거하고 root 시작 단계에 필요한 `SETUID`, `SETGID`, `CHOWN`, `KILL`만 허용한다. `no-new-privileges`를 적용한다. root supervisor만 초기화와 종료를 담당하며 Listener·Worker·job·hook은 UID/GID `1001`, supplementary group 없음, effective capability 0으로 실행한다. PostgreSQL은 별도 postgres UID로 실행한다.
 - 외부 공개 HTTPS와 필요한 DNS 등 실제 검사에 필요한 통신만 허용한다. host/admin/Swarm/운영 사설망 접근을 차단한다. 배포용 SSH는 확인한 고정 목적지의 22번 포트와 제한된 전용 배포 키만 허용한다. 네트워크 정책은 runner가 수정할 수 없는 호스트 또는 별도 관리자 namespace에서 적용한다. 같은 이미지의 `network.sh`를 실행하는 별도 sidecar는 읽기 전용 rootfs와 `NET_ADMIN`만 사용하고 runner와 network namespace만 공유한다. runner job에는 `NET_ADMIN`을 주지 않는다.
 
@@ -42,6 +42,8 @@ root 소유 `job-start.sh`는 repository ID `1300047178`, `dielenol/BASE`, `refs
 완료 hook은 Listener를 유지해 뒤따르는 두 배포 job을 받을 수 있게 한다. 실행 중인 Runner의 `_work/_temp`에는 현재 event·명령 파일이 있으므로 hook에서 통째로 지우거나 실행 중인 DB를 초기화하지 않는다. 통상 job 자식 정리는 Runner가 수행하고, 잔여 프로세스·DB·workspace의 완전한 정리는 root 종료 및 이번 임시 컨테이너/작업 디스크 제거로 수행한다. 실패한 quality를 깨끗한 DB에서 다시 실행해야 하면 새 컨테이너·작업 디스크·registration으로 시작한다.
 
 원격 runner에서는 UI 단위 테스트가 CPU 제약 아래 제한 시간에 도달했으므로 로컬 native ARM64에서 같은 검사를 다시 실행한다. 임시 runner의 Vitest 병렬도는 CI 설정에서 1로 직렬화한다. 테스트 assertion이나 개별 제한 시간은 변경하지 않으며, 실제 전체 검사 결과가 나오기 전에는 통과했다고 보고하지 않는다.
+
+로컬 runner도 초기 4GiB 제한에서는 Next build의 TypeScript 단계에서 cgroup OOM kill이 발생했다. 같은 커밋·Node·pnpm·검사 환경에서 메모리 제한만 5GiB로 높인 빌드는 exit 0으로 끝났고, 최고 4.756GiB를 사용했으며 OOM 횟수는 증가하지 않았다. 전체 CI 재검증은 이 메모리 설정을 적용한 새 컨테이너와 새 DB에서 수행한다.
 
 Playwright browser와 OS 의존성이 이미지에 있으므로 이 runner의 workflow에서는 설치된 `@playwright/test`가 기대하는 Chromium을 실제로 띄우고 닫아 버전과 실행 가능 여부를 확인한다. job이 쓰지 못하는 이미지의 browser 경로에 설치 lock·`.links`를 만들려고 시도하지 않는다. 비루트 job에서 `--with-deps`로 sudo/apt를 실행하지 않는다. GitHub hosted 경로의 `--with-deps`는 유지한다. GitHub artifact quota를 사용할 수 없을 때 증거는 `/runner-state/evidence`에 보관하고 운영자가 컨테이너/디스크 삭제 전에 회수한다. 이 저장 경로는 검사 실패를 통과로 바꾸는 용도가 아니다.
 
