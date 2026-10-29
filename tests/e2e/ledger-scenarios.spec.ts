@@ -70,12 +70,14 @@ test("compares and saves independent expense assumptions across desktop and Fold
     await page.getByRole("link", { name: "시나리오 비교", exact: true }).click();
     await expect(page.getByRole("heading", { name: "지출 시나리오 비교", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "절감안 A", exact: true })).toHaveAttribute("aria-selected", "true");
-    const row = page.locator(`[data-scenario-entry="${entry.id}"]`);
+    // Preserved route content may retain a hidden copy after reload/navigation.
+    // Keep strict matching within the active panel the user can interact with.
+    const row = page.getByRole("tabpanel").locator(`[data-scenario-entry="${entry.id}"]`);
     await row.getByRole("combobox", { name: `${title} 변경 방식`, exact: true }).click();
     await page.getByRole("option", { name: "금액 변경", exact: true }).click();
-    await row.getByLabel(`${title} 가정 금액`, { exact: true }).fill("20000");
+    await row.getByRole("textbox", { name: `${title} 가정 금액`, exact: true }).fill("20000");
     const longName = "절감안 A 통신비와 정기 구독을 줄여 생활비와 비상 현금을 확보하는 계획";
-    await page.getByLabel("절감안 이름", { exact: true }).fill(longName);
+    await page.getByRole("textbox", { name: "절감안 이름", exact: true }).fill(longName);
     await expect(metric(page, "scenario-a", "12개월 예상 절감액")).toContainText("+₩120,000");
     const tomorrow = new Date(`${today}T00:00:00.000Z`);
     tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
@@ -86,7 +88,7 @@ test("compares and saves independent expense assumptions across desktop and Fold
     await page.getByRole("option", { name: "현재 유지", exact: true }).click();
     await row.getByRole("combobox", { name: `${title} 변경 방식`, exact: true }).click();
     await page.getByRole("option", { name: "금액 변경", exact: true }).click();
-    await row.getByLabel(`${title} 가정 금액`, { exact: true }).fill("20000");
+    await row.getByRole("textbox", { name: `${title} 가정 금액`, exact: true }).fill("20000");
     await expect(metric(page, "scenario-a", "12개월 예상 절감액")).toContainText("+₩120,000");
     for (const viewport of [
       { width: 1440, height: 1000 }, { width: 639, height: 882 }, { width: 640, height: 882 },
@@ -96,7 +98,7 @@ test("compares and saves independent expense assumptions across desktop and Fold
     await row.getByRole("combobox", { name: `${title} 변경 방식`, exact: true }).click();
     await page.getByRole("option", { name: "해지 가정", exact: true }).click();
     await expect(metric(page, "scenario-b", "12개월 예상 절감액")).toContainText("+₩360,000");
-    await expect(row.getByLabel(`${title} 가정 금액`, { exact: true })).toBeDisabled();
+    await expect(row.getByRole("textbox", { name: `${title} 가정 금액`, exact: true })).toBeDisabled();
     await page.setViewportSize({ width: 1440, height: 1000 });
     const saved = page.waitForResponse((response) => response.url().endsWith("/api/v1/ledger/scenarios") && response.request().method() === "PUT");
     await page.getByRole("button", { name: "비교안 저장", exact: true }).click();
@@ -105,7 +107,7 @@ test("compares and saves independent expense assumptions across desktop and Fold
     await page.screenshot({ path: testInfo.outputPath("desktop-saved-b-1440.png"), fullPage: true });
     await page.reload();
     await expect(page.getByRole("tab", { name: longName, exact: true })).toHaveAttribute("aria-selected", "true");
-    await expect(row.getByLabel(`${title} 가정 금액`, { exact: true })).toHaveValue("20,000");
+    await expect(row.getByRole("textbox", { name: `${title} 가정 금액`, exact: true })).toHaveValue("20,000");
 
     // These are separate mobile context checks; resizing desktop alone does not
     // establish Galaxy Fold touch/viewport behavior.
@@ -118,7 +120,7 @@ test("compares and saves independent expense assumptions across desktop and Fold
       const mobile = await fold.newPage();
       mobile.on("pageerror", (error) => pageErrors.push(error.message));
       await mobile.goto("/ledger/cashflow/scenarios");
-      const mobileRow = mobile.locator(`[data-scenario-entry="${entry.id}"]`);
+      const mobileRow = mobile.getByRole("tabpanel").locator(`[data-scenario-entry="${entry.id}"]`);
       await captureEditing(mobile, mobileRow, { width: 344, height: 882 }, "fold-cover-edit-a-344", testInfo);
       await mobile.getByRole("tab", { name: "현재 유지", exact: true }).click();
       await expect(mobile.getByText("현재 유지안은 저장한 원장을 그대로 계산합니다.", { exact: false })).toBeVisible();
@@ -137,18 +139,18 @@ test("compares and saves independent expense assumptions across desktop and Fold
     expect(pageErrors).toEqual([]);
 
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.getByLabel("절감안 이름", { exact: true }).fill("이동 전 보존할 변경");
+    await page.getByRole("textbox", { name: "절감안 이름", exact: true }).fill("이동 전 보존할 변경");
     const fixedLink = page.getByRole("navigation", { name: "가계부 메뉴" }).getByRole("link", { name: "고정 항목", exact: true });
     await fixedLink.click();
     await expect(page.getByRole("alertdialog")).toContainText("저장하지 않은 변경을 버릴까요?");
     await expect(page).toHaveURL(/\/ledger\/cashflow\/scenarios$/);
     await page.getByRole("button", { name: "취소", exact: true }).click();
-    await expect(page.getByLabel("절감안 이름", { exact: true })).toHaveValue("이동 전 보존할 변경");
+    await expect(page.getByRole("textbox", { name: "절감안 이름", exact: true })).toHaveValue("이동 전 보존할 변경");
     await fixedLink.click();
     await page.getByRole("button", { name: "변경 버리기", exact: true }).click();
     await expect(page).toHaveURL(/\/ledger\/recurring$/);
     await page.goto("/ledger/cashflow/scenarios");
-    await expect(page.getByLabel("절감안 이름", { exact: true })).toHaveValue(longName);
+    await expect(page.getByRole("textbox", { name: "절감안 이름", exact: true })).toHaveValue(longName);
 
     // A valid maximum-sized recurring expense yields large positive and negative
     // balances without mutating the real ledger entry or its opening cash.
