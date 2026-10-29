@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 
 import { attachPoolErrorLogging, getPool, resolveDatabaseConnectionString } from "@/db/client";
+import { RequestContextPool } from "@/db/request-context-pool";
 
 describe("resolveDatabaseConnectionString", () => {
   it("keeps local database URLs unchanged", () => {
@@ -62,6 +63,7 @@ describe("production database pool cleanup", () => {
     const started = Date.now();
     const pool = getPool();
     try {
+      expect(pool).toBeInstanceOf(RequestContextPool);
       // Exercise the installed attachDatabasePool listener without opening a DB connection.
       await vi.advanceTimersByTimeAsync(20_000);
       pool.emit("release");

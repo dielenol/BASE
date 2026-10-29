@@ -1,8 +1,9 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { attachDatabasePool } from "@vercel/functions/db-connections";
-import { Pool } from "pg";
+import type { Pool } from "pg";
 
 import * as schema from "@/db/schema";
+import { RequestContextPool } from "@/db/request-context-pool";
 
 type Database = NodePgDatabase<typeof schema>;
 
@@ -59,7 +60,7 @@ export function getPool() {
     throw new Error("DATABASE_URL is not configured.");
   }
 
-  const pool = new Pool({
+  const pool = new RequestContextPool({
     connectionString: resolveDatabaseConnectionString(connectionString),
     max: process.env.NODE_ENV === "production" ? 5 : 10,
     // Vercel keeps release waitUntil work alive for this timeout plus 100ms.
