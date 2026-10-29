@@ -70,7 +70,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm drizzle-kit migrate
       - name: Run shared quality gate
-        run: pnpm check
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          # Keep the same assertions, coverage and per-test deadlines while
+          # avoiding competing jsdom processes in the temporary environment.
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            export VITEST_MAX_WORKERS=1
+          fi
+          pnpm check
       - run: pnpm tsx scripts/seed.ts
       - name: Prepare Chromium
         env:

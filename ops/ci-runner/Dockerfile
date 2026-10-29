@@ -16,7 +16,7 @@ RUN ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
       https://www.postgresql.org/media/keys/ACCC4CF8.asc \
       -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
  && printf '%s\n' 'Types: deb' 'URIs: https://apt.postgresql.org/pub/repos/apt' 'Suites: noble-pgdg' \
-      'Architectures: amd64' 'Components: main' \
+      "Architectures: $(dpkg --print-architecture)" 'Components: main' \
       'Signed-By: /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc' > /etc/apt/sources.list.d/pgdg.sources \
  && printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d \
  && chmod 755 /usr/sbin/policy-rc.d \
@@ -44,9 +44,10 @@ RUN ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 ARG RUNNER_VERSION
 ARG RUNNER_SHA256
 RUN python3 -c 'import os,re; assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",os.environ["RUNNER_VERSION"]); assert re.fullmatch(r"[0-9a-f]{64}",os.environ["RUNNER_SHA256"])' \
+ && case "$(dpkg --print-architecture)" in amd64) runner_arch=x64 ;; arm64) runner_arch=arm64 ;; *) exit 1 ;; esac \
  && curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
       --connect-timeout 20 --max-time 300 \
-      "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-x64-${RUNNER_VERSION}.tar.gz" \
+      "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-${runner_arch}-${RUNNER_VERSION}.tar.gz" \
       -o /tmp/actions-runner.tar.gz \
  && printf '%s  %s\n' "$RUNNER_SHA256" /tmp/actions-runner.tar.gz | sha256sum --check --status \
  && tar --extract --gzip --file /tmp/actions-runner.tar.gz --directory /opt/actions-runner \
