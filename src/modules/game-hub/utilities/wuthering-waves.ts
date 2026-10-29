@@ -11,6 +11,10 @@ export const ECHO_STATS = [
   { key: "heavy", label: "강공격 피해 (%)", weight: 0 },
   { key: "skill", label: "공명 스킬 피해 (%)", weight: 0 },
   { key: "liberation", label: "공명 해방 피해 (%)", weight: 0 },
+  { key: "hpPercent", label: "HP (%)", weight: 0 },
+  { key: "flatHp", label: "HP (고정)", weight: 0 },
+  { key: "defPercent", label: "방어력 (%)", weight: 0 },
+  { key: "flatDef", label: "방어력 (고정)", weight: 0 },
 ] as const;
 const numberField = (key: string, label: string): GameField => ({ key, label, inputType: "number", min: 0, step: "any" });
 export const ECHO_WEIGHT_FIELDS: readonly GameField[] = ECHO_STATS.map((stat) => ({ ...numberField(`weight_${stat.key}`, `${stat.label} 가중치`), initialValue: String(stat.weight) }));

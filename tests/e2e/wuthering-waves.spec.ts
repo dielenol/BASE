@@ -80,10 +80,10 @@ async function selectBuild(page: Page, title: string) {
 
 async function save(page: Page, method: "POST" | "PATCH") {
   const received = page.waitForResponse((response) => new URL(response.url()).pathname.startsWith(endpoint) && response.request().method() === method);
-  await hub(page).getByRole("button", { name: "변경사항 저장", exact: true }).click();
+  await hub(page).getByRole("button", { name: "빌드 저장", exact: true }).click();
   const response = await received;
   expect(response.ok(), await response.text()).toBe(true);
-  await expect(hub(page).getByRole("button", { name: "변경사항 저장", exact: true })).toBeDisabled();
+  await expect(hub(page).getByRole("button", { name: "빌드 저장", exact: true })).toBeDisabled();
   return ((await response.json()) as { record: GameRecord }).record;
 }
 
@@ -344,7 +344,7 @@ test("keeps failed drafts through tab switches and explicit recovery without aut
     const routePattern = `**${endpoint}/${record.id}`;
     await page.route(routePattern, (route) => route.request().method() === "PATCH" ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "TEMPORARY_UNAVAILABLE" }) }) : route.continue());
     const failed = page.waitForResponse((response) => new URL(response.url()).pathname === `${endpoint}/${record.id}` && response.request().method() === "PATCH");
-    await hub(page).getByRole("button", { name: "변경사항 저장", exact: true }).click();
+    await hub(page).getByRole("button", { name: "빌드 저장", exact: true }).click();
     expect((await failed).status()).toBe(503);
     await expect(hub(page).getByRole("alert")).toContainText("초안");
     await expect(panel(page).getByRole("textbox", { name: "빌드 이름", exact: true })).toHaveValue(title);
