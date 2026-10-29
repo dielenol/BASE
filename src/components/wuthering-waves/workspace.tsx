@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowUpRight, BookOpen, Download, FlaskConical, Gem, LayoutDashboard, Library, Loader2, Plus, RefreshCw, Save, Swords } from "lucide-react";
+import { GameNotebookButton } from "@/components/game-notebook-button";
 import { GameLogo } from "@/components/game-workspace-visuals";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -67,7 +68,7 @@ function WuwaEditor({ catalog, initialTab, ...props }: { userId: string; catalog
   const chooseBuild = <WuwaPanel title="관리할 빌드를 선택하세요" description="저장된 빌드를 선택하거나 도감에서 공명자를 골라 새 빌드를 만드세요." action={<Button size="content" disabled={locked || editor.createUncertain} onClick={() => create()}><Plus />새 빌드</Button>}>{editor.records.length ? records : <WuwaEmpty>아직 저장한 빌드가 없습니다. 도감과 공략 도구는 빌드 없이도 이용할 수 있습니다.</WuwaEmpty>}</WuwaPanel>;
   return <div data-wuwa-workspace className="mx-auto w-full max-w-[1440px] space-y-5 pb-8">
     <header className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4"><div><p className="mb-1 text-xs tracking-widest text-teal-700 dark:text-teal-300">SOLARIS · ROVER WORKSPACE</p><h1 className="text-2xl font-semibold tracking-tight">명조</h1><p className="mt-1 text-sm text-muted-foreground">공명자 도감 · 내 빌드 · 에코 연구 · 육성 계획</p></div><GameLogo gameKey="wuthering-waves" framed /></div>
+      <div className="flex flex-wrap items-center justify-between gap-4"><div><p className="mb-1 text-xs tracking-widest text-teal-700 dark:text-teal-300">SOLARIS · ROVER WORKSPACE</p><h1 className="text-2xl font-semibold tracking-tight">명조</h1><p className="mt-1 text-sm text-muted-foreground">공명자 도감 · 내 빌드 · 에코 연구 · 육성 계획</p></div><div className="flex flex-wrap items-center gap-3"><GameLogo gameKey="wuthering-waves" framed /><GameNotebookButton gameKey="wuthering-waves" disabled={locked || editor.dirty || editor.createUncertain} /></div></div>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3"><p role="status" className="min-w-0 flex-1 break-words text-xs text-muted-foreground">{editor.dirty ? `${editor.draft?.title || "새 빌드"} · 저장하지 않은 변경사항` : editor.notice || "변경사항은 저장 버튼을 눌렀을 때 사이트에 저장됩니다."}</p><div className="flex flex-wrap gap-2">
         <Button variant="outline" size="content" disabled={locked} onClick={() => void editor.reload()}><RefreshCw className={editor.loading ? "animate-spin" : ""} />저장한 내용 불러오기</Button>
         <Button size="content" disabled={locked || !editor.dirty || !valid || editor.createUncertain} onClick={() => void editor.save()}>{editor.saving ? <Loader2 className="animate-spin" /> : <Save />}변경사항 저장</Button>
