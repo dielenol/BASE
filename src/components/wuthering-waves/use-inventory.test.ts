@@ -39,6 +39,46 @@ describe("explicit inventory lifecycle", () => {
     expect(result.current.dirty).toBe(false); expect(result.current.blocked).toBe(false);
     expect(sessionStorage.getItem(wuwaInventoryDraftKey("owner"))).toBeNull();
   });
+  it("does not mark unchanged values dirty when object and stat keys are reordered", async () => {
+    const server: WuwaInventoryState = { version: 1, echoes: [{ ...specimen, level: 25, tuned: 2, stats: { flatAtk: 50, critRate: 10.5 } }] };
+    const fetch = vi.fn().mockResolvedValue(response(server, stamp)); vi.stubGlobal("fetch", fetch);
+    const { result } = renderHook(() => useWuwaInventory({ userId: "owner" }));
+    await act(() => result.current.load());
+    const reordered = Object.fromEntries(Object.entries(server.echoes[0]).reverse()) as typeof server.echoes[0];
+    act(() => result.current.change({ version: 1, echoes: [{ ...reordered, stats: { critRate: 10.5, flatAtk: 50 } }] }));
+    expect(result.current.dirty).toBe(false);
+    expect(sessionStorage.getItem(wuwaInventoryDraftKey("owner"))).toBeNull();
+    await act(() => result.current.save()); expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("accepts a successful JSONB roundtrip with reordered stat keys and can save the next edit", async () => {
+    const draft: WuwaInventoryState = { version: 1, echoes: [{ ...specimen, level: 25, tuned: 2, stats: { critRate: 10.5, flatAtk: 50 } }] };
+    const server: WuwaInventoryState = { version: 1, echoes: [{ ...draft.echoes[0], stats: { flatAtk: 50, critRate: 10.5 } }] };
+    const fetch = vi.fn().mockResolvedValueOnce(response()).mockResolvedValueOnce(response(server, stamp)); vi.stubGlobal("fetch", fetch);
+    const { result } = renderHook(() => useWuwaInventory({ userId: "owner" }));
+    await act(() => result.current.load()); act(() => result.current.change(draft)); await act(() => result.current.save());
+    expect(result.current.error).toBe(""); expect(result.current.blocked).toBe(false); expect(result.current.dirty).toBe(false);
+    expect(sessionStorage.getItem(wuwaInventoryDraftKey("owner"))).toBeNull();
+    const next: WuwaInventoryState = { version: 1, echoes: [{ ...draft.echoes[0], stats: { critRate: 10.5, flatAtk: 51 } }] };
+    act(() => result.current.change(next)); expect(result.current.dirty).toBe(true);
+    fetch.mockResolvedValueOnce(response(next, "2026-10-28T00:00:00.001Z")); await act(() => result.current.save());
+    expect(fetch).toHaveBeenCalledTimes(3); expect(JSON.parse(fetch.mock.calls[2][1].body).expectedUpdatedAt).toBe(stamp);
+    expect(result.current.dirty).toBe(false); expect(result.current.blocked).toBe(false);
+  });
+  it.each(["name", "stat", "missing-zero", "echo-order"])("still blocks a successful HTTP response with mismatched %s content", async (difference) => {
+    const first = { ...specimen, level: 25, tuned: 2, stats: { critRate: 10.5, flatAtk: 50, flatHp: 0 } };
+    const draft: WuwaInventoryState = { version: 1, echoes: [first, { ...specimen, id: "owned-2" }] };
+    const returned = structuredClone(draft);
+    if (difference === "name") returned.echoes[0].name = "다른 이름";
+    else if (difference === "stat") returned.echoes[0].stats.flatAtk = 51;
+    else if (difference === "missing-zero") delete returned.echoes[0].stats.flatHp;
+    else returned.echoes.reverse();
+    const fetch = vi.fn().mockResolvedValueOnce(response()).mockResolvedValueOnce(response(returned, stamp)); vi.stubGlobal("fetch", fetch);
+    const { result } = renderHook(() => useWuwaInventory({ userId: "owner" }));
+    await act(() => result.current.load()); act(() => result.current.change(draft)); await act(() => result.current.save());
+    expect(result.current.blocked).toBe(true); expect(result.current.dirty).toBe(true); expect(result.current.draft).toEqual(draft);
+    expect(sessionStorage.getItem(wuwaInventoryDraftKey("owner"))).not.toBeNull();
+    await act(() => result.current.save()); expect(fetch).toHaveBeenCalledTimes(2);
+  });
   it.each(["lost", "conflict", "invalid"]) ("preserves %s saves and requires explicit comparison before a retry", async (failure) => {
     const fetch = vi.fn().mockResolvedValueOnce(response()); vi.stubGlobal("fetch", fetch);
     const { result } = renderHook(() => useWuwaInventory({ userId: "owner" }));

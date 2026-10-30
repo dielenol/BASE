@@ -5,7 +5,7 @@ import { z } from "zod";
 
 import { ClientRequestError, getClientRequestMessage, requestJson } from "@/lib/client-request";
 import { readWuwaInventory, updateWuwaInventorySchema, wuwaInventoryStateSchema } from "@/modules/wuthering-waves/inventory-schemas";
-import { createEmptyWuwaInventory, type WuwaInventory, type WuwaInventoryState } from "@/modules/wuthering-waves/inventory-state";
+import { createEmptyWuwaInventory, WUWA_INVENTORY_STAT_KEYS, type WuwaInventory, type WuwaInventoryState } from "@/modules/wuthering-waves/inventory-state";
 
 const endpoint = "/api/v1/wuthering-waves/inventory";
 export const wuwaInventoryDraftKey = (userId: string) => `life-os-wuwa-inventory-draft:v1:${userId}`;
@@ -22,7 +22,16 @@ type State = Snapshot & {
 type Scope = { userId: string; live: boolean; busy: boolean; state: State; stored: string | null };
 const initial = (): State => ({ version: 1, draft: createEmptyWuwaInventory(), base: createEmptyWuwaInventory(), expectedUpdatedAt: null,
   blocked: false, ready: false, loaded: false, loading: false, saving: false, error: "", notice: "", recovery: null, comparison: null });
-const equal = (a: WuwaInventoryState, b: WuwaInventoryState) => JSON.stringify(a) === JSON.stringify(b);
+function equal(a: WuwaInventoryState, b: WuwaInventoryState) {
+  // JSONB may reorder object keys; echo order and actual field values still matter.
+  return a.version === b.version && a.echoes.length === b.echoes.length && a.echoes.every((left, index) => {
+    const { stats: leftStats, ...leftFields } = left;
+    const { stats: rightStats, ...rightFields } = b.echoes[index];
+    return Object.keys(leftFields).length === Object.keys(rightFields).length
+      && Object.entries(leftFields).every(([key, value]) => value === rightFields[key as keyof typeof rightFields])
+      && WUWA_INVENTORY_STAT_KEYS.every((key) => leftStats[key] === rightStats[key]);
+  });
+}
 const isDirty = (state: State) => !equal(state.draft, state.base);
 const blockedMessage = "저장 결과가 불확실하거나 다른 화면에서 변경되었습니다. 초안을 보존했습니다. 저장한 보관함을 불러온 뒤 서버 내용 사용 또는 내 초안 유지 중 하나를 선택하세요.";
 

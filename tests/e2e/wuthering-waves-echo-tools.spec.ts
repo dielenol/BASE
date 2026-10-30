@@ -81,6 +81,10 @@ async function saveInventory(page: Page, expectedStatus = 200) {
   await inventory(page).getByRole("button", { name: "창고 저장", exact: true }).click();
   const response = await received; expect(response.status(), await response.text()).toBe(expectedStatus);
   await expect(inventory(page).getByRole("button", { name: "창고 저장", exact: true })).toBeDisabled();
+  if (expectedStatus === 200) {
+    await expect(inventory(page).getByRole("status").filter({ hasText: "보관함을 저장했습니다." })).toBeVisible();
+    await expect(inventory(page).getByRole("alert")).toHaveCount(0);
+  }
   return response;
 }
 async function saveBuild(page: Page): Promise<GameRecord> {
@@ -123,17 +127,24 @@ test("saves a manual inventory and copies independent specimens into two saved b
     await dialog.getByRole("textbox", { name: "보유 에코 이름", exact: true }).fill(name);
     await dialog.getByRole("textbox", { name: "주 옵션과 수치", exact: true }).fill("치명타 확률 22%");
     await dialog.getByRole("spinbutton", { name: "창고 에코 레벨", exact: true }).fill("25");
-    await dialog.getByRole("spinbutton", { name: "완료한 튜닝 횟수", exact: true }).fill("2");
+    await dialog.getByRole("spinbutton", { name: "완료한 튜닝 횟수", exact: true }).fill("3");
     await dialog.getByRole("textbox", { name: "치명타 확률 (%)", exact: true }).fill("10.5");
     await dialog.getByRole("textbox", { name: "치명타 피해 (%)", exact: true }).fill("21");
+    await dialog.getByRole("textbox", { name: "공격력 (고정)", exact: true }).fill("50");
     await dialog.getByRole("checkbox", { name: "잠금 · 실수로 삭제하지 않도록 보호", exact: true }).check();
     await dialog.getByRole("button", { name: "창고 초안에 적용", exact: true }).click();
     expect(puts).toBe(0);
     await saveInventory(page); expect(puts).toBe(1);
+    await capture(page, info, "desktop-inventory-saved", inventory(page), "mixed crit and flat ATK stats saved through PostgreSQL JSONB; success notice, no conflict");
     const persisted = (await readInventory(request)).state.echoes.find((echo) => echo.name === name)!;
-    expect(persisted).toMatchObject({ level: 25, tuned: 2, locked: true, stats: { critRate: 10.5, critDamage: 21 } });
+    expect(persisted).toMatchObject({ level: 25, tuned: 3, locked: true, stats: { critRate: 10.5, critDamage: 21, flatAtk: 50 } });
     await page.reload(); await openTools(page, "보유 창고"); expect(gets).toBe(1);
     await loadInventory(page);
+    await editOwned(page, name, name);
+    await expect(inventory(page).getByRole("button", { name: "창고 저장", exact: true })).toBeDisabled();
+    await expect(inventory(page).getByRole("alert")).toHaveCount(0);
+    await expect(inventory(page).getByRole("status").filter({ hasText: "저장하지 않은 창고 변경" })).toHaveCount(0);
+    expect(puts).toBe(1);
     await inventory(page).getByRole("textbox", { name: "보유 에코 검색", exact: true }).fill("없는 검색 결과 __none__");
     await expect(inventory(page).locator("[data-owned-echo]")).toHaveCount(0);
     await inventory(page).getByRole("textbox", { name: "보유 에코 검색", exact: true }).fill(name);
@@ -152,7 +163,7 @@ test("saves a manual inventory and copies independent specimens into two saved b
       expect((await readRecords(request)).find((record) => record.id === build.id)).toEqual(build);
       snapshots.push(await saveBuild(page));
     }
-    for (const saved of snapshots) expect(saved.tables.echoCandidates).toContainEqual(expect.objectContaining({ id: `warehouse_${persisted.id}`, echoId: species.id, name, critRate: "10.5", critDamage: "21" }));
+    for (const saved of snapshots) expect(saved.tables.echoCandidates).toContainEqual(expect.objectContaining({ id: `warehouse_${persisted.id}`, echoId: species.id, name, critRate: "10.5", critDamage: "21", flatAtk: "50" }));
     await editOwned(page, name, `${marker} 창고만 변경`, "8.1");
     await inventory(page).getByRole("textbox", { name: "보유 에코 검색", exact: true }).fill(marker);
     await saveInventory(page);
