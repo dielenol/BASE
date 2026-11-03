@@ -126,7 +126,7 @@ describe("prepayment validation and financial history", () => {
     expect(() => prepareLoanPrepayment(withPayment(), { ...payment, date: "2026-02-19" }, payment.date)).toThrow("마지막 중도상환일");
     const manual = { ...entry, loan: { ...entry.loan!, paidPaymentCount: 0 } };
     expect(() => prepareLoanPrepayment(manual, payment, payment.date)).toThrow("2회");
-    expect(prepareLoanPrepayment({ ...manual, loan: { ...manual.loan, paidPaymentCount: 2 } }, payment, payment.date)).toEqual(payment);
+    expect(prepareLoanPrepayment({ ...manual, loan: { ...manual.loan, paidPaymentCount: 2 } }, payment, payment.date)).toEqual({ ...payment, appliedAfterPaymentCount: 2 });
   });
 
   it("retains server history on stale edits and locks original financial conditions", () => {

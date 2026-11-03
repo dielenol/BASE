@@ -16,6 +16,35 @@ const ledger = (entries: LedgerEntry[] = [], cashReserve = 1_000): LedgerState =
 });
 
 describe("expense scenario calculations", () => {
+  it("assigns a loan shifted across the accounting-period boundary to its actual cash period in every scenario", () => {
+    const loan = recurring({ id: "loan", category: "대출", title: "대출 상환", date: "2026-06-13", occurrenceDay: 13,
+      endDate: "2026-06-13", loan: { loanKind: "amortized", repaymentMethod: "equal-principal",
+        principalAmount: 100, annualInterestRate: 0, totalPaymentMonths: 1, monthlyPaymentAmount: 100 } });
+    const baseline = createScenarioBaseline(ledger([loan]), [], "2026-06-01");
+    const results = buildScenarioComparison(baseline, createDefaultScenarios());
+    for (const result of results) {
+      expect(result.projection.rows).toHaveLength(1);
+      expect(result.projection.rows[0]).toMatchObject({ date: "2026-06-15", contractualDate: "2026-06-13", amount: 100 });
+      expect(result.months[0]).toMatchObject({ month: "2026-06", endDate: "2026-06-13", expense: 0, finalCashBalance: 1_000 });
+      expect(result.months[1]).toMatchObject({ month: "2026-07", startDate: "2026-06-14", expense: 100,
+        finalCashBalance: 900, minimumCashDate: "2026-06-15" });
+      expect(result.months.slice(2).every((month) => month.expense === 0 && month.finalCashBalance === 900)).toBe(true);
+      expect(result).toMatchObject({ expenseReduction: 0, availableBalanceDifference: 0, minimumCashDate: "2026-06-15" });
+    }
+  });
+
+  it("includes the prior month's final loan installment when the scenario begins before its March 3 payment", () => {
+    const loan = recurring({ id: "loan", category: "대출", date: "2026-02-28", occurrenceDay: 28,
+      endDate: "2026-02-28", loan: { loanKind: "amortized", repaymentMethod: "equal-principal",
+        principalAmount: 100, annualInterestRate: 0, totalPaymentMonths: 1, monthlyPaymentAmount: 100 } });
+    const [result] = buildScenarioComparison(createScenarioBaseline(ledger([loan]), [], "2026-03-01"), []);
+    expect(result.projection.rows).toHaveLength(1);
+    expect(result.projection.rows[0]).toMatchObject({ date: "2026-03-03", contractualDate: "2026-02-28" });
+    expect(result.months[0]).toMatchObject({ month: "2026-03", expense: 100, finalCashBalance: 900,
+      minimumCashDate: "2026-03-03" });
+    expect(result.projection.summary.finalAvailableBalance).toBe(900);
+  });
+
   it("produces the existing projection unchanged for empty alternatives without mutating inputs", () => {
     const state = ledger([recurring()]);
     const items = [{ id: "manual", date: "2026-07-20", name: "추가 지출", amount: 10,

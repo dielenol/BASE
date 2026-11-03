@@ -23,7 +23,7 @@ describe("loan repayment methods", () => {
     expect(schedule.map((payment) => payment.totalAmount)).toEqual([
       112_000, 111_000, 110_000, 109_000, 108_000, 107_000, 106_000, 105_000, 104_000, 103_000, 102_000, 101_000,
     ]);
-    expect(buildLoanSummary(entry, "2026-02-15")).toMatchObject({
+    expect(buildLoanSummary(entry, "2026-02-19")).toMatchObject({
       paidMonths: 2, paidPrincipal: 200_000, remainingPrincipal: 1_000_000,
       remainingInterestAmount: 55_000, interestIncludedRemainingBalance: 1_055_000,
     });
@@ -42,7 +42,7 @@ describe("loan repayment methods", () => {
     expect(schedule.reduce((sum, payment) => sum + payment.principalAmount, 0)).toBe(1_200_000);
     expect(Math.abs(schedule.at(-1)!.totalAmount - amount)).toBeLessThan(12);
     const fixed = { ...entry, amount, loan: { ...terms, monthlyPaymentAmount: amount } };
-    expect(buildLoanSummary(fixed, "2026-02-15")).toMatchObject({ paidPrincipal: 190_184, remainingPrincipal: 1_009_816 });
+    expect(buildLoanSummary(fixed, "2026-02-19")).toMatchObject({ paidPrincipal: 190_184, remainingPrincipal: 1_009_816 });
     expect(buildLoanSummary(fixed, "2026-12-31")).toMatchObject({ remainingPrincipal: 0, remainingInterestAmount: 0 });
   });
 
@@ -93,7 +93,7 @@ describe("loan repayment methods", () => {
   it("uses the clamped first due date for the installment amount and honors an early end", () => {
     const delayed = { ...entry, date: "2026-01-20", endDate: "2026-04-14" };
     expect(getOccurrences([delayed], "2026-01-01", "2026-05-31").map((item) => [item.occurrenceDate, item.amount]))
-      .toEqual([["2026-03-15", 111_000], ["2026-02-15", 112_000]]);
+      .toEqual([["2026-03-16", 111_000], ["2026-02-19", 112_000]]);
     const monthEnd = { ...entry, date: "2028-02-29", occurrenceDay: 31 };
     expect(getOccurrences([monthEnd], "2028-02-01", "2028-03-31").map((item) => [item.occurrenceDate, item.amount]))
       .toEqual([["2028-03-31", 111_000], ["2028-02-29", 112_000]]);

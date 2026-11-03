@@ -562,14 +562,14 @@ describe("ledger domain", () => {
     };
 
     expect(getLoanMonthlyPayment(loanEntry, "2026-03", "2026-03-14")).toMatchObject({
-      dueDate: "2026-03-15",
+      contractualDate: "2026-03-15", dueDate: "2026-03-16",
       installmentNumber: 3,
       principalAmount: 100_000,
       interestAmount: 10_000,
       totalAmount: 110_000,
       isPaid: false,
     });
-    expect(getLoanMonthlyPayment(loanEntry, "2026-03", "2026-03-15"))
+    expect(getLoanMonthlyPayment(loanEntry, "2026-03", "2026-03-16"))
       .toMatchObject({ isPaid: true, paymentBasis: "schedule", actualDate: null });
   });
 
@@ -594,7 +594,7 @@ describe("ledger domain", () => {
       "2026-02",
       "2026-02-27",
     )).toMatchObject({
-      dueDate: "2026-02-28",
+      contractualDate: "2026-02-28", dueDate: "2026-03-03",
       isPaid: false,
     });
     expect(getLoanMonthlyPayment(loanEntry, "2026-02", "2026-02-28")).toBeNull();

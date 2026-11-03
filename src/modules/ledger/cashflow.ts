@@ -29,6 +29,8 @@ export type AvailableItem = {
 export type CashflowEventType = "transaction" | "card-charge" | "card-payment";
 
 export type CashflowRow = AvailableItem & {
+  contractualDate?: string;
+  scheduledDate?: string;
   sourceId: string;
   occurrenceDate: string;
   source: "ledger" | "manual";
@@ -71,6 +73,8 @@ export type CashflowProjection = {
 };
 
 type CashflowSourceItem = AvailableItem & {
+  contractualDate?: string;
+  scheduledDate?: string;
   source: CashflowRow["source"];
   sourceLabel: string;
   detail: string;
@@ -342,6 +346,8 @@ function buildLedgerSourceItems(
       return [{
         id: `ledger-${entry.sourceId}-${entry.occurrenceDate}`,
         date: entry.occurrenceDate,
+        contractualDate: entry.contractualDate,
+        scheduledDate: entry.scheduledDate,
         name: entry.title,
         amount: Math.max(0, Math.round(entry.amount)),
         kind: entry.kind === "income" ? "income" : "expense",

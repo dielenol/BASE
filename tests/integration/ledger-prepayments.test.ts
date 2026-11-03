@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
-import { users } from "@/db/schema";
+import { ledgerEntries, users } from "@/db/schema";
 import { encryptSecret } from "@/lib/crypto";
 import { buildBackupEnvelope, previewBackupRestore, restoreEncryptedBackup } from "@/modules/backups/service";
 import { buildLoanSummary, getLoanMonthlyPayment, getOccurrences, type LedgerEntry } from "@/modules/ledger/domain";
-import { calculateLoanMonthlyAmount, getLoanScheduleEndDate } from "@/modules/ledger/loan-calculations";
+import { buildLoanEntrySchedule, calculateLoanMonthlyAmount, getLoanScheduleEndDate } from "@/modules/ledger/loan-calculations";
 import type { LoanPrepaymentInput } from "@/modules/ledger/loan-prepayments";
 import { saveRecurringLink } from "@/modules/ledger/recurring-links";
 import { addLoanPrepayment, createLedgerEntry, deleteLoanPrepayment, readLedgerState, updateLedgerEntry } from "@/modules/ledger/repository";
@@ -38,6 +38,44 @@ afterAll(async () => {
 });
 
 describe("loan prepayment persistence", () => {
+  it("preserves a legacy prepayment's contractual cutoff and completed balance on a holiday", async () => {
+    const input = loanInput();
+    const loan = await createLedgerEntry(ownerId, { ...input, date: "2026-01-03", occurrenceDay: 3,
+      loan: { ...input.loan!, paymentDay: 3 } });
+    const original = buildLoanEntrySchedule(loan)!;
+    const legacy = prepayment({ date: "2026-10-05", principalAmount: loan.loan!.principalAmount -
+      original.slice(0, 10).reduce((sum, row) => sum + row.principalAmount, 0) });
+    // JSON fixture from before the server-owned banking cutoff was introduced.
+    await getDb().update(ledgerEntries).set({ loan: { ...loan.loan!, prepayments: [legacy] } })
+      .where(eq(ledgerEntries.id, loan.id));
+    await updateLedgerEntry(ownerId, loan.id, { title: "기존 완납 대출" });
+    const saved = await readLoan(loan.id);
+    expect(saved.loan?.prepayments).toEqual([legacy]);
+    expect(buildLoanEntrySchedule(saved)!.slice(0, 10)).toEqual(original.slice(0, 10));
+    expect(buildLoanSummary(saved, "2026-10-05")).toMatchObject({ paidMonths: 10, remainingPrincipal: 0 });
+    expect(buildLoanSummary(saved, "2026-10-06")).toMatchObject({ paidMonths: 10, remainingPrincipal: 0 });
+    await expect(updateLedgerEntry(ownerId, loan.id, { loan: { ...saved.loan!, paidPaymentCount: 9 } }))
+      .rejects.toMatchObject({ code: "LOAN_PAYMENT_COUNT_MISMATCH" });
+  });
+
+  it.each([["2026-10-05", 9], ["2026-10-06", 10]] as const)("captures the adjusted cutoff on %s and protects it from later edits", async (date, cutoff) => {
+    const input = loanInput();
+    const loan = await createLedgerEntry(ownerId, { ...input, date: "2026-01-03", occurrenceDay: 3,
+      loan: { ...input.loan!, paymentDay: 3 } });
+    const payment = prepayment({ date, principalAmount: 20_000 });
+    await addLoanPrepayment(ownerId, loan.id, { ...payment, appliedAfterPaymentCount: 12 } as LoanPrepaymentInput, today);
+    let saved = await readLoan(loan.id);
+    expect(saved.loan?.prepayments).toEqual([{ ...payment, appliedAfterPaymentCount: cutoff }]);
+    await updateLedgerEntry(ownerId, loan.id, { loan: { ...saved.loan!,
+      prepayments: [{ ...payment, appliedAfterPaymentCount: 12 }] } });
+    saved = await readLoan(loan.id);
+    expect(saved.loan?.prepayments).toEqual([{ ...payment, appliedAfterPaymentCount: cutoff }]);
+    expect(getLoanMonthlyPayment(saved, "2026-10", today)!.totalAmount < getLoanMonthlyPayment(loan, "2026-10", today)!.totalAmount)
+      .toBe(cutoff === 9);
+    await addLoanPrepayment(ownerId, loan.id, payment, today);
+    expect((await readLoan(loan.id)).loan?.prepayments).toHaveLength(1);
+  });
+
   it("persists partial principal independently of fees, lowers later payments and preserves maturity", async () => {
     const loan = await createLedgerEntry(ownerId, loanInput());
     const payment = prepayment({ interestAmount: 4_000, feeAmount: 1_000 });
@@ -45,7 +83,7 @@ describe("loan prepayment persistence", () => {
     const nextBefore = getLoanMonthlyPayment(loan, "2026-04", today)!;
     await addLoanPrepayment(ownerId, loan.id, payment, today);
     const saved = await readLoan(loan.id);
-    expect(saved.loan?.prepayments).toEqual([payment]);
+    expect(saved.loan?.prepayments).toEqual([{ ...payment, appliedAfterPaymentCount: 3 }]);
     expect(saved).toMatchObject({ amount: loan.amount, date: loan.date, endDate: loan.endDate, loan: { totalPaymentMonths: 12 } });
     expect(getLoanScheduleEndDate(saved)).toBe("2026-12-15");
     expect(getLoanMonthlyPayment(saved, "2026-03", today)).toEqual(getLoanMonthlyPayment(loan, "2026-03", today));
@@ -120,7 +158,7 @@ describe("loan prepayment persistence", () => {
       .rejects.toMatchObject({ status: 409, code: "PREPAYMENT_ID_CONFLICT" });
     await expect(addLoanPrepayment(ownerId, loan.id, { ...payment, recordExpense: false }, today))
       .rejects.toMatchObject({ status: 409, code: "PREPAYMENT_ID_CONFLICT" });
-    expect((await readLoan(loan.id)).loan?.prepayments).toEqual([payment]);
+    expect((await readLoan(loan.id)).loan?.prepayments).toEqual([{ ...payment, appliedAfterPaymentCount: 3 }]);
   });
 
   it("serializes concurrent appends and same-ID retries without losing or duplicating events", async () => {
@@ -134,7 +172,7 @@ describe("loan prepayment persistence", () => {
     ]);
     const saved = await readLoan(loan.id);
     expect(saved.loan?.prepayments).toHaveLength(2);
-    expect(saved.loan?.prepayments).toEqual(expect.arrayContaining([first, second]));
+    expect(saved.loan?.prepayments).toEqual(expect.arrayContaining([{ ...first, appliedAfterPaymentCount: 3 }, { ...second, appliedAfterPaymentCount: 3 }]));
     expect(buildLoanSummary(saved, first.date)!.remainingPrincipal)
       .toBe(buildLoanSummary(loan, first.date)!.remainingPrincipal - 110_000);
   });
@@ -144,14 +182,14 @@ describe("loan prepayment persistence", () => {
     const payment = prepayment();
     await addLoanPrepayment(ownerId, loan.id, payment, today);
     await updateLedgerEntry(ownerId, loan.id, { title: "이름 변경", loan: { ...loan.loan! } });
-    expect((await readLoan(loan.id)).loan?.prepayments).toEqual([payment]);
+    expect((await readLoan(loan.id)).loan?.prepayments).toEqual([{ ...payment, appliedAfterPaymentCount: 3 }]);
     for (const patch of [
       { loan: { ...loan.loan!, principalAmount: 2_000_000 } },
       { loan: null }, { endDate: "2026-11-15" }, { date: "2026-02-15" }, { amount: loan.amount + 1 },
     ]) {
       await expect(updateLedgerEntry(ownerId, loan.id, patch)).rejects.toMatchObject({ status: 400, code: "LOAN_HISTORY_LOCKED" });
     }
-    expect((await readLoan(loan.id)).loan?.prepayments).toEqual([payment]);
+    expect((await readLoan(loan.id)).loan?.prepayments).toEqual([{ ...payment, appliedAfterPaymentCount: 3 }]);
   });
 
   it("only cancels the latest event, preserving earlier financial history", async () => {
@@ -161,9 +199,9 @@ describe("loan prepayment persistence", () => {
     const firstSchedule = cashOutflows(await readLoan(loan.id), "2026-05-01", "2026-12-31");
     await addLoanPrepayment(ownerId, loan.id, second, today);
     await expect(deleteLoanPrepayment(ownerId, loan.id, first.id)).rejects.toMatchObject({ status: 409, code: "PREPAYMENT_NOT_LATEST" });
-    expect((await readLoan(loan.id)).loan?.prepayments).toEqual([first, second]);
+    expect((await readLoan(loan.id)).loan?.prepayments).toEqual([{ ...first, appliedAfterPaymentCount: 3 }, { ...second, appliedAfterPaymentCount: 4 }]);
     await deleteLoanPrepayment(ownerId, loan.id, second.id);
-    expect((await readLoan(loan.id)).loan?.prepayments).toEqual([first]);
+    expect((await readLoan(loan.id)).loan?.prepayments).toEqual([{ ...first, appliedAfterPaymentCount: 3 }]);
     expect(cashOutflows(await readLoan(loan.id), "2026-05-01", "2026-12-31")).toEqual(firstSchedule);
   });
 

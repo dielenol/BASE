@@ -37,7 +37,7 @@ describe("loan payment schedule", () => {
     expect(getLoanScheduleEndDate(entry)).toBe("2027-01-15");
     expect(getLoanMonthlyPayment(entry, "2026-01", "2026-01-31")).toBeNull();
     expect(getLoanMonthlyPayment(entry, "2026-02", "2026-02-14")).toMatchObject({
-      dueDate: "2026-02-15",
+      contractualDate: "2026-02-15", dueDate: "2026-02-19",
       installmentNumber: 1,
     });
     expect(getLoanMonthlyPayment(entry, "2027-01", "2027-01-15")).toMatchObject({
@@ -45,7 +45,7 @@ describe("loan payment schedule", () => {
     });
     expect(getLoanMonthlyPayment(entry, "2027-02", "2027-02-15")).toBeNull();
     expect(buildLoanSummary(entry, "2026-02-14")).toMatchObject({ paidMonths: 0 });
-    expect(buildLoanSummary(entry, "2026-02-15")).toMatchObject({ paidMonths: 1 });
+    expect(buildLoanSummary(entry, "2026-02-19")).toMatchObject({ paidMonths: 1 });
   });
 
   it("uses the configured payment date for the first installment", () => {
@@ -90,7 +90,7 @@ describe("loan payment schedule", () => {
     expect(getLoanScheduleStartDate(entry)).toBe("2026-02-28");
     expect(getLoanScheduleEndDate(entry)).toBe("2026-03-31");
     expect(getLoanMonthlyPayment(entry, "2026-02", "2026-02-28")).toMatchObject({
-      dueDate: "2026-02-28",
+      contractualDate: "2026-02-28", dueDate: "2026-03-03",
       installmentNumber: 1,
     });
     expect(getLoanMonthlyPayment(entry, "2026-03", "2026-03-31")).toMatchObject({
@@ -139,13 +139,13 @@ describe("loan payment schedule", () => {
 describe("loan settlement evidence", () => {
   it.each([
     ["2026-03-14", false],
-    ["2026-03-15", true],
+    ["2026-03-15", false],
     ["2026-03-16", true],
   ])("reflects an unlinked installment on its due date: %s", (today, isPaid) => {
     const original = structuredClone(loanEntry);
 
     expect(getLoanMonthlyPayment(loanEntry, "2026-03", today)).toMatchObject({
-      dueDate: "2026-03-15",
+      contractualDate: "2026-03-15", dueDate: "2026-03-16",
       isPaid,
       actualDate: null,
       paymentBasis: "schedule",
@@ -154,9 +154,10 @@ describe("loan settlement evidence", () => {
   });
 
   it.each([
-    ["2026-02", "2026-02-27", "2026-02-28", false],
-    ["2026-02", "2026-02-28", "2026-02-28", true],
-    ["2026-02", "2026-03-01", "2026-02-28", true],
+    ["2026-02", "2026-02-27", "2026-03-03", false],
+    ["2026-02", "2026-02-28", "2026-03-03", false],
+    ["2026-02", "2026-03-01", "2026-03-03", false],
+    ["2026-02", "2026-03-03", "2026-03-03", true],
     ["2028-02", "2028-02-28", "2028-02-29", false],
     ["2028-02", "2028-02-29", "2028-02-29", true],
     ["2028-02", "2028-03-01", "2028-02-29", true],
@@ -227,7 +228,7 @@ describe("loan settlement evidence", () => {
       date: "2026-03-17",
       amount: 109_000,
     })).toMatchObject({
-      dueDate: "2026-03-15",
+      contractualDate: "2026-03-15", dueDate: "2026-03-16",
       actualDate: "2026-03-17",
       principalAmount: 100_000,
       interestAmount: 9_000,
@@ -340,7 +341,7 @@ describe("loan amount consistency", () => {
     expect(getLoanMonthlyPayment(entry, "2026-03", "2026-03-14")).toMatchObject({
       isPaid: false, paymentBasis: "schedule", principalAmount: 0,
     });
-    expect(getLoanMonthlyPayment(entry, "2026-03", "2026-03-15")).toMatchObject({
+    expect(getLoanMonthlyPayment(entry, "2026-03", "2026-03-16")).toMatchObject({
       isPaid: true, paymentBasis: "schedule", principalAmount: 0,
     });
     expect(buildLoanSummary(entry, "2026-03-31")).toMatchObject({

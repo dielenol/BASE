@@ -212,6 +212,43 @@ describe("LedgerRecurringManager loans", () => {
     },
   };
 
+  it("shows the contractual holiday and waits until the adjusted banking day to reflect payment", () => {
+    const holidayLoan: LedgerEntry = { ...monthlyLoan, date: "2026-10-03", occurrenceDay: 3,
+      loan: { ...monthlyLoan.loan!, paymentDay: 3 } };
+    const { rerender } = render(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [holidayLoan] }, today: "2026-10-05",
+    }));
+    expect(screen.getByText("10월 6일(화) 납입 예정")).toBeInTheDocument();
+    expect(screen.getByText("기준 10월 3일(토) · 휴일 조정")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "전체 상환 현황" })).getByText("0%")).toBeInTheDocument();
+    rerender(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [holidayLoan] }, today: "2026-10-06",
+    }));
+    expect(screen.getByText("10월 6일(화) 납입 반영(일정 기준)")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "전체 상환 현황" })).getByText("8.3%")).toBeInTheDocument();
+  });
+
+  it("includes the rolled installment and current installment once each in the cash month", () => {
+    const rollover: LedgerEntry = { ...monthlyLoan, date: "2026-02-28", occurrenceDay: 28,
+      amount: 100_000, loan: { ...monthlyLoan.loan!, principalAmount: 300_000, totalPaymentMonths: 3,
+        annualInterestRate: 0, monthlyPaymentAmount: 100_000, paymentDay: 28 } };
+    const { rerender } = render(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [rollover] }, today: "2026-02-28",
+    }));
+    expect(screen.getByRole("group", { name: "2월 총 납입" })).toHaveTextContent("₩0");
+    expect(screen.getByText("다음 납입 3월 3일(화)")).toBeInTheDocument();
+    expect(screen.getByText("기준 2월 28일(토) · 휴일 조정")).toBeInTheDocument();
+    rerender(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [rollover] }, today: "2026-03-01",
+    }));
+    expect(screen.getByRole("group", { name: "3월 총 납입" })).toHaveTextContent("₩200,000");
+    expect(screen.getAllByRole("group", { name: `${rollover.title} 월 납입금` })).toHaveLength(2);
+    expect(screen.getByText("3월 3일(화) 납입 예정")).toBeInTheDocument();
+    expect(screen.getByText("3월 30일(월) 납입 예정")).toBeInTheDocument();
+    expect(screen.getByText("2월분 · 1회차")).toBeInTheDocument();
+    expect(screen.getByText("3월분 · 2회차")).toBeInTheDocument();
+  });
+
   it("totals remaining principal and future interest across current and upcoming loans", () => {
     const futureLoan: LedgerEntry = {
       ...monthlyLoan, id: "future-loan", date: "2026-08-15",

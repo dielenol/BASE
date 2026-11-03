@@ -30,6 +30,8 @@ import {
   getEntryAggregationStatus,
   getEntryPaymentMethod,
   getRawOccurrences,
+  getRawOccurrenceByIdentity,
+  getRecurringOccurrenceDate,
   getLedgerReconciliation,
   normalizeAggregationStatus,
   normalizeClassificationRules,
@@ -2193,7 +2195,7 @@ async function clearInvalidRecurringLinks(
       eq(ledgerEntries.userId, userId), eq(ledgerEntries.id, recurring.recurringEntryId),
     ));
     const date = recurring.recurringOccurrenceDate;
-    const [scheduled] = parent ? getRawOccurrences([toDomainEntry(parent)], date, date, cards) : [];
+    const scheduled = parent ? getRawOccurrenceByIdentity(toDomainEntry(parent), date, cards) : undefined;
     const [actual] = getRawOccurrences([recurring], recurring.date, recurring.date, cards);
     if (!scheduled || !actual || !canLinkRecurringOccurrence(scheduled, actual)) {
       await clearRecurringLinks(tx, userId, [recurring.id], updatedAt);
@@ -2203,7 +2205,7 @@ async function clearInvalidRecurringLinks(
     .where(and(eq(ledgerEntries.userId, userId), eq(ledgerEntries.recurringEntryId, recurring.id)));
   const invalidIds = links.filter((row) => {
     const date = row.recurringOccurrenceDate!;
-    const [scheduled] = getRawOccurrences([recurring], date, date, cards);
+    const scheduled = getRawOccurrenceByIdentity(recurring, date, cards);
     const [actual] = getRawOccurrences([toDomainEntry(row)], row.date, row.date, cards);
     return !scheduled || !actual || !canLinkRecurringOccurrence(scheduled, actual);
   }).map((row) => row.id);
@@ -2382,7 +2384,7 @@ export async function changeLedgerRecurringOccurrence(userId: string, rawInput: 
     for (const match of matches.filter((match) => match.automatic)) {
       const actual = ledgerState.entries.find((item) => item.id === match.actual.sourceId)!;
       if (!links.some((link) => link.id === actual.id)) links.push({ ...actual,
-        recurringEntryId: entry.id, recurringOccurrenceDate: match.scheduled.occurrenceDate, recurringDecision: "matched" });
+        recurringEntryId: entry.id, recurringOccurrenceDate: getRecurringOccurrenceDate(match.scheduled), recurringDecision: "matched" });
     }
     if (input.scope === "once" && links.some((link) => link.recurringOccurrenceDate === input.occurrenceDate && link.recurringDecision === "matched")) {
       throw new PublicHttpError(409, "OCCURRENCE_SETTLED", "이미 실제 거래가 연결된 회차입니다. 원장에서 실제 거래를 수정해주세요.");
@@ -2427,7 +2429,7 @@ export async function changeLedgerRecurringOccurrence(userId: string, rawInput: 
       ? link.recurringOccurrenceDate! >= input.occurrenceDate
       : link.recurringOccurrenceDate === input.occurrenceDate)) {
       const date = link.recurringOccurrenceDate!;
-      const [scheduled] = replacement && input.scope === "future" ? getRawOccurrences([replacement], date, date, cards) : [];
+      const scheduled = replacement && input.scope === "future" ? getRawOccurrenceByIdentity(replacement, date, cards) : undefined;
       const [actual] = getRawOccurrences([link], link.date, link.date, cards);
       const keep = scheduled && actual && canLinkRecurringOccurrence(scheduled, actual);
       await tx.update(ledgerEntries).set({

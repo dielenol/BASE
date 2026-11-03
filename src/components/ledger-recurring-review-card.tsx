@@ -5,12 +5,14 @@ import { useMemo, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
+import { LedgerLoanDateNote } from "@/components/ledger-loan-date-note";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import {
   formatCurrency,
   getLedgerReconciliation,
+  getRecurringOccurrenceDate,
   type LedgerOccurrence,
   type LedgerState,
 } from "@/modules/ledger/domain";
@@ -52,7 +54,7 @@ export function LedgerRecurringReviewCard({
           body: JSON.stringify({
             actualEntryId: actual.sourceId,
             recurringEntryId: scheduled.sourceId,
-            occurrenceDate: scheduled.occurrenceDate,
+            occurrenceDate: getRecurringOccurrenceDate(scheduled),
             decision,
           }),
         }, "반복 항목과 실제 거래의 연결을 저장하지 못했습니다.");
@@ -185,6 +187,7 @@ function OccurrenceDetails({ entry, label }: { entry: LedgerOccurrence; label: s
         <time dateTime={entry.occurrenceDate}>{entry.occurrenceDate}</time>
         <span className="break-all tabular-nums">{formatCurrency(entry.amount)}</span>
       </p>
+      <LedgerLoanDateNote contractualDate={entry.contractualDate} paymentDate={entry.occurrenceDate} scheduledDate={entry.scheduledDate} />
     </div>
   );
 }

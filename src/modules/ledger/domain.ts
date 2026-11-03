@@ -1,5 +1,6 @@
-import { RECURRING_MATCH_WINDOW_DAYS, reconcileRecurringOccurrences } from "@/modules/ledger/recurring-reconciliation";
-import { buildLoanEntrySchedule, getLoanPaymentDay, getLoanScheduleEndDate, getLoanScheduleStartDate, getLoanMonthlyPayment } from "@/modules/ledger/loan-calculations";
+import { RECURRING_MATCH_WINDOW_DAYS, getRecurringOccurrenceDate, recurringOccurrenceKey, reconcileRecurringOccurrences } from "@/modules/ledger/recurring-reconciliation";
+import { getLoanPaymentDay, getLoanScheduleEndDate, getLoanMonthlyPayment } from "@/modules/ledger/loan-calculations";
+export { getRecurringOccurrenceDate } from "@/modules/ledger/recurring-reconciliation";
 export { buildLoanSummary, getLoanMonthlyPayment } from "@/modules/ledger/loan-calculations";
 
 export const CATEGORIES = [
@@ -93,6 +94,8 @@ export type LoanPrepayment = {
   recordExpense?: boolean;
   /** Used for future installments when a legacy loan has no repayment method. */
   repaymentMethod?: LoanRepaymentMethod;
+  /** Server-owned installment cutoff; absent on legacy history. */
+  appliedAfterPaymentCount?: number;
 };
 
 export type LoanDetails = {
@@ -242,6 +245,8 @@ export type LedgerSourceFreshness = {
 
 export type LedgerOccurrence = LedgerEntry & {
   occurrenceDate: string;
+  /** Stable identity for a regular loan installment, before banking-day adjustment. */
+  contractualDate?: string;
   sourceId: string;
   monthKey: string;
   recurringSourceId?: string;
@@ -323,6 +328,7 @@ export type InstallmentProgress = {
 
 export type LoanMonthlyPayment = {
   monthKey: string;
+  contractualDate: string;
   dueDate: string;
   installmentNumber: number | null;
   principalAmount: number;
@@ -476,7 +482,7 @@ export function getRawOccurrences(entries: LedgerEntry[], startDate: string, end
     const card = getEntryCreditCard(entry, creditCards);
     const resolved = card ? { ...entry, creditCardId: card.id } : entry;
     const regular = expandEntry(resolved, startDate, endDate)
-      .filter((occurrence) => !entry.skippedOccurrenceDates?.includes(occurrence.occurrenceDate));
+      .filter((occurrence) => !entry.skippedOccurrenceDates?.includes(getRecurringOccurrenceDate(occurrence)));
     const prepayments: LedgerOccurrence[] = (entry.loan?.prepayments ?? [])
       .filter((payment) => payment.recordExpense !== false && between(payment.date, startDate, endDate))
       .map((payment) => ({ ...toOccurrence(resolved, payment.date),
@@ -491,9 +497,53 @@ export function getRawOccurrences(entries: LedgerEntry[], startDate: string, end
   });
 }
 
+/** Resolve a saved recurring identity without treating its contractual date as a cash-date range. */
+export function getRawOccurrenceByIdentity(entry: LedgerEntry, date: string, creditCards: readonly CreditCard[] = []) {
+  if (entry.loan) {
+    const [year, month] = parseMonthKey(date.slice(0, 7));
+    const day = Math.min(getLoanPaymentDay(entry), new Date(year, month, 0).getDate());
+    if (Number(date.slice(8, 10)) !== day) return undefined;
+  }
+  const effectiveDate = entry.loan ? getLoanMonthlyPayment(entry, date.slice(0, 7), date)?.dueDate : date;
+  if (!effectiveDate) return undefined;
+  return getRawOccurrences([entry], effectiveDate, effectiveDate, creditCards)
+    .find((occurrence) => !occurrence.loanPrepaymentId && getRecurringOccurrenceDate(occurrence) === date);
+}
+
 export function getLedgerReconciliation(entries: LedgerEntry[], startDate: string, endDate: string, creditCards: readonly CreditCard[] = []) {
-  const result = reconcileRecurringOccurrences(getRawOccurrences(entries,
-    addDays(startDate, -RECURRING_MATCH_WINDOW_DAYS), addDays(endDate, RECURRING_MATCH_WINDOW_DAYS), creditCards));
+  const raw = getRawOccurrences(entries,
+    addDays(startDate, -RECURRING_MATCH_WINDOW_DAYS), addDays(endDate, RECURRING_MATCH_WINDOW_DAYS), creditCards);
+  const keys = new Set(raw.map(recurringOccurrenceKey));
+  const addOccurrence = (occurrence: LedgerOccurrence | undefined) => {
+    if (!occurrence || keys.has(recurringOccurrenceKey(occurrence))) return;
+    keys.add(recurringOccurrenceKey(occurrence));
+    raw.push(occurrence);
+  };
+  // A saved legacy link can be outside the effective-date query window after a
+  // long holiday. Hydrate its exact pair so it is neither dropped nor counted twice.
+  for (const actualEntry of entries.filter((entry) => entry.repeat === "none")) {
+    const parent = actualEntry.recurringEntryId ? entries.find((entry) => entry.id === actualEntry.recurringEntryId) : undefined;
+    if (!parent || !actualEntry.recurringOccurrenceDate ||
+      (!keys.has(`${parent.id}:${actualEntry.recurringOccurrenceDate}`) && !keys.has(`${actualEntry.id}:${actualEntry.date}`))) continue;
+    const scheduled = getRawOccurrenceByIdentity(parent, actualEntry.recurringOccurrenceDate, creditCards);
+    if (scheduled) {
+      addOccurrence(scheduled);
+      addOccurrence(getRawOccurrences([actualEntry], actualEntry.date, actualEntry.date, creditCards)[0]);
+    }
+  }
+  // Legacy exact-date withdrawals can also precede a long banking closure.
+  // Only hydrate contractual pairs touching the query, rather than expanding
+  // every candidate's date window and offering unrelated transactions.
+  const actualEntries = entries.filter((entry) => entry.repeat === "none");
+  const rawActualDates = new Set(raw.filter((entry) => entry.repeat === "none").map((entry) => entry.occurrenceDate));
+  for (const entry of entries.filter((entry) => entry.loan && entry.repeat === "monthly")) {
+    for (const date of rawActualDates) addOccurrence(getRawOccurrenceByIdentity(entry, date, creditCards));
+  }
+  const contractualDates = new Set(raw.filter((entry) => entry.loan && entry.contractualDate).map(getRecurringOccurrenceDate));
+  for (const entry of actualEntries.filter((entry) => contractualDates.has(entry.date))) {
+    addOccurrence(getRawOccurrences([entry], entry.date, entry.date, creditCards)[0]);
+  }
+  const result = reconcileRecurringOccurrences(raw);
   return {
     ...result,
     matches: result.matches.filter(({ scheduled, actual }) => between(scheduled.occurrenceDate, startDate, endDate) ||
@@ -873,21 +923,25 @@ function expandEntry(entry: LedgerEntry, startDate: string, endDate: string): Le
     return occurrences;
   }
 
-  const firstMonth = max(entry.date.slice(0, 7), startDate.slice(0, 7));
+  // A month-end contractual loan installment can settle in the following month.
+  const firstMonth = max(entry.date.slice(0, 7), entry.loan ? addMonths(startDate.slice(0, 7), -1) : startDate.slice(0, 7));
   const lastMonth = min((entryEndDate ?? endDate).slice(0, 7), endDate.slice(0, 7));
   const occurrences: LedgerOccurrence[] = [];
-  const loanSchedule = entry.loan ? buildLoanEntrySchedule(entry) : null;
-  const loanStartMonth = loanSchedule ? getLoanScheduleStartDate(entry).slice(0, 7) : firstMonth;
   for (let month = firstMonth; month <= lastMonth; month = addMonths(month, 1)) {
-    const day = entry.loan ? getLoanPaymentDay(entry) : entry.occurrenceDay ?? Number(entry.date.slice(8, 10));
+    if (entry.loan) {
+      const payment = getLoanMonthlyPayment(entry, month, endDate);
+      if (payment && between(payment.dueDate, startDate, endDate)) {
+        occurrences.push({ ...toOccurrence(entry, payment.dueDate), contractualDate: payment.contractualDate,
+          amount: payment.totalAmount });
+      }
+      continue;
+    }
+    const day = entry.occurrenceDay ?? Number(entry.date.slice(8, 10));
     const [year, monthNumber] = parseMonthKey(month);
     const adjusted = Math.max(1, Math.min(day, new Date(year, monthNumber, 0).getDate()));
     const date = `${month}-${String(adjusted).padStart(2, "0")}`;
     if (date >= entry.date && date <= (entryEndDate ?? endDate) && between(date, startDate, endDate)) {
-      const payment = loanSchedule?.[getMonthDistance(loanStartMonth, month)];
-      if (entry.loan?.prepayments?.length && (payment?.totalAmount === 0 ||
-        (!loanSchedule && !getLoanMonthlyPayment(entry, month, date)))) continue;
-      occurrences.push({ ...toOccurrence(entry, date), ...(payment ? { amount: payment.totalAmount } : {}) });
+      occurrences.push(toOccurrence(entry, date));
     }
   }
   return occurrences;

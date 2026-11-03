@@ -3,7 +3,7 @@ import { z } from "zod";
 import { dateKeySchema } from "@/lib/validation";
 import { CREDIT_CARD_CATALOG } from "@/modules/ledger/credit-card-catalog";
 import { MAX_LOAN_PAYMENT_MONTHS } from "@/modules/ledger/loan-calculations";
-import { loanPrepaymentSchema } from "@/modules/ledger/loan-prepayments";
+import { storedLoanPrepaymentSchema } from "@/modules/ledger/loan-prepayments";
 import {
   CATEGORIES,
   CLASSIFICATION_RULE_KINDS,
@@ -85,7 +85,7 @@ export const ledgerEntrySchema = z.object({
       paymentDay: z.number().int().min(1).max(31).optional(),
       paidPaymentCount: z.number().int().nonnegative().optional(),
       paidPrincipalAmount: z.number().int().nonnegative().optional(),
-      prepayments: z.array(loanPrepaymentSchema).max(500).optional(),
+      prepayments: z.array(storedLoanPrepaymentSchema).max(500).optional(),
     })
     .refine((loan) => !loan.repaymentMethod || loan.annualInterestRate <= 100, {
       path: ["annualInterestRate"], message: "자동 계산 금리는 연 100% 이하여야 합니다.",

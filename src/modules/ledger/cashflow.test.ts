@@ -7,7 +7,66 @@ import {
 } from "@/modules/ledger/cashflow";
 import { EMPTY_LEDGER_STATE, type LedgerEntry } from "@/modules/ledger/domain";
 
+const loanEntry = (patch: Partial<LedgerEntry> = {}): LedgerEntry => ({
+  id: "loan", title: "대출 상환", amount: 100_000, kind: "expense", cadence: "fixed",
+  category: "대출", date: "2026-10-03", occurrenceDay: 3, repeat: "monthly",
+  account: "은행", paymentMethod: "bank-account", settled: false,
+  loan: { loanKind: "amortized", repaymentMethod: "equal-principal", principalAmount: 100_000,
+    annualInterestRate: 0, totalPaymentMonths: 1, monthlyPaymentAmount: 100_000 },
+  ...patch,
+});
+
 describe("ledger cashflow", () => {
+  it("keeps cash available through the holiday and settles the final installment on October 6", () => {
+    const entry = loanEntry({ endDate: "2026-10-03" });
+    const state = { ...EMPTY_LEDGER_STATE, cashReserve: 150_000, entries: [entry] };
+    const beforePayment = buildCashflowProjection({ state, items: [], startDate: "2026-10-01", endDate: "2026-10-05" });
+    expect(beforePayment.rows).toEqual([]);
+    expect(beforePayment.summary.finalAvailableBalance).toBe(150_000);
+
+    const projection = buildCashflowProjection({ state, items: [], startDate: "2026-10-01", endDate: "2026-11-30" });
+    expect(projection.rows).toHaveLength(1);
+    expect(projection.rows[0]).toMatchObject({ date: "2026-10-06", contractualDate: "2026-10-03",
+      cashImpact: -100_000, runningCashBalance: 50_000, runningAvailableBalance: 50_000 });
+    const days = buildCashflowCalendarDays(projection.rows, "2026-10-03", "2026-10-06", 150_000, 0, "2026-10-03")
+      .filter((day) => !day.isPadding);
+    expect(days.map((day) => [day.date, day.cashBalance, day.availableBalance])).toEqual([
+      ["2026-10-03", 150_000, 150_000], ["2026-10-04", 150_000, 150_000],
+      ["2026-10-05", 150_000, 150_000], ["2026-10-06", 50_000, 50_000],
+    ]);
+    expect(projection.summary).toMatchObject({ cashExpense: 100_000, minimumCashDate: "2026-10-06", finalAvailableBalance: 50_000 });
+  });
+
+  it("charges a February month-end installment only in March, including a March-only horizon", () => {
+    const entry = loanEntry({ date: "2026-02-28", occurrenceDay: 28, endDate: "2026-02-28" });
+    const state = { ...EMPTY_LEDGER_STATE, cashReserve: 150_000, entries: [entry] };
+    const february = buildCashflowProjection({ state, items: [], startDate: "2026-02-01", endDate: "2026-02-28" });
+    expect(february.rows).toEqual([]);
+    expect(february.summary).toMatchObject({ cashExpense: 0, finalAvailableBalance: 150_000 });
+    for (const startDate of ["2026-02-01", "2026-03-01"]) {
+      const projection = buildCashflowProjection({ state, items: [], startDate, endDate: "2026-03-31" });
+      expect(projection.rows).toHaveLength(1);
+      expect(projection.rows[0]).toMatchObject({ date: "2026-03-03", contractualDate: "2026-02-28", amount: 100_000 });
+      expect(projection.summary).toMatchObject({ cashExpense: 100_000, finalCashBalance: 50_000,
+        finalAvailableBalance: 50_000, minimumCashDate: "2026-03-03" });
+    }
+  });
+
+  it("preserves a linked actual withdrawal's date and amount and never charges the shifted forecast twice", () => {
+    const entry = loanEntry();
+    const actual: LedgerEntry = { ...entry, id: "actual", title: "실제 출금", date: "2026-10-07", amount: 100_123,
+      repeat: "none", cadence: "variable", loan: null, settled: true, recurringDecision: "matched",
+      recurringEntryId: entry.id, recurringOccurrenceDate: "2026-10-03" };
+    const projection = buildCashflowProjection({
+      state: { ...EMPTY_LEDGER_STATE, cashReserve: 150_000, entries: [entry, actual] }, items: [],
+      startDate: "2026-10-01", endDate: "2026-10-31", includeVariableEntries: false,
+    });
+    expect(projection.rows).toHaveLength(1);
+    expect(projection.rows[0]).toMatchObject({ id: "ledger-actual-2026-10-07", date: "2026-10-07", amount: 100_123,
+      contractualDate: "2026-10-03", scheduledDate: "2026-10-06", runningAvailableBalance: 49_877 });
+    expect(projection.summary).toMatchObject({ cashExpense: 100_123, finalCashBalance: 49_877 });
+  });
+
   it("applies recurring amounts after their inclusive date without changing manual plans or source entries", () => {
     const entry: LedgerEntry = {
       id: "fixed", title: "고정 지출", amount: 100, kind: "expense", cadence: "fixed",

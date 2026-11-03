@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getDb, getPool } from "@/db/client";
-import { users } from "@/db/schema";
+import { ledgerEntries, users } from "@/db/schema";
 import { encryptSecret } from "@/lib/crypto";
 import {
   buildBackupEnvelope,
@@ -439,6 +439,70 @@ describe("recurring links across imports and backups", () => {
 });
 
 describe("persisted loan amount and schedule consistency", () => {
+  it("separates a legacy automatic pair across a banking closure longer than seven days", async () => {
+    const input = loanInput();
+    const scheduled = await createLedgerEntry(ownerId, { ...input, date: "2017-09-30", occurrenceDay: 30,
+      endDate: "2017-09-30", loan: { ...input.loan!, totalPaymentMonths: 1, paymentDay: 30 } });
+    const actual = await createLedgerEntry(ownerId, actualInput({ title: scheduled.title, amount: scheduled.amount, date: "2017-09-30" }));
+    let state = await readState();
+    const before = getLedgerReconciliation(state.entries, "2017-09-30", "2017-10-10");
+    expect(before.matches).toEqual([expect.objectContaining({ automatic: true,
+      scheduled: expect.objectContaining({ contractualDate: "2017-09-30", occurrenceDate: "2017-10-10" }),
+      actual: expect.objectContaining({ sourceId: actual.id }),
+    })]);
+    await saveRecurringLink(ownerId, { actualEntryId: actual.id, recurringEntryId: scheduled.id,
+      occurrenceDate: "2017-09-30", decision: "separate" });
+    state = await readState();
+    expect(state.entries.find((entry) => entry.id === actual.id)).toMatchObject({ recurringDecision: "separate",
+      recurringEntryId: scheduled.id, recurringOccurrenceDate: "2017-09-30" });
+    const after = getLedgerReconciliation(state.entries, "2017-09-30", "2017-10-10");
+    expect(after.matches).toEqual([]);
+    expect(after.separated).toHaveLength(1);
+    expect(after.occurrences).toEqual([
+      expect.objectContaining({ sourceId: scheduled.id, occurrenceDate: "2017-10-10" }),
+      expect.objectContaining({ sourceId: actual.id, occurrenceDate: "2017-09-30" }),
+    ]);
+  });
+
+  it("saves and clears a rolled installment by its contractual identity after maturity", async () => {
+    const input = loanInput();
+    const scheduled = await createLedgerEntry(ownerId, { ...input, date: "2026-02-01", occurrenceDay: 31,
+      endDate: "2026-02-28", loan: { ...input.loan!, totalPaymentMonths: 1, paymentDay: 31 } });
+    const paid = await createLedgerEntry(ownerId, actualInput({ title: scheduled.title, amount: 109_000, date: "2026-03-03" }));
+    const link = { actualEntryId: paid.id, recurringEntryId: scheduled.id, occurrenceDate: "2026-02-28", decision: "matched" as const };
+    await saveRecurringLink(ownerId, link);
+    await updateLedgerEntry(ownerId, scheduled.id, { title: "수정된 대출" });
+    await updateLedgerEntry(ownerId, paid.id, { amount: 108_000 });
+    let state = await readState();
+    expect(state.entries.find((entry) => entry.id === paid.id)).toMatchObject({ recurringOccurrenceDate: "2026-02-28", recurringDecision: "matched" });
+    expect(getOccurrences(state.entries, "2026-02-01", "2026-02-28")).toEqual([]);
+    expect(getOccurrences(state.entries, "2026-03-01", "2026-03-31")).toEqual([expect.objectContaining({
+      sourceId: paid.id, occurrenceDate: "2026-03-03", contractualDate: "2026-02-28", amount: 108_000,
+    })]);
+    await saveRecurringLink(ownerId, { ...link, decision: "clear" });
+    state = await readState();
+    expect(state.entries.find((entry) => entry.id === paid.id)?.recurringDecision).toBeNull();
+    expect(getOccurrences(state.entries, "2026-03-01", "2026-03-31")).toHaveLength(2);
+  });
+
+  it.each(["matched", "separate"] as const)("keeps a persisted legacy %s decision across the shifted matching window", async (decision) => {
+    const input = loanInput();
+    const scheduled = await createLedgerEntry(ownerId, { ...input, date: "2026-10-01", occurrenceDay: 3,
+      loan: { ...input.loan!, paymentDay: 3 } });
+    const paid = await createLedgerEntry(ownerId, actualInput({ amount: 110_000, date: "2026-09-26" }));
+    // Fixture of a decision persisted before bank-day adjustment was introduced.
+    await getDb().update(ledgerEntries).set({ recurringEntryId: scheduled.id,
+      recurringOccurrenceDate: "2026-10-03", recurringDecision: decision }).where(eq(ledgerEntries.id, paid.id));
+    await updateLedgerEntry(ownerId, scheduled.id, { title: "대출 이름 변경" });
+    await updateLedgerEntry(ownerId, paid.id, { category: "대출" });
+    const state = await readState();
+    expect(state.entries.find((entry) => entry.id === paid.id)).toMatchObject({ recurringEntryId: scheduled.id,
+      recurringOccurrenceDate: "2026-10-03", recurringDecision: decision });
+    const result = getLedgerReconciliation(state.entries, "2026-10-06", "2026-10-06");
+    expect(result[decision === "matched" ? "matches" : "separated"]).toHaveLength(1);
+    expect(result.occurrences).toHaveLength(decision === "matched" ? 0 : 1);
+  });
+
   it("edits legacy loans outside the automatic calculation bounds without changing their amounts", async () => {
     const input = loanInput();
     const created = await createLedgerEntry(ownerId, { ...input, loan: {
@@ -507,9 +571,9 @@ describe("persisted loan amount and schedule consistency", () => {
     });
     expect(getOccurrences([entry], "2026-01-01", "2026-01-31")).toHaveLength(0);
     expect(getOccurrences([entry], "2026-02-01", "2026-02-28"))
-      .toEqual([expect.objectContaining({ amount: 90_000, occurrenceDate: "2026-02-15" })]);
+      .toEqual([expect.objectContaining({ amount: 90_000, contractualDate: "2026-02-15", occurrenceDate: "2026-02-19" })]);
     expect(getLoanMonthlyPayment(entry, "2026-02", "2026-03-01")).toMatchObject({
-      dueDate: "2026-02-15",
+      contractualDate: "2026-02-15", dueDate: "2026-02-19",
       installmentNumber: 1,
       totalAmount: 90_000,
       principalAmount: 90_000,

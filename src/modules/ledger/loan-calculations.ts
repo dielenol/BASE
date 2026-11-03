@@ -1,4 +1,5 @@
-import type { LedgerEntry, LoanDetails, LoanMonthlyPayment } from "./domain";
+import { getNextKoreanBankingDay } from "@/lib/korean-business-day";
+import type { LedgerEntry, LoanDetails, LoanMonthlyPayment, LoanPrepayment } from "./domain";
 
 export const MAX_LOAN_PAYMENT_MONTHS = 1_200;
 
@@ -55,7 +56,7 @@ export function buildLoanEntrySchedule(entry: LedgerEntry): LoanInstallment[] | 
   let prepaid = 0;
   let repaymentMethod = loan.repaymentMethod;
   for (const payment of loan.prepayments ?? []) {
-    const cutoff = getLoanScheduledPaidMonths(entry, payment.date) ?? 0;
+    const cutoff = getLoanPrepaymentAppliedAfterPaymentCount(entry, payment) ?? 0;
     const paidPrincipal = schedule.slice(0, cutoff).reduce((sum, row) => sum + row.principalAmount, 0);
     prepaid += payment.principalAmount;
     repaymentMethod = loan.repaymentMethod ?? payment.repaymentMethod ?? repaymentMethod;
@@ -85,7 +86,26 @@ export function buildLoanEntrySchedule(entry: LedgerEntry): LoanInstallment[] | 
 
 export function getLoanScheduledPaidMonths(entry: LedgerEntry, date: string) {
   const months = getAmortizedPaymentMonths(entry);
-  return months === null ? null : getLoanPaidMonths(getLoanScheduleStartDate(entry), date, months, getLoanPaymentDay(entry));
+  if (months === null) return null;
+  const firstDueDate = getLoanScheduleStartDate(entry);
+  const paymentDay = getLoanPaymentDay(entry);
+  const eligibleThrough = entry.endDate && entry.endDate < date ? entry.endDate : date;
+  let count = getLoanPaidMonths(firstDueDate, eligibleThrough, months, paymentDay);
+  // Eligibility is contractual; settlement still advances after an end date when
+  // the final eligible installment was moved to the next banking day.
+  while (count > 0 && getNextKoreanBankingDay(getLoanPaymentDate(
+    addMonths(firstDueDate.slice(0, 7), count - 1), paymentDay,
+  )) > date) count -= 1;
+  return count;
+}
+
+/** Missing cutoffs belong to persisted pre-banking-day history and keep its original schedule. */
+export function getLoanPrepaymentAppliedAfterPaymentCount(entry: LedgerEntry, payment: LoanPrepayment) {
+  const months = getAmortizedPaymentMonths(entry);
+  if (months === null) return null;
+  return payment.appliedAfterPaymentCount === undefined
+    ? getLoanPaidMonths(getLoanScheduleStartDate(entry), payment.date, months, getLoanPaymentDay(entry))
+    : clamp(payment.appliedAfterPaymentCount, 0, months);
 }
 
 function prepaidPrincipal(entry: LedgerEntry, date: string) {
@@ -123,6 +143,18 @@ export function getLoanScheduleEndDate(entry: LedgerEntry) {
   return getLoanPaymentDate(addMonths(firstMonth, totalMonths - 1), getLoanPaymentDay(entry));
 }
 
+/** Allow settlement through the rolled final eligible installment, without extending the contract. */
+export function getLoanPrepaymentEndDate(entry: LedgerEntry) {
+  if (!entry.endDate || !entry.loan) return entry.endDate;
+  const first = getLoanScheduleStartDate(entry);
+  const day = getLoanPaymentDay(entry);
+  const count = getLoanPaidMonths(first, entry.endDate,
+    getAmortizedPaymentMonths(entry) ?? Number.MAX_SAFE_INTEGER, day);
+  if (count === 0) return entry.endDate;
+  const lastDue = getNextKoreanBankingDay(getLoanPaymentDate(addMonths(first.slice(0, 7), count - 1), day));
+  return lastDue > entry.endDate ? lastDue : entry.endDate;
+}
+
 export function buildLoanSummary(entry: LedgerEntry, today: string) {
   if (!entry.loan) return null;
   const principal = Math.max(0, entry.loan.principalAmount);
@@ -141,13 +173,10 @@ export function buildLoanSummary(entry: LedgerEntry, today: string) {
   }
 
   const explicitPaidMonths = getExplicitPaidMonths(entry, totalMonths);
-  const progressDate = entry.endDate && entry.endDate < today ? entry.endDate : today;
-  const elapsedPaidMonths = explicitPaidMonths ?? getLoanPaidMonths(
-    getLoanScheduleStartDate(entry),
-    progressDate,
-    totalMonths,
-    getLoanPaymentDay(entry),
-  );
+  const historicalCutoff = Math.max(0, ...(entry.loan.prepayments ?? [])
+    .filter((payment) => payment.date <= today)
+    .map((payment) => getLoanPrepaymentAppliedAfterPaymentCount(entry, payment) ?? 0));
+  const elapsedPaidMonths = explicitPaidMonths ?? Math.max(getLoanScheduledPaidMonths(entry, today)!, historicalCutoff);
   const monthlyAmount = Math.max(0, entry.amount);
   // A historical summary must not include later prepayments, even in its remaining interest estimate.
   const schedule = buildLoanEntrySchedule({ ...entry, loan: { ...entry.loan,
@@ -196,11 +225,13 @@ export function getLoanMonthlyPayment(
   const installmentNumber = totalMonths === null ? null : monthDistance + 1;
   if (totalMonths !== null && monthDistance >= totalMonths) return null;
 
-  const dueDate = getLoanPaymentDate(monthKey, getLoanPaymentDay(entry));
-  if (entry.endDate && dueDate > entry.endDate) return null;
+  const contractualDate = getLoanPaymentDate(monthKey, getLoanPaymentDay(entry));
+  if (entry.endDate && contractualDate > entry.endDate) return null;
+  const dueDate = getNextKoreanBankingDay(contractualDate);
 
   if (totalMonths === null && entry.loan.prepayments?.length &&
-    (entry.loan.paidPrincipalAmount ?? 0) + entry.loan.prepayments.filter((payment) => payment.date < dueDate)
+    (entry.loan.paidPrincipalAmount ?? 0) + entry.loan.prepayments.filter((payment) => payment.date <
+      (payment.appliedAfterPaymentCount === undefined ? contractualDate : dueDate))
       .reduce((sum, payment) => sum + payment.principalAmount, 0) >= entry.loan.principalAmount) return null;
   const scheduledPayment = buildLoanEntrySchedule(entry)?.[monthDistance];
   if (scheduledPayment?.totalAmount === 0 && entry.loan.prepayments?.length) return null;
@@ -217,6 +248,7 @@ export function getLoanMonthlyPayment(
 
   return {
     monthKey,
+    contractualDate,
     dueDate,
     actualDate: confirmedPayment?.date ?? null,
     installmentNumber,
