@@ -31,9 +31,10 @@ export type StudySessionDefaults = {
   updatedAt: string;
 };
 
-export function StudySessionForm({ today = getLearningDate(), defaults, onSaved }: {
+export function StudySessionForm({ today = getLearningDate(), defaults, initialNote, onSaved }: {
   today?: string;
   defaults?: StudySessionDefaults;
+  initialNote?: string;
   onSaved?: () => void;
 }) {
   const id = useId();
@@ -93,7 +94,7 @@ export function StudySessionForm({ today = getLearningDate(), defaults, onSaved 
           name="note"
           placeholder="오늘 무엇을 이해했나요?"
           maxLength={1000}
-          defaultValue={defaults?.note ?? ""}
+          defaultValue={defaults ? defaults.note ?? "" : initialNote ?? ""}
           readOnly={pending}
         />
       </div>

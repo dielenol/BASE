@@ -43,13 +43,13 @@ describe("QuickAdd", () => {
     expect(trigger).not.toHaveClass("fixed");
   });
 
-  it("moves the same mobile trigger into the Arknights toolbar and keeps dialog focus and drafts", async () => {
+  it.each(["/games/workspaces/arknights", "/learning/languages/english/1"])("moves the same trigger into %s header and keeps dialog focus and drafts", async (pathname) => {
     const user = userEvent.setup();
     const view = render(h(QuickAdd));
     const trigger = screen.getByRole("button", { name: "인박스에 빠르게 추가" });
     expect(trigger).toHaveClass("fixed");
 
-    route.pathname = "/games/workspaces/arknights";
+    route.pathname = pathname;
     view.rerender(h(QuickAdd));
     expect(screen.getByRole("button", { name: "인박스에 빠르게 추가" })).toBe(trigger);
     expect(trigger).not.toHaveClass("fixed");
@@ -62,7 +62,7 @@ describe("QuickAdd", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(trigger).toHaveFocus();
 
-    route.pathname = "/games/workspaces/arknights/settings";
+    route.pathname = pathname === "/games/workspaces/arknights" ? `${pathname}/settings` : "/learning/languages-other";
     view.rerender(h(QuickAdd));
     expect(screen.getByRole("button", { name: "인박스에 빠르게 추가" })).toBe(trigger);
     expect(trigger).toHaveClass("fixed");

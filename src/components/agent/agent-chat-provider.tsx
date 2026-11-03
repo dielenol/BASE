@@ -7,6 +7,7 @@ import { ExpandIcon, MessageCircleIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { usesHeaderActions } from "@/lib/shell-actions";
 import { ConversationAgent } from "./conversation-agent";
 import { useAgentConversation, type AgentConversationController } from "./use-agent-conversation";
 
@@ -39,7 +40,7 @@ export function AgentChatProvider({ children, userId }: { children?: ReactNode; 
 
 export function AgentChatLauncher() {
   const pathname = usePathname();
-  const workspaceToolbar = pathname === "/games/workspaces/arknights";
+  const workspaceToolbar = usesHeaderActions(pathname);
   const { controller, page, panelOpen, setPanelOpen } = useAgentChat();
   const titleId = useId();
   if (page) return null;

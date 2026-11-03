@@ -18,12 +18,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { usesHeaderActions } from "@/lib/shell-actions";
 import { cn } from "@/lib/utils";
 
-/** `floating` uses the mobile header in Arknights and a FAB elsewhere; `toolbar` is desktop-only. */
+/** Reading surfaces use the mobile header; `toolbar` is desktop-only. */
 export function QuickAdd({ variant = "floating" }: { variant?: "floating" | "toolbar" }) {
   const pathname = usePathname();
-  const mobileToolbar = pathname === "/games/workspaces/arknights";
+  const mobileToolbar = usesHeaderActions(pathname);
   const { captureTask } = useInboxSync();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");

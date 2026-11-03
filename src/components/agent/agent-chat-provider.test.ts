@@ -30,14 +30,14 @@ async function closeChat() {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); route.pathname = "/tasks"; });
 
 describe("global BASE conversation surfaces", () => {
-  it("keeps one lazy launcher and conversation when moving through the Arknights toolbar", async () => {
+  it.each(["/games/workspaces/arknights", "/learning/languages/japanese/1"])("keeps one lazy launcher and conversation when moving through %s header", async (pathname) => {
     const fetch = mockConversations();
     vi.stubGlobal("fetch", fetch);
     const user = userEvent.setup();
     const view = render(app());
     const trigger = screen.getByRole("button", { name: "BASE와 대화 열기" });
     expect(trigger).toHaveClass("fixed");
-    route.pathname = "/games/workspaces/arknights";
+    route.pathname = pathname;
     view.rerender(app());
     expect(screen.getByRole("button", { name: "BASE와 대화 열기" })).toBe(trigger);
     expect(trigger).not.toHaveClass("fixed");
@@ -48,12 +48,12 @@ describe("global BASE conversation surfaces", () => {
     fireEvent.change(await openChat(), { target: { value: "명일방주 대화 초안" } });
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     const reads = fetch.mock.calls.length;
-    route.pathname = "/games/workspaces/arknights/settings";
+    route.pathname = pathname === "/games/workspaces/arknights" ? `${pathname}/settings` : "/learning/languages-other";
     view.rerender(app());
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "BASE와 대화 열기" })).toBe(trigger);
     expect(trigger).toHaveClass("fixed");
-    route.pathname = "/games/workspaces/arknights";
+    route.pathname = pathname;
     view.rerender(app());
     expect(fetch).toHaveBeenCalledTimes(reads);
     expect(await openChat()).toHaveValue("명일방주 대화 초안");

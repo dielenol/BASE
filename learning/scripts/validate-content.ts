@@ -37,6 +37,8 @@ import {
   onboardingLessons,
 } from "../src/lib/onboarding/guide";
 import { validateOnboardingGuide } from "../src/lib/onboarding/validation";
+import { languageCourses } from "../src/lib/languages/registry";
+import { validateLanguageCourses } from "../src/lib/languages/validation";
 
 async function loadMdxModules(contentDirectory: string) {
   const filenames = (await readdir(contentDirectory))
@@ -65,6 +67,7 @@ const learningRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 const applicationRoot = path.resolve(learningRoot, "..");
 
 async function main() {
+  validateLanguageCourses(languageCourses);
   const packageJson = JSON.parse(
     await readFile(path.join(applicationRoot, "package.json"), "utf8"),
   ) as { scripts: Record<string, string> };

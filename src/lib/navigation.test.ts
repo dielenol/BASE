@@ -6,6 +6,9 @@ const allItems: NavigationItem[] = [...navigationShortcuts, ...getNavigationGrou
 
 describe("navigation destinations", () => {
   it.each([
+    ["/learning", "/learning/languages", "언어 학습"],
+    ["/learning", "/learning/languages/english/1", "언어 학습"],
+    ["/learning", "/learning/languages/japanese/24", "언어 학습"],
     ["/career", "/career", "개요"],
     ["/career", "/career?tab=profile", "경력 자료"],
     ["/career", "/career?tab=resumes", "이력서"],

@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { devices, expect, test } from "@playwright/test";
 
-const learningLabels = ["학습 홈", "시작 준비", "커리큘럼", "코딩 테스트", "용어 회상", "과제", "이직 준비", "컴퓨터 하드웨어", "주간 회고", "학습 설정"];
+const learningLabels = ["학습 홈", "시작 준비", "커리큘럼", "코딩 테스트", "언어 학습", "용어 회상", "과제", "이직 준비", "컴퓨터 하드웨어", "주간 회고", "학습 설정"];
 
 for (const initialScrollY of [0, 316]) {
   test(`keeps the security deep link visible while connection reads are delayed from scrollY=${initialScrollY}`, async ({ page }, testInfo) => {
@@ -208,7 +208,7 @@ test("opens subpages in the sidebar and keeps deep destinations visible", async 
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(learning).toHaveCount(0);
   await toggle.press("Space");
-  await expect(learning.getByRole("link")).toHaveCount(10);
+  await expect(learning.getByRole("link")).toHaveCount(11);
 
   await page.goto("/learning/learn/semantic-html");
   await expect(navigation.locator('a[aria-current="page"]')).toHaveText("커리큘럼");
