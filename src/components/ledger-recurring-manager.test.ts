@@ -212,6 +212,49 @@ describe("LedgerRecurringManager loans", () => {
     },
   };
 
+  it("totals remaining principal and future interest across current and upcoming loans", () => {
+    const futureLoan: LedgerEntry = {
+      ...monthlyLoan, id: "future-loan", date: "2026-08-15",
+    };
+    const { rerender } = render(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [monthlyLoan, futureLoan] }, today: "2026-07-24",
+    }));
+
+    const summary = within(screen.getByRole("group", { name: "전체 상환 현황" }));
+    expect(summary.getByText("29.2%")).toBeInTheDocument();
+    expect(summary.getByText("₩700,000 / ₩2,400,000")).toBeInTheDocument();
+    expect(summary.getByText("남은 원금").parentElement).toHaveTextContent("₩1,700,000");
+    expect(summary.getByText("남은 이자").parentElement).toHaveTextContent("₩93,000");
+
+    rerender(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [monthlyLoan, futureLoan] }, today: "2027-08-24",
+    }));
+    expect(summary.getByText("100%")).toBeInTheDocument();
+    expect(summary.getByText("남은 원금").parentElement).toHaveTextContent("₩0");
+    expect(summary.getByText("남은 이자").parentElement).toHaveTextContent("₩0");
+  });
+
+  it("does not present an incomplete interest total while a credit line has outstanding principal", () => {
+    const creditLine: LedgerEntry = {
+      ...monthlyLoan, id: "credit-line",
+      loan: { ...monthlyLoan.loan!, loanKind: "credit-line", paidPrincipalAmount: 200_000 },
+    };
+    const { rerender } = render(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [monthlyLoan, creditLine] }, today: "2026-07-24",
+    }));
+    const summary = within(screen.getByRole("group", { name: "전체 상환 현황" }));
+    expect(summary.getByText("남은 원금").parentElement).toHaveTextContent("₩1,500,000");
+    expect(summary.getByText("남은 이자").parentElement).toHaveTextContent("산정 불가");
+
+    rerender(createElement(LedgerLoanManager, {
+      state: { ...EMPTY_LEDGER_STATE, entries: [monthlyLoan, {
+        ...creditLine, loan: { ...creditLine.loan!, paidPrincipalAmount: 1_200_000 },
+      }] }, today: "2026-07-24",
+    }));
+    expect(summary.getByText("남은 원금").parentElement).toHaveTextContent("₩500,000");
+    expect(summary.getByText("남은 이자").parentElement).toHaveTextContent("₩15,000");
+  });
+
   it("shows the estimated principal and interest below each collapsed monthly payment", () => {
     render(createElement(LedgerLoanManager, {
       state: { ...EMPTY_LEDGER_STATE, entries: [monthlyLoan] }, today: "2026-07-24",

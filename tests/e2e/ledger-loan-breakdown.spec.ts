@@ -70,6 +70,10 @@ for (const profile of profiles) test.describe(`loan breakdown ${profile.name}`, 
         const zeroInterest = cardFor(names[0]).getByRole("group", { name: `${names[0]} 월 납입금` });
         await expect(zeroInterest).toContainText("이자 ₩0");
         await expect(cardFor(names[2]).getByText(`${monthName} 납입 없음`, { exact: true })).toBeVisible();
+        const repaymentSummary = summary.getByRole("group", { name: "전체 상환 현황", exact: true });
+        await expect(repaymentSummary.getByText("남은 원금", { exact: true }).locator("..")).toContainText("₩2,900,000");
+        await expect(repaymentSummary.getByText("남은 이자", { exact: true }).locator("..")).toContainText("₩38,500");
+        await capture(page, repaymentSummary, testInfo, `remaining-balance-${viewport.width}`);
         await capture(page, summary, testInfo, `summary-${viewport.width}`);
         const lastMetric = summary.getByRole("group", { name: `${monthName} 중도상환 이자·수수료`, exact: true });
         await lastMetric.evaluate((element) => element.scrollIntoView({ block: "center" }));
@@ -122,7 +126,7 @@ async function capture(page: Page, target: Locator, testInfo: TestInfo, name: st
     const bounds = element.getBoundingClientRect();
     if (bounds.left < 0 || bounds.right > innerWidth + 1) result.push("outside viewport");
     if (element.scrollWidth > element.clientWidth + 1) result.push("horizontal overflow");
-    for (const child of element.querySelectorAll("p, button, li")) {
+    for (const child of element.querySelectorAll("p, button, li, dt, dd")) {
       const box = child.getBoundingClientRect();
       if (box.left < bounds.left - 1 || box.right > bounds.right + 1) result.push(`${child.tagName} escapes container`);
       if (child.scrollWidth > child.clientWidth + 1) result.push(`${child.tagName} clips text`);

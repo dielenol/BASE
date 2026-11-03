@@ -240,6 +240,16 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
     (sum, { summary }) => sum + summary.paidPrincipal,
     0,
   );
+  const totalRemainingPrincipal = loanItems.reduce(
+    (sum, { summary }) => sum + summary.remainingPrincipal,
+    0,
+  );
+  const totalRemainingInterest = loanItems.some(
+    ({ summary }) => summary.remainingPrincipal > 0 && summary.remainingInterestAmount === null,
+  ) ? null : loanItems.reduce(
+    (sum, { summary }) => sum + (summary.remainingInterestAmount ?? 0),
+    0,
+  );
   const overallRepaymentRate = totalPrincipal > 0 ? totalPaidPrincipal / totalPrincipal : 0;
   const paidThisMonth = monthlyPayments.filter((payment) => payment.isPaid).length;
   const unconfirmedThisMonth = monthlyPayments.filter((payment) => !payment.isPaid && payment.dueDate <= today).length;
@@ -300,7 +310,7 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                   />
                   <LoanPlanMetric label={`${monthName} 원금`} value={monthlyPrincipal} metric="principal" items={paymentItems} />
                   <LoanPlanMetric label={`${monthName} 이자`} value={monthlyInterest} metric="interest" items={paymentItems} />
-                  <div className="rounded-lg bg-muted p-3">
+                  <div role="group" aria-label="전체 상환 현황" className="rounded-lg bg-muted p-3">
                     <p className="text-xs text-muted-foreground">전체 상환율</p>
                     <p className="mt-1 font-semibold tabular-nums">
                       {formatRepaymentRate(overallRepaymentRate)}
@@ -308,6 +318,16 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       {formatCurrency(totalPaidPrincipal)} / {formatCurrency(totalPrincipal)}
                     </p>
+                    <dl className="mt-2 space-y-1 text-[11px] text-muted-foreground">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                        <dt>남은 원금</dt>
+                        <dd className="tabular-nums">{formatCurrency(totalRemainingPrincipal)}</dd>
+                      </div>
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                        <dt>남은 이자</dt>
+                        <dd className="tabular-nums">{totalRemainingInterest === null ? "산정 불가" : formatCurrency(totalRemainingInterest)}</dd>
+                      </div>
+                    </dl>
                     <Progress
                       aria-label="전체 대출 상환율"
                       className="mt-2"
