@@ -440,27 +440,28 @@ describe("recurring links across imports and backups", () => {
 
 describe("persisted loan amount and schedule consistency", () => {
   it("separates a legacy automatic pair across a banking closure longer than seven days", async () => {
+    // Current recurring-holiday rules provide a nine-day closure without ad hoc holidays.
     const input = loanInput();
-    const scheduled = await createLedgerEntry(ownerId, { ...input, date: "2017-09-30", occurrenceDay: 30,
-      endDate: "2017-09-30", loan: { ...input.loan!, totalPaymentMonths: 1, paymentDay: 30 } });
-    const actual = await createLedgerEntry(ownerId, actualInput({ title: scheduled.title, amount: scheduled.amount, date: "2017-09-30" }));
+    const scheduled = await createLedgerEntry(ownerId, { ...input, date: "2082-10-03", occurrenceDay: 3,
+      endDate: "2082-10-03", loan: { ...input.loan!, totalPaymentMonths: 1, paymentDay: 3 } });
+    const actual = await createLedgerEntry(ownerId, actualInput({ title: scheduled.title, amount: scheduled.amount, date: "2082-10-03" }));
     let state = await readState();
-    const before = getLedgerReconciliation(state.entries, "2017-09-30", "2017-10-10");
+    const before = getLedgerReconciliation(state.entries, "2082-10-03", "2082-10-12");
     expect(before.matches).toEqual([expect.objectContaining({ automatic: true,
-      scheduled: expect.objectContaining({ contractualDate: "2017-09-30", occurrenceDate: "2017-10-10" }),
+      scheduled: expect.objectContaining({ contractualDate: "2082-10-03", occurrenceDate: "2082-10-12" }),
       actual: expect.objectContaining({ sourceId: actual.id }),
     })]);
     await saveRecurringLink(ownerId, { actualEntryId: actual.id, recurringEntryId: scheduled.id,
-      occurrenceDate: "2017-09-30", decision: "separate" });
+      occurrenceDate: "2082-10-03", decision: "separate" });
     state = await readState();
     expect(state.entries.find((entry) => entry.id === actual.id)).toMatchObject({ recurringDecision: "separate",
-      recurringEntryId: scheduled.id, recurringOccurrenceDate: "2017-09-30" });
-    const after = getLedgerReconciliation(state.entries, "2017-09-30", "2017-10-10");
+      recurringEntryId: scheduled.id, recurringOccurrenceDate: "2082-10-03" });
+    const after = getLedgerReconciliation(state.entries, "2082-10-03", "2082-10-12");
     expect(after.matches).toEqual([]);
     expect(after.separated).toHaveLength(1);
     expect(after.occurrences).toEqual([
-      expect.objectContaining({ sourceId: scheduled.id, occurrenceDate: "2017-10-10" }),
-      expect.objectContaining({ sourceId: actual.id, occurrenceDate: "2017-09-30" }),
+      expect.objectContaining({ sourceId: scheduled.id, occurrenceDate: "2082-10-12" }),
+      expect.objectContaining({ sourceId: actual.id, occurrenceDate: "2082-10-03" }),
     ]);
   });
 

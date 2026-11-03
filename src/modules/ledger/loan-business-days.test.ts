@@ -47,6 +47,15 @@ describe("loan banking-day settlement", () => {
     expect(getLoanMonthlyPayment(final, "2026-02", "2026-03-03")).toMatchObject({ isPaid: true });
   });
 
+  it("uses the scheduled calendar for temporary holidays while retaining actual withdrawals", () => {
+    const temporaryHoliday = { ...loan, date: "2025-01-01", occurrenceDay: 27, endDate: "2025-01-27",
+      loan: { ...loan.loan!, totalPaymentMonths: 1, paymentDay: 27 } };
+    expect(getLoanMonthlyPayment(temporaryHoliday, "2025-01", "2025-01-27"))
+      .toMatchObject({ contractualDate: "2025-01-27", dueDate: "2025-01-27", isPaid: true });
+    expect(getLoanMonthlyPayment(temporaryHoliday, "2025-01", "2025-01-31", { date: "2025-01-31", amount: 107_000 }))
+      .toMatchObject({ dueDate: "2025-01-27", actualDate: "2025-01-31", totalAmount: 107_000, isPaid: true, paymentBasis: "transaction" });
+  });
+
   it("waits through holidays while preserving manual and confirmed payment precedence", () => {
     expect(buildLoanSummary(loan, "2026-10-05")?.paidMonths).toBe(9);
     expect(buildLoanSummary(loan, "2026-10-06")?.paidMonths).toBe(10);

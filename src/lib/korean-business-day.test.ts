@@ -47,7 +47,6 @@ describe("Korean banking business days", () => {
   it.each([
     ["2013-02-12", true], // Before substitute holidays were introduced in Nov 2013.
     ["2014-09-10", false],
-    ["2020-08-17", false], // Announced temporary holiday, not the later blanket rule.
     ["2021-08-16", false],
     ["2021-10-04", false],
     ["2021-10-11", false],
@@ -78,17 +77,40 @@ describe("Korean banking business days", () => {
   });
 
   it.each([
-    "2002-07-01", "2015-08-14", "2016-05-06", "2017-05-09",
-    "2017-10-02", "2023-10-02", "2024-04-10", "2024-10-01",
-    "2025-01-27", "2025-06-03", "2026-06-03",
-  ])("includes announced temporary or election holiday %s", (date) => {
+    "2000-04-13", "2002-06-13", "2002-12-19", "2004-04-15",
+    "2006-05-31", "2007-12-19", "2008-04-09", "2010-06-02",
+    "2012-04-11", "2012-12-19", "2014-06-04", "2016-04-13",
+    "2017-05-09", "2018-06-13", "2020-04-15", "2022-03-09",
+    "2022-06-01", "2024-04-10", "2025-06-03", "2026-06-03",
+  ])("includes confirmed national election holiday %s", (date) => {
     expect(isKoreanBankingDay(date)).toBe(false);
+  });
+
+  it.each([
+    "2002-07-01", "2015-08-14", "2016-05-06", "2017-10-02",
+    "2020-08-17", "2023-10-02", "2024-10-01", "2025-01-27",
+  ])("excludes ad hoc temporary holiday %s from the scheduled calendar", (date) => {
+    expect(isKoreanBankingDay(date)).toBe(true);
+    expect(getNextKoreanBankingDay(date)).toBe(date);
+  });
+
+  it("keeps regular holidays and substitutes around excluded temporary holidays", () => {
+    expect(getNextKoreanBankingDay("2017-09-30")).toBe("2017-10-02");
+    expect(getNextKoreanBankingDay("2017-10-03")).toBe("2017-10-10");
+    expect(getNextKoreanBankingDay("2023-09-28")).toBe("2023-10-02");
+    expect(getNextKoreanBankingDay("2023-10-03")).toBe("2023-10-04");
+    expect(getNextKoreanBankingDay("2025-01-25")).toBe("2025-01-27");
+    expect(getNextKoreanBankingDay("2025-01-28")).toBe("2025-01-31");
   });
 
   it("does not invent annual temporary holidays or future election dates", () => {
     expect(isKoreanBankingDay("2025-10-01")).toBe(true);
     expect(isKoreanBankingDay("2025-10-10")).toBe(true);
     expect(isKoreanBankingDay("2028-04-12")).toBe(true);
+  });
+
+  it("retains a closure longer than seven days using only recurring holidays", () => {
+    expect(getNextKoreanBankingDay("2082-10-03")).toBe("2082-10-12");
   });
 
   it("supports long loan schedules past 2100 using current rules", () => {

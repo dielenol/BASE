@@ -1,11 +1,11 @@
 const DAY_MS = 86_400_000;
 const holidaysByYear = new Map<number, ReadonlySet<string>>();
 
-// National election days and temporary public holidays announced through 2026-11-03.
-// Do not project election cycles: an actual election/temporary holiday needs a new entry.
-const announcedHolidays: Readonly<Record<number, readonly string[]>> = {
+// Confirmed national election days announced through 2026-11-03.
+// Do not project election cycles or include ad hoc temporary public holidays.
+const confirmedElectionHolidays: Readonly<Record<number, readonly string[]>> = {
   2000: ["04-13"],
-  2002: ["06-13", "07-01", "12-19"],
+  2002: ["06-13", "12-19"],
   2004: ["04-15"],
   2006: ["05-31"],
   2007: ["12-19"],
@@ -13,15 +13,13 @@ const announcedHolidays: Readonly<Record<number, readonly string[]>> = {
   2010: ["06-02"],
   2012: ["04-11", "12-19"],
   2014: ["06-04"],
-  2015: ["08-14"],
-  2016: ["04-13", "05-06"],
-  2017: ["05-09", "10-02"],
+  2016: ["04-13"],
+  2017: ["05-09"],
   2018: ["06-13"],
-  2020: ["04-15", "08-17"],
+  2020: ["04-15"],
   2022: ["03-09", "06-01"],
-  2023: ["10-02"],
-  2024: ["04-10", "10-01"],
-  2025: ["01-27", "06-03"],
+  2024: ["04-10"],
+  2025: ["06-03"],
   2026: ["06-03"],
 };
 
@@ -117,7 +115,7 @@ function getYearHolidays(year: number): ReadonlySet<string> {
 
   const publicHolidays = new Set(holidays.flatMap((holiday) => holiday.dates));
   const result = new Set(publicHolidays);
-  for (const monthDay of announcedHolidays[year] ?? []) result.add(`${y}-${monthDay}`);
+  for (const monthDay of confirmedElectionHolidays[year] ?? []) result.add(`${y}-${monthDay}`);
 
   const substitutedDates = new Set<string>();
   for (const holiday of holidays) {
@@ -148,7 +146,7 @@ function getYearHolidays(year: number): ReadonlySet<string> {
   return result;
 }
 
-/** Saturday/Sunday, Korean public holidays, and bank holiday May 1 are closed. */
+/** Scheduled Korean holidays, confirmed elections, weekends, and May 1 are closed; ad hoc temporary holidays are excluded. */
 export function isKoreanBankingDay(value: string): boolean {
   const date = parseDate(value);
   return !isWeekend(value) && !getYearHolidays(date.getUTCFullYear()).has(value);
