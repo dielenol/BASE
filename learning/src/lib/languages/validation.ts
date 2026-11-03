@@ -24,6 +24,13 @@ export function validateLanguageCourses(courses: LanguageCourse[]) {
         || week.assignment.checks.length < 3 || week.assignment.checks.some((item) => !item.trim())) {
         throw new Error(`${context}: 문법, 번역 예문, 어휘, 숙어의 사용 맥락과 자기 점검 기준이 필요합니다.`);
       }
+      const headwords = week.vocabulary.map((item) => item.term.trim().toLocaleLowerCase(course.lang));
+      if (new Set(headwords).size !== headwords.length) {
+        throw new Error(`${context}: 같은 주차의 어휘 표제어가 중복되었습니다.`);
+      }
+      if (course.lang === "ja" && week.vocabulary.some((item) => !item.reading?.trim())) {
+        throw new Error(`${context}: 일본어 어휘에 읽기가 필요합니다.`);
+      }
       if (week.days.length !== 5 || week.days.some((day, dayIndex) => day.day !== dayIndex + 1 || !day.title.trim() || !day.task.trim() || !day.output.trim())) {
         throw new Error(`${context}: 순서대로 수행하는 5일 연습과 결과물이 필요합니다.`);
       }

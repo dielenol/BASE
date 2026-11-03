@@ -7,7 +7,6 @@ type WeekSeed = {
   goal: string;
   concepts: Pair[];
   examples: Pair[];
-  vocabulary: Pair[];
   practice: [Pair, Pair, Pair, Pair, Pair];
   assignment: LanguageWeek["assignment"];
   recovery: string;
@@ -69,26 +68,227 @@ const expressions: LanguageWeek["expressions"][number][] = [
   { phrase: "little by little", meaning: "조금씩", usage: "한 번에 모두 바뀌는 대신 점차 달라지는 변화를 말할 때 씁니다.", example: "Little by little, I'm getting more comfortable telling my stories.", exampleMeaning: "조금씩 제 이야기를 하는 것이 더 편해지고 있어요." },
 ];
 
+// 핵심어는 활용형 수를 늘리는 대신 기본형과 생활 영역을 기준으로 묶는다.
+const wordBanks: Pair[][] = [
+  [["hello", "인사 · 안녕하세요"], ["name", "명사 · 이름"], ["learner", "명사 · 학습자"], ["live", "동사 · 살다"], ["like", "동사 · 좋아하다"], ["spell", "동사 · 철자를 말하다"], ["I", "대명사 · 말하는 나, 항상 대문자"], ["you", "대명사 · 듣는 너/여러분"], ["am", "동사 · I와 쓰는 be 형태"], ["are", "동사 · you/we/they와 쓰는 be 형태"], ["friend", "명사 · 친구"], ["family", "명사 · 가족"], ["mother", "명사 · 어머니"], ["father", "명사 · 아버지"], ["sister", "명사 · 여자 형제"], ["brother", "명사 · 남자 형제"]],
+  [["notebook", "공책"], ["desk", "책상"], ["table", "탁자"], ["bag", "가방"], ["on", "전치사 · ~위에"], ["under", "전치사 · ~아래에"], ["book", "책"], ["pen", "펜"], ["room", "방"], ["chair", "의자"], ["bed", "침대"], ["door", "문"], ["window", "창문"], ["kitchen", "주방"], ["blue", "형용사 · 파란"], ["green", "형용사 · 초록색의"]],
+  [["get up", "일어나다"], ["usually", "부사 · 보통"], ["sometimes", "부사 · 가끔"], ["work", "동사 · 일하다"], ["after", "전치사 · ~후에"], ["dinner", "저녁 식사"], ["study", "공부하다 · studies/studied"], ["read", "읽다 · 현재와 과거의 철자가 같고 소리가 다름"], ["write", "쓰다 · 과거 wrote"], ["eat", "먹다 · 과거 ate"], ["drink", "마시다 · 과거 drank"], ["cook", "요리하다"], ["wash", "씻다"], ["sleep", "자다 · 과거 slept"], ["breakfast", "아침 식사"], ["lunch", "점심 식사"]],
+  [["where", "어디"], ["when", "언제"], ["what", "무엇"], ["repeat", "반복하다"], ["please", "부탁할 때 붙이는 말"], ["Friday", "금요일"], ["who", "누구"], ["why", "왜"], ["how", "어떻게/어떤 상태로"], ["which", "어느 것"], ["whose", "누구의 것"], ["Monday", "월요일"], ["Tuesday", "화요일"], ["Wednesday", "수요일"], ["Thursday", "목요일"], ["question", "질문"]],
+  [["can", "조동사 · 할 수 있다 / 부정 can't"], ["open", "열다 · open the door"], ["need", "필요하다"], ["help", "돕다"], ["form", "작성 양식"], ["yet", "부정문에서 아직"], ["have", "가지다/먹다 · has/had"], ["go", "가다 · 과거 went"], ["come", "오다 · 과거 came"], ["get", "얻다/받다 · 과거 got"], ["take", "가져가다/타다 · 과거 took"], ["give", "주다 · 과거 gave"], ["want", "원하다 · want to + 동사"], ["know", "알다 · 과거 knew"], ["understand", "이해하다 · 과거 understood"], ["learn", "배우다"]],
+  [["now", "지금"], ["today", "오늘"], ["every day", "매일"], ["before", "~전에"], ["and", "그리고"], ["but", "하지만"], ["happy", "기쁜"], ["sad", "슬픈"], ["tired", "피곤한"], ["hungry", "배고픈"], ["thirsty", "목마른"], ["sick", "아픈"], ["well", "건강한/잘, 문맥에 따라"], ["ready", "준비된"], ["always", "항상"], ["often", "자주"]],
+  [["menu", "메뉴"], ["sandwich", "샌드위치"], ["some", "약간의/얼마간의"], ["pound", "영국 통화 파운드"], ["for here", "매장에서 먹는 것으로"], ["to go", "가져가는 것으로"], ["water", "물"], ["tea", "차"], ["coffee", "커피"], ["milk", "우유"], ["rice", "쌀/밥"], ["bread", "빵 · 보통 셀 수 없는 명사"], ["egg", "달걀"], ["meat", "고기"], ["fish", "생선/물고기"], ["vegetable", "채소"]],
+  [["straight", "곧장"], ["turn", "돌다"], ["left", "왼쪽"], ["right", "오른쪽"], ["next to", "바로 옆에"], ["opposite", "맞은편에"], ["bus", "버스"], ["train", "기차"], ["subway", "지하철"], ["station", "역"], ["stop", "정류장/멈추다"], ["ticket", "표"], ["street", "거리"], ["road", "도로"], ["near", "~근처에"], ["between", "~사이에"]],
+  [["free", "시간이 있는/무료인"], ["meet", "만나다 · 과거 met"], ["plan", "계획/계획하다"], ["Saturday", "토요일"], ["Sunday", "일요일"], ["reschedule", "일정을 다시 잡다"], ["date", "날짜"], ["month", "달/월"], ["year", "해/년"], ["hour", "시간, 60분 단위"], ["minute", "분"], ["late", "늦은/늦게"], ["tomorrow", "내일"], ["weekend", "주말"], ["calendar", "달력"], ["reminder", "잊지 않도록 하는 알림"]],
+  [["trip", "짧은 여행"], ["visit", "방문하다 · visited"], ["quiet", "조용한"], ["museum", "박물관"], ["yesterday", "어제"], ["last weekend", "지난 주말"], ["see", "보다 · saw/seen"], ["buy", "사다 · bought"], ["make", "만들다 · made"], ["find", "찾다 · found"], ["leave", "떠나다 · left"], ["arrive", "도착하다"], ["spend", "시간·돈을 쓰다 · spent"], ["enjoy", "즐기다 · enjoy + -ing"], ["last year", "작년"], ["remember", "기억하다"]],
+  [["problem", "문제"], ["charger", "충전기"], ["charge", "충전하다"], ["receipt", "영수증"], ["check", "확인하다"], ["replacement", "교체품"], ["body", "몸"], ["head", "머리"], ["hand", "손"], ["leg", "다리"], ["foot", "발 · 복수 feet"], ["stomach", "배/위"], ["pain", "통증"], ["cold", "차가운/감기"], ["hot", "뜨거운/더운"], ["broken", "고장 난/부러진"]],
+  [["join", "함께하다"], ["invite", "초대하다"], ["busy", "바쁜"], ["because", "~해서/왜냐하면"], ["sounds fun", "재미있겠다"], ["What about you?", "당신은 어때요?"], ["music", "음악"], ["movie", "영화"], ["game", "게임"], ["sport", "운동 경기"], ["hobby", "취미 · 복수 hobbies"], ["dance", "춤추다"], ["sing", "노래하다 · sang"], ["swim", "수영하다 · swam"], ["play", "놀이·경기를 하다/악기를 연주하다"], ["listen", "듣다 · listen to + 대상"]],
+  [["notice", "안내문"], ["close", "동사 · 문을 닫다"], ["staff", "직원들"], ["return", "돌려주다/반납하다"], ["front desk", "안내 데스크"], ["main point", "요점"], ["in", "~안에"], ["out", "밖으로/밖에"], ["above", "~보다 위에"], ["below", "~보다 아래에"], ["inside", "안쪽에"], ["outside", "밖에/야외에서"], ["public", "공공의"], ["library", "도서관"], ["entrance", "입구"], ["exit", "출구"]],
+  [["paragraph", "문단"], ["prefer", "더 좋아하다"], ["reason", "이유"], ["for example", "예를 들어"], ["routine", "반복하는 습관"], ["calmly", "차분하게"], ["shirt", "셔츠"], ["coat", "외투"], ["shoes", "신발 · 보통 복수로 씀"], ["trousers", "바지 · 보통 복수로 씀"], ["skirt", "치마"], ["dress", "원피스"], ["hat", "모자"], ["wear", "입다/착용하다 · wore/worn"], ["clean", "깨끗한/청소하다"], ["comfortable", "편안한"]],
+  [["miss", "놓치다 · missed"], ["first", "먼저/첫째의"], ["then", "그다음"], ["finally", "마지막으로"], ["so", "그래서"], ["relieved", "안심한"], ["call", "전화하다/부르다"], ["wait", "기다리다"], ["happen", "일어나다/발생하다"], ["tell", "말해 주다 · told"], ["story", "이야기 · 복수 stories"], ["begin", "시작하다 · began"], ["end", "끝나다/끝"], ["suddenly", "갑자기"], ["nervous", "긴장한"], ["worried", "걱정하는"]],
+  [["cheap", "저렴한 · cheaper/cheapest"], ["expensive", "비싼 · more/most expensive"], ["than", "~보다"], ["recommend", "추천하다"], ["per", "~당"], ["break", "휴식"], ["big", "큰 · bigger/biggest"], ["small", "작은"], ["long", "길거나 오랜"], ["short", "짧거나 키가 작은"], ["fast", "빠른/빠르게"], ["slow", "느린"], ["easy", "쉬운 · easier/easiest"], ["difficult", "어려운"], ["heavy", "무거운"], ["light", "가벼운/빛"]],
+  [["opinion", "의견"], ["focus", "집중하다"], ["however", "하지만/다른 한편으로"], ["experience", "경험"], ["goal", "목표"], ["matter", "중요하다"], ["agree", "동의하다 · agree with + 사람"], ["disagree", "동의하지 않다"], ["important", "중요한"], ["useful", "유용한"], ["possible", "가능한"], ["fair", "공정한"], ["different", "다른"], ["similar", "비슷한"], ["choice", "선택"], ["example", "예"]],
+  [["summary", "요약"], ["register", "신청하다"], ["by", "기한으로 ~까지"], ["organiser", "진행자"], ["convenient", "편리한"], ["source", "출처"], ["message", "메시지"], ["email", "이메일"], ["address", "주소"], ["phone", "전화/전화기"], ["number", "숫자/번호"], ["list", "목록"], ["link", "연결 링크"], ["group", "모임/집단"], ["member", "구성원"], ["together", "함께"]],
+  [["ever", "지금까지 한 번이라도"], ["never", "한 번도 ~않다"], ["try", "시도하다 · tried"], ["tent", "텐트"], ["lake", "호수"], ["travel", "여행하다"], ["map", "지도"], ["mountain", "산"], ["river", "강"], ["forest", "숲"], ["island", "섬"], ["hotel", "호텔"], ["photo", "사진"], ["memory", "기억"], ["suitcase", "여행 가방"], ["camp", "야영하다/캠핑하다"]],
+  [["describe", "묘사하다"], ["serve", "음식·음료를 제공하다"], ["herbal tea", "허브차"], ["quietly", "조용히"], ["film", "영화"], ["favourite", "가장 좋아하는"], ["person", "사람 · 복수 people"], ["neighbour", "이웃"], ["kind", "친절한"], ["friendly", "친근한"], ["funny", "웃긴"], ["young", "어린/젊은"], ["old", "나이 든/오래된"], ["beautiful", "아름다운"], ["interesting", "흥미로운"], ["peaceful", "평화로운"]],
+  [["if", "만약 ~라면"], ["will", "~할 것이다 · 부정 won't"], ["would", "상상 조건에서 ~할 텐데"], ["clear", "날씨가 맑은"], ["picnic", "소풍"], ["beach", "해변"], ["weather", "날씨"], ["sunny", "햇빛이 밝은"], ["rainy", "비가 오는"], ["snowy", "눈이 오는"], ["windy", "바람 부는"], ["cloudy", "흐린"], ["warm", "따뜻한"], ["cool", "서늘한"], ["season", "계절"], ["umbrella", "우산"]],
+  [["reviewer", "후기를 쓰는 사람/평자"], ["plot", "줄거리"], ["moving", "감동적인"], ["volunteer", "자원봉사자"], ["follow", "따라가다"], ["yet", "부정문에서 아직"], ["watch", "시간을 들여 보다/시청하다"], ["actor", "배우"], ["character", "등장인물"], ["scene", "장면"], ["sound", "소리"], ["screen", "화면"], ["exciting", "신나는/흥미진진한"], ["boring", "지루하게 하는"], ["popular", "인기 있는"], ["online", "온라인의/온라인으로"]],
+  [["look up", "사전·자료에서 찾아보다"], ["find out", "알아내다"], ["run out of", "다 써서 떨어지다"], ["early", "이른/일찍"], ["mean", "뜻하다"], ["some more", "조금 더"], ["ask", "묻다/부탁하다"], ["answer", "답하다/답"], ["explain", "설명하다"], ["choose", "고르다 · chose/chosen"], ["change", "바꾸다/변하다"], ["bring", "가져오다 · brought"], ["carry", "운반하다 · carried"], ["put", "놓다 · 과거도 put"], ["turn on", "기기를 켜다"], ["turn off", "기기를 끄다"]],
+  [["neighbourhood", "동네"], ["visitor", "방문객"], ["entry", "입장"], ["allowed", "허용된"], ["corner", "구석/한쪽 공간"], ["reflection", "배운 점과 어려움을 돌아보기"], ["garden", "정원"], ["plant", "식물/심다"], ["flower", "꽃"], ["tree", "나무"], ["grass", "풀/잔디"], ["sun", "태양"], ["leaf", "잎 · 복수 leaves"], ["animal", "동물"], ["dog", "개"], ["cat", "고양이"]],
+];
+
+const foundations: Pair[][] = [
+  [
+    ["처음 시작하는 속도와 고정 표현", "24주는 24개의 학습 단위다. 하루 35분을 넘겨 몰아서 하지 말고 기초가 낯설면 한 주를 실제 2주 이상에 나눠도 된다. 처음에는 오늘 익힐 글자 5–6개와 단어 4개만 고른다. 이름 철자 질문 How do you spell your name?과 인사 Nice to meet you는 이번에는 뜻과 소리를 통째로 쓰며, 모든 낱말의 문법을 지금 생성할 필요는 없다."],
+    ["알파벳 A–M · 글자 이름과 모양", "대문자·소문자 짝과 이름: A a 에이, B b 비, C c 시, D d 디, E e 이, F f 에프, G g 지, H h 에이치, I i 아이, J j 제이, K k 케이, L l 엘, M m 엠. 한글은 기억을 돕는 임시 힌트이며 정확한 영어 소리 표기는 아니다. 영어 음성에 A, B, C처럼 쉼표를 넣어 5–6자씩 듣고 소문자를 쓴다. 확인: M의 소문자→m, b의 대문자→B."],
+    ["알파벳 N–Z · 듣고 철자 말하기", "N n 엔, O o 오우, P p 피, Q q 큐, R r 아르, S s 에스, T t 티, U u 유, V v 브이, W w 더블유, X x 엑스, Y y 와이, Z z 제드/지. 앞 카드와 합쳐 26자다. b/d, p/q는 모양을 직접 써서 비교한다. 확인: q의 대문자→Q, Y의 소문자→y. 자기 이름을 대문자로 적고 철자를 하나씩 말한 뒤 영어 음성과 대조한다. 한 번에 26자 모두보다 하루 5–6자씩 나눠도 된다."],
+    ["글자 이름과 단어 속 소리", "모음 글자는 a/e/i/o/u이며 다른 글자는 보통 자음 글자로 부른다. 이름 A는 에이지만 cat(고양이)의 a는 같은 소리가 아니다. cat/bag(가방), bed(침대)/pen(펜), sit(앉다), dog(개), sun(태양)을 영어 음성으로 듣고 가운데 모음을 비교한다. b는 입술을 붙였다 떼는 소리, m은 입술을 붙이고 코로 울리는 소리, s는 이 사이로 공기를 보내는 소리다. b-a-g를 각각 이름 비-에이-지로 읽는 것이 아니라 bag의 소리를 이어 듣는다. 과제: bag/bed에서 첫 소리가 같은지 듣고 표시한다. 정답: 첫 소리는 같고 가운데 소리는 다르다. 철자만으로 모든 발음을 예측할 수 없으므로 새 단어는 전체 소리도 함께 듣는다."],
+    ["품사는 단어가 하는 일", "명사는 사람·물건·생각의 이름(name, book), 동사는 행동·상태(live, am), 형용사는 명사의 특징(blue: 파란), 부사는 행동의 방식·빈도(quietly: 조용히)다. 대명사는 이름 대신 쓰는 말(I, you), 전치사는 위치·시간 관계(in Seoul), 관사는 명사 앞에서 하나인지 이미 아는 것인지 나타내는 말(a, the)이다. 외울 이름보다 자리를 본다: a blue book은 '파란 책', read quietly는 '조용히 읽다'. 확인: blue book의 특징 말→blue, I live의 행동 말→live."],
+    ["주어·동사·목적어·보어로 문장 만들기", "주어는 누구/무엇, 동사는 무엇을 하거나 어떤 상태인지다. 목적어는 행동의 대상이다: I like music에서 music이 좋아하는 대상이다. 보어는 주어의 정체·상태를 설명한다: I am a learner에서 a learner가 나를 설명한다. I live(나는 산다), I like music(나는 음악을 좋아한다), I am happy(나는 기쁘다) 세 틀을 비교한다. 한국어와 달리 행동의 대상은 보통 동사 뒤다. 확인: '나는 차를 좋아한다'→I like tea. / '나는 학습자다'→I am a learner. I am like tea처럼 두 틀을 섞지 않는다."],
+    ["말하는 사람과 be, my/your", "주격은 주어 자리에 쓰는 모양이다: I 나, you 너/여러분, he 그, she 그녀, it 사물·동물 등, we 우리, they 그들/그것들. I am, you/we/they are, he/she/it is로 짝짓는다. my는 나의, your는 너의/여러분의이며 뒤에 명사를 붙인다: my name, your name. I'm=I am, you're=you are, he's=he is, she's=she is다. 확인: Mina is a learner에서 Mina를 she로→She is a learner. / '우리'로→We are learners. 이름 대신 별명을 써도 된다."],
+  ],
+  [
+    ["주격·목적격·소유를 한 세트로", "나 I/me/my/mine, 너 you/you/your/yours, 그 he/him/his/his, 그녀 she/her/her/hers, 그것 it/it/its(독립 소유형은 이번 범위에서 쓰지 않음), 우리 we/us/our/ours, 그들 they/them/their/theirs 순서다. 첫 칸은 주어, 둘째는 동사·전치사 뒤 대상, 셋째는 명사 앞 소유한정사, 넷째는 명사 없이 쓰는 소유대명사다. She helps me(그녀가 나를 돕는다), I help her(내가 그녀를 돕는다), her bag(그녀의 가방), It is hers(그녀의 것이다)를 비교한다. 확인: I help she→I help her. / This is my bag→This bag is mine. 먼저 I/you와 내 물건으로 해 보고 다른 인칭으로 늘린다."],
+    ["가깝고 먼 것·누구의 물건인지", "가까운 하나 this, 먼 하나 that, 가까운 여럿 these, 먼 여럿 those다. This is my pen / These are my pens처럼 수에 맞춘다. Mina's bag은 미나의 가방이다. apostrophe(작은 따옴표 모양) 뒤 s로 소유를 표시하며 복수의 s와 구별한다. Whose bag is this?는 누구 가방인지 묻는 고정 질문이다. 확인: 가까운 펜 두 개→These are my pens. / Mina's bag을 her로→her bag. 소유한정사 뒤에는 명사가 필요하고 mine은 그 자체로 쓴다. its는 그것의, it's는 it is의 줄임말이므로 구별한다."],
+    ["숫자 0–20 · 들은 개수 적기", "0 zero, 1 one, 2 two, 3 three, 4 four, 5 five, 6 six, 7 seven, 8 eight, 9 nine, 10 ten, 11 eleven, 12 twelve, 13 thirteen, 14 fourteen, 15 fifteen, 16 sixteen, 17 seventeen, 18 eighteen, 19 nineteen, 20 twenty. 0–10과 11–20을 나눠 영어 음성으로 듣고 숫자로 적는다. 확인: fourteen→14, eleven→11. 물건 개수에 two pens처럼 연결한다."],
+    ["십 단위와 비슷한 숫자 구별", "30 thirty, 40 forty, 50 fifty, 60 sixty, 70 seventy, 80 eighty, 90 ninety, 100 one hundred. 21은 twenty-one처럼 십과 일을 잇는다. 확인: forty→40, twenty-three→23. 13/30, 14/40는 영어 음성을 번갈아 듣고 어느 숫자인지 고른 뒤 원문과 대조한다. 한글 발음만으로 구별했다고 판단하지 않는다."],
+    ["복수·특징·방 위치", "보통 book→books, bus→buses, city→cities처럼 끝 모양에 따라 -s/-es 또는 y→ies가 붙는다. child→children, person→people, foot→feet는 따로 기억한다. 여러 개의 상태는 The books are blue다. 특징은 명사 앞 a blue notebook 또는 be 뒤 The notebook is blue에 온다. in the room은 방 안, on the desk는 책상 위, under the bed는 침대 아래다. 확인: a bag을 세 개로→three bags. / '방 안의 초록 의자'→a green chair in the room."],
+  ],
+  [
+    ["요일 · 달력과 연결하기", "Monday 월, Tuesday 화, Wednesday 수, Thursday 목, Friday 금, Saturday 토, Sunday 일이다. 영어 요일은 대문자로 시작한다. 오늘을 달력에서 찾고 Today is Monday처럼 실제 요일로 바꿔 쓴다. 확인: Tuesday→화요일, Sunday→일요일. 일과에는 on Monday처럼 on을 붙인다."],
+    ["월 · 내 생일과 오늘 날짜", "January 1월, February 2월, March 3월, April 4월, May 5월, June 6월, July 7월, August 8월, September 9월, October 10월, November 11월, December 12월이다. 처음부터 모두 암기하려 하지 말고 오늘이 속한 월과 내 생일의 월을 영어 음성으로 듣고 적는다. 확인: November→11월, March→3월. 월 앞에는 in May처럼 in을 쓴다."],
+    ["순서·날짜 · 기수와 서수", "개수 one/two/three와 달리 순서는 first/1st 첫째, second/2nd 둘째, third/3rd 셋째, fourth/4th 넷째다. 대체로 -th를 붙이지만 fifth, eighth, ninth, twelfth, twentieth, twenty-first의 모양을 확인한다. 3 May는 the third of May 또는 May third로 읽는다. 확인: 21st→twenty-first, 5 May→May fifth. 오늘 날짜와 생일 두 개를 말하고 달력과 대조한다."],
+    ["시간·빈도·기본 부사", "7:00 seven o'clock, 7:15 seven fifteen, 7:30 seven thirty, 7:45 seven forty-five처럼 숫자로 읽어도 된다. a.m.은 자정부터 정오 전, p.m.은 정오부터 자정 전이다. 12 a.m.은 자정, 12 p.m.은 정오라 혼동되면 00:00/12:00 또는 midnight/noon으로 확인한다. at seven, on Monday, in May, in the morning, at night를 묶어 익힌다. before는 ~전, after는 ~후다: before breakfast 아침 식사 전, after lunch 점심 식사 후. always 항상 > usually 보통 > often 자주 > sometimes 가끔 > never 한 번도 없음 순으로 빈도를 비교한다. 일반 동사 앞 I usually study, be 뒤 I am usually tired에 놓는다. 확인: 19:30→seven thirty p.m. / '월요일 7시'→on Monday at seven."],
+    ["일반동사와 have의 두 쓰임", "be는 정체·상태, eat/read 같은 일반동사는 행동을 말한다. I have a pen의 have는 가지다, I have breakfast는 아침을 먹다라는 생활 표현이다. he/she/it은 has를 쓴다. work→works, study→studies, wash→washes지만 I/you/we/they 뒤에는 원형이다. 확인: She have a pen→She has a pen. / I am eat breakfast→I eat breakfast. 부정하면 She doesn't have a pen으로 has가 have로 돌아온다."],
+  ],
+  [
+    ["대답 종류에 맞는 질문", "who 누구, what 무엇, where 어디, when 언제, why 왜, how 어떻게/상태가 어떤지, which 어느 것, whose 누구의 것을 묻는다. Who is she?→She is my sister. / Whose bag is this?→It is mine. how old 나이, how often 빈도, how long 기간, what time 시각을 묻는 덩어리다. How often do you read?→Every day. How old are you?→I'm twenty. 실제 나이를 공개할 필요는 없다. be 질문에는 Yes, I am / No, I'm not, 행동 질문에는 Yes, I do / No, I don't로 답한다. 확인: Where do you study?의 답은 장소, When do you study?의 답은 시각·날이다."],
+    ["문법 변형의 채점 방법", "질문·부정으로 바꾸면 주어, 동사, 필요한 도움말(do/does 또는 be)을 각각 표시한다. 뜻은 한국어로 한 번 되돌려 확인한다. 아래 정답을 가리고 먼저 쓰고, 확인 후 틀린 곳 하나만 이유와 함께 고친다. 정답 문장과 단어가 조금 달라도 문장 형태와 뜻이 모두 맞으면 가능하다. 상대의 you 질문에 내 대답은 I가 되는 관점 변화도 확인한다."],
+  ],
+  [
+    ["can과 필요·금지·선택의 차이", "can/can't는 가능/불가능, must 또는 have to는 반드시 해야 할 필요·의무, mustn't는 하면 안 된다는 금지다. don't have to는 금지가 아니라 안 해도 된다는 뜻이다: You mustn't open the door(문을 열면 안 된다) / You don't have to open the door(문을 열 필요 없다). may/might는 상황에 따라 그럴 수도 있다는 가능성을 말한다: It might rain(비가 올 수도 있다). 이번 주에는 can 요청이 중심이며 다른 형태는 뜻 구별만 한다. 확인: '반드시 안 해야 한다'→mustn't / '안 해도 된다'→don't have to."],
+  ],
+  [
+    ["문장 소리와 자주 바뀌는 철자", "study→studying처럼 보통 -ing를 붙이고 make→making은 마지막 e를 빼며 sit→sitting은 자음을 겹친다. 여기서는 세 가지 예만 확인한다. 영어 음성의 I am READING처럼 정보가 되는 단어가 더 두드러지는지 듣고, 매 단어를 같은 길이로 끊지 말고 I'm reading / a short message처럼 뜻 덩어리로 말한다. 녹음의 빠르기보다 단어가 구별되는지가 먼저다. 확인: make의 진행형→making, We의 be→are, 따라서 We are making tea."],
+  ],
+  [
+    ["some/any와 셀 수 있는 양", "보통 긍정에는 some, 부정·질문에는 any를 쓴다: I have some eggs / I don't have any eggs / Do you have any eggs? 다만 권유·요청에는 Would you like some tea?처럼 some을 쓸 수 있다. many는 셀 수 있는 복수, much는 셀 수 없는 양이다. a few eggs는 달걀 몇 개, a little milk는 우유 약간이다. bread/rice/water는 보통 셀 수 없어 a piece of bread, a bowl of rice, a glass of water로 단위를 붙인다. 확인: much eggs→many eggs, two breads 대신 빵 두 조각→two pieces of bread."],
+  ],
+  [
+    ["안·표면·지점과 이동", "in은 공간 안(in the room), on은 표면 위(on the table), at은 만나는 지점(at the station)에 초점을 둔다. between A and B는 A와 B 사이, to는 목적지(to the library), from은 출발지(from the station)다. 교통수단은 by bus/train, 걸어서는 on foot이다. 확인: '버스로 역에 간다'→I go to the station by bus. / '탁자 아래'→under the table. 실제 위치 그림과 표현을 함께 확인한다."],
+  ],
+  [
+    ["will과 going to로 계획 말하기", "이미 가진 계획은 I'm going to meet a friend로 말하고, 즉석에서 결정한 도움은 I'll call you처럼 will + 원형으로 말할 수 있다. 둘은 문맥에 따라 겹치므로 모든 경우를 칼같이 나누려 하지 않는다. will not=won't, I will=I'll, 질문은 Will you come?다. going to에는 am/are/is가 필요하고 will 뒤에는 am을 넣지 않는다. 확인: I will am come→I will come. / '나는 가지 않을 것이다'→I won't go. 다음 공지에서 will을 만나면 앞으로 할 일임을 읽는다."],
+  ],
+  [
+    ["과거형을 기본형과 연결", "규칙형은 visit/visited, live/lived, study/studied, stop/stopped를 비교한다. 불규칙 기본형→과거형은 go/went, have/had, eat/ate, drink/drank, see/saw, buy/bought, make/made, get/got, come/came, take/took, give/gave, write/wrote다. 한 번에 모두 외우지 말고 이번 글에 필요한 4개를 골라 쓴다. -ed는 visited에서는 끝에 한 음절이 더 들리고 worked/played는 그와 다르므로 세 단어를 영어 음성으로 비교한다. 확인: Did she went?→Did she go? / '어제 샀다'→I bought it yesterday. I was tired와 I went를 비교해 be 과거와 행동 과거를 구별한다."],
+  ],
+  [
+    ["몸의 상태도 같은 문장 뼈대로", "I'm sick은 아프다는 상태, My hand is cold는 손이 차다는 관찰이다. a cold는 감기라는 명사, cold water는 차가운 물의 형용사다. 어휘를 진료 지침처럼 쓰지 않고 상태를 전달하는 데 쓴다. should는 조언, must는 강한 의무이므로 제안을 무조건 must로 바꾸지 않는다. 확인: '발 두 개'→two feet / '내 손은 차갑다'→My hand is cold. 필요한 도움은 I need help로 분명하게 말한다."],
+  ],
+  [
+    ["좋아하는 활동과 동사의 짝", "play a game, play football, play the piano, listen to music, go swimming처럼 단어가 자연스럽게 함께 쓰이는 짝도 익힌다. I like dancing / I enjoy dancing / I want to dance를 비교한다. enjoy to dance는 이번 문장 틀에 맞지 않는다. 확인: I listen music→I listen to music. / '춤추고 싶다'→I want to dance. 새 활동은 배운 명사·동사 한 개만 바꿔 말한다."],
+  ],
+  [
+    ["대명사·위치·공지 문장의 재사용", "the books→them, the room→it처럼 수와 역할을 먼저 확인한다. 위쪽 above와 바로 표면에 닿은 on, 아래쪽 below와 아래에 있는 under는 그림에서 비교한다. The entrance is on the left / The exit is on the right는 출입 안내다. 확인: '그 책들을 반납해 주세요'→Please return them. / '도서관 안에서'→inside the library. 모든 전치사 예외가 아니라 지금 그림과 공지의 위치를 설명한다."],
+  ],
+  [
+    ["형용사·부사로 구체적인 이유", "comfortable shoes는 명사 shoes를 설명하므로 형용사 comfortable을 앞에 둔다. walk calmly는 행동 방식을 부사 calmly로 설명한다. 형용사에 -ly를 붙여 부사가 되는 경우가 있지만 fast처럼 같은 모양도 있어 모두 -ly를 붙이지 않는다. I prefer comfortable shoes because I walk a lot는 옷 선택을 설명하는 작은 문단의 시작이다. 확인: a shoes→a pair of shoes(신발 한 켤레) / '깨끗한 셔츠'→a clean shirt."],
+  ],
+  [
+    ["이야기의 배경과 사건을 구분", "I was waiting은 그 순간 진행 중이던 배경, my friend called는 끼어든 사건이다. nervous는 긴장한, worried는 걱정하는, relieved는 걱정이 풀려 안심한 상태다. 형용사를 I was 뒤에 붙여 사건과 감정을 구별한다. 확인: '기다리던 중 전화했다'→I was waiting when my friend called. / '우리는 안심했다'→We were relieved."],
+  ],
+  [
+    ["비교의 철자와 가장 높은 정도", "big/bigger/biggest, easy/easier/easiest, expensive/more expensive/most expensive를 짝으로 적는다. good/better/best, bad/worse/worst는 따로 기억한다. 셋 중 가장 저렴한 선택은 the cheapest of the three다. 이번 과제의 둘 비교에는 than을 쓴다. 확인: A is more cheap than B→A is cheaper than B. / '셋 중 가장 작은 것'→the smallest of the three."],
+  ],
+  [
+    ["이유·대조·선택의 연결", "and는 추가, but은 대조, or는 선택, so는 결과, because는 이유다. I was tired, so I rested와 I rested because I was tired는 같은 관계를 다른 순서로 말한다. Although I was tired, I read는 피곤하지만 읽었다는 반대 흐름이다. 확인: '차 또는 물'→tea or water / I rested because so I was tired→I rested because I was tired. 연결어 수를 늘리는 것보다 이유와 결과를 맞춘다."],
+  ],
+  [
+    ["정보를 전달할 때 사람·시간 고정", "The notice says that… 다음에는 원문의 사실을 문장으로 넣는다. 숫자·날짜·이름은 쉬운 말로 바꾼다고 바꾸면 안 된다. email address는 이메일 주소, phone number는 전화번호라는 단어 짝이다. 실제 개인정보 대신 가상 값을 사용한다. 확인: '구성원에게 링크를 보낸다'→Send the link to the members. / 오늘 공지의 register by 8 November는 8일까지 신청하라는 뜻이다."],
+  ],
+  [
+    ["현재완료의 형태와 경험 이외의 첫 확장", "과거분사는 과거형과 같기도 다르기도 하다: try/tried/tried, visit/visited/visited, go/went/gone, see/saw/seen, eat/ate/eaten, write/wrote/written, sleep/slept/slept. 경험 질문에 필요한 3개만 먼저 쓴다. for two years는 2년 동안, since 2024는 2024년부터다. I have lived here for two years는 과거에 시작해 지금까지 사는 기간을 나타낸다. 확인: I have went→I have gone. / '2024년부터'→since 2024. 아직 끝난 어제 사건에는 과거형을 쓴다."],
+  ],
+  [
+    ["설명하는 대상과 특징 선택", "kind/friendly는 사람의 친절함, beautiful/peaceful은 장소의 모습·느낌을 설명할 때 쓸 수 있다. boring은 지루하게 만드는, bored는 지루함을 느끼는 상태처럼 -ing/-ed 형용사 짝도 있다. The film is interesting / I am interested in the film을 비교한다. 확인: '친절한 이웃'→a kind neighbour / '영화를 만드는 사람'→a person who makes films. 관계절 주어를 who와 he로 두 번 넣지 않는다."],
+  ],
+  [
+    ["날씨와 가정의 주어", "날씨에는 의미상 특정 사물을 가리키지 않아도 it을 주어로 쓴다: It is sunny / It is raining. spring 봄, summer 여름, autumn/fall 가을, winter 겨울을 상황과 연결한다. 조건절의 if는 만약, 결과의 will/would는 현실 계획과 상상을 구분한다. 확인: Is sunny→It is sunny. / If it will rain, I'll stay home→If it rains, I'll stay home."],
+  ],
+  [
+    ["매체를 보며 상태·사실 구별", "I watch a film은 내가 보는 행동, The film was made…는 영화가 만들어진 사실이다. 현재 수동은 is/are + 과거분사: Food is not allowed(음식은 허용되지 않는다). 감상은 The scene is exciting / I am excited처럼 대상의 성질과 내 느낌을 구별한다. 확인: '그 영화는 인기 있다'→The film is popular. / '그 장면이 나를 신나게 한다'를 상태로→I am excited by the scene."],
+  ],
+  [
+    ["기기 동작도 구동사로", "turn on/off는 기기를 켜다/끄다다. turn on the light 또는 turn the light on은 가능하며 it으로 바꾸면 turn it on이다. bring은 말하는 쪽으로 가져오다, take는 다른 쪽으로 가져가다로 문맥을 비교한다. 확인: Turn on it→Turn it on. / '불을 꺼 주세요'→Please turn off the light. 모든 구동사의 분리 규칙이 같지는 않다."],
+  ],
+  [
+    ["기초부터 돌아보는 점검", "주어·동사가 있는지, 대상·소유·개수·시점이 맞는지부터 확인한 뒤 현재완료·관계절·조건문을 고른다. 예: The visitors is here→The visitors are here(복수), her book→hers(명사 없이 소유), I will visited→I will visit(조동사 뒤 원형). 이 과정은 선택한 초급 기초와 확장 항목을 다루며 영어 전체 문법이나 모든 생활어휘를 망라하지 않는다. 모르는 새 단어와 빠른 실제 음성에는 이후의 반복과 피드백이 필요하다."],
+  ],
+];
+
+const grammarAnswers = [
+  "I am not a teacher. / You are not a teacher. be 뒤 not을 두고 am/are를 유지한다.",
+  "There are two bags. / There isn't a book. 두 개라 are와 bags를 함께 바꾸고 하나의 부정에는 isn't를 쓴다.",
+  "I don't study at night. / She doesn't study at night. doesn't 뒤에는 원형 study다.",
+  "Are you busy? / Does she study at home? 상태는 be를 앞으로, 행동은 does + 주어 + 원형으로 만든다.",
+  "Can she write this message? / She can't write this message. can이 질문과 부정을 맡으므로 do를 넣지 않는다.",
+  "Are you reading now? / You aren't reading now. 습관은 You read every day로 be + -ing를 쓰지 않는다.",
+  "How much water do you need? / How many sandwiches do you need? water는 양, sandwiches는 셀 수 있는 개수다. 메모에서는 How much water? / How many sandwiches?도 가능하다.",
+  "Don't turn left. / The café is next to the bank. 첫 문장은 Don't + 원형이며 옆에 있다는 위치 관계는 두 장소를 바꿔도 같다.",
+  "Are you going to study on Sunday? / I am not going to study at two. going to 앞 be를 유지한다.",
+  "Did she visit the museum? / We weren't busy. 행동 질문의 did 뒤 visit, be 부정의 were 뒤 not이다.",
+  "Could you check the charger? / We shouldn't wait. 요청은 could you, 하지 않는 편이 좋다는 제안은 shouldn't다.",
+  "I'd like to read. / I enjoy reading. would like 뒤 to + 원형, enjoy 뒤 -ing다.",
+  "They are here. Please return them. / It is quiet. books는 주어 자리 they, 받는 자리 them이며 room은 it이다.",
+  "I study in the morning because my room is quiet. / For example, I read one message before breakfast. 두 번째는 가능한 예이며 실제 자기 행동으로 바꿔도 된다.",
+  "I was waiting at the café when my friend called. / We were waiting at the café when my friend called. 주어가 we이면 was 대신 were다.",
+  "A is cheaper than B. / B is more expensive than A. £3이 £5보다 저렴하다는 같은 사실을 반대쪽에서 쓴다.",
+  "Although the session is short, it is useful. / The session is short. However, it is useful. although는 절을 연결하고 however는 새 문장에서 대조한다.",
+  "The notice says that the group is free. / The notice says that it starts at seven. that 생략도 가능하며 뒤에는 진술 순서를 유지한다.",
+  "Have you ever visited Jeju? / I have never tried camping. 경험 질문은 have + 주어, never 자체가 부정이므로 not을 겹치지 않는다.",
+  "I have a friend who likes films. / This is a café that serves tea. who/that이 관계절 주어를 대신하므로 she/it을 다시 넣지 않는다.",
+  "If I had more time, I would read. / I will read if I have time. 첫 문장은 상상이고 둘째는 가능한 조건의 위치를 바꾼 것이다.",
+  "The film was made by volunteers. / Two films were made by volunteers. 행동의 대상을 주어로 옮기고 단수 was/복수 were를 맞춘다.",
+  "Look it up. / We ran out of it. 분리 가능한 look up의 it은 사이에, run out of의 it은 of 뒤에 둔다.",
+  "Have you ever visited this garden? / If the weather is clear tomorrow, I'll visit the garden. 경험 질문과 미래 조건은 시점과 형태가 다르다.",
+];
+
+const wordContexts: string[] = [
+  "My mother is a learner. My brother is my friend. 어머니/형제를 가리키는 명사를 I/you처럼 주어 자리와 구별한다.",
+  "There is a green chair in the kitchen. The blue notebook is on the bed. 물건을 보고 색과 위치를 바꾼다.",
+  "I wash before breakfast. I read after lunch. get up/eat/drink/sleep을 내 하루 순서로 배열한다.",
+  "Who is she? She is my sister. Which day? Monday. 질문 말에 맞는 사람·날·장소를 답한다.",
+  "I have a pen. Can you give me the form? I want to learn. have/take/give/go/come의 행동을 몸짓과 함께 구별한다.",
+  "I'm thirsty now, but my sister is hungry. I am often tired. 상태 하나와 시간·빈도 하나를 골라 자기 상황을 쓴다.",
+  "I'd like some rice and two eggs. Do you have any milk? 음식 네 가지를 장보기 메모에 개수/단위와 함께 쓴다.",
+  "I go to the station by bus. The stop is between the bank and the café. 실제 지도가 아닌 연습 그림에 장소를 놓는다.",
+  "Let's meet on Sunday at ten. Put the date on the calendar. 내 달력의 두 일정을 영어로 쓰되 개인 약속은 공개하지 않는다.",
+  "I bought a ticket yesterday and visited a museum. 기본형 buy/visit를 과거형으로 바꿔 내 경험 두 문장을 만든다.",
+  "My hand is cold. My foot is hot. The charger is broken. 몸의 상태와 물건의 상태를 구별해 요청 한 문장을 붙인다.",
+  "I like music and enjoy dancing. Would you like to play a game? 취미 두 가지로 초대와 반응을 만든다.",
+  "The entrance is on the left. Please return books at the front desk. 위치 단어로 연습 건물의 입구·출구를 설명한다.",
+  "I prefer comfortable shoes because I walk every day. I wear a clean shirt. 옷 선택의 이유를 문단의 예시로 쓴다.",
+  "I was worried while I waited. Then my friend called, and I felt relieved. 사건과 감정 단어를 시간표에 짝짓는다.",
+  "The small bag is light, but the big bag is heavy. 가방 두 개 또는 이동 수단 둘을 같은 기준으로 비교한다.",
+  "I agree with the idea because it is useful. However, a different choice is possible. 의견의 이유와 다른 선택을 하나씩 쓴다.",
+  "Please send the link to the group members. Write your email address on the form. 가상 정보로 신청 안내를 요약한다.",
+  "I've visited an island. I stayed in a hotel near a forest. 경험 하나에 장소 두 가지를 붙여 말한다.",
+  "My neighbour is friendly. I like places where I can read quietly. 사람 특징과 장소 특징을 각각 쓴다.",
+  "If it is rainy, I'll bring an umbrella. If it is sunny, I'll go to the beach. 날씨에 따라 다른 계획을 만든다.",
+  "The actor is popular, but the plot is simple. I think the final scene is exciting. 작품 사실과 내 평가를 나눈다.",
+  "Please turn it off. I'll look up the time and bring a map. 기기 동작·정보 확인·이동 준비를 말로 주고받는다.",
+  "Visitors can see flowers and trees in the garden. The dog is near the tree. 관심 있는 동네 장소를 동식물·위치·규칙으로 설명한다.",
+];
+
 function makeWeek(seed: WeekSeed): LanguageWeek {
   const grammar = grammarSteps[seed.week - 1];
   const expression = expressions[seed.week - 1];
+  const vocabulary = wordBanks[seed.week - 1];
+  const previous = seed.week > 1 ? wordBanks[seed.week - 2] : [];
+  const fourWeeksAgo = seed.week > 4 ? wordBanks[seed.week - 5] : [];
+  const frames = seed.week === 1
+    ? "사람·역할은 I am a learner / My mother is a learner, 좋아하는 대상은 I like music처럼 쓴다. I/you는 주어, am/are는 be 자리다. 첫날은 단어 4개의 뜻과 소리만 익혀도 된다."
+    : seed.week === 2
+      ? "물건은 This is a bag / These are books, 특징은 The bag is blue, 위치는 The pen is on the table로 바꿔 쓴다. on/under 뒤에는 위치 기준이 되는 물건을 둔다."
+      : "사람·물건 명사는 I have a pen / There are two bags, 행동 동사는 I read after lunch, 상태 형용사는 I am tired / a clean shirt, 방식·빈도 부사는 I read quietly / I usually read로 쓴다. 전치사는 on the desk처럼 뒤에 대상을 붙이고, 연결어는 I read because I enjoy stories처럼 문장 뜻을 잇는다. 모든 단어를 한 틀에 넣지 말고 종류와 문맥을 고른다.";
   return {
     week: seed.week,
     title: seed.title,
     phase: seed.week <= 6 ? "foundation" : seed.week <= 12 ? "daily" : seed.week <= 18 ? "literacy" : "expression",
     goal: seed.goal,
-    concepts: [...seed.concepts.map(([title, explanation]) => ({ title, explanation })), { title: `문법 초점 · ${grammar.title}`, explanation: grammar.explanation }],
+    concepts: [
+      ...foundations[seed.week - 1].map(([title, explanation]) => ({ title, explanation })),
+      ...seed.concepts.map(([title, explanation]) => ({ title, explanation })),
+      { title: `문법 초점 · ${grammar.title}`, explanation: grammar.explanation },
+      { title: "변형 연습 정답·이유 · 먼저 풀고 확인", explanation: `4일차 문법 변형은 이 정답을 가리고 먼저 쓴다. ${grammarAnswers[seed.week - 1]} 다른 단어를 쓴 허용 답도 배운 형태와 뜻이 맞는지 확인한다. 틀린 부분은 원문→내 답→수정 답→이유 순서로 남기고 다음 날 다시 푼다.` },
+      { title: "핵심어 16개를 읽기·회상·쓰기·사용으로", explanation: `1–4일에는 목록 순서대로 하루 4개, 5일에는 16개를 가리고 복습한다. ① 영어 음성으로 단어 전체를 듣고 읽기 ② 뜻 칸을 가리고 한국어 뜻 떠올리기 ③ 영어 칸을 가리고 철자 쓰기 ④ 이번 날 단어 중 하나를 아래 활용틀에 넣고 내 정보로 바꾸기 순서다. 뜻/철자/문장 사용은 각각 ○ 또는 다시로 기록한다. ${frames}` },
+      { title: "새 단어의 문맥과 누적 복습", explanation: `${wordContexts[seed.week - 1]} 1–4일의 첫 5분은 하루 4개씩 1주 전 목록과 4주 전 목록에서 실제 단어를 다시 꺼낸다. 각 날에 대상 단어를 적어 두었다. 아직 이전 주가 없으면 이번 주 앞날에 배운 단어를 쓴다. 틀린 단어는 다음 날 먼저 다시 쓰고, 5일차에는 오답 2개를 새 문장에 쓴다. 복습 기록 없이 체크만 완료하지 않는다.` },
+    ],
     examples: seed.examples.map(([text, meaning]) => ({ text, meaning })),
-    vocabulary: seed.vocabulary.map(([term, meaning]) => ({ term, meaning })),
+    vocabulary: vocabulary.map(([term, meaning]) => ({ term, meaning })),
     expressions: [expression],
-    days: seed.practice.map(([task, output], index) => ({
-      day: index + 1,
-      title: dayTitles[index],
-      task: `35분: 예문·핵심어 확인 5분 → 활동 20분 → 결과 확인·수정 10분. ${index === 1 ? "이 주 예문을 기기의 영어 텍스트 읽어주기로 재생한다. 먼저 글을 가리고 두 번 듣고, 글을 보며 한 번 더 듣는다. 영어 음성 기능이 없으면 아래 British Council A1 듣기에서 짧은 수업 하나의 음성·대본을 사용한다. 이 경우 아래의 예문별 듣기 대신 그 수업의 인물·장소·핵심 행동 세 가지를 듣고 적어 대본과 대조하며, 원래 예문은 읽기·말하기로만 복습하고 듣기 미확인으로 남긴다. " : ""}${task}${index === 3 ? ` 문법 변형: ${grammar.task} 문법 초점의 형태와 대조하고 바뀐 부분에 표시한다.` : ""}${index === 2 ? ` 이번 주 표현 ${expression.phrase}를 예문의 상황과 뜻에 맞게 한 번 더 사용한다.` : ""}`,
-      output: `${output}${index === 1 ? " (대체 음성을 썼다면 수업명·들은 핵심 정보 3개·예문 듣기 미확인 기록)" : ""}${index === 3 ? " + 문법 변형 2개와 수정 표시" : ""}${index === 2 ? " + 이번 주 표현 사용 1회" : ""}`,
-    })),
-    assignment: { ...seed.assignment, checks: [...seed.assignment.checks, "문법 변형 2개에서 바뀐 형태를 설명하고 이번 주 표현을 상황에 맞게 한 번 사용했다."] },
-    recovery: seed.recovery,
+    days: seed.practice.map(([task, output], index) => {
+      const newWords = vocabulary.slice(index * 4, index * 4 + 4).map(([term]) => term);
+      const previousWords = previous.slice(index * 4, index * 4 + 4).map(([term]) => term);
+      const olderWords = fourWeeksAgo.slice(index * 4, index * 4 + 4).map(([term]) => term);
+      const review = index === 4
+        ? "이번 주 16개를 뜻·영어 철자를 가리고 다시 확인하고, 주중 오답 2개로 문장 2개를 만든다."
+        : [
+          previousWords.length ? `${seed.week - 1}주: ${previousWords.join(", ")}` : "이전 주 없음: 앞날에 배운 이번 주 단어 또는 오늘의 글자",
+          olderWords.length ? `${seed.week - 4}주: ${olderWords.join(", ")}` : "4주 전 목록은 아직 없으므로 이번 주 앞날의 어려운 단어 2개",
+        ].join(" / ");
+      const wordTask = index < 4
+        ? `새 핵심어 ${newWords.join(", ")} 네 개를 위의 읽기→뜻 회상→철자 쓰기→활용틀 순서로 익히고, 한 단어 이상으로 자기 문장을 쓴다.`
+        : "새 단어는 추가하지 않고 핵심어 확인표의 다시 표시를 처리한다.";
+      return {
+        day: index + 1,
+        title: dayTitles[index],
+        task: `35분: 누적 복습 5분 → 새 핵심어·기초 카드 8분 → 활동 17분 → 정답 대조·수정 5분. 복습 대상: ${review} 전날 틀린 단어·문법은 첫 순서에 다시 푼다. ${wordTask} ${index === 0 ? "활동 전에 이 주의 새 선수 기초 카드를 읽고 확인 문제는 정답 부분을 가리고 시도한다. 처음이라 양이 많으면 이번 주를 두 번 나누어 첫 회차는 기초·어휘, 둘째 회차는 활동·과제로 진행한다. " : ""}${index === 1 ? "이 주 예문을 기기의 영어 텍스트 읽어주기로 재생한다. 먼저 글을 가리고 두 번 듣고, 글을 보며 한 번 더 듣는다. 영어 음성 기능이 없으면 아래 British Council A1 듣기에서 짧은 수업 하나의 음성·대본을 사용한다. 이 경우 아래 예문별 듣기를 그 수업의 인물·장소·핵심 행동 세 가지 듣기·대본 대조로 대체하고, 원래 예문의 듣기는 미확인으로 남긴다. " : ""}${task}${index === 3 ? ` 문법 변형: ${grammar.task} 먼저 쓴 뒤 '변형 연습 정답·이유'와 대조하고 바뀐 부분에 표시한다.` : ""}${index === 2 ? ` 이번 주 표현 ${expression.phrase}를 예문의 상황과 뜻에 맞게 한 번 더 사용한다.` : ""}`,
+        output: `${output} + ${index === 4 ? "16개 확인표·오답 문장 2개" : "새 핵심어 4개의 뜻/철자 확인·자기 문장 1개·누적 복습 기록"}${index === 1 ? " (대체 음성 사용 시 수업명·핵심 정보 3개·예문 듣기 미확인)" : ""}${index === 3 ? " + 문법 변형 2개·정답 대조·수정 이유" : ""}${index === 2 ? " + 이번 주 표현 사용 1회" : ""}`,
+      };
+    }),
+    assignment: { ...seed.assignment, checks: [...seed.assignment.checks, "문법 변형 2개를 정답과 대조해 틀린 부분의 이유를 기록하고 이번 주 표현을 상황에 맞게 사용했다.", "핵심어 16개의 뜻·철자를 가리고 확인했고, 지정된 이전 주 단어와 오답의 복습 기록이 있다. 안 떠오른 항목은 다음 날 다시로 남겼다."] },
+    recovery: `${seed.recovery} 새 어휘는 한 번에 16개를 외우려 하지 말고 하루 네 개씩 소리·뜻·철자를 연결한다. 두 번 틀린 것은 두 개만 남겨 다음 날 먼저 다시 하고, 기초가 낯설면 이 학습 주를 실제 2주 이상으로 늘린다. 체크 완료와 단어·문법의 장기 숙달은 다르다.`,
   };
 }
 
@@ -106,7 +306,6 @@ const weeks: WeekSeed[] = [
       ["I am a learner. I like music.", "저는 학습자예요. 음악을 좋아해요."],
       ["How do you spell your name? M-I-N-A.", "이름 철자가 어떻게 되나요? M-I-N-A예요."],
     ],
-    vocabulary: [["hello", "안녕하세요"], ["name", "이름"], ["learner", "학습자"], ["live", "살다"], ["like", "좋아하다"], ["spell", "철자를 말하다"]],
     practice: [
       ["예문과 완성 예시에서 이름·장소·관심사를 각각 표시한다. I am과 I'm을 찾아 같은 뜻임을 확인하고 자기 이름의 대소문자 철자를 적는다.", "세 정보에 표시한 예문 + 내 이름 철자"],
       ["Hi, I'm과 I live in이 어디서 끊기는지 /를 표시한다. 들린 이름과 도시를 먼저 적고 원문과 대조한다. 이름 철자를 천천히 말한 뒤 녹음한다.", "들은 이름·도시 + 끊어 읽기 표시 + 철자 녹음 1개"],
@@ -131,7 +330,6 @@ const weeks: WeekSeed[] = [
       ["있다고 말하기", "There is는 하나가 있다는 뜻이고 There are는 여러 개가 있다는 뜻이다. on은 위에, under는 아래에를 나타낸다. 물건 → 위치를 붙이면 There is a book on my desk처럼 구체적으로 설명할 수 있다."],
     ],
     examples: [["This is a notebook. It is blue.", "이것은 공책이에요. 파란색이에요."], ["There is an apple on the table.", "탁자 위에 사과 하나가 있어요."], ["There are two bags under the desk.", "책상 아래에 가방 두 개가 있어요."]],
-    vocabulary: [["notebook", "공책"], ["desk", "책상"], ["table", "탁자"], ["bag", "가방"], ["on", "~위에"], ["under", "~아래에"]],
     practice: [
       ["예문에서 물건·개수·위치를 세 색이나 기호로 표시한다. 실제 방에서 물건 4개를 골라 영어 이름을 적는다.", "물건 4개 목록 + 개수·위치 표시"],
       ["a notebook, an apple, two bags의 개수와 a/an 소리를 구별한다. 들은 문장을 받아쓰고 단수와 복수를 원문에 대조한다.", "받아쓰기 3문장 + 개수 수정 표시"],
@@ -151,7 +349,6 @@ const weeks: WeekSeed[] = [
       ["빈도와 시간", "usually는 보통, sometimes는 가끔을 뜻한다. I usually study처럼 일반 행동 동사 앞에 둔다. at seven은 7시에, in the morning은 아침에다. 시각이 애매하면 seven in the evening처럼 아침·저녁을 덧붙인다."],
     ],
     examples: [["I usually get up at seven in the morning.", "저는 보통 아침 7시에 일어나요."], ["My friend works at home.", "제 친구는 집에서 일해요."], ["I sometimes read after dinner.", "저는 가끔 저녁 식사 후에 책을 읽어요."]],
-    vocabulary: [["get up", "일어나다"], ["usually", "보통"], ["sometimes", "가끔"], ["work", "일하다"], ["after", "~후에"], ["dinner", "저녁 식사"]],
     practice: [
       ["완성 예시에서 주어에 동그라미, 행동에 밑줄을 긋는다. 내 어제 일과를 한국어로 4개 적고 반복되는 습관을 고른다.", "주어·행동 표시 + 습관 4개 목록"],
       ["시각, usually, sometimes를 듣고 적는다. 원문과 비교한 다음 get up과 after dinner를 덩어리로 따라 말한다.", "시각·빈도 받아쓰기 + 짧은 따라 말하기 녹음"],
@@ -171,7 +368,6 @@ const weeks: WeekSeed[] = [
       ["짧게 답하고 한 정보 더", "Yes, I do. / No, I don't.로 먼저 답하고 I study at night.처럼 정보를 보탠다. Repeat는 반복하다는 뜻이다. Could you repeat that, please?는 알아들은 척하지 않고 다시 들을 기회를 만드는 표현이다."],
     ],
     examples: [["Where do you study? I study at home.", "어디에서 공부하나요? 집에서 공부해요."], ["Do you work on Fridays? Yes, I do.", "금요일에 일하나요? 네, 그래요."], ["Could you repeat that, please?", "다시 말씀해 주시겠어요?"]],
-    vocabulary: [["where", "어디"], ["when", "언제"], ["what", "무엇"], ["repeat", "반복하다"], ["please", "부탁할 때 붙이는 말"], ["Friday", "금요일"]],
     practice: [
       ["예문 질문이 장소·예/아니요·반복 중 무엇을 요구하는지 적는다. 완성 대화에서 물음표로 끝나는 문장을 찾는다.", "질문 3개의 목적 메모"],
       ["Where, Do, Could로 시작하는 소리를 구별한다. 질문을 들을 때 답부터 떠올려 보고 원문을 확인한다.", "들린 질문 시작말 3개 + 짧은 답"],
@@ -191,7 +387,6 @@ const weeks: WeekSeed[] = [
       ["필요와 요청", "I need a file은 파일이 필요하다, I want to learn은 배우고 싶다는 뜻이다. Can you help me with this form?처럼 요청 대상과 일을 붙이면 상대가 무엇을 해 줄지 안다. form은 정보를 적는 양식이다."],
     ],
     examples: [["I can read this message, but I can't answer it yet.", "이 메시지는 읽을 수 있지만 아직 답하지는 못해요."], ["I need a little more time.", "시간이 조금 더 필요해요."], ["Can you help me with this form?", "이 양식 작성 좀 도와주실 수 있나요?"]],
-    vocabulary: [["can", "~할 수 있다"], ["can't", "~할 수 없다"], ["need", "필요하다"], ["help", "돕다"], ["form", "작성 양식"], ["yet", "아직"]],
     practice: [
       ["예문에서 능력·필요·요청을 구분한다. 내가 할 수 있는 일 2개와 도움 필요한 일 1개를 한국어로 적는다.", "세 범주 표시 + 내 상황 3개"],
       ["can과 can't가 들리는 위치를 기록하되 소리만 추측하지 말고 문장 뜻도 확인한다. 각 문장을 원문과 대조해 긍정/부정을 표시한다.", "긍정·부정 표시 + 놓친 소리 메모"],
@@ -211,7 +406,6 @@ const weeks: WeekSeed[] = [
       ["정보를 묶기", "and는 비슷한 정보를 잇고 but은 다른 점을 잇는다. 한 문장이 길어지면 마침표로 나눠도 된다. 소개 → 평소 → 지금 → 질문 순서로 말하면 다음 말을 찾기 쉽다."],
     ],
     examples: [["I study after dinner, but today I am studying before work.", "저는 저녁 식사 후 공부하지만 오늘은 출근 전에 공부하고 있어요."], ["My name is Yuna, and I live in Incheon.", "제 이름은 유나이고 인천에 살아요."], ["I'm reading a short message now. What are you doing?", "지금 짧은 메시지를 읽고 있어요. 무엇을 하고 있나요?"]],
-    vocabulary: [["now", "지금"], ["today", "오늘"], ["every day", "매일"], ["before", "~전에"], ["and", "그리고"], ["but", "하지만"]],
     practice: [
       ["예문에서 평소 행동과 현재 행동을 나눈다. 1주차 소개와 3주차 일과를 다시 읽고 아직 쓸 수 있는 문장을 두 개 고른다.", "평소/지금 분류 + 재사용 문장 2개"],
       ["now, today, every day를 듣고 어느 시점인지 적는다. am studying의 am이 빠지지 않도록 한 덩어리로 따라 말한다.", "시간 표현 기록 + 진행형 2회 녹음"],
@@ -231,7 +425,6 @@ const weeks: WeekSeed[] = [
       ["금액 확인", "How much is it?은 가격 질문이다. 숫자는 들리는 대로 넘기지 말고 금액을 되말해 확인한다. For here or to go?는 매장에서 먹는지 가져가는지 묻는다. 예시 금액은 연습용이며 실제 가격이 아니다."],
     ],
     examples: [["Menu: tea £2, sandwich £4, soup £3.", "메뉴: 차 2파운드, 샌드위치 4파운드, 수프 3파운드."], ["I'd like two sandwiches and some water, please.", "샌드위치 두 개와 물을 주세요."], ["It's eight pounds. Eight pounds, right?", "8파운드예요. 8파운드가 맞나요?"]],
-    vocabulary: [["menu", "메뉴"], ["sandwich", "샌드위치"], ["some", "약간의/얼마간의"], ["pound", "파운드, 영국 통화 단위"], ["for here", "매장에서 먹는 것으로"], ["to go", "가져가는 것으로"]],
     practice: [
       ["메뉴에서 품목과 가격을 짝짓고 차 한 잔과 수프 하나의 합계를 적는다. 완성 예시의 주문과 금액도 계산한다.", "가격 대응표 + 두 주문 합계"],
       ["two와 eight, 음식 이름을 받아쓴다. 공식 듣기를 고르면 Ordering in a café의 주문 품목을 적고 대본으로 확인한다.", "주문 품목·개수·금액 듣기 기록"],
@@ -251,7 +444,6 @@ const weeks: WeekSeed[] = [
       ["위치 관계", "next to는 바로 옆, opposite는 맞은편이다. left는 왼쪽, right는 오른쪽이며 Is it on the left?로 방향을 확인한다. 실제 이동에서는 이 연습 지도 대신 현장 표지와 안전한 경로를 확인한다."],
     ],
     examples: [["Go straight and turn left at the café.", "곧장 가다가 카페에서 왼쪽으로 도세요."], ["The library is next to the bank.", "도서관은 은행 바로 옆에 있어요."], ["Is the station on the right? Yes, opposite the park.", "역이 오른쪽에 있나요? 네, 공원 맞은편이에요."]],
-    vocabulary: [["straight", "곧장"], ["turn", "돌다"], ["left", "왼쪽"], ["right", "오른쪽"], ["next to", "바로 옆에"], ["opposite", "맞은편에"]],
     practice: [
       ["완성 예시를 읽고 출발점, 회전 지점, 목적지를 간단히 그린다. 예문 속 next to와 opposite는 별도 위치 그림으로 구분한다.", "경로 그림 1개 + 위치 관계 그림 2개"],
       ["left/right와 café/bank를 듣고 화살표로 메모한다. 글을 보기 전 경로를 한 번 그린 뒤 원문과 비교한다.", "들어서 그린 경로 + 수정 화살표"],
@@ -271,7 +463,6 @@ const weeks: WeekSeed[] = [
       ["제안과 확정", "Are you free…?는 시간이 있는지 묻는다. How about…?로 대안을 낸 뒤 Let's meet…로 최종 약속을 확인한다. tomorrow만 쓰면 나중에 읽을 때 혼동될 수 있으므로 요일·날짜·시각을 함께 확인한다."],
     ],
     examples: [["Are you free on Saturday at two in the afternoon?", "토요일 오후 2시에 시간 있나요?"], ["I'm going to work on Saturday. How about Sunday?", "토요일에는 일할 계획이에요. 일요일은 어때요?"], ["Let's meet on Sunday, 8 November, at 14:00 KST.", "11월 8일 일요일 한국 시간 14시에 만나요."]],
-    vocabulary: [["free", "시간이 있는"], ["meet", "만나다"], ["plan", "계획"], ["Saturday", "토요일"], ["Sunday", "일요일"], ["reschedule", "일정을 다시 잡다"]],
     practice: [
       ["예시 대화에서 최초 제안, 거절 이유, 최종 약속을 구분한다. 날짜·시각·장소를 한 표에 적고 빠진 정보가 있는지 찾는다.", "일정 정보표 + 빠진 정보 메모"],
       ["Saturday/Sunday와 two/four 같은 시간 표현에 집중한다. 들은 요일과 시각을 적고 원문에서 확인한다.", "요일·시각 받아쓰기 + 수정 1개"],
@@ -291,7 +482,6 @@ const weeks: WeekSeed[] = [
       ["과거 질문과 부정", "Did you go?는 갔는지 묻는다. did가 과거를 표시하므로 뒤의 went를 go로 되돌린다. I didn't go도 같은 원리다. 사건 뒤에 It was fun처럼 느낌을 붙이면 대화가 한 번 더 이어진다."],
     ],
     examples: [["I went to the park last weekend.", "지난 주말 공원에 갔어요."], ["We had lunch near the river. It was quiet.", "우리는 강 근처에서 점심을 먹었어요. 조용했어요."], ["Did you visit the museum? No, I didn't.", "박물관에 갔나요? 아니요, 가지 않았어요."]],
-    vocabulary: [["went", "갔다, go의 과거형"], ["had", "먹었다/가졌다, have의 과거형"], ["visited", "방문했다"], ["last weekend", "지난 주말"], ["quiet", "조용한"], ["museum", "박물관"]],
     practice: [
       ["예문과 완성 예시에서 언제·어디·무엇·느낌을 표시한다. 동사 원형과 과거형 3쌍을 나란히 적는다.", "경험 정보 4종 + 동사 짝 3개"],
       ["went, had, didn't가 들리는 부분을 적는다. 이야기의 장소와 하지 않은 일을 듣고 원문으로 답을 확인한다.", "장소·하지 않은 일 답 + 동사 받아쓰기"],
@@ -311,7 +501,6 @@ const weeks: WeekSeed[] = [
       ["정중한 요청과 가능한 대안", "Could you…?로 부탁하고 Is there another…?로 대안을 묻는다. 단정하거나 비난하는 말보다 확인한 사실을 쓴다. Please check this는 확인 요청이다. 환불이나 교체의 실제 가능 여부는 해당 서비스가 결정하므로 연습 답변을 보장으로 생각하지 않는다."],
     ],
     examples: [["The ticket machine doesn't work.", "발권기가 작동하지 않아요."], ["I bought this charger yesterday, but it doesn't charge my phone.", "어제 이 충전기를 샀지만 휴대폰이 충전되지 않아요."], ["Could you check it? Is there another charger?", "확인해 주시겠어요? 다른 충전기가 있나요?"]],
-    vocabulary: [["problem", "문제"], ["charger", "충전기"], ["charge", "충전하다"], ["bought", "샀다, buy의 과거형"], ["check", "확인하다"], ["replacement", "교체품"]],
     practice: [
       ["예문과 완성 예시에서 사실과 요청에 다른 표시를 한다. 문제가 무엇인지 한국어 한 줄로 요약한다.", "사실/요청 표시 + 문제 요약"],
       ["doesn't, yesterday, another를 듣고 메모한다. 특히 부정을 놓쳤는지 원문과 비교한다.", "작동 여부·구매 시점·대안 듣기 기록"],
@@ -331,7 +520,6 @@ const weeks: WeekSeed[] = [
       ["정중하게 거절하고 제안하기", "I'd love to, but…는 초대는 고맙지만 어렵다는 표현이다. 어려운 이유 뒤에 How about Sunday?처럼 가능한 대안을 넣는다. 실제로 원하지 않는 약속을 반드시 수락할 필요는 없다. 대안을 제시할 때만 다음 일정을 확인한다."],
     ],
     examples: [["I like quiet cafés because I can read there.", "책을 읽을 수 있어서 조용한 카페를 좋아해요."], ["Would you like to join us on Saturday?", "토요일에 저희와 함께할래요?"], ["I'd love to, but I'm busy. How about Sunday?", "그러고 싶지만 바빠요. 일요일은 어때요?"]],
-    vocabulary: [["join", "함께하다"], ["invite", "초대하다"], ["busy", "바쁜"], ["because", "왜냐하면/~해서"], ["sounds fun", "재미있겠다"], ["What about you?", "당신은 어때요?"]],
     practice: [
       ["완성 대화에서 초대·반응·이유·대안·확정 문장을 구분한다. 예문의 because 앞뒤가 어떤 원인 관계인지 적는다.", "대화 기능 표시 + 이유 1줄"],
       ["busy와 Sunday를 듣고 첫 제안이 수락됐는지 거절됐는지 답한다. 공식 말하기의 Showing interest 영상도 선택해 반응 표현 하나만 추가할 수 있다.", "수락/거절 판단 + 후속 일정"],
@@ -351,7 +539,6 @@ const weeks: WeekSeed[] = [
       ["가리키는 말과 연결어", "it/they/this는 앞의 물건·사람·내용을 가리킬 수 있다. 바로 앞 명사만 기계적으로 고르지 말고 뜻이 맞는지 확인한다. because는 이유, but은 반대 흐름이다. 모르는 단어가 답에 필요할 때만 사전으로 확인한다."],
     ],
     examples: [["The library will close at five today because staff have a meeting.", "직원 회의 때문에 오늘 도서관은 5시에 문을 닫을 예정이에요."], ["Please return books before four. You can leave them at the front desk.", "4시 전에 책을 반납해 주세요. 안내 데스크에 두어도 돼요."], ["The reading room is small, but it is quiet.", "열람실은 작지만 조용해요."]],
-    vocabulary: [["notice", "안내문"], ["close", "문을 닫다"], ["staff", "직원들"], ["return", "반납하다"], ["front desk", "안내 데스크"], ["main point", "요점"]],
     practice: [
       ["위 예문 3개를 하나의 안내문으로 읽는다. 첫 읽기는 사전 없이 목적 1줄, 두 번째는 닫는 시각·반납 시각·반납 장소를 찾는다.", "목적 1줄 + 핵심 정보 3개"],
       ["안내문에서 five와 four, because 뒤 이유를 듣는다. 읽어서 찾은 정보와 들은 정보가 같은지 대조한다.", "듣기 핵심 정보 3개 + 대조 표시"],
@@ -371,7 +558,6 @@ const weeks: WeekSeed[] = [
       ["이유와 예시 연결", "because는 이유를, for example은 예시를 안내한다. 마지막 문장은 앞의 말을 다른 방식으로 정리한다. 어려운 동의어를 억지로 찾기보다 같은 대상을 분명히 쓰는 편이 좋다. 초안은 내용, 두 번째 읽기는 문법을 확인한다."],
     ],
     examples: [["I prefer studying in the morning because my room is quiet.", "방이 조용해서 아침에 공부하는 편을 좋아해요."], ["For example, I can read for twenty minutes before breakfast.", "예를 들어 아침 식사 전에 20분 동안 읽을 수 있어요."], ["This small routine helps me start the day calmly.", "이 작은 습관이 하루를 차분하게 시작하도록 도와줘요."]],
-    vocabulary: [["paragraph", "문단"], ["prefer", "더 좋아하다"], ["reason", "이유"], ["for example", "예를 들어"], ["routine", "반복하는 습관"], ["calmly", "차분하게"]],
     practice: [
       ["완성 예시의 다섯 문장을 중심 생각·이유·예시·추가 설명·마무리로 표시한다. 각 문장이 같은 주제를 설명하는지 적는다.", "문장 역할 5개 표시"],
       ["because와 for example 앞뒤에서 잠깐 쉬는 지점을 듣는다. 예문을 따라 말하며 의미 덩어리 두 개를 표시한다.", "끊어 읽기 표시 + 이유/예시 듣기 메모"],
@@ -391,7 +577,6 @@ const weeks: WeekSeed[] = [
       ["문제에서 결과까지", "경험 글은 행동을 나열하는 것에서 한 걸음 더 나아가 문제 → 내가 한 일 → 결과를 보여준다. so는 그래서라는 결과 연결어다. 결과를 꾸며낼 필요 없이 I arrived late처럼 작은 사실을 쓰면 된다."],
     ],
     examples: [["Last Monday, I missed the bus, so I walked to the station.", "지난 월요일 버스를 놓쳐서 역까지 걸었어요."], ["First, I checked the map. Then I called my friend.", "먼저 지도를 확인했어요. 그다음 친구에게 전화했어요."], ["Finally, we met at the café. I felt relieved.", "마침내 카페에서 만났어요. 안심이 됐어요."]],
-    vocabulary: [["missed", "놓쳤다"], ["first", "먼저"], ["then", "그다음"], ["finally", "마침내/마지막으로"], ["so", "그래서"], ["relieved", "안심한"]],
     practice: [
       ["예문을 시간 순서대로 읽고 문제·행동·결과에 밑줄을 긋는다. 자기 경험은 한국어 사건 메모 4개로 적는다.", "사건 순서표 + 내 경험 메모 4개"],
       ["first/then/finally를 듣고 번호를 적는다. 글을 가린 채 어떤 문제가 있었는지와 결과가 무엇인지 한국어로 말한다.", "들은 사건 순서 + 문제·결과 답"],
@@ -411,7 +596,6 @@ const weeks: WeekSeed[] = [
       ["기준을 정한 추천", "추천은 무엇이 더 좋다는 말만으로 부족하다. 가격·거리·조용함 중 목적에 중요한 기준을 정하고 숫자나 조건을 근거로 든다. cheaper와 closer가 다른 선택지를 가리킬 수 있으므로 장점과 단점을 분리해서 읽는다."],
     ],
     examples: [["Café A costs £3 per drink and is ten minutes away. Café B costs £5 and is two minutes away.", "A 카페는 음료당 3파운드이고 10분 거리예요. B 카페는 5파운드이고 2분 거리예요."], ["Café A is cheaper than Café B, but Café B is closer.", "A 카페가 B 카페보다 저렴하지만 B 카페가 더 가까워요."], ["For a short break, I recommend Café B because it is close.", "짧은 휴식에는 가까운 B 카페를 추천해요."]],
-    vocabulary: [["cheaper", "더 저렴한"], ["closer", "더 가까운"], ["than", "~보다"], ["recommend", "추천하다"], ["per", "~당"], ["break", "휴식"]],
     practice: [
       ["A와 B의 가격·거리를 표에 적는다. 단순 수치와 추천자의 의견에 각각 표시한다.", "가격·거리 비교표 + 사실/의견 표시"],
       ["three/five와 ten/two가 어떤 카페의 어떤 수치인지 듣고 짝짓는다. 숫자만 맞고 대상이 틀리지 않았는지 확인한다.", "카페-수치 듣기 표"],
@@ -431,7 +615,6 @@ const weeks: WeekSeed[] = [
       ["다른 관점 인정", "however는 앞과 다른 관점으로 넘어가는 표지다. I see your point는 상대의 관점을 이해한다는 뜻이며 반드시 동의한다는 뜻은 아니다. 의견 → 이유 → 예 → 다른 측면 → 내 결론으로 쓰면 한쪽 주장만 나열하지 않게 된다."],
     ],
     examples: [["I think short study sessions work well because I can focus.", "집중할 수 있어서 짧은 학습 시간이 효과적이라고 생각해요."], ["However, a longer session can be useful for a big project.", "하지만 큰 프로젝트에는 더 긴 시간이 유용할 수 있어요."], ["I see your point. In my experience, a clear goal matters more.", "말씀하신 관점을 이해해요. 제 경험으로는 분명한 목표가 더 중요해요."]],
-    vocabulary: [["opinion", "의견"], ["focus", "집중하다"], ["however", "하지만/다른 한편으로"], ["experience", "경험"], ["goal", "목표"], ["matters", "중요하다"]],
     practice: [
       ["예문에서 의견 표시와 이유, 다른 관점을 찾는다. 완성 예시의 주장에 동의하는지 한국어로 이유 한 줄을 쓴다.", "의견 구조 표시 + 내 반응"],
       ["because 앞뒤와 however 이후가 어떻게 달라지는지 듣는다. 동의·다른 관점에 해당하는 내용을 각각 한 줄 적는다.", "이유 1개 + 다른 관점 1개 듣기 메모"],
@@ -451,7 +634,6 @@ const weeks: WeekSeed[] = [
       ["바꿔 쓰기와 출처", "바꿔 쓰기는 의미를 유지하며 쉬운 내 문장으로 다시 표현하는 것이다. 동의어만 치환하지 말고 문장을 나누거나 핵심 순서를 바꾼다. The notice says…는 원문 내용, I think…는 내 의견이다. 다른 글을 사용하면 제목과 링크를 기록한다. 이번 원문은 이 수업의 창작 공지다."],
     ],
     examples: [["The community centre will run a free reading group from 10 November. It will meet online every Tuesday at 19:00 KST.", "지역 센터는 11월 10일부터 무료 독서 모임을 열 예정이에요. 매주 화요일 한국 시간 19시에 온라인으로 만나요."], ["Beginners are welcome. Please register by 8 November so the organiser can send the meeting link.", "초보자도 환영해요. 진행자가 모임 링크를 보낼 수 있도록 11월 8일까지 신청해 주세요."], ["The notice says the online reading group is free. I think the evening time is convenient.", "공지에 따르면 온라인 독서 모임은 무료예요. 저는 저녁 시간이 편리하다고 생각해요."]],
-    vocabulary: [["summary", "요약"], ["register", "신청하다"], ["by", "기한으로 ~까지"], ["organiser", "진행자"], ["convenient", "편리한"], ["source", "출처"]],
     practice: [
       ["예문 앞 두 개를 공지 원문으로 읽고 모임 목적·시작일·요일·시간·신청 기한을 적는다. 세 번째는 원문 자체가 아니라 응답 예시임을 구분한다.", "공지 정보 5개 + 원문/응답 구분"],
       ["November의 날짜 두 개와 19:00을 듣고 적는다. 시작일과 신청 기한을 혼동하지 않았는지 원문으로 확인한다.", "시작일·기한·시간 듣기 기록"],
@@ -471,7 +653,6 @@ const weeks: WeekSeed[] = [
       ["경험과 과거 시점", "경험을 꺼낸 뒤 구체적인 때를 말할 때는 과거형을 쓴다. I've tried camping. I went last summer.처럼 나눈다. yesterday, last year와 함께 특정 사건을 말할 때는 I tried를 쓴다. 짧게 말할 때 I've는 I have를 줄인 말이다."],
     ],
     examples: [["Have you ever tried camping? Yes, I have.", "캠핑을 해 본 적 있나요? 네, 있어요."], ["I went camping last summer. We cooked by the lake.", "지난여름 캠핑을 갔어요. 호숫가에서 요리했어요."], ["I've never slept in a tent, but I'd like to try it.", "텐트에서 자 본 적은 없지만 해 보고 싶어요."]],
-    vocabulary: [["ever", "지금까지 한 번이라도"], ["never", "한 번도 ~않다"], ["tried", "시도했다/시도해 본"], ["tent", "텐트"], ["lake", "호수"], ["slept", "잤다/자 본, sleep의 변화형"]],
     practice: [
       ["예문에서 지금까지의 경험과 날짜가 있는 과거 사건을 구분한다. 자기 경험은 해 봄/아직 안 해 봄 두 칸에 세 가지씩 적는다.", "경험/과거 표시 + 내 경험 목록"],
       ["Have you ever와 I've never의 긍정·부정을 듣는다. last summer가 들리면 구체 사건으로 표시하고 원문과 비교한다.", "경험 여부·시점 듣기 기록"],
@@ -491,7 +672,6 @@ const weeks: WeekSeed[] = [
       ["장소와 이유 연결", "a place where I can read는 '내가 읽을 수 있는 장소'다. where 뒤에는 I can read처럼 누가 무엇을 하는지 갖춘 문장을 쓴다. 처음에는 두 문장으로 설명한 뒤 연결한다. 반복해서 설명하지 않아도 뜻이 분명한지 읽어 본다."],
     ],
     examples: [["I have a friend who makes short films.", "짧은 영화를 만드는 친구가 있어요."], ["This is a café that serves herbal tea.", "이곳은 허브차를 내는 카페예요."], ["It's a place where I can read quietly.", "조용히 책을 읽을 수 있는 장소예요."]],
-    vocabulary: [["describe", "묘사하다"], ["serves", "음식·음료를 제공한다"], ["herbal tea", "허브차"], ["quietly", "조용히"], ["film", "영화"], ["favourite", "가장 좋아하는"]],
     practice: [
       ["예문에서 설명받는 명사와 그 설명을 선으로 연결한다. 완성 예시에서 장소, 음료, 활동을 찾아 세 칸에 적는다.", "명사-설명 연결 + 장소 정보표"],
       ["who/that/where 다음의 내용을 듣고 사람·사물·장소 중 무엇을 설명하는지 적는다. 핵심 명사를 놓쳤다면 그 구간만 다시 듣는다.", "설명 대상 3개 + 특징 듣기 기록"],
@@ -511,7 +691,6 @@ const weeks: WeekSeed[] = [
       ["상상하는 조건", "If I had more time, I would learn the guitar는 지금과 다른 상황을 상상하는 말이다. if + 과거형, would + 원형 형태를 쓴다. 여기의 had는 꼭 과거 사건을 뜻하지 않고 상상과 현실의 거리를 나타낸다. 이번에는 had/lived 두 형태로 연습한다."],
     ],
     examples: [["If it rains tomorrow, I'll visit the museum.", "내일 비가 오면 박물관에 갈 거예요."], ["If the weather is clear, we'll have a picnic.", "날씨가 맑으면 소풍을 갈 거예요."], ["If I lived near the sea, I would walk on the beach every day.", "바다 근처에 산다면 매일 해변을 걸을 텐데요."]],
-    vocabulary: [["if", "만약 ~라면"], ["will", "~할 것이다"], ["would", "상상 조건에서 ~할 텐데"], ["clear", "날씨가 맑은"], ["picnic", "소풍"], ["beach", "해변"]],
     practice: [
       ["예문을 현실적인 내일 계획과 상상으로 나눈다. if절의 동사와 결과절의 will/would를 짝지어 표시한다.", "현실/상상 분류 + 문장 형태 표시"],
       ["will과 would를 듣고 두 계획의 조건을 메모한다. 듣기만으로 판단하기 어렵다면 rains/lived도 함께 확인한다.", "조건·결과 듣기 표"],
@@ -531,7 +710,6 @@ const weeks: WeekSeed[] = [
       ["사실과 후기 구별", "The film is twelve minutes long은 길이에 대한 정보, The ending is moving은 감상이다. 후기에서 says는 누군가의 말을 소개한다. The reviewer says the story is simple.처럼 출처를 남기면 타인의 평가와 내 생각이 섞이지 않는다. 이번 창작 매체 글은 실제 작품의 평점 정보가 아니다."],
     ],
     examples: [["River Lights is a twelve-minute film. It was made by local volunteers.", "River Lights는 12분짜리 영화예요. 지역 자원봉사자들이 만들었어요."], ["It follows a child who looks for a lost dog. The reviewer says the ending is moving.", "잃어버린 개를 찾는 아이의 이야기를 따라가요. 평자는 결말이 감동적이라고 말해요."], ["I haven't seen it yet, but I'd like to watch it because I enjoy simple stories.", "아직 보지 못했지만 단순한 이야기를 좋아해서 보고 싶어요."]],
-    vocabulary: [["reviewer", "후기를 쓰는 사람/평자"], ["ending", "결말"], ["moving", "감동적인"], ["volunteer", "자원봉사자"], ["follows", "이야기를 따라간다"], ["yet", "아직/벌써, 문맥에 따라"]],
     practice: [
       ["첫 두 예문을 짧은 매체 소개로 읽고 작품 정보·줄거리·평가를 구분한다. 세 번째 문장은 별도 독자의 반응임을 표시한다.", "사실/줄거리/평가/반응 분류"],
       ["twelve minutes와 local volunteers를 듣고 작품 길이·제작자를 적는다. moving이 객관적인 정보가 아니라 평가라는 점도 확인한다.", "작품 정보 2개 + 평가 표현 1개 듣기 메모"],
@@ -551,7 +729,6 @@ const weeks: WeekSeed[] = [
       ["어순과 대화 복구", "look up a word와 look a word up은 가능하지만 it으로 바꾸면 look it up처럼 사이에 둔다. run out of it은 of 뒤에 it을 둔다. 말이 막히면 What I mean is…로 다시 설명하고, 못 알아들으면 Do you mean…?로 확인한다. 모든 구동사의 어순이 같지는 않으므로 이번 세 표현만 연습한다."],
     ],
     examples: [["I didn't know the word, so I looked it up.", "단어를 몰라서 찾아봤어요."], ["We ran out of tea. Could we get some more?", "차가 다 떨어졌어요. 좀 더 살 수 있을까요?"], ["I found out that the café closes early. What I mean is, we should meet before four.", "카페가 일찍 닫는다는 걸 알았어요. 제 말은 4시 전에 만나자는 거예요."]],
-    vocabulary: [["look up", "사전·자료에서 찾아보다"], ["find out", "알아내다"], ["run out of", "다 써서 떨어지다"], ["early", "이른/일찍"], ["mean", "뜻하다"], ["some more", "조금 더"]],
     practice: [
       ["예문에서 단어를 찾아본 상황·물건이 떨어진 상황·새로 알게 된 정보를 구별한다. 구동사를 쉬운 한국어 뜻과 짝짓는다.", "구동사-상황 대응표"],
       ["looked it up과 ran out of tea를 하나의 덩어리로 듣는다. it이 무엇을 가리키는지 적고 실제 단어로 되돌려 본다.", "구동사 듣기 메모 + it의 대상"],
@@ -571,7 +748,6 @@ const weeks: WeekSeed[] = [
       ["24주 이후의 반복", "체크는 이번 결과물의 정보를 점검하는 도구이며 유창함이나 CEFR 등급을 인증하지 않는다. CEFR은 언어 능력을 설명하는 공통 기준이다. 읽기 이해·듣기·말하기 멈춤·쓰기 수정 중 가장 어려운 한 가지를 골라 다음 4주의 반복 목표를 정한다. 첫 녹음과 마지막 녹음의 변화와 남은 어려움을 실제 예로 기록한다."],
     ],
     examples: [["A small neighbourhood garden opens to visitors on Sundays from 10:00 to 16:00. Entry is free.", "작은 동네 정원은 일요일 10시부터 16시까지 방문객에게 열려 있어요. 입장은 무료예요."], ["Visitors can bring a book, but food is not allowed. The garden has a quiet corner where people can read.", "방문객은 책을 가져올 수 있지만 음식은 허용되지 않아요. 정원에는 사람들이 책을 읽을 수 있는 조용한 구석이 있어요."], ["I've never visited this garden. If the weather is clear, I'll go on Sunday because I enjoy reading outside.", "이 정원에는 가 본 적 없어요. 야외에서 읽는 걸 좋아해서 날씨가 맑으면 일요일에 갈 거예요."]],
-    vocabulary: [["neighbourhood", "동네"], ["visitor", "방문객"], ["entry", "입장"], ["allowed", "허용된"], ["corner", "구석/한쪽 공간"], ["reflection", "배운 점과 어려움을 돌아보기"]],
     practice: [
       ["앞의 두 예문을 원문으로 읽고 개방 요일·시간·요금·할 수 있는 일·안 되는 일을 표로 만든다. 세 번째는 방문 경험이 없는 독자의 반응임을 구분한다.", "원문 정보 5개 + 사실/반응 구분"],
       ["시간 두 개와 food is not allowed의 부정을 듣고 적는다. 잘못 들은 정보 하나를 원문으로 고친 뒤 그 구간만 다시 듣는다.", "듣기 정보표 + 수정 전후 1개"],
@@ -589,7 +765,7 @@ export const englishCourse: LanguageCourse = {
   name: "영어",
   nativeName: "English",
   lang: "en",
-  description: "짧은 글을 읽고 내 생각을 쓰며 듣기와 대화를 이어 가는 24주 영어 과정입니다. 문법의 형태·의미와 숙어·자주 쓰는 표현을 매주 실제 문장으로 연습합니다.",
+  description: "짧은 글을 읽고 내 생각을 쓰며 듣기와 대화를 이어 가는 24주 영어 과정입니다. 문법·핵심어·자주 쓰는 표현을 하루 35분씩 연습하며, 기초가 낯설면 한 학습 주를 실제 2주 이상으로 나눕니다.",
   startingPoint: "처음이면 1주부터 시작하세요. 이미 배웠다면 6·12·18주 과제를 예시를 가리고 수행하고, 글과 녹음이 모든 체크에 맞는 가장 높은 구간의 다음 주로 이동하세요. 빠진 항목은 해당 구간의 어려운 주제로 돌아가 보완하며, 이 점검은 공인 수준 진단이 아닙니다.",
   outcome: "안내·후기의 핵심을 찾고 경험·의견·상상을 글과 말로 표현하는 연습을 쌓습니다. 익숙하지 않은 주제와 빠른 실제 대화에는 추가 노출과 피드백이 필요합니다.",
   weeks: weeks.map(makeWeek),

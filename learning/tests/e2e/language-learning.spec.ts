@@ -83,7 +83,9 @@ test("language pages fit desktop and Fold screens and expose readable lesson con
     const context = await browser.newContext({ ...profile.options, baseURL, storageState: testInfo.project.use.storageState });
     const page = await context.newPage();
     try {
-      for (const suffix of ["", "/english", "/japanese", "/english/1", "/japanese/1", "/japanese/24"]) {
+      const suffixes = ["", "/english", "/japanese", "/english/1", "/japanese/1", "/japanese/24"];
+      if (profile.name === "fold-cover") suffixes.push("/english/4", "/japanese/5", "/japanese/12");
+      for (const suffix of suffixes) {
         await page.goto(`/learning/languages${suffix}`);
         const main = page.getByRole("main");
         await expect(main.getByRole("heading", { level: 1 })).toBeVisible();
@@ -109,7 +111,18 @@ test("language pages fit desktop and Fold screens and expose readable lesson con
         const label = `${profile.name}-${suffix.replaceAll("/", "-") || "hub"}`;
         await testInfo.attach(`${label}-viewport`, { body: JSON.stringify(viewport), contentType: "application/json" });
         await page.screenshot({ path: testInfo.outputPath(`${label}.png`) });
-        if (suffix.endsWith("/1") || suffix.endsWith("/24")) {
+        if (/^\/(english|japanese)\/\d+$/.test(suffix)) {
+          const wordCards = main.locator('[aria-labelledby="language-vocabulary"] dl > div');
+          await expect(wordCards).not.toHaveCount(0);
+          const wordOverflow = await wordCards.evaluateAll((cards) => cards.some((card) => {
+            const boundary = card.getBoundingClientRect();
+            return [...card.querySelectorAll("dt, dd")].some((entry) => {
+              const box = entry.getBoundingClientRect();
+              return box.left < boundary.left || box.right > boundary.right
+                || box.top < boundary.top || box.bottom > boundary.bottom;
+            });
+          }));
+          expect(wordOverflow).toBe(false);
           const next = main.getByRole("link", { name: /^다음 주차:/ });
           if (await next.count()) {
             await next.focus();
@@ -118,8 +131,13 @@ test("language pages fit desktop and Fold screens and expose readable lesson con
           const inspectSections = (profile.name === "desktop" && suffix === "/english/1")
             || (profile.name === "fold-cover" && suffix === "/japanese/1")
             || (profile.name === "fold-main" && suffix === "/japanese/24");
-          if (inspectSections) {
-            for (const title of ["문법·언어 규칙", "숙어·자주 쓰는 표현", "5일 학습 순서", "이번 주 결과물", "학습 기록"]) {
+          const inspectFoundation = profile.name === "fold-cover"
+            && ["/english/4", "/japanese/5", "/japanese/12"].includes(suffix);
+          if (inspectSections || inspectFoundation) {
+            const sections = inspectFoundation
+              ? ["문법·언어 규칙", "이번 주 어휘", "5일 학습 순서"]
+              : ["문법·언어 규칙", "이번 주 어휘", "숙어·자주 쓰는 표현", "5일 학습 순서", "이번 주 결과물", "학습 기록"];
+            for (const title of sections) {
               const heading = main.getByRole("heading", { name: title, exact: true });
               await heading.evaluate((element) => element.scrollIntoView({ block: "start" }));
               await page.screenshot({ path: testInfo.outputPath(`${label}-${title}.png`) });

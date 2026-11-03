@@ -39,4 +39,19 @@ describe("language learning courses", () => {
     missingUsage[0].weeks[0].expressions[0].usage = "";
     expect(() => validateLanguageCourses(missingUsage)).toThrow("숙어의 사용 맥락");
   });
+
+  it("requires Japanese word readings and distinguishes duplicate entries from later review", () => {
+    const missingReading = structuredClone(languageCourses);
+    delete missingReading[1].weeks[0].vocabulary[0].reading;
+    expect(() => validateLanguageCourses(missingReading)).toThrow("일본어 어휘에 읽기");
+
+    const duplicate = structuredClone(languageCourses);
+    const word = duplicate[0].weeks[0].vocabulary[0];
+    duplicate[0].weeks[0].vocabulary.push({ ...word, term: ` ${word.term.toUpperCase()} ` });
+    expect(() => validateLanguageCourses(duplicate)).toThrow("표제어가 중복");
+
+    const review = structuredClone(languageCourses);
+    review[0].weeks[1].vocabulary = structuredClone(review[0].weeks[0].vocabulary);
+    expect(() => validateLanguageCourses(review)).not.toThrow();
+  });
 });
