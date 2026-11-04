@@ -6,36 +6,74 @@ const conceptKinds: LanguageConceptKind[] = ["foundation", "grammar", "practice"
 
 // Clause-internal commas (`,` `、`) stay out: the joined clause of a "connect these two sentences" exercise
 // legitimately repeats its source clause, and the prompt must still be allowed to name that source.
-const answerFragmentSeparator = /[/()（）→↔·・。]|[.?!]\s+/;
-const trailingPunctuation = /[.。!?！？,、:;]+$/;
+// "A 또는 B" lists two accepted forms, so each is checked on its own.
+const answerFragmentSeparator = /[/()（）→↔·・。]|[.?!]\s+|\s+또는\s+/;
+// Japanese clauses join with 、, so an ASCII comma or a colon in a Japanese answer only separates a Korean gloss or
+// label from the next form ("…)는 요청, 写真を撮ってもいいですか", "예: 話さない"); splitting there keeps the form checkable.
+const japaneseAnswerFragmentSeparator = /[/()（）→↔·・。:：]|[.?!]\s+|,\s*|\s+또는\s+/;
+// A split can leave a clause comma or sentence mark on either side of a piece ("…(읽었다), 行った" → ", 行った").
+const edgePunctuation = /^[\s.。!?！？,、:;]+|[\s.。!?！？,、:;]+$/g;
 const japaneseScript = /[぀-ヿ㐀-䶿一-鿿]/;
+const hangul = /[가-힣]/;
 const latinWord = /[A-Za-z]+(?:'[A-Za-z]+)?/g;
 // "확인: A→B" or "정답: …" inside a foundation explanation shows the answer before the learner tries.
 const answerLabel = /(?:확인|정답)\s*:/;
 
 /**
- * The pieces of a practice answer that would give the exercise away if they appeared in its prompt:
+ * The pieces of a folded answer that would give the exercise away if they appeared on the page:
  * Japanese fragments of four or more characters containing kana or kanji, English fragments of three or more
- * Latin-letter words. Korean-only fragments are ignored.
+ * Latin-letter words. A piece that still carries Korean is a gloss or an explanation of the rule, not a form the
+ * learner writes, so it is ignored.
  */
 export function answerFragments(answer: string, lang: LanguageCourse["lang"]) {
   return answer
-    .split(answerFragmentSeparator)
-    .map((fragment) => fragment.trim().replace(trailingPunctuation, "").trim())
+    .split(lang === "ja" ? japaneseAnswerFragmentSeparator : answerFragmentSeparator)
+    .map((fragment) => fragment.replace(edgePunctuation, ""))
+    .filter((fragment) => !hangul.test(fragment))
     .filter((fragment) => (lang === "ja"
       ? fragment.length >= 4 && japaneseScript.test(fragment)
       : (fragment.match(latinWord) ?? []).length >= 3));
 }
 
+// A contraction or a dropped "that" still shows an English answer ("You aren't a teacher" answers "You are not a
+// teacher"), so both sides are compared spelled out, without punctuation. "can't"/"won't" come before the general n't.
+const englishContractions: [RegExp, string][] = [
+  [/\bcan't\b/g, "can not"],
+  [/\bcannot\b/g, "can not"],
+  [/\bwon't\b/g, "will not"],
+  [/n't\b/g, " not"],
+  [/\blet's\b/g, "let us"],
+  [/\b(it|that|there|here|what|where|who|he|she)'s\b/g, "$1 is"],
+  [/'re\b/g, " are"],
+  [/'m\b/g, " am"],
+  [/'ll\b/g, " will"],
+  [/'ve\b/g, " have"],
+  [/'d\b/g, " would"],
+];
+
+function normalizeEnglish(text: string) {
+  // A Korean run becomes a barrier so English on both sides of it never joins into one sentence.
+  let normalized = text.toLowerCase().replace(/[‘’]/g, "'").replace(/[가-힣]+/g, " | ");
+  for (const [pattern, replacement] of englishContractions) normalized = normalized.replace(pattern, replacement);
+  return ` ${normalized.replace(/\bthat\b/g, " ").replace(/[^a-z0-9£'|]+/g, " ").replace(/\s+/g, " ").trim()} `;
+}
+
 function findLeakedFragment(answer: string, text: string, lang: LanguageCourse["lang"]) {
-  const haystack = text.toLowerCase();
-  return answerFragments(answer, lang).find((fragment) => haystack.includes(fragment.toLowerCase()));
+  const fragments = answerFragments(answer, lang);
+  if (lang === "ja") {
+    const haystack = text.toLowerCase();
+    return fragments.find((fragment) => haystack.includes(fragment.toLowerCase()));
+  }
+  const haystack = normalizeEnglish(text);
+  return fragments.find((fragment) => haystack.includes(normalizeEnglish(fragment)));
 }
 
 /**
  * Every text a learner sees on the week page before opening any answer, labelled for error messages.
- * Fragments only cover answers of three or more English words or four or more Japanese characters; a check whose
- * answer is a single word ("forty → 40") still needs a content review against the page.
+ * Fragments only cover answers of three or more English words or four or more Japanese characters, and a form written
+ * with a Korean particle attached is skipped; an answer that is a single word ("forty → 40"), that repeats the page's
+ * model sentence with one word swapped or dropped, or that carries a Korean particle still needs a content review
+ * against the page.
  */
 function visibleWeekTexts(course: LanguageCourse, week: LanguageWeek, owner: LanguageConcept): (readonly [string, string])[] {
   return [
@@ -96,30 +134,26 @@ export function validateLanguageCourses(courses: LanguageCourse[]) {
       for (const item of week.concepts) {
         if (item.kind === "practice") {
           if (!item.answer?.trim()) throw new Error(`${context}: 연습 '${item.title}'에 확인 답이 필요합니다.`);
-          if (item.explanation.includes(item.answer.trim())) throw new Error(`${context}: 연습 '${item.title}'의 설명에 확인 답이 드러나 있습니다.`);
-          const leakedInPrompt = findLeakedFragment(item.answer, item.explanation, course.lang);
-          if (leakedInPrompt) throw new Error(`${context}: 연습 '${item.title}'의 설명에 확인 답 '${leakedInPrompt}'이 드러나 있습니다.`);
-          for (const day of week.days) {
-            const leakedInTask = findLeakedFragment(item.answer, day.task, course.lang);
-            if (leakedInTask) throw new Error(`${context}: ${day.day}일차 활동에 연습 '${item.title}'의 확인 답 '${leakedInTask}'이 드러나 있습니다.`);
-          }
         } else if (item.answer !== undefined) {
           throw new Error(`${context}: 연습이 아닌 개념 '${item.title}'에는 확인 답을 두지 않습니다.`);
         }
         if (item.kind === "foundation" && answerLabel.test(item.explanation)) {
           throw new Error(`${context}: 기초 카드 '${item.title}'의 설명에 정답을 바로 적지 말고 확인 문제로 분리합니다.`);
         }
-        if (item.check === undefined) continue;
-        if (item.kind !== "foundation") throw new Error(`${context}: 기초 카드가 아닌 '${item.title}'에는 확인 문제를 두지 않습니다.`);
-        if (!item.check.prompt.trim() || !item.check.answer.trim()) {
-          throw new Error(`${context}: 기초 카드 '${item.title}'의 확인 문제와 답이 필요합니다.`);
+        if (item.check !== undefined) {
+          if (item.kind !== "foundation") throw new Error(`${context}: 기초 카드가 아닌 '${item.title}'에는 확인 문제를 두지 않습니다.`);
+          if (!item.check.prompt.trim() || !item.check.answer.trim()) {
+            throw new Error(`${context}: 기초 카드 '${item.title}'의 확인 문제와 답이 필요합니다.`);
+          }
         }
-        // A foundation check must not be answered anywhere on the page. Practice answers are still only checked against
-        // their own prompt and the daily tasks: grammar cards reuse the practice sentence as their worked example, and
-        // rewriting those examples is separate content work.
+        // A folded answer — a practice answer or a foundation check — must not be readable anywhere on the week page
+        // before the learner opens it, so a worked example, sample sentence or assignment cannot repeat it.
+        const hidden = (item.kind === "practice" ? item.answer : item.check?.answer)?.trim();
+        if (!hidden) continue;
+        const owner = item.kind === "practice" ? `연습 '${item.title}'` : `기초 카드 '${item.title}'`;
         for (const [where, text] of visibleWeekTexts(course, week, item)) {
-          const leaked = text.includes(item.check.answer.trim()) ? item.check.answer.trim() : findLeakedFragment(item.check.answer, text, course.lang);
-          if (leaked) throw new Error(`${context}: 기초 카드 '${item.title}'의 ${where}에 확인 답 '${leaked}'이 드러나 있습니다.`);
+          const leaked = text.includes(hidden) ? hidden : findLeakedFragment(hidden, text, course.lang);
+          if (leaked) throw new Error(`${context}: ${owner}의 ${where}에 확인 답 '${leaked}'이 드러나 있습니다.`);
         }
       }
       const headwords = week.vocabulary.map((item) => item.term.trim().toLocaleLowerCase(course.lang));

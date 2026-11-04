@@ -113,7 +113,7 @@ describe("language learning courses", () => {
     const leaked = structuredClone(languageCourses);
     const leakedPractice = leaked[1].weeks[0].concepts.find((concept) => concept.kind === "practice")!;
     leakedPractice.explanation = `${leakedPractice.explanation} ${leakedPractice.answer}`;
-    expect(() => validateLanguageCourses(leaked)).toThrow("확인 답이 드러나");
+    expect(() => validateLanguageCourses(leaked)).toThrow("japanese 1주: 연습 '문법 바꾸기'의 설명에 확인 답");
 
     const answeredGrammar = structuredClone(languageCourses);
     answeredGrammar[0].weeks[0].concepts.find((concept) => concept.kind === "grammar")!.answer = "답";
@@ -188,6 +188,16 @@ describe("language learning courses", () => {
       .toEqual(["学生ですか", "学生ではありません"]);
     expect(answerFragments("読んだ↔読みました(읽었다/읽었습니다). よく(자주).", "ja")).toEqual(["読みました"]);
     expect(answerFragments("Look it up. / For example, it works.", "en")).toEqual(["Look it up", "For example, it works"]);
+    // A Korean label or gloss next to a form is split off or ignored, so the form itself stays checkable.
+    expect(answerFragments("Although it rains, we walk. / 첫 문장 뒤 → However, it is useful.", "en"))
+      .toEqual(["Although it rains, we walk", "However, it is useful"]);
+    expect(answerFragments("写真を撮ってください(사진을 찍어 주세요)는 요청, 写真を撮ってもいいですか(찍어도 되나요). 예: 話さない↔話しません.", "ja"))
+      .toEqual(["写真を撮ってください", "写真を撮ってもいいですか", "話さない", "話しません"]);
+    // A comma left at the edge of a split no longer stretches a two-kana word into a checkable fragment.
+    expect(answerFragments("あお→あ・お(파랑), いえ→い・え(집).", "ja")).toEqual([]);
+    // "A 또는 B" lists two accepted forms; each one is checked.
+    expect(answerFragments("불을 꺼 주세요 → Please turn off the light 또는 Please turn the light off", "en"))
+      .toEqual(["Please turn off the light", "Please turn the light off"]);
   });
 
   it("catches one leaked answer fragment in a prompt or a day task for both languages", () => {
@@ -198,21 +208,60 @@ describe("language learning courses", () => {
 
     const englishTask = structuredClone(languageCourses);
     englishTask[0].weeks[0].days[1].task += " You are not a teacher를 소리 내어 읽는다.";
-    expect(() => validateLanguageCourses(englishTask)).toThrow("english 1주: 2일차 활동에 연습 '문법 변형 연습'의 확인 답 'You are not a teacher'이 드러나 있습니다.");
+    expect(() => validateLanguageCourses(englishTask)).toThrow("english 1주: 연습 '문법 변형 연습'의 2일차 활동에 확인 답 'You are not a teacher'이 드러나 있습니다.");
 
     const japanesePrompt = structuredClone(languageCourses);
     const japanesePractice = japanesePrompt[1].weeks[2].concepts.find((concept) => concept.title === "문법 바꾸기")!;
-    japanesePractice.explanation = `${japanesePractice.explanation} 부정은 学生ではありません입니다.`;
-    expect(() => validateLanguageCourses(japanesePrompt)).toThrow("japanese 3주: 연습 '문법 바꾸기'의 설명에 확인 답 '学生ではありません'이 드러나 있습니다.");
+    japanesePractice.explanation = `${japanesePractice.explanation} 부정은 先生ではありません입니다.`;
+    expect(() => validateLanguageCourses(japanesePrompt)).toThrow("japanese 3주: 연습 '문법 바꾸기'의 설명에 확인 답 '先生ではありません'이 드러나 있습니다.");
 
     const japaneseTask = structuredClone(languageCourses);
-    japaneseTask[1].weeks[2].days[0].task += " 学生ですか를 읽습니다.";
-    expect(() => validateLanguageCourses(japaneseTask)).toThrow("japanese 3주: 1일차 활동에 연습 '문법 바꾸기'의 확인 답 '学生ですか'이 드러나 있습니다.");
+    japaneseTask[1].weeks[2].days[0].task += " 先生ですか를 읽습니다.";
+    expect(() => validateLanguageCourses(japaneseTask)).toThrow("japanese 3주: 연습 '문법 바꾸기'의 1일차 활동에 확인 답 '先生ですか'이 드러나 있습니다.");
 
     // A Korean gloss or a short form may name the source without being treated as a leak.
     const glossOnly = structuredClone(languageCourses);
-    glossOnly[1].weeks[2].days[0].task += " 학생인가요라는 질문과 学生です를 비교합니다.";
+    glossOnly[1].weeks[2].days[0].task += " 선생님인가요라는 질문과 先生です를 비교합니다.";
     expect(() => validateLanguageCourses(glossOnly)).not.toThrow();
+  });
+
+  it("rejects a practice answer that a worked example, a sample sentence or the assignment already shows", () => {
+    // A grammar card must model the rule with a different sentence from the one the practice asks for.
+    const workedExample = structuredClone(languageCourses);
+    const grammarFocus = workedExample[0].weeks[0].concepts.find((concept) => concept.title.startsWith("문법 초점"))!;
+    grammarFocus.explanation = `${grammarFocus.explanation} 예: You are not a teacher.`;
+    expect(() => validateLanguageCourses(workedExample)).toThrow(`english 1주: 연습 '문법 변형 연습'의 '${grammarFocus.title}' 카드에 확인 답 'You are not a teacher'이 드러나 있습니다.`);
+
+    const sampleSentence = structuredClone(languageCourses);
+    sampleSentence[1].weeks[2].examples[0].text = "先生ですか。";
+    expect(() => validateLanguageCourses(sampleSentence)).toThrow("japanese 3주: 연습 '문법 바꾸기'의 예문에 확인 답 '先生ですか'이 드러나 있습니다.");
+
+    const assignment = structuredClone(languageCourses);
+    assignment[0].weeks[22].assignment.example += " Look them up.";
+    expect(() => validateLanguageCourses(assignment)).toThrow("english 23주: 연습 '문법 변형 연습'의 이번 주 결과물에 확인 답 'Look them up'이 드러나 있습니다.");
+
+    const recovery = structuredClone(languageCourses);
+    recovery[0].weeks[0].recovery += " You are not a teacher를 다시 쓴다.";
+    expect(() => validateLanguageCourses(recovery)).toThrow("english 1주: 연습 '문법 변형 연습'의 주차 안내에 확인 답 'You are not a teacher'이 드러나 있습니다.");
+
+    const expression = structuredClone(languageCourses);
+    expression[1].weeks[2].expressions[0].example = "先生ですか。";
+    expect(() => validateLanguageCourses(expression)).toThrow("japanese 3주: 연습 '문법 바꾸기'의 표현에 확인 답 '先生ですか'이 드러나 있습니다.");
+  });
+
+  it("treats a contraction, a dropped that or different punctuation as the same English answer", () => {
+    const contracted = structuredClone(languageCourses);
+    contracted[0].weeks[0].examples[0].text = "You aren't a teacher.";
+    expect(() => validateLanguageCourses(contracted)).toThrow("english 1주: 연습 '문법 변형 연습'의 예문에 확인 답 'You are not a teacher'이 드러나 있습니다.");
+
+    const withoutThat = structuredClone(languageCourses);
+    withoutThat[0].weeks[17].examples[0].text = "The email says the meeting is online!";
+    expect(() => validateLanguageCourses(withoutThat)).toThrow("english 18주: 연습 '문법 변형 연습'의 예문에 확인 답 'The email says that the meeting is online'이 드러나 있습니다.");
+
+    // Korean between two English pieces keeps them apart, so a prompt that names parts of a sentence is not a leak.
+    const splitByKorean = structuredClone(languageCourses);
+    splitByKorean[0].weeks[0].days[0].task += " I am not을 먼저 쓰고 a teacher를 붙인다.";
+    expect(() => validateLanguageCourses(splitByKorean)).not.toThrow();
   });
 
   it("keeps the routine minutes and the day-task prefix tied to dailyMinutes", () => {
