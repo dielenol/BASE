@@ -1,5 +1,45 @@
 import AxeBuilder from "@axe-core/playwright";
-import { devices, expect, test, type Page } from "@playwright/test";
+import { devices, expect, test, type Locator, type Page } from "@playwright/test";
+
+type SpokenUtterance = { text: string; lang: string; rate: number; voice: string | null };
+
+declare global {
+  interface Window { __spokenUtterances?: SpokenUtterance[] }
+}
+
+/** A silent speechSynthesis that reports an en-GB and a ja-JP voice and records what the page asks it to say. */
+function installFakeSpeechSynthesis() {
+  const spoken: SpokenUtterance[] = [];
+  window.__spokenUtterances = spoken;
+  const voices = [
+    { name: "Fake English", lang: "en-GB", voiceURI: "fake-en", default: false, localService: true },
+    { name: "Fake Japanese", lang: "ja-JP", voiceURI: "fake-ja", default: false, localService: true },
+  ];
+  class FakeUtterance {
+    text: string;
+    lang = "";
+    rate = 1;
+    voice: { name: string } | null = null;
+    onend: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor(text: string) { this.text = text; }
+  }
+  const synth = {
+    speaking: false,
+    pending: false,
+    paused: false,
+    getVoices: () => voices,
+    speak(utterance: FakeUtterance) { spoken.push({ text: utterance.text, lang: utterance.lang, rate: utterance.rate, voice: utterance.voice?.name ?? null }); },
+    cancel() {},
+    pause() {},
+    resume() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() { return true; },
+  };
+  Object.defineProperty(window, "speechSynthesis", { configurable: true, value: synth });
+  Object.defineProperty(window, "SpeechSynthesisUtterance", { configurable: true, value: FakeUtterance });
+}
 
 async function expectHeaderControlsToFit(page: Page) {
   const header = page.locator("#app-shell-content > header");
@@ -19,8 +59,38 @@ async function expectHeaderControlsToFit(page: Page) {
   }
 }
 
-for (const [language, name] of [["english", "영어"], ["japanese", "일본어"]] as const) {
+async function expectInsideViewport(locator: Locator, viewportWidth: number) {
+  const box = (await locator.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(viewportWidth + 1);
+}
+
+async function expectTouchTarget(locator: Locator) {
+  const box = (await locator.boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(44);
+  expect(box.height).toBeGreaterThanOrEqual(44);
+}
+
+async function deleteStudyRecord(page: Page, record: Locator) {
+  await record.getByRole("button", { name: /기록 삭제/ }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "학습 기록 삭제", exact: true }).click();
+}
+
+/** Removes study records a failed earlier run may have left linked to the week, so the counts below start from zero. */
+async function deleteLeftoverWeekRecords(page: Page, weekLabel: string) {
+  await page.goto("/learning#study-history");
+  const main = page.getByRole("main");
+  const leftovers = main.locator("article[data-study-session-id]").filter({ has: page.getByRole("link", { name: weekLabel, exact: true }) });
+  for (let remaining = await leftovers.count(); remaining > 0; remaining = await leftovers.count()) {
+    await deleteStudyRecord(page, leftovers.first());
+    await expect(leftovers).toHaveCount(remaining - 1);
+  }
+}
+
+for (const [language, name, lang] of [["english", "영어", "en-GB"], ["japanese", "일본어", "ja-JP"]] as const) {
   test(`${name}: follows the weekly course and saves a study record`, async ({ page }) => {
+    await page.addInitScript(installFakeSpeechSynthesis);
+    await deleteLeftoverWeekRecords(page, `${name} 1주차`);
     await page.goto("/learning/languages");
     const main = page.getByRole("main");
     await main.getByRole("link", { name: `${name} 24주 로드맵`, exact: true }).click();
@@ -37,6 +107,54 @@ for (const [language, name] of [["english", "영어"], ["japanese", "일본어"]
     await expect(main.getByRole("heading", { name: "5일 학습 순서", exact: true })).toBeVisible();
     await expect(main.getByRole("heading", { name: "이번 주 결과물", exact: true })).toBeVisible();
     await expect(main.getByLabel("한 줄 기록")).toHaveValue(new RegExp(`${name}.*1주차`));
+
+    // A practice answer stays out of the page until the learner asks for it. Radix keeps an
+    // empty hidden wrapper while closed, so check that it is hidden and holds no answer text.
+    const concepts = main.locator('[aria-labelledby="language-concepts"]');
+    const answer = concepts.locator('[data-slot="collapsible-content"]').first();
+    await expect(answer).toBeHidden();
+    await expect(answer).toBeEmpty();
+    await concepts.getByRole("button", { name: "정답·이유 보기" }).first().click();
+    await expect(answer).toBeVisible();
+    await expect(answer).not.toBeEmpty();
+    await concepts.getByRole("button", { name: "정답 숨기기" }).click();
+    await expect(answer).toBeHidden();
+    await expect(answer).toBeEmpty();
+
+    // Hiding meanings turns the word list into a recall exercise.
+    const vocabulary = main.locator('[aria-labelledby="language-vocabulary"]');
+    const firstWord = vocabulary.locator("dl > div").first();
+    const meaning = (await firstWord.locator("dd").last().innerText()).trim();
+    expect(meaning).not.toBe("");
+    await vocabulary.getByRole("tab", { name: "뜻 가리기" }).click();
+    await expect(firstWord).not.toContainText(meaning);
+    await expect(vocabulary).toContainText("확인 0/");
+    await firstWord.getByRole("button", { name: /뜻 보기$/ }).click();
+    await expect(firstWord).toContainText(meaning);
+    await expect(vocabulary).toContainText("확인 1/");
+    await vocabulary.getByRole("button", { name: "모두 다시 가리기" }).click();
+    await expect(firstWord).not.toContainText(meaning);
+
+    // Listen buttons hand the original text and language to the browser voice.
+    const firstExample = main.locator('[aria-labelledby="language-examples"] li').first();
+    const exampleText = (await firstExample.locator("[lang]").first().innerText()).trim();
+    await firstExample.getByRole("button", { name: "예문 1 듣기", exact: true }).click();
+    await expect(firstExample.getByRole("button", { name: "예문 1 듣기 멈추기", exact: true })).toBeVisible();
+    const spoken = await page.evaluate(() => window.__spokenUtterances ?? []);
+    expect(spoken).toHaveLength(1);
+    expect(spoken[0]).toMatchObject({ text: exampleText, lang, rate: 0.95 });
+
+    // The section index jumps within the page.
+    await main.getByRole("navigation", { name: "이번 주 학습 순서" }).getByRole("link", { name: "학습 기록", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/learning/languages/${language}/1#language-study-record$`));
+    const recordHeading = main.getByRole("heading", { name: "학습 기록", exact: true });
+    await expect.poll(async () => {
+      const box = await recordHeading.boundingBox();
+      const height = await page.evaluate(() => innerHeight);
+      return box !== null && box.y >= 0 && box.y + box.height <= height;
+    }).toBe(true);
+    await expect(main.getByText("아직 이 주차에 남긴 기록이 없습니다.")).toBeVisible();
+
     await expect(main.getByRole("link", { name: /^이전 주차:/ })).toHaveCount(0);
     await main.getByRole("link", { name: /^다음 주차:/ }).click();
     await expect(page).toHaveURL(`/learning/languages/${language}/2`);
@@ -48,15 +166,33 @@ for (const [language, name] of [["english", "영어"], ["japanese", "일본어"]
     await main.getByLabel("한 줄 기록").fill(note);
     await main.getByRole("button", { name: "학습 시간 기록", exact: true }).click();
     await expect(main.getByRole("alert")).toContainText("학습 시간을 기록했습니다.");
-    await page.goto("/learning#study-history");
+    const weekOne = main.locator('[aria-label="주차별 학습"] li').first();
     const record = main.locator("article[data-study-session-id]").filter({ hasText: note });
-    await expect(record).toContainText("31분");
-    await page.reload();
-    await expect(record).toContainText(note);
-    // Keep the shared test account's history available for subsequent tests.
-    await record.getByRole("button", { name: /기록 삭제/ }).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "학습 기록 삭제", exact: true }).click();
-    await expect(record).toHaveCount(0);
+    try {
+      // The action's revalidation re-renders the current week page before any navigation.
+      await expect(main.getByText(/이 주차 기록 1회 · 총 31분/)).toBeVisible();
+
+      // The record is linked to the week and surfaces on the roadmap, the hub and the history list.
+      await page.goto(`/learning/languages/${language}`);
+      await expect(weekOne).toContainText("기록 1회 · 31분");
+      await expect(main.getByRole("link", { name: "1주차 이어서 학습", exact: true })).toHaveAttribute("href", `/learning/languages/${language}/1`);
+      await page.goto("/learning/languages");
+      await expect(main.getByRole("link", { name: `${name} 1주차 이어서 학습`, exact: true })).toHaveAttribute("href", `/learning/languages/${language}/1`);
+      await page.goto(`/learning/languages/${language}/1`);
+      await expect(main.getByText(/이 주차 기록 1회 · 총 31분 · 마지막 \d{4}-\d{2}-\d{2}/)).toBeVisible();
+      await page.goto("/learning#study-history");
+      await expect(record).toContainText("31분");
+      await expect(record.getByRole("link", { name: `${name} 1주차`, exact: true })).toHaveAttribute("href", `/learning/languages/${language}/1`);
+      await page.reload();
+      await expect(record).toContainText(note);
+    } finally {
+      // Keep the shared test account's history available for retries and subsequent tests even after a failed assertion.
+      await page.goto("/learning#study-history");
+      if (await record.count()) await deleteStudyRecord(page, record);
+      await expect(record).toHaveCount(0);
+    }
+    await page.goto(`/learning/languages/${language}`);
+    await expect(weekOne).not.toContainText("기록 1회 · 31분");
 
     await page.goto(`/learning/languages/${language}/24`);
     await expect(main.getByRole("link", { name: /^다음 주차:/ })).toHaveCount(0);
@@ -73,7 +209,7 @@ test("unknown language and malformed week show the learning not-found screen", a
 
 test("language pages fit desktop and Fold screens and expose readable lesson controls", async ({ browser, baseURL }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Fold and desktop contexts are checked once");
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   const profiles = [
     { name: "desktop", options: { viewport: { width: 1280, height: 900 } } },
     { name: "fold-cover", options: devices["Galaxy Z Fold 7 Cover"] },
@@ -81,6 +217,7 @@ test("language pages fit desktop and Fold screens and expose readable lesson con
   ];
   for (const profile of profiles) {
     const context = await browser.newContext({ ...profile.options, baseURL, storageState: testInfo.project.use.storageState });
+    await context.addInitScript(installFakeSpeechSynthesis);
     const page = await context.newPage();
     try {
       const suffixes = ["", "/english", "/japanese", "/english/1", "/japanese/1", "/japanese/24"];
@@ -142,6 +279,37 @@ test("language pages fit desktop and Fold screens and expose readable lesson con
               await heading.evaluate((element) => element.scrollIntoView({ block: "start" }));
               await page.screenshot({ path: testInfo.outputPath(`${label}-${title}.png`) });
             }
+          }
+          const vocabularyTabs = main.getByRole("tablist", { name: "어휘 연습 방식" });
+          const sectionIndex = main.getByRole("navigation", { name: "이번 주 학습 순서" });
+          if (profile.name === "fold-cover") {
+            await expectInsideViewport(vocabularyTabs, viewport.width);
+            await expectInsideViewport(main.getByRole("tablist", { name: "예문 연습 방식" }), viewport.width);
+            await expectInsideViewport(sectionIndex, viewport.width);
+            for (const link of await sectionIndex.getByRole("link").all()) await expectInsideViewport(link, viewport.width);
+          }
+          const inspectPractice = (profile.name === "desktop" && suffix === "/english/1")
+            || (profile.name === "fold-cover" && suffix === "/japanese/1");
+          if (profile.name !== "desktop" || inspectPractice) {
+            await vocabularyTabs.getByRole("tab", { name: "뜻 가리기" }).click();
+            const reveal = wordCards.first().getByRole("button", { name: /뜻 보기$/ });
+            await expect(reveal).toBeVisible();
+            const listen = main.getByRole("button", { name: "예문 1 듣기", exact: true });
+            await expect(listen).toBeVisible();
+            if (profile.name !== "desktop") {
+              // Fold profiles emulate a coarse pointer, so recall and listen controls must reach 44px.
+              await expectTouchTarget(reveal);
+              await expectTouchTarget(listen);
+            }
+          }
+          if (inspectPractice) {
+            await vocabularyTabs.evaluate((element) => element.scrollIntoView({ block: "start" }));
+            await page.screenshot({ path: testInfo.outputPath(`${label}-뜻 가리기.png`) });
+            const answerTrigger = main.getByRole("button", { name: "정답·이유 보기" }).first();
+            await answerTrigger.click();
+            await expect(main.locator('[data-slot="collapsible-content"]').first()).toBeVisible();
+            await main.getByRole("button", { name: "정답 숨기기" }).evaluate((element) => element.scrollIntoView({ block: "start" }));
+            await page.screenshot({ path: testInfo.outputPath(`${label}-정답 열림.png`) });
           }
           const result = await new AxeBuilder({ page }).include("main").analyze();
           expect(result.violations.filter((item) => ["serious", "critical"].includes(item.impact ?? ""))).toEqual([]);

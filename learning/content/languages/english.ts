@@ -13,6 +13,8 @@ type WeekSeed = {
 };
 
 const dayTitles = ["읽고 뜻 찾기", "듣고 소리 연결하기", "말로 주고받기", "내 글 초안 쓰기", "고쳐 쓰고 다시 말하기"];
+const dailyMinutes = 35;
+const routine = "누적 복습 5분 → 새 핵심어·기초 카드 8분 → 활동 17분 → 정답 대조·수정 5분";
 
 const grammarSteps: { title: string; explanation: string; task: string }[] = [
   { title: "문장의 뼈대와 be 부정", explanation: "영어는 보통 주어(누구/무엇) + 동사(행동/상태) 순서다. I am a learner에서 I가 주어, am이 상태 동사다. 부정은 be 뒤에 not을 둔다: I am not a teacher. You are not a teacher도 같은 순서다. 부정이라고 am을 빼지 않는다.", task: "I am a learner를 '교사는 아니다'로 바꾸고, You are a learner도 같은 방식으로 부정한다." },
@@ -30,7 +32,7 @@ const grammarSteps: { title: string; explanation: string; task: string }[] = [
   { title: "절과 대명사 연결", explanation: "절은 누가/무엇이 + 무엇을 한다는 뼈대가 있는 문장 부분이다. The room is small, but it is quiet에는 절 두 개가 있다. it은 단수 대상, they/them은 복수 대상을 이어 주며 they는 주어, them은 행동을 받는 자리에 온다: They are books. Return them.", task: "The books are here. Please return the books에서 반복 명사를 대명사로 바꾸고 The room is quiet의 room도 대명사로 바꾼다." },
   { title: "because와 예시 연결", explanation: "because 뒤에는 주어와 동사를 갖춘 이유를 둔다: I study here because it is quiet. For example은 새로운 예시 문장의 앞에서 쓸 수 있다. 이유와 예시를 구별하면 '조용하다'를 반복하는 대신 실제 읽은 시간·글을 보여 줄 수 있다.", task: "I study in the morning. My room is quiet를 because로 잇고 For example로 실제 행동 한 문장을 보탠다." },
   { title: "과거진행형과 끼어든 사건", explanation: "was/were + 동사-ing는 과거 특정 순간 진행 중이던 행동이다. I was waiting when my friend called는 기다리던 중 친구가 전화했다는 뜻이다. 긴 배경 행동에는 was waiting, 끼어든 사건에는 called를 쓴다. when은 그때라는 시간 연결말이다.", task: "I waited at the café. My friend called를 '기다리던 중 전화했다'는 was -ing + when 문장으로 합치고 주어를 We로 바꿔 한 번 더 쓴다." },
-  { title: "비교급과 최상급의 범위", explanation: "둘의 비교는 cheaper than, 셋 이상 중 가장 저렴한 것은 the cheapest라고 한다. good→better→the best처럼 형태가 달라지는 단어도 있다. 여기서는 A/B 비교에 집중하고, 가장 좋다고 말하려면 비교 범위가 무엇인지 먼저 정한다.", task: "A costs £3, B costs £5를 cheaper than 문장으로 바꾸고 같은 사실을 B is more expensive than A로도 쓴다." },
+  { title: "비교급과 최상급의 범위", explanation: "둘의 비교는 cheaper than, 셋 이상 중 가장 저렴한 것은 the cheapest라고 한다. good→better→the best처럼 형태가 달라지는 단어도 있다. 여기서는 A/B 비교에 집중하고, 가장 좋다고 말하려면 비교 범위가 무엇인지 먼저 정한다.", task: "A costs £3, B costs £5를 cheaper than 문장으로 바꾸고 같은 사실을 B를 주어로 한 more expensive 비교로도 쓴다." },
   { title: "although와 however의 연결", explanation: "Although는 '~이지만'이라는 절을 붙인다: Although it is short, the session is useful. However는 새 문장으로 다른 관점을 제시한다: It is short. However, it is useful. Although와 but을 같은 연결 자리에 겹치지 않는다.", task: "The session is short. It is useful를 although로 한 번, however로 한 번 연결한다." },
   { title: "that절로 내용 전달", explanation: "The notice says that the group is free에서 that 뒤의 완성된 절은 공지가 말하는 내용이다. 말과 짧은 글에서는 that을 생략할 수 있다. 질문 What time does it start?를 그대로 넣지 않고 The notice says it starts at seven처럼 진술 어순으로 전달한다.", task: "The group is free를 The notice says로 전달하고 It starts at seven도 같은 틀로 한 번 쓴다." },
   { title: "현재완료의 질문·부정", explanation: "I have tried→Have you tried? / I haven't tried다. she는 has를 써 Has she visited…?라고 묻는다. ever는 경험 질문, never는 한 번도 없음, yet는 아직의 의미로 주로 부정·질문 끝에 쓴다. 이미 not 뜻인 never에 haven't를 다시 겹치지 않는다.", task: "I have visited Jeju를 Have you ever로 질문하고 I have tried camping을 never로 부정한다." },
@@ -122,7 +124,7 @@ const foundations: Pair[][] = [
   ],
   [
     ["대답 종류에 맞는 질문", "who 누구, what 무엇, where 어디, when 언제, why 왜, how 어떻게/상태가 어떤지, which 어느 것, whose 누구의 것을 묻는다. Who is she?→She is my sister. / Whose bag is this?→It is mine. how old 나이, how often 빈도, how long 기간, what time 시각을 묻는 덩어리다. How often do you read?→Every day. How old are you?→I'm twenty. 실제 나이를 공개할 필요는 없다. be 질문에는 Yes, I am / No, I'm not, 행동 질문에는 Yes, I do / No, I don't로 답한다. 확인: Where do you study?의 답은 장소, When do you study?의 답은 시각·날이다."],
-    ["문법 변형의 채점 방법", "질문·부정으로 바꾸면 주어, 동사, 필요한 도움말(do/does 또는 be)을 각각 표시한다. 뜻은 한국어로 한 번 되돌려 확인한다. 아래 정답을 가리고 먼저 쓰고, 확인 후 틀린 곳 하나만 이유와 함께 고친다. 정답 문장과 단어가 조금 달라도 문장 형태와 뜻이 모두 맞으면 가능하다. 상대의 you 질문에 내 대답은 I가 되는 관점 변화도 확인한다."],
+    ["문법 변형의 채점 방법", "질문·부정으로 바꾸면 주어, 동사, 필요한 도움말(do/does 또는 be)을 각각 표시한다. 뜻은 한국어로 한 번 되돌려 확인한다. 아래 '문법 변형 연습'의 정답을 펼치기 전에 먼저 쓰고, 확인 후 틀린 곳 하나만 이유와 함께 고친다. 정답 문장과 단어가 조금 달라도 문장 형태와 뜻이 모두 맞으면 가능하다. 상대의 you 질문에 내 대답은 I가 되는 관점 변화도 확인한다."],
   ],
   [
     ["can과 필요·금지·선택의 차이", "can/can't는 가능/불가능, must 또는 have to는 반드시 해야 할 필요·의무, mustn't는 하면 안 된다는 금지다. don't have to는 금지가 아니라 안 해도 된다는 뜻이다: You mustn't open the door(문을 열면 안 된다) / You don't have to open the door(문을 열 필요 없다). may/might는 상황에 따라 그럴 수도 있다는 가능성을 말한다: It might rain(비가 올 수도 있다). 이번 주에는 can 요청이 중심이며 다른 형태는 뜻 구별만 한다. 확인: '반드시 안 해야 한다'→mustn't / '안 해도 된다'→don't have to."],
@@ -203,7 +205,7 @@ const grammarAnswers = [
   "I study in the morning because my room is quiet. / For example, I read one message before breakfast. 두 번째는 가능한 예이며 실제 자기 행동으로 바꿔도 된다.",
   "I was waiting at the café when my friend called. / We were waiting at the café when my friend called. 주어가 we이면 was 대신 were다.",
   "A is cheaper than B. / B is more expensive than A. £3이 £5보다 저렴하다는 같은 사실을 반대쪽에서 쓴다.",
-  "Although the session is short, it is useful. / The session is short. However, it is useful. although는 절을 연결하고 however는 새 문장에서 대조한다.",
+  "Although the session is short, it is useful. / 첫 문장을 그대로 두고 However, it is useful.로 잇는다. although는 절을 연결하고 however는 새 문장에서 대조한다.",
   "The notice says that the group is free. / The notice says that it starts at seven. that 생략도 가능하며 뒤에는 진술 순서를 유지한다.",
   "Have you ever visited Jeju? / I have never tried camping. 경험 질문은 have + 주어, never 자체가 부정이므로 not을 겹치지 않는다.",
   "I have a friend who likes films. / This is a café that serves tea. who/that이 관계절 주어를 대신하므로 she/it을 다시 넣지 않는다.",
@@ -257,12 +259,12 @@ function makeWeek(seed: WeekSeed): LanguageWeek {
     phase: seed.week <= 6 ? "foundation" : seed.week <= 12 ? "daily" : seed.week <= 18 ? "literacy" : "expression",
     goal: seed.goal,
     concepts: [
-      ...foundations[seed.week - 1].map(([title, explanation]) => ({ title, explanation })),
-      ...seed.concepts.map(([title, explanation]) => ({ title, explanation })),
-      { title: `문법 초점 · ${grammar.title}`, explanation: grammar.explanation },
-      { title: "변형 연습 정답·이유 · 먼저 풀고 확인", explanation: `4일차 문법 변형은 이 정답을 가리고 먼저 쓴다. ${grammarAnswers[seed.week - 1]} 다른 단어를 쓴 허용 답도 배운 형태와 뜻이 맞는지 확인한다. 틀린 부분은 원문→내 답→수정 답→이유 순서로 남기고 다음 날 다시 푼다.` },
-      { title: "핵심어 16개를 읽기·회상·쓰기·사용으로", explanation: `1–4일에는 목록 순서대로 하루 4개, 5일에는 16개를 가리고 복습한다. ① 영어 음성으로 단어 전체를 듣고 읽기 ② 뜻 칸을 가리고 한국어 뜻 떠올리기 ③ 영어 칸을 가리고 철자 쓰기 ④ 이번 날 단어 중 하나를 아래 활용틀에 넣고 내 정보로 바꾸기 순서다. 뜻/철자/문장 사용은 각각 ○ 또는 다시로 기록한다. ${frames}` },
-      { title: "새 단어의 문맥과 누적 복습", explanation: `${wordContexts[seed.week - 1]} 1–4일의 첫 5분은 하루 4개씩 1주 전 목록과 4주 전 목록에서 실제 단어를 다시 꺼낸다. 각 날에 대상 단어를 적어 두었다. 아직 이전 주가 없으면 이번 주 앞날에 배운 단어를 쓴다. 틀린 단어는 다음 날 먼저 다시 쓰고, 5일차에는 오답 2개를 새 문장에 쓴다. 복습 기록 없이 체크만 완료하지 않는다.` },
+      ...foundations[seed.week - 1].map(([title, explanation]) => ({ title, explanation, kind: "foundation" as const })),
+      ...seed.concepts.map(([title, explanation]) => ({ title, explanation, kind: "grammar" as const })),
+      { title: `문법 초점 · ${grammar.title}`, explanation: grammar.explanation, kind: "grammar" as const },
+      { title: "문법 변형 연습", explanation: `${grammar.task} 4일차에 정답을 펼치기 전에 먼저 쓴다. 다른 단어를 쓴 허용 답도 배운 형태와 뜻이 맞는지 확인한다. 틀린 부분은 원문→내 답→수정 답→이유 순서로 남기고 다음 날 다시 푼다.`, kind: "practice" as const, answer: grammarAnswers[seed.week - 1] },
+      { title: "핵심어 16개를 읽기·회상·쓰기·사용으로", explanation: `1–4일에는 목록 순서대로 하루 4개, 5일에는 16개를 가리고 복습한다. ① 영어 음성으로 단어 전체를 듣고 읽기 ② 뜻 칸을 가리고 한국어 뜻 떠올리기 ③ 영어 칸을 가리고 철자 쓰기 ④ 이번 날 단어 중 하나를 아래 활용틀에 넣고 내 정보로 바꾸기 순서다. 뜻/철자/문장 사용은 각각 ○ 또는 다시로 기록한다. ${frames}`, kind: "method" as const },
+      { title: "새 단어의 문맥과 누적 복습", explanation: `${wordContexts[seed.week - 1]} 1–4일의 첫 5분은 하루 4개씩 1주 전 목록과 4주 전 목록에서 실제 단어를 다시 꺼낸다. 각 날에 대상 단어를 적어 두었다. 아직 이전 주가 없으면 이번 주 앞날에 배운 단어를 쓴다. 틀린 단어는 다음 날 먼저 다시 쓰고, 5일차에는 오답 2개를 새 문장에 쓴다. 복습 기록 없이 체크만 완료하지 않는다.`, kind: "method" as const },
     ],
     examples: seed.examples.map(([text, meaning]) => ({ text, meaning })),
     vocabulary: vocabulary.map(([term, meaning]) => ({ term, meaning })),
@@ -283,7 +285,7 @@ function makeWeek(seed: WeekSeed): LanguageWeek {
       return {
         day: index + 1,
         title: dayTitles[index],
-        task: `35분: 누적 복습 5분 → 새 핵심어·기초 카드 8분 → 활동 17분 → 정답 대조·수정 5분. 복습 대상: ${review} 전날 틀린 단어·문법은 첫 순서에 다시 푼다. ${wordTask} ${index === 0 ? "활동 전에 이 주의 새 선수 기초 카드를 읽고 확인 문제는 정답 부분을 가리고 시도한다. 처음이라 양이 많으면 이번 주를 두 번 나누어 첫 회차는 기초·어휘, 둘째 회차는 활동·과제로 진행한다. " : ""}${index === 1 ? "이 주 예문을 기기의 영어 텍스트 읽어주기로 재생한다. 먼저 글을 가리고 두 번 듣고, 글을 보며 한 번 더 듣는다. 영어 음성 기능이 없으면 아래 British Council A1 듣기에서 짧은 수업 하나의 음성·대본을 사용한다. 이 경우 아래 예문별 듣기를 그 수업의 인물·장소·핵심 행동 세 가지 듣기·대본 대조로 대체하고, 원래 예문의 듣기는 미확인으로 남긴다. " : ""}${task}${index === 3 ? ` 문법 변형: ${grammar.task} 먼저 쓴 뒤 '변형 연습 정답·이유'와 대조하고 바뀐 부분에 표시한다.` : ""}${index === 2 ? ` 이번 주 표현 ${expression.phrase}를 예문의 상황과 뜻에 맞게 한 번 더 사용한다.` : ""}`,
+        task: `${dailyMinutes}분: ${routine}. 복습 대상: ${review} 전날 틀린 단어·문법은 첫 순서에 다시 푼다. ${wordTask} ${index === 0 ? "활동 전에 이 주의 새 선수 기초 카드를 읽고 확인 문제는 정답 부분을 가리고 시도한다. 처음이라 양이 많으면 이번 주를 두 번 나누어 첫 회차는 기초·어휘, 둘째 회차는 활동·과제로 진행한다. " : ""}${index === 1 ? "이 주 예문을 화면의 듣기 버튼(브라우저 음성)으로 재생한다. 먼저 글을 가리고 두 번 듣고, 글을 보며 한 번 더 듣는다. 듣기 버튼이 재생되지 않으면 기기의 영어 텍스트 읽어주기를 쓰고, 영어 음성 기능이 없으면 아래 British Council A1 듣기에서 짧은 수업 하나의 음성·대본을 사용한다. 이 경우 아래 예문별 듣기를 그 수업의 인물·장소·핵심 행동 세 가지 듣기·대본 대조로 대체하고, 원래 예문의 듣기는 미확인으로 남긴다. " : ""}${task}${index === 3 ? ` 문법 변형: ${grammar.task} 먼저 쓴 뒤 '문법 변형 연습'의 정답을 펼쳐 대조하고 바뀐 부분에 표시한다.` : ""}${index === 2 ? ` 이번 주 표현 ${expression.phrase}를 예문의 상황과 뜻에 맞게 한 번 더 사용한다.` : ""}`,
         output: `${output} + ${index === 4 ? "16개 확인표·오답 문장 2개" : "새 핵심어 4개의 뜻/철자 확인·자기 문장 1개·누적 복습 기록"}${index === 1 ? " (대체 음성 사용 시 수업명·핵심 정보 3개·예문 듣기 미확인)" : ""}${index === 3 ? " + 문법 변형 2개·정답 대조·수정 이유" : ""}${index === 2 ? " + 이번 주 표현 사용 1회" : ""}`,
       };
     }),
@@ -298,7 +300,7 @@ const weeks: WeekSeed[] = [
     title: "소리와 이름, 첫 자기소개",
     goal: "알파벳을 소리와 연결하고 이름·사는 곳·관심사를 짧게 읽고 쓴다.",
     concepts: [
-      ["준비와 소리", "노트나 메모 앱과 음성 녹음 기능을 준비한다. 영어 글자 이름과 단어 속 소리는 다르다. 이름 Mina의 철자는 M-I-N-A로 말하되 문장은 단어를 한 글자씩 읽지 않는다. 기기의 손쉬운 사용 또는 텍스트 읽어주기 설정에서 영어 음성을 골라 예문을 듣는다. 녹음은 타인에게 전송할 필요가 없다."],
+      ["준비와 소리", "노트나 메모 앱과 음성 녹음 기능을 준비한다. 영어 글자 이름과 단어 속 소리는 다르다. 이름 Mina의 철자는 M-I-N-A로 말하되 문장은 단어를 한 글자씩 읽지 않는다. 예문 옆 듣기 버튼으로 브라우저 음성을 재생해 듣고, 버튼이 재생되지 않으면 기기의 손쉬운 사용 또는 텍스트 읽어주기 설정에서 영어 음성을 골라 듣는다. 녹음은 타인에게 전송할 필요가 없다."],
       ["누가 + 어떤 상태인지", "주어는 누구의 이야기인지 알려 주는 말이다. I am은 '나는 ~이다', You are는 '당신은 ~이다'라는 문장 뼈대다. 이름은 대문자로 시작하고 문장 끝에 마침표를 쓴다. I'm은 I am을 줄인 같은 뜻이다."],
     ],
     examples: [
@@ -734,7 +736,7 @@ const weeks: WeekSeed[] = [
       ["looked it up과 ran out of tea를 하나의 덩어리로 듣는다. it이 무엇을 가리키는지 적고 실제 단어로 되돌려 본다.", "구동사 듣기 메모 + it의 대상"],
       ["차 모임을 계획하며 차가 없는 문제와 카페가 일찍 닫는 정보를 주고받는다. 한 번은 일부러 되묻고 What I mean is로 다시 설명한다.", "복구 표현이 있는 6턴 대화 녹음"],
       ["양식에 모임 계획 대화 6줄을 쓴다. 구동사 두 개와 확인·재설명 표현을 넣고 최종 행동을 정한다.", "대화 6줄 초안"],
-      ["look it up의 it 위치를 확인하고 명사 버전과 대조한다. 녹음에서 상대 질문에 답하지 않은 부분을 고친 뒤 대화를 다시 한다.", "최종 대화 + 명사/대명사 변형 1쌍"],
+      ["구동사에 it을 넣은 문장의 it 위치를 확인하고 명사 버전과 대조한다. 녹음에서 상대 질문에 답하지 않은 부분을 고친 뒤 대화를 다시 한다.", "최종 대화 + 명사/대명사 변형 1쌍"],
     ],
     assignment: { prompt: "차가 떨어졌고 모임 장소의 마감 시각도 확인해야 하는 상황으로 6줄 대화를 쓴다. 구동사 두 개 이상과 되묻기·재설명을 넣는다.", template: "A: We ran out of __.\nB: Let's __. What time does __?\nA: I don't know. I'll look __ up.\nB: Do you mean __?\nA: Yes. What I mean is, __.\nB: Then let's __.", example: "A: We ran out of tea.\nB: Let's meet at the café. What time does it close?\nA: I don't know. I'll look it up.\nB: Do you mean you'll check the closing time?\nA: Yes. What I mean is, we need to check before we choose a time.\nB: Then let's check it and make a plan.", checks: ["구동사 두 개가 각각 상황에 맞는 뜻으로 쓰였다.", "look it up의 대명사 위치가 맞고 it의 대상을 설명할 수 있다.", "되묻기 뒤에 재설명·최종 행동이 이어진다."] },
     recovery: "구동사를 한꺼번에 외우기 어렵다면 look up 하나로 시작한다. look up the word→look it up을 두 번 써 보고 문장으로 말한다. 대화가 끊기면 What I mean is 뒤에 더 쉬운 한 문장을 말하고 나머지 표현은 다음 회차에 넣는다.",
@@ -768,11 +770,13 @@ export const englishCourse: LanguageCourse = {
   description: "짧은 글을 읽고 내 생각을 쓰며 듣기와 대화를 이어 가는 24주 영어 과정입니다. 문법·핵심어·자주 쓰는 표현을 하루 35분씩 연습하며, 기초가 낯설면 한 학습 주를 실제 2주 이상으로 나눕니다.",
   startingPoint: "처음이면 1주부터 시작하세요. 이미 배웠다면 6·12·18주 과제를 예시를 가리고 수행하고, 글과 녹음이 모든 체크에 맞는 가장 높은 구간의 다음 주로 이동하세요. 빠진 항목은 해당 구간의 어려운 주제로 돌아가 보완하며, 이 점검은 공인 수준 진단이 아닙니다.",
   outcome: "안내·후기의 핵심을 찾고 경험·의견·상상을 글과 말로 표현하는 연습을 쌓습니다. 익숙하지 않은 주제와 빠른 실제 대화에는 추가 노출과 피드백이 필요합니다.",
+  dailyMinutes,
+  routine,
   weeks: weeks.map(makeWeek),
   resources: [
-    { title: "British Council · A1 Reading", url: "https://learnenglish.britishcouncil.org/free-resources/reading/a1", guide: "7–9주에는 A restaurant menu와 A study timetable, 13주에는 Text messages to a friend 또는 Holiday home adverts 중 하나를 고릅니다. 해당 수업의 준비 문제 → Reading text → Task 1·2까지만 학습합니다. 확인 질문: 누가 무엇을 해야 하며 숫자·시각·안내 조건의 원문 근거는 어디인가요? 첫 읽기에는 사전 없이 목적 1줄, 두 번째에는 답과 근거를 적으세요." },
-    { title: "British Council · A1 Listening", url: "https://learnenglish.britishcouncil.org/free-resources/listening/a1", guide: "1–6주는 Meeting other students, 7주는 Ordering in a café, 8주는 Finding the library, 9주는 Booking a table을 사용합니다. 준비 문제를 한 뒤 음성을 두 번 듣고 Transcript로 확인하고 Task 1·2를 풉니다. 확인 질문: 이름·주문·장소·시각·수량 중 무엇을 들었고 무엇을 대본에서 처음 알았나요? 놓친 한 구간을 다시 듣고 기록하세요." },
-    { title: "British Council · A2 Writing", url: "https://learnenglish.britishcouncil.org/free-resources/writing/a2", guide: "14주는 A personal profile, 9–12주는 Messaging to make plans와 Messaging to cancel a plan, 15주는 My last holiday를 선택합니다. 준비 문제, 모델 글, Tips, Task 1–3 범위에서 형식을 확인하세요. 확인 질문: 목적·이유·세부 정보가 어떤 순서로 나오나요? 문장을 복사하지 말고 이 과정의 빈 양식에 자기 정보로 다시 쓰고 사실과 시간 표현을 점검합니다." },
-    { title: "British Council · A2 Speaking", url: "https://learnenglish.britishcouncil.org/free-resources/speaking/a2", guide: "12주는 Showing interest와 Talking about personal interests, 8주는 Giving instructions, 11주는 Apologising을 선택합니다. 준비 문제 → 영상 → 유용한 표현을 따라 하는 구간 → 수업의 확인 문제까지 진행합니다. 확인 질문: 상대 반응에 이어 어떤 질문이나 정보를 더했나요? 표현 한 개를 고른 뒤 내 상황으로 바꾼 30초 녹음을 만들고 원본과 억양·멈춤을 비교하세요." },
+    { title: "British Council · A1 Reading", url: "https://learnenglish.britishcouncil.org/free-resources/reading/a1", weeks: [7, 8, 9, 13], guide: "7–9주에는 A restaurant menu와 A study timetable, 13주에는 Text messages to a friend 또는 Holiday home adverts 중 하나를 고릅니다. 해당 수업의 준비 문제 → Reading text → Task 1·2까지만 학습합니다. 확인 질문: 누가 무엇을 해야 하며 숫자·시각·안내 조건의 원문 근거는 어디인가요? 첫 읽기에는 사전 없이 목적 1줄, 두 번째에는 답과 근거를 적으세요." },
+    { title: "British Council · A1 Listening", url: "https://learnenglish.britishcouncil.org/free-resources/listening/a1", weeks: [1, 2, 3, 4, 5, 6, 7, 8, 9], guide: "1–6주는 Meeting other students, 7주는 Ordering in a café, 8주는 Finding the library, 9주는 Booking a table을 사용합니다. 준비 문제를 한 뒤 음성을 두 번 듣고 Transcript로 확인하고 Task 1·2를 풉니다. 확인 질문: 이름·주문·장소·시각·수량 중 무엇을 들었고 무엇을 대본에서 처음 알았나요? 놓친 한 구간을 다시 듣고 기록하세요." },
+    { title: "British Council · A2 Writing", url: "https://learnenglish.britishcouncil.org/free-resources/writing/a2", weeks: [9, 10, 11, 12, 14, 15], guide: "14주는 A personal profile, 9–12주는 Messaging to make plans와 Messaging to cancel a plan, 15주는 My last holiday를 선택합니다. 준비 문제, 모델 글, Tips, Task 1–3 범위에서 형식을 확인하세요. 확인 질문: 목적·이유·세부 정보가 어떤 순서로 나오나요? 문장을 복사하지 말고 이 과정의 빈 양식에 자기 정보로 다시 쓰고 사실과 시간 표현을 점검합니다." },
+    { title: "British Council · A2 Speaking", url: "https://learnenglish.britishcouncil.org/free-resources/speaking/a2", weeks: [8, 11, 12], guide: "12주는 Showing interest와 Talking about personal interests, 8주는 Giving instructions, 11주는 Apologising을 선택합니다. 준비 문제 → 영상 → 유용한 표현을 따라 하는 구간 → 수업의 확인 문제까지 진행합니다. 확인 질문: 상대 반응에 이어 어떤 질문이나 정보를 더했나요? 표현 한 개를 고른 뒤 내 상황으로 바꾼 30초 녹음을 만들고 원본과 억양·멈춤을 비교하세요." },
   ],
 };

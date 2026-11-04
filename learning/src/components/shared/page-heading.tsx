@@ -5,15 +5,19 @@ export function PageHeading({
   title,
   description,
   action,
+  meta,
 }: {
   eyebrow?: string;
   title: string;
   description?: string;
   action?: ReactNode;
+  /** Badges or short facts shown above the eyebrow and title, inside the same header. */
+  meta?: ReactNode;
 }) {
   return (
     <header className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
       <div className="max-w-3xl">
+        {meta ? <div className="mb-4 flex flex-wrap gap-2">{meta}</div> : null}
         {eyebrow ? (
           <p className="mb-3 font-mono text-xs uppercase tracking-[0.16em] text-primary">
             {eyebrow}

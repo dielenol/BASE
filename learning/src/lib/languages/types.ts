@@ -1,12 +1,21 @@
 export type LanguageId = "english" | "japanese";
 export type LanguagePhase = "foundation" | "daily" | "literacy" | "expression";
+export type LanguageConceptKind = "foundation" | "grammar" | "practice" | "method";
+
+export type LanguageConcept = {
+  title: string;
+  explanation: string;
+  kind: LanguageConceptKind;
+  /** Only practice concepts carry an answer; it stays out of the explanation so the learner can attempt first. */
+  answer?: string;
+};
 
 export type LanguageWeek = {
   week: number;
   title: string;
   phase: LanguagePhase;
   goal: string;
-  concepts: { title: string; explanation: string }[];
+  concepts: LanguageConcept[];
   examples: { text: string; meaning: string; reading?: string }[];
   vocabulary: { term: string; meaning: string; reading?: string }[];
   expressions: {
@@ -36,8 +45,12 @@ export type LanguageCourse = {
   description: string;
   startingPoint: string;
   outcome: string;
+  /** Planned minutes for one study day. */
+  dailyMinutes: number;
+  /** The daily time split shown with every day's task. */
+  routine: string;
   weeks: LanguageWeek[];
-  resources: { title: string; url: string; guide: string }[];
+  resources: { title: string; url: string; guide: string; weeks: number[] }[];
 };
 
 export const languagePhases: { id: LanguagePhase; title: string; description: string }[] = [
