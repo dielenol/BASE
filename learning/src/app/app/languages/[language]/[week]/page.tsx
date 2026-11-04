@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { ArrowLeft, ArrowRight, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import type { ReactNode } from "react";
 
 import { StudySessionForm } from "@learning/components/forms/study-session-form";
 import { ExamplePractice } from "@learning/components/languages/example-practice";
@@ -45,11 +44,22 @@ export async function generateMetadata({ params }: LanguageWeekPageProps): Promi
   return course && week ? { title: `${course.name} ${week.week}주차 · ${week.title}`, description: week.goal } : {};
 }
 
-function ConceptCard({ concept, children }: { concept: LanguageConcept; children?: ReactNode }) {
+// Many cards share the visible label "정답·이유 보기"; each button is described by its own prompt so it stays identifiable.
+function ConceptCard({ concept, id }: { concept: LanguageConcept; id: string }) {
+  const promptId = `${id}-prompt`;
   return (
     <Card className="min-w-0 bg-card/50">
       <CardHeader><CardTitle role="heading" aria-level={4} className="text-base">{concept.title}</CardTitle></CardHeader>
-      <CardContent className="space-y-3 text-sm leading-7 text-muted-foreground"><p className="whitespace-pre-wrap">{concept.explanation}</p>{children}</CardContent>
+      <CardContent className="space-y-3 text-sm leading-7 text-muted-foreground">
+        <p id={concept.answer ? promptId : undefined} className="whitespace-pre-wrap">{concept.explanation}</p>
+        {concept.answer ? <PracticeAnswer answer={concept.answer} describedBy={promptId} /> : null}
+        {concept.check ? (
+          <div className="space-y-3 border-t border-border pt-3">
+            <p id={promptId} className="whitespace-pre-wrap"><strong className="font-medium text-foreground">확인 문제 · </strong>{concept.check.prompt}</p>
+            <PracticeAnswer answer={concept.check.answer} describedBy={promptId} />
+          </div>
+        ) : null}
+      </CardContent>
     </Card>
   );
 }
@@ -70,6 +80,7 @@ export default async function LanguageWeekPage({ params }: LanguageWeekPageProps
   const grammarConcepts = week.concepts.filter((concept) => concept.kind === "grammar");
   const practiceConcepts = week.concepts.filter((concept) => concept.kind === "practice");
   const methodConcepts = week.concepts.filter((concept) => concept.kind === "method");
+  const conceptId = (concept: LanguageConcept) => `language-concept-${week.concepts.indexOf(concept)}`;
   const resources = [...course.resources].sort((a, b) => Number(b.weeks.includes(week.week)) - Number(a.weeks.includes(week.week)));
   const weekOptions = course.weeks.map((entry) => ({ week: entry.week, title: entry.title, phase: entry.phase }));
 
@@ -104,18 +115,19 @@ export default async function LanguageWeekPage({ params }: LanguageWeekPageProps
             {foundationConcepts.length ? (
               <div>
                 <h3 className="text-base font-semibold">먼저 다지는 기초</h3>
-                <div className="mt-3 grid items-start gap-3 lg:grid-cols-2">{foundationConcepts.map((concept) => <ConceptCard key={concept.title} concept={concept} />)}</div>
+                <p className="mt-1 text-sm leading-6 text-muted-foreground">카드를 읽은 뒤 아래 확인 문제를 노트에 먼저 풀고 정답을 펼쳐 비교하세요.</p>
+                <div className="mt-3 grid items-start gap-3 lg:grid-cols-2">{foundationConcepts.map((concept) => <ConceptCard key={concept.title} concept={concept} id={conceptId(concept)} />)}</div>
               </div>
             ) : null}
             <div>
               <h3 className="text-base font-semibold">이번 주 규칙</h3>
-              <div className="mt-3 grid gap-3">{grammarConcepts.map((concept) => <ConceptCard key={concept.title} concept={concept} />)}</div>
+              <div className="mt-3 grid gap-3">{grammarConcepts.map((concept) => <ConceptCard key={concept.title} concept={concept} id={conceptId(concept)} />)}</div>
             </div>
             {practiceConcepts.length ? (
               <div>
                 <h3 className="text-base font-semibold">직접 바꿔 보기</h3>
                 <p className="mt-1 text-sm leading-6 text-muted-foreground">먼저 노트에 쓴 뒤 정답을 펼쳐 비교하세요. 맞힌 수는 숙련도 판정이 아니라 다음 날 다시 볼 항목을 고르는 기준입니다.</p>
-                <div className="mt-3 grid gap-3">{practiceConcepts.map((concept) => <ConceptCard key={concept.title} concept={concept}>{concept.answer ? <PracticeAnswer answer={concept.answer} /> : null}</ConceptCard>)}</div>
+                <div className="mt-3 grid gap-3">{practiceConcepts.map((concept) => <ConceptCard key={concept.title} concept={concept} id={conceptId(concept)} />)}</div>
               </div>
             ) : null}
           </section>
@@ -130,7 +142,7 @@ export default async function LanguageWeekPage({ params }: LanguageWeekPageProps
             {methodConcepts.length ? (
               <div>
                 <h3 className="text-base font-semibold">어휘 익히는 방법</h3>
-                <div className="mt-3 grid gap-3">{methodConcepts.map((concept) => <ConceptCard key={concept.title} concept={concept} />)}</div>
+                <div className="mt-3 grid gap-3">{methodConcepts.map((concept) => <ConceptCard key={concept.title} concept={concept} id={conceptId(concept)} />)}</div>
               </div>
             ) : null}
             <VocabularyPractice lang={course.lang} words={week.vocabulary} />

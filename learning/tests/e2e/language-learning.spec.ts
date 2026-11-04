@@ -108,9 +108,22 @@ for (const [language, name, lang] of [["english", "영어", "en-GB"], ["japanese
     await expect(main.getByRole("heading", { name: "이번 주 결과물", exact: true })).toBeVisible();
     await expect(main.getByLabel("한 줄 기록")).toHaveValue(new RegExp(`${name}.*1주차`));
 
-    // A practice answer stays out of the page until the learner asks for it. Radix keeps an
-    // empty hidden wrapper while closed, so check that it is hidden and holds no answer text.
+    // The first folded answer belongs to a foundation check (English week 1) or the grammar change (Japanese
+    // week 1); either way it stays out of the page until asked for. Radix keeps an empty hidden wrapper while
+    // closed, so check that it is hidden and holds no answer text.
     const concepts = main.locator('[aria-labelledby="language-concepts"]');
+    if (language === "english") {
+      await expect(concepts.getByText(/^확인 문제 ·/).first()).toBeVisible();
+      await expect(concepts).not.toContainText("확인: M의 소문자");
+    }
+    // Every "정답·이유 보기" button on the page is described by a unique, non-empty prompt.
+    const describedTriggers = await main.locator('[data-slot="collapsible-trigger"]').evaluateAll((triggers) => triggers.map((trigger) => {
+      const id = trigger.getAttribute("aria-describedby");
+      return { id, text: id ? document.getElementById(id)?.textContent?.trim() ?? "" : "" };
+    }));
+    expect(describedTriggers.length).toBeGreaterThan(0);
+    expect(describedTriggers.every((trigger) => trigger.id && trigger.text)).toBe(true);
+    expect(new Set(describedTriggers.map((trigger) => trigger.id)).size).toBe(describedTriggers.length);
     const answer = concepts.locator('[data-slot="collapsible-content"]').first();
     await expect(answer).toBeHidden();
     await expect(answer).toBeEmpty();

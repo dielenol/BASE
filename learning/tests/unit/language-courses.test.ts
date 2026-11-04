@@ -87,10 +87,20 @@ describe("language learning courses", () => {
     expect(english.days.every((day) => day.task.startsWith("35분: 누적 복습 5분"))).toBe(true);
     expect(languageCourses[1].weeks[0].days.every((day) => day.task.startsWith("40분 안팎: 오류·간격 복습 5분 → 어휘 회상 10분 → 활동 20분"))).toBe(true);
     const japanese = languageCourses[1].weeks[2];
-    expect(japanese.concepts.filter((concept) => concept.kind === "practice").map((concept) => concept.title)).toEqual([
-      "も・と・ね・よ를 짧게 사용하기 · 직접 해보기와 확인", "처음 묻는 말과 가족 호칭 · 직접 해보기와 확인", "문법 바꾸기",
-    ]);
-    expect(japanese.concepts.filter((concept) => concept.kind === "foundation")).toHaveLength(2);
+    // A foundation lesson keeps its own check inside the card; only the week's grammar change stays a practice card.
+    expect(japanese.concepts.filter((concept) => concept.kind === "practice").map((concept) => concept.title)).toEqual(["문법 바꾸기"]);
+    const japaneseFoundations = japanese.concepts.filter((concept) => concept.kind === "foundation");
+    expect(japaneseFoundations.map((concept) => concept.title)).toEqual(["も・と・ね・よ를 짧게 사용하기", "처음 묻는 말과 가족 호칭"]);
+    expect(japaneseFoundations.every((concept) => concept.check?.prompt.trim() && concept.check.answer.trim())).toBe(true);
+    // Foundation cards never print an answer inline ("확인: A→B", "정답: …"); every card that checks something folds it.
+    const foundationCards = languageCourses.flatMap((course) => course.weeks.flatMap((week) => week.concepts.filter((concept) => concept.kind === "foundation")));
+    expect(foundationCards.some((concept) => /(?:확인|정답)\s*:/.test(concept.explanation))).toBe(false);
+    expect(languageCourses[0].weeks.flatMap((week) => week.concepts).filter((concept) => concept.check)).toHaveLength(37);
+    expect(languageCourses[0].weeks[0].concepts.find((concept) => concept.title === "알파벳 A–M · 글자 이름과 모양")?.check).toEqual({
+      prompt: "표를 가리고 ① M의 소문자 ② b의 대문자를 쓴다.",
+      answer: "M의 소문자 → m / b의 대문자 → B",
+    });
+    expect(english.days[0].task).toContain("카드 아래 확인 문제를 먼저 풀어 본 뒤 정답을 펼친다");
     expect(japanese.days[3].task).toContain("'문법 바꾸기'의 확인 답을 펼쳐");
   });
 
@@ -108,6 +118,40 @@ describe("language learning courses", () => {
     const answeredGrammar = structuredClone(languageCourses);
     answeredGrammar[0].weeks[0].concepts.find((concept) => concept.kind === "grammar")!.answer = "답";
     expect(() => validateLanguageCourses(answeredGrammar)).toThrow("연습이 아닌 개념");
+
+    const inlineAnswer = structuredClone(languageCourses);
+    const inlineCard = inlineAnswer[0].weeks[0].concepts.find((concept) => concept.kind === "foundation")!;
+    inlineCard.explanation = `${inlineCard.explanation} 확인: M→m.`;
+    expect(() => validateLanguageCourses(inlineAnswer)).toThrow("확인 문제로 분리");
+
+    const grammarCheck = structuredClone(languageCourses);
+    grammarCheck[0].weeks[0].concepts.find((concept) => concept.kind === "grammar")!.check = { prompt: "문제", answer: "답" };
+    expect(() => validateLanguageCourses(grammarCheck)).toThrow("기초 카드가 아닌");
+
+    const emptyCheck = structuredClone(languageCourses);
+    emptyCheck[1].weeks[2].concepts.find((concept) => concept.check)!.check!.answer = " ";
+    expect(() => validateLanguageCourses(emptyCheck)).toThrow("확인 문제와 답이 필요");
+
+    // The card's explanation sits right above its check, so an answer repeated there is a leak in either language.
+    const leakedEnglishCheck = structuredClone(languageCourses);
+    const englishCard = leakedEnglishCheck[0].weeks[0].concepts.find((concept) => concept.title === "주어·동사·목적어·보어로 문장 만들기")!;
+    englishCard.explanation = `${englishCard.explanation} You are my friend처럼 쓴다.`;
+    expect(() => validateLanguageCourses(leakedEnglishCheck)).toThrow("설명에 확인 답 'You are my friend'");
+    const dayLeak = structuredClone(languageCourses);
+    dayLeak[0].weeks[0].days[0].task = `${dayLeak[0].weeks[0].days[0].task} You are my friend.`;
+    expect(() => validateLanguageCourses(dayLeak)).toThrow("1일차 활동에 확인 답 'You are my friend'");
+    // Anything else visible that week counts too: another card, an example sentence, the assignment.
+    const siblingLeak = structuredClone(languageCourses);
+    const grammarCard = siblingLeak[0].weeks[0].concepts.find((concept) => concept.kind === "grammar")!;
+    grammarCard.explanation = `${grammarCard.explanation} 예: I like tea.`;
+    expect(() => validateLanguageCourses(siblingLeak)).toThrow(`'${grammarCard.title}' 카드에 확인 답 'I like tea'`);
+    const exampleLeak = structuredClone(languageCourses);
+    exampleLeak[1].weeks[2].examples[0].text = "母も会社員です。";
+    expect(() => validateLanguageCourses(exampleLeak)).toThrow("예문에 확인 답 '母も会社員です'");
+    const leakedJapaneseCheck = structuredClone(languageCourses);
+    const japaneseCard = leakedJapaneseCheck[1].weeks[2].concepts.find((concept) => concept.title === "も・と・ね・よ를 짧게 사용하기")!;
+    japaneseCard.check!.prompt = `${japaneseCard.check!.prompt} 예: 母も会社員です`;
+    expect(() => validateLanguageCourses(leakedJapaneseCheck)).toThrow("확인 문제에 확인 답 '母も会社員です'");
 
     const noPractice = structuredClone(languageCourses);
     noPractice[0].weeks[0].concepts = noPractice[0].weeks[0].concepts.filter((concept) => concept.kind !== "practice");

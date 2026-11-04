@@ -20,4 +20,9 @@ describe("PracticeAnswer", () => {
     expect(screen.queryByText(/She works late/)).toBeNull();
     expect(screen.getByRole("button", { name: "정답·이유 보기" })).toBeInTheDocument();
   });
+
+  it("describes the shared button label with its own prompt", () => {
+    render(<><p id="card-prompt">① M의 소문자 ② b의 대문자를 쓴다.</p><PracticeAnswer answer="m / B" describedBy="card-prompt" /></>);
+    expect(screen.getByRole("button", { name: "정답·이유 보기" })).toHaveAccessibleDescription("① M의 소문자 ② b의 대문자를 쓴다.");
+  });
 });

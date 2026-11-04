@@ -8,6 +8,8 @@ export type LanguageConcept = {
   kind: LanguageConceptKind;
   /** Only practice concepts carry an answer; it stays out of the explanation so the learner can attempt first. */
   answer?: string;
+  /** A foundation card's own quick check: the prompt is shown under the card and the answer stays folded. */
+  check?: { prompt: string; answer: string };
 };
 
 export type LanguageWeek = {
