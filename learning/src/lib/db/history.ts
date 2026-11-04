@@ -1,4 +1,4 @@
-import { and, count, desc, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, like, sql } from "drizzle-orm";
 import type { z } from "zod";
 
 import { users as lifeUsers } from "@/db/schema";
@@ -38,6 +38,16 @@ export async function getStudySessionHistory(userId: string, requestedPage = 1) 
     .orderBy(desc(studySessions.studiedOn), desc(studySessions.createdAt), desc(studySessions.id))
     .limit(PAGE_SIZE).offset(page.offset);
   return { ...page, rows };
+}
+
+/** Every study session the owner linked to a language week; the caller aggregates per language. */
+export async function getLanguageStudyRows(userId: string) {
+  return getDb().select({
+    lessonId: studySessions.lessonId,
+    durationMinutes: studySessions.durationMinutes,
+    studiedOn: studySessions.studiedOn,
+    createdAt: studySessions.createdAt,
+  }).from(studySessions).where(and(eq(studySessions.userId, userId), like(studySessions.lessonId, "language-%")));
 }
 
 export async function updateStudySession(userId: string, identity: z.infer<typeof studySessionIdentitySchema>, input: z.infer<typeof studySessionInputSchema>) {

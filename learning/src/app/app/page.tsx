@@ -523,6 +523,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           activityType: session.activityType,
           note: session.note,
           source: session.source,
+          lessonId: session.lessonId,
           updatedAt: session.updatedAt.toISOString(),
         }))}
         page={sessionHistory.page}

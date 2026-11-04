@@ -9,7 +9,7 @@ import { getLearningOverview } from "@/modules/learning/overview";
 import { planLearningTask } from "@/modules/learning/planning";
 import { getDb } from "@learning/lib/db/client";
 import { recordCodingTestAttempt } from "@learning/lib/db/coding-test-mutations";
-import { deleteStudySession, getAssignmentHistory, getLearningCalendar, getLearningWeeklyReview, getOwnedSubmission, getStudySessionHistory, getSubmissionHistory, saveLearningWeeklyReview, updateStudySession } from "@learning/lib/db/history";
+import { deleteStudySession, getAssignmentHistory, getLanguageStudyRows, getLearningCalendar, getLearningWeeklyReview, getOwnedSubmission, getStudySessionHistory, getSubmissionHistory, saveLearningWeeklyReview, updateStudySession } from "@learning/lib/db/history";
 import { ensureUser, getLatestSubmission, getWeeklyStudyMinutes } from "@learning/lib/db/queries";
 import { assignmentInstances, codingTestAttempts, studySessions, submissions } from "@learning/lib/db/schema";
 
@@ -49,6 +49,21 @@ describe("learning record and evidence history", () => {
     const overview = await getLearningOverview(owner, calendar.timeZone, new Date("2026-09-21T00:30:00Z"));
     expect(overview.minutes).toBe(78);
     await getDb().delete(studySessions).where(eq(studySessions.userId, owner));
+  });
+
+  it("reads only the owner's language-linked study rows", async () => {
+    await getDb().insert(studySessions).values([
+      { userId: owner, studiedOn: "2026-09-18", durationMinutes: 35, activityType: "theory", lessonId: "language-english-week-1", note: "영어" },
+      { userId: owner, studiedOn: "2026-09-19", durationMinutes: 40, activityType: "practice", lessonId: "language-japanese-week-2" },
+      { userId: owner, studiedOn: "2026-09-19", durationMinutes: 20, activityType: "practice", lessonId: "history-problem", source: "coding_test" },
+      { userId: owner, studiedOn: "2026-09-19", durationMinutes: 15, activityType: "review" },
+      { userId: stranger, studiedOn: "2026-09-19", durationMinutes: 60, activityType: "theory", lessonId: "language-english-week-1" },
+    ]);
+    const rows = await getLanguageStudyRows(owner);
+    expect(rows.map((row) => row.lessonId).sort()).toEqual(["language-english-week-1", "language-japanese-week-2"]);
+    expect(rows.every((row) => row.createdAt instanceof Date && typeof row.studiedOn === "string" && typeof row.durationMinutes === "number")).toBe(true);
+    expect(await getLanguageStudyRows(stranger)).toHaveLength(1);
+    await getDb().delete(studySessions).where(inArray(studySessions.userId, [owner, stranger]));
   });
 
   it("keeps automatic source and original coding evidence when correcting or deleting a log, rejects foreign and stale mutations", async () => {

@@ -20,6 +20,7 @@ import { logStudySessionAction } from "@learning/lib/actions/learning";
 import { updateStudySessionAction } from "@learning/lib/actions/study-sessions";
 import { initialActionState } from "@learning/lib/actions/action-state";
 import { getLearningDate } from "@learning/lib/domain/calendar";
+import { studyActivityLabel, studyActivityOptions, type StudyActivityOption } from "@learning/lib/domain/study-activity";
 import { usePreservedForm } from "@learning/components/forms/use-preserved-form";
 
 export type StudySessionDefaults = {
@@ -31,15 +32,23 @@ export type StudySessionDefaults = {
   updatedAt: string;
 };
 
-export function StudySessionForm({ today = getLearningDate(), defaults, initialNote, onSaved }: {
+export function StudySessionForm({ today = getLearningDate(), defaults, initialNote, lessonId, defaultDurationMinutes = 45, activityOptions = studyActivityOptions, onSaved }: {
   today?: string;
   defaults?: StudySessionDefaults;
   initialNote?: string;
+  /** Links a new log to a language week; ignored when editing an existing record. */
+  lessonId?: string;
+  defaultDurationMinutes?: number;
+  activityOptions?: StudyActivityOption[];
   onSaved?: () => void;
 }) {
   const id = useId();
   const formRef = usePreservedForm();
   const [date, setDate] = useState(defaults?.studiedOn ?? today);
+  // An existing record may hold an activity the given list no longer offers; keep it selectable.
+  const options = defaults && !activityOptions.some((option) => option.value === defaults.activityType)
+    ? [...activityOptions, { value: defaults.activityType as StudyActivityOption["value"], label: studyActivityLabel(defaults.activityType) }]
+    : activityOptions;
   const [state, action, pending] = useActionState(async (previous: typeof initialActionState, data: FormData) => {
     const result = await (defaults ? updateStudySessionAction : logStudySessionAction)(previous, data);
     if (result.status === "success") onSaved?.();
@@ -49,6 +58,7 @@ export function StudySessionForm({ today = getLearningDate(), defaults, initialN
   return (
     <form ref={formRef} action={action} className="space-y-4">
       {defaults ? <><input type="hidden" name="sessionId" value={defaults.id} /><input type="hidden" name="baseUpdatedAt" value={defaults.updatedAt} /></> : null}
+      {!defaults && lessonId ? <input type="hidden" name="lessonId" value={lessonId} /> : null}
       <div className="space-y-2">
         <Label htmlFor={`${id}-studiedOn`}>공부한 날짜</Label>
         <DatePicker id={`${id}-studiedOn`} name="studiedOn" value={date} onValueChange={setDate} todayValue={today} ariaLabel="공부한 날짜" required disabled={pending} />
@@ -65,7 +75,7 @@ export function StudySessionForm({ today = getLearningDate(), defaults, initialN
               min={1}
               max={720}
               type="number"
-              defaultValue={defaults?.durationMinutes ?? 45}
+              defaultValue={defaults?.durationMinutes ?? defaultDurationMinutes}
               readOnly={pending}
               className="pl-9"
               required
@@ -74,15 +84,12 @@ export function StudySessionForm({ today = getLearningDate(), defaults, initialN
         </div>
         <div className="space-y-2">
           <Label htmlFor={`${id}-activityType`}>활동</Label>
-          <Select name="activityType" defaultValue={defaults?.activityType ?? "theory"} disabled={pending}>
+          <Select name="activityType" defaultValue={defaults?.activityType ?? options[0].value} disabled={pending}>
             <SelectTrigger id={`${id}-activityType`} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="theory">이론</SelectItem>
-              <SelectItem value="practice">독립 실습</SelectItem>
-              <SelectItem value="project">앱 구현</SelectItem>
-              <SelectItem value="review">테스트·회고</SelectItem>
+              {options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>

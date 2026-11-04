@@ -21,6 +21,7 @@ import {
 } from "@learning/lib/db/queries";
 import { getLearningCalendar, saveLearningWeeklyReview } from "@learning/lib/db/history";
 import { learningReviewInputSchema, studySessionInputSchema } from "@learning/lib/domain/calendar";
+import { languageWeekLessonIdMessage, languageWeekLessonIdSchema } from "@learning/lib/languages/progress";
 import {
   assignmentInstances,
   diagnosticAttempts,
@@ -39,6 +40,8 @@ import type { ActionState } from "./state";
 import { actionFailure, actionSuccess } from "./state";
 
 const idSchema = z.uuid();
+// Only a manual log from a language week page carries lessonId; every other caller omits the field.
+const manualStudySessionSchema = studySessionInputSchema.extend({ lessonId: languageWeekLessonIdSchema.optional() });
 
 export async function updateLessonProgressAction(
   _previous: ActionState,
@@ -320,11 +323,18 @@ export async function logStudySessionAction(
   try {
     const userId = await requireOwnerResource();
     const { today } = await getLearningCalendar(userId);
-    const input = studySessionInputSchema.parse({
+    const parsed = manualStudySessionSchema.safeParse({
       ...Object.fromEntries(formData),
       studiedOn: formData.get("studiedOn") || today,
       note: formData.get("note") ?? "",
     });
+    if (!parsed.success) {
+      // lessonId is a hidden field, so its field error would never be shown; surface one fixed message for
+      // every lessonId issue (a forged non-string value would otherwise show zod's English type error).
+      if (parsed.error.issues.some((issue) => issue.path[0] === "lessonId")) throw userFacingError(languageWeekLessonIdMessage);
+      throw parsed.error;
+    }
+    const input = parsed.data;
     if (input.studiedOn > today) throw userFacingError("학습 날짜는 오늘 이전으로 선택하세요.");
 
     await getDb()
@@ -336,6 +346,8 @@ export async function logStudySessionAction(
       });
     revalidatePath("/learning");
     revalidatePath("/learning/review");
+    // Layout paths follow the route file structure, including the `(app)` route group.
+    revalidatePath("/(app)/learning/languages", "layout");
     revalidatePath("/today");
     revalidatePath("/review");
     return actionSuccess("학습 시간을 기록했습니다.");

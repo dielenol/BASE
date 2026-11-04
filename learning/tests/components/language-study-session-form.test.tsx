@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudySessionForm, type StudySessionDefaults } from "@learning/components/forms/study-session-form";
 import { logStudySessionAction } from "@learning/lib/actions/learning";
 import { updateStudySessionAction } from "@learning/lib/actions/study-sessions";
+import { languageStudyActivityOptions } from "@learning/lib/domain/study-activity";
 
 vi.mock("@learning/lib/actions/learning", () => ({ logStudySessionAction: vi.fn() }));
 vi.mock("@learning/lib/actions/study-sessions", () => ({ updateStudySessionAction: vi.fn() }));
@@ -39,5 +40,41 @@ describe("language study session note", () => {
   it.each(["내가 남긴 기록", "", null])("keeps an existing note (%s) ahead of a lesson prefill", (note) => {
     render(<StudySessionForm today="2026-11-03" defaults={{ ...defaults, note }} initialNote="영어 1주차" />);
     expect(screen.getByLabelText("한 줄 기록")).toHaveValue(note ?? "");
+  });
+
+  it("links a new log to the week with a hidden lesson id and the course's daily minutes", async () => {
+    vi.mocked(logStudySessionAction).mockResolvedValue({ status: "success", message: "기록했습니다." });
+    const { container } = render(<StudySessionForm today="2026-11-03" lessonId="language-english-week-1" defaultDurationMinutes={35} activityOptions={languageStudyActivityOptions} />);
+    expect(container.querySelector('input[name="lessonId"]')).toHaveValue("language-english-week-1");
+    expect(screen.getByLabelText("학습 시간")).toHaveValue(35);
+    await userEvent.click(screen.getByRole("button", { name: "학습 시간 기록" }));
+    await screen.findByText("기록했습니다.");
+    const data = vi.mocked(logStudySessionAction).mock.calls[0][1];
+    expect(data.get("lessonId")).toBe("language-english-week-1");
+    expect(data.get("durationMinutes")).toBe("35");
+    expect(data.get("activityType")).toBe("theory");
+  });
+
+  it("offers only language activities for a new language log", async () => {
+    render(<StudySessionForm today="2026-11-03" lessonId="language-japanese-week-3" activityOptions={languageStudyActivityOptions} />);
+    expect(screen.getByRole("combobox", { name: "활동" })).toHaveTextContent("개념·예문");
+    await userEvent.click(screen.getByRole("combobox", { name: "활동" }));
+    const labels = screen.getAllByRole("option").map((option) => option.textContent);
+    expect(labels).toEqual(["개념·예문", "말하기·쓰기 연습", "복습·점검"]);
+    expect(labels).not.toContain("앱 구현");
+  });
+
+  it("never sends a lesson id when editing and keeps an unlisted activity selectable", async () => {
+    vi.mocked(updateStudySessionAction).mockResolvedValue({ status: "success", message: "수정했습니다." });
+    const { container } = render(<StudySessionForm today="2026-11-03" defaults={{ ...defaults, activityType: "project" }} lessonId="language-english-week-1" defaultDurationMinutes={35} activityOptions={languageStudyActivityOptions} />);
+    expect(container.querySelector('input[name="lessonId"]')).toBeNull();
+    expect(screen.getByLabelText("학습 시간")).toHaveValue(35);
+    // An activity outside the language list keeps its general label instead of the raw value.
+    expect(screen.getByRole("combobox", { name: "활동" })).toHaveTextContent("앱 구현");
+    await userEvent.click(screen.getByRole("button", { name: "학습 기록 수정" }));
+    await screen.findByText("수정했습니다.");
+    const data = vi.mocked(updateStudySessionAction).mock.calls[0][1];
+    expect(data.has("lessonId")).toBe(false);
+    expect(data.get("activityType")).toBe("project");
   });
 });

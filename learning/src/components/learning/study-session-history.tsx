@@ -1,6 +1,7 @@
 "use client";
 
 import { Pencil, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import { toast } from "sonner";
 
@@ -15,9 +16,10 @@ import { StudySessionForm, type StudySessionDefaults } from "@learning/component
 import { SubmitButton } from "@learning/components/forms/submit-button";
 import { deleteStudySessionAction } from "@learning/lib/actions/study-sessions";
 import { initialActionState } from "@learning/lib/actions/action-state";
+import { languageStudyActivityOptions, studyActivityLabel, studyActivityOptions } from "@learning/lib/domain/study-activity";
+import { describeLanguageWeekLessonId } from "@learning/lib/languages/lesson-id";
 
-type Session = StudySessionDefaults & { source: "manual" | "coding_test" };
-const activityLabels: Record<string, string> = { theory: "이론", practice: "독립 실습", project: "앱 구현", review: "테스트·회고" };
+type Session = StudySessionDefaults & { source: "manual" | "coding_test"; lessonId?: string | null };
 
 export function StudySessionHistory({ rows, page, pageCount, total, today }: {
   rows: Session[]; page: number; pageCount: number; total: number; today: string;
@@ -42,12 +44,14 @@ function StudySessionRow({ session, today }: { session: Session; today: string }
     if (result.status === "success") { setDeleting(false); toast.success(result.message); }
     return result;
   }, initialActionState);
+  const languageWeek = describeLanguageWeekLessonId(session.lessonId);
+  const activityOptions = languageWeek ? languageStudyActivityOptions : studyActivityOptions;
 
   return (
     <article className="space-y-3 py-4" data-study-session-id={session.id}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex flex-wrap items-center gap-2 text-sm"><time dateTime={session.studiedOn}>{session.studiedOn}</time><span className="font-medium">{session.durationMinutes}분</span><span>{activityLabels[session.activityType] ?? session.activityType}</span><Badge variant="outline">{session.source === "coding_test" ? "자동 · 코딩 풀이" : "수동 기록"}</Badge></div>
+          <div className="flex flex-wrap items-center gap-2 text-sm"><time dateTime={session.studiedOn}>{session.studiedOn}</time><span className="font-medium">{session.durationMinutes}분</span><span>{studyActivityLabel(session.activityType, activityOptions)}</span><Badge variant="outline">{session.source === "coding_test" ? "자동 · 코딩 풀이" : "수동 기록"}</Badge>{languageWeek ? <Badge asChild variant="secondary"><Link href={languageWeek.href}>{languageWeek.label}</Link></Badge> : null}</div>
           {session.note ? <p className="break-words text-sm text-muted-foreground">{session.note}</p> : null}
         </div>
         <div className="flex shrink-0 gap-1">
@@ -55,7 +59,7 @@ function StudySessionRow({ session, today }: { session: Session; today: string }
             <DialogTrigger asChild><Button size="sm" variant="outline" aria-label={`${session.studiedOn} ${session.durationMinutes}분 기록 수정`}><Pencil />수정</Button></DialogTrigger>
             <DialogContent preventOutsideDismiss className="max-h-[90dvh] overflow-y-auto">
               <DialogHeader><DialogTitle>학습 기록 수정</DialogTitle><DialogDescription>실제 공부한 날짜와 시간으로 수정합니다. 풀이 증거는 바뀌지 않습니다.</DialogDescription></DialogHeader>
-              <StudySessionForm today={today} defaults={session} onSaved={() => { setEditing(false); toast.success("학습 기록을 수정했습니다."); }} />
+              <StudySessionForm today={today} defaults={session} activityOptions={activityOptions} onSaved={() => { setEditing(false); toast.success("학습 기록을 수정했습니다."); }} />
             </DialogContent>
           </Dialog>
           <AlertDialog open={deleting} onOpenChange={setDeleting}>
