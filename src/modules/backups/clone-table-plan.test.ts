@@ -51,6 +51,21 @@ describe("database clone table plan", () => {
     }
   });
 
+  it("copies the complete durable thinking graph without requiring runtime conversations", () => {
+    const ordered: readonly string[] = cloneTables;
+    const thinkingTables = tables.filter((table) => getTableName(table).startsWith("thinking_"));
+    expect(thinkingTables).toHaveLength(7);
+    for (const table of thinkingTables) {
+      const child = ordered.indexOf(getTableName(table));
+      expect(child).toBeGreaterThan(-1);
+      for (const key of getTableConfig(table).foreignKeys) {
+        const parent = ordered.indexOf(getTableName(key.reference().foreignTable));
+        expect(parent).toBeGreaterThan(-1);
+        expect(parent).toBeLessThan(child);
+      }
+    }
+  });
+
   it("preserves frozen scenario workspaces after their owning user", () => {
     const ordered: readonly string[] = cloneTables;
     const workspace = getTableName(schema.ledgerScenarioWorkspaces);

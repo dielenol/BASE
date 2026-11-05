@@ -7,7 +7,7 @@ import { signAgentRunToken } from "@/modules/agent-auth/run-token";
 import { authenticateAgentWorker, verifyAgentWorkerCredentials } from "@/modules/agent-auth/worker";
 import { claimAgentRun, completeAgentRun, failAgentRun, getAgentRun, heartbeatAgentRun, isAgentQueueIdle, updateAgentProgress } from "@/modules/agent-runs/repository";
 import { AGENT_IDLE_POLL_MS, getAgentWorkerWakeConfig } from "@/modules/agent-runs/wake";
-import { agentFailureCodeSchema, agentProgressSchema, agentRunResultSchema, agentRuntimeBindingSchema } from "@/modules/agent-runs/schemas";
+import { agentCompletionResultSchema, agentFailureCodeSchema, agentProgressSchema, agentRuntimeBindingSchema } from "@/modules/agent-runs/schemas";
 
 export const runtime = "nodejs";
 const workerId = z.string().min(1).max(100);
@@ -16,7 +16,7 @@ const requestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("claim"), workerId }).strict(),
   z.object({ action: z.literal("heartbeat"), ...lease }).strict(),
   z.object({ action: z.literal("progress"), ...lease, progress: agentProgressSchema }).strict(),
-  z.object({ action: z.literal("complete"), ...lease, result: agentRunResultSchema, runtimeBinding: agentRuntimeBindingSchema.optional(), progress: agentProgressSchema.optional() }).strict(),
+  z.object({ action: z.literal("complete"), ...lease, result: agentCompletionResultSchema, runtimeBinding: agentRuntimeBindingSchema.optional(), progress: agentProgressSchema.optional() }).strict(),
   z.object({ action: z.literal("fail"), ...lease, errorCode: agentFailureCodeSchema, progress: agentProgressSchema.optional() }).strict(),
 ]);
 export async function POST(request: Request) {

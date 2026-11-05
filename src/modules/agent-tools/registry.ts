@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { thinkingProposalPayloadSchema } from "@/modules/thinking/schemas";
 import { agentToolSchemas, type AgentToolName } from "./schemas";
 
 export const AGENT_TOOL_VERSION = "1";
@@ -17,3 +18,10 @@ export const AGENT_TOOLS = (Object.keys(agentToolSchemas) as AgentToolName[]).ma
   inputSchema: { type: "object" as const, ...z.toJSONSchema(agentToolSchemas[name], { io: "input" }) },
   annotations: { readOnlyHint: name !== "propose_action", destructiveHint: false, idempotentHint: name !== "propose_action", openWorldHint: false },
 }));
+
+export const THINKING_AGENT_TOOL = {
+  name: "propose_thinking",
+  description: "Draft several thoughts and relationships for the current thinking workspace. Each thought key is a unique local identifier; relationship endpoints are local thought keys or source thought IDs from this turn. Drafting does not apply changes, confirm decisions, or modify plans, tasks or calendar.",
+  inputSchema: { type: "object" as const, ...z.toJSONSchema(thinkingProposalPayloadSchema, { io: "input" }) },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+};

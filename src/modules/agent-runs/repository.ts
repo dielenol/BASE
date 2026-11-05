@@ -1,23 +1,38 @@
+import { createHash } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { agentActions, agentConversations, agentEvents, agentRunSources, agentRuns, tasks, users, type AgentEventCode, type AgentProgress, type AgentRunResult, type AgentRuntimeBinding, type AgentSource, type AgentUsage } from "@/db/schema";
+import { agentActions, agentConversations, agentEvents, agentRunSources, agentRuns, tasks, thinkingProposals, users, type AgentEventCode, type AgentProgress, type AgentRunResult, type AgentRuntimeBinding, type AgentSource, type AgentUsage, type ThinkingContext, type ThinkingContextSelection } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
 import { getTodayContext } from "@/modules/agent-tools/service";
 import type { TodayContext } from "@/modules/agent-tools/types";
 import { agentChatEnabled, assertAgentChatEnabled } from "@/modules/agent-auth/capabilities";
 import { getDateKey } from "@/modules/tasks/domain";
 import { encodeAgentCursor } from "@/modules/agent-conversations/cursor";
-import { agentFailureCodeSchema, agentProgressSchema, agentRuntimeBindingSchema, agentRunResultSchema, createAgentRunSchema, createAgentChatTurnSchema } from "./schemas";
+import { snapshotThinkingContext } from "@/modules/thinking/context";
+import { saveThinkingProposal } from "@/modules/thinking/proposals";
+import { thinkingProposalPayloadSchema } from "@/modules/thinking/schemas";
+import { agentCompletionResultSchema, agentFailureCodeSchema, agentProgressSchema, agentRuntimeBindingSchema, agentRunResultSchema, createAgentRunSchema, createAgentChatTurnSchema } from "./schemas";
 
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 type ReadDatabase = Pick<Transaction, "select">;
 type Run = typeof agentRuns.$inferSelect;
 export const AGENT_LIMITS = { attempts: 2, attemptMs: 180_000, leaseMs: 30_000, ttlMs: 600_000, resultBytes: 65_536 } as const;
 export type AgentRunDto = ReturnType<typeof dto>;
-export type ClaimedAgentRun = { id: string; userId: string; generation: number; deadlineAt: string; context: TodayContext; kind: Run["kind"]; conversationId: string | null; prompt: string | null; runtimeHostId: string | null; runtimeThreadId: string | null; lastCommittedTurnId: string | null; runtimeUsageBaseline: AgentUsage | null };
+export type ClaimedAgentRun = { id: string; userId: string; generation: number; deadlineAt: string; context: TodayContext | ThinkingContext; kind: Run["kind"]; conversationId: string | null; prompt: string | null; runtimeHostId: string | null; runtimeThreadId: string | null; lastCommittedTurnId: string | null; runtimeUsageBaseline: AgentUsage | null };
 type ActionRow = typeof agentActions.$inferSelect;
+export function isThinkingAgentContext(context: unknown): context is ThinkingContext {
+  return Boolean(context && typeof context === "object" && "scope" in context && context.scope === "thinking");
+}
+function visibleContext(run: Run): TodayContext {
+  const context = run.context as TodayContext;
+  if (!isThinkingAgentContext(run.context)) return context;
+  // The saved source snapshot is available through the proposal; don't resend
+  // its body in every progress event or include internal request fingerprints.
+  const { asOf, timeZone, date, fingerprint, freshness, tasks, goals, events } = context;
+  return { asOf, timeZone, date, fingerprint, freshness, tasks, goals, events };
+}
 function dto(run: Run, sources: AgentSource[] = [], actions: ActionRow[] = []) {
-  return { id: run.id, kind: run.kind, conversationId: run.conversationId, prompt: run.prompt, status: run.status, generation: run.generation, attempts: run.attempts, result: run.status === "succeeded" ? run.result : null, errorCode: run.errorCode, createdAt: run.createdAt.toISOString(), updatedAt: run.updatedAt.toISOString(), startedAt: run.startedAt?.toISOString() ?? null, finishedAt: run.finishedAt?.toISOString() ?? null, expiresAt: run.expiresAt.toISOString(), context: run.context as TodayContext, progress: run.progress, sources, actions: actions.map((action) => ({ id: action.id, kind: action.kind, payload: action.payload, payloadHash: action.payloadHash, status: action.status, applicationResult: action.applicationResult, createdAt: action.createdAt.toISOString(), appliedAt: action.appliedAt?.toISOString() ?? null })) };
+  return { id: run.id, kind: run.kind, conversationId: run.conversationId, prompt: run.prompt, status: run.status, generation: run.generation, attempts: run.attempts, result: run.status === "succeeded" ? run.result : null, errorCode: run.errorCode, createdAt: run.createdAt.toISOString(), updatedAt: run.updatedAt.toISOString(), startedAt: run.startedAt?.toISOString() ?? null, finishedAt: run.finishedAt?.toISOString() ?? null, expiresAt: run.expiresAt.toISOString(), context: visibleContext(run), progress: run.progress, sources, actions: actions.map((action) => ({ id: action.id, kind: action.kind, payload: action.payload, payloadHash: action.payloadHash, status: action.status, applicationResult: action.applicationResult, createdAt: action.createdAt.toISOString(), appliedAt: action.appliedAt?.toISOString() ?? null })) };
 }
 async function hydrated(tx: ReadDatabase, run: Run): Promise<AgentRunDto> {
   if (run.status !== "succeeded") return dto(run);
@@ -56,7 +71,12 @@ async function lease(tx: Transaction, workerId: string, id: string, generation: 
 }
 async function claimDto(tx: Transaction, run: Run): Promise<ClaimedAgentRun> {
   const [conversation] = run.conversationId ? await tx.select().from(agentConversations).where(and(eq(agentConversations.id, run.conversationId), eq(agentConversations.userId, run.userId))) : [];
-  if (run.kind === "chat_turn" && (!conversation || (conversation.runtimeHostId && conversation.runtimeHostId !== run.workerId))) throw new PublicHttpError(409, "AGENT_RUNTIME_HOST_MISMATCH", "이 대화의 실행기와 영구 저장소 연결을 확인해주세요.");
+  if (isThinkingAgentContext(run.context)) {
+    if (run.kind !== "chat_turn" || conversation?.thinkingProjectId !== run.context.projectId) throw new PublicHttpError(409, "AGENT_RUNTIME_HOST_MISMATCH", "이 실행의 생각 공간을 확인할 수 없습니다.");
+    const { scope, projectId, projectName, sources } = run.context;
+    return { id: run.id, userId: run.userId, generation: run.generation, deadlineAt: (run.deadlineAt ?? run.expiresAt).toISOString(), context: { scope, projectId, projectName, sources }, kind: run.kind, conversationId: run.conversationId, prompt: run.prompt, runtimeHostId: null, runtimeThreadId: null, lastCommittedTurnId: null, runtimeUsageBaseline: null };
+  }
+  if (run.kind === "chat_turn" && (!conversation || conversation.thinkingProjectId || (conversation.runtimeHostId && conversation.runtimeHostId !== run.workerId))) throw new PublicHttpError(409, "AGENT_RUNTIME_HOST_MISMATCH", "이 대화의 실행기와 영구 저장소 연결을 확인해주세요.");
   return { id: run.id, userId: run.userId, generation: run.generation, deadlineAt: (run.deadlineAt ?? run.expiresAt).toISOString(), context: run.context as TodayContext, kind: run.kind, conversationId: run.conversationId, prompt: run.prompt, runtimeHostId: conversation?.runtimeHostId ?? null, runtimeThreadId: conversation?.runtimeThreadId ?? null, lastCommittedTurnId: conversation?.lastCommittedTurnId ?? null, runtimeUsageBaseline: conversation?.runtimeUsageTotal ?? null };
 }
 function needsRecovery(run: Run, now: Date) {
@@ -73,21 +93,26 @@ async function recover(tx: Transaction, now: Date) {
     await event(tx, updated, retry ? "retrying" : "interrupted", now);
   }
 }
-type NewRunInput = { requestId: string; kind: "today_digest"; conversationId: null; prompt: null } | { requestId: string; kind: "chat_turn"; conversationId: string; prompt: string };
-function replayDto(run: Run, input: NewRunInput) {
-  if (run.kind !== input.kind || run.conversationId !== input.conversationId || run.prompt !== input.prompt) throw new PublicHttpError(409, "AGENT_REQUEST_REUSED", "다른 대화나 입력에 같은 요청 번호를 사용할 수 없습니다.");
-  return dto(run);
+export type AgentChatTurnInput = { requestId: string; prompt: string; thinkingSelection?: ThinkingContextSelection[] };
+type NewRunInput = { requestId: string; kind: "today_digest"; conversationId: null; prompt: null } | (AgentChatTurnInput & { kind: "chat_turn"; conversationId: string });
+const selectionHash = (input: NewRunInput) => input.kind === "chat_turn" && input.thinkingSelection
+  ? createHash("sha256").update(JSON.stringify(input.thinkingSelection)).digest("hex")
+  : undefined;
+function assertReplay(run: Run, input: NewRunInput) {
+  if (run.kind !== input.kind || run.conversationId !== input.conversationId || run.prompt !== input.prompt ||
+    run.context.requestHash !== selectionHash(input)) throw new PublicHttpError(409, "AGENT_REQUEST_REUSED", "다른 대화나 입력에 같은 요청 번호를 사용할 수 없습니다.");
 }
 export async function createAgentRun(userId: string, input: { requestId: string }, now = new Date()) {
   return createRun(userId, { ...createAgentRunSchema.parse(input), kind: "today_digest", conversationId: null, prompt: null }, now);
 }
-export async function createAgentChatTurn(userId: string, conversationId: string, input: { requestId: string; prompt: string }, now = new Date()) {
+export async function createAgentChatTurn(userId: string, conversationId: string, input: AgentChatTurnInput, now = new Date()) {
   assertAgentChatEnabled(userId);
   return createRun(userId, { ...createAgentChatTurnSchema.parse(input), kind: "chat_turn", conversationId }, now);
 }
-export async function deleteAgentConversationWithRuns(userId: string, id: string) {
+export async function deleteAgentConversationWithRuns(userId: string, id: string, thinkingProjectId?: string) {
   return locked(async (tx) => {
-    const [conversation] = await tx.select({ id: agentConversations.id }).from(agentConversations).where(and(eq(agentConversations.id, id), eq(agentConversations.userId, userId))).for("update");
+    const [conversation] = await tx.select({ id: agentConversations.id }).from(agentConversations).where(and(eq(agentConversations.id, id), eq(agentConversations.userId, userId),
+      thinkingProjectId ? eq(agentConversations.thinkingProjectId, thinkingProjectId) : isNull(agentConversations.thinkingProjectId))).for("update");
     if (!conversation) throw new PublicHttpError(404, "AGENT_CONVERSATION_NOT_FOUND", "대화를 찾을 수 없습니다.");
     assertAgentChatEnabled(userId);
     const [busy] = await tx.select({ id: agentRuns.id }).from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.conversationId, id), inArray(agentRuns.status, ["queued", "running"]))).limit(1);
@@ -100,7 +125,7 @@ export async function deleteAgentConversationWithRuns(userId: string, id: string
 }
 async function createRun(userId: string, input: NewRunInput, now: Date) {
   const [existing] = await getDb().select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.requestId, input.requestId)));
-  if (existing) return getDb().transaction((tx) => { replayDto(existing, input); return hydrated(tx, existing); });
+  if (existing) return getDb().transaction((tx) => { assertReplay(existing, input); return hydrated(tx, existing); });
   let context: TodayContext;
   if (input.kind === "today_digest") {
     context = await getTodayContext(userId, now);
@@ -113,15 +138,27 @@ async function createRun(userId: string, input: NewRunInput, now: Date) {
   return locked(async (tx) => {
     await recover(tx, now);
     const [replay] = await tx.select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.requestId, input.requestId)));
-    if (replay) { replayDto(replay, input); return hydrated(tx, replay); }
+    if (replay) { assertReplay(replay, input); return hydrated(tx, replay); }
+    let thinkingContext: ThinkingContext | undefined;
     if (input.kind === "chat_turn") {
       const [conversation] = await tx.select().from(agentConversations).where(and(eq(agentConversations.id, input.conversationId), eq(agentConversations.userId, userId))).for("update");
       if (!conversation) throw new PublicHttpError(404, "AGENT_CONVERSATION_NOT_FOUND", "대화를 찾을 수 없습니다.");
+      if (Boolean(conversation.thinkingProjectId) !== Boolean(input.thinkingSelection)) {
+        throw new PublicHttpError(400, "AGENT_THINKING_SCOPE_MISMATCH", "대화에 맞는 생각 원문 범위를 선택해주세요.");
+      }
       const [busy] = await tx.select({ id: agentRuns.id }).from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.conversationId, input.conversationId), inArray(agentRuns.status, ["queued", "running"]))).limit(1);
       if (busy) throw new PublicHttpError(409, "AGENT_CONVERSATION_BUSY", "현재 답변이 끝난 뒤 다음 메시지를 보내주세요.");
+      if (conversation.thinkingProjectId && input.thinkingSelection) {
+        thinkingContext = await snapshotThinkingContext(tx, userId, conversation.thinkingProjectId, input.thinkingSelection);
+      }
       await tx.update(agentConversations).set({ updatedAt: now, ...(conversation.title === "새 대화" ? { title: input.prompt.slice(0, 50) } : {}) }).where(eq(agentConversations.id, conversation.id));
     }
-    const [run] = await tx.insert(agentRuns).values({ userId, ...input, runtime: input.kind === "chat_turn" ? "app-server" : "sdk", runtimeVersion: "2", context, expiresAt: new Date(now.getTime() + AGENT_LIMITS.ttlMs), createdAt: now, updatedAt: now }).returning();
+    const [run] = await tx.insert(agentRuns).values({
+      userId, requestId: input.requestId, kind: input.kind, conversationId: input.conversationId, prompt: input.prompt,
+      runtime: input.kind === "chat_turn" ? "app-server" : "sdk", runtimeVersion: "2",
+      context: thinkingContext ? { ...context, ...thinkingContext, requestHash: selectionHash(input) } : context,
+      expiresAt: new Date(now.getTime() + AGENT_LIMITS.ttlMs), createdAt: now, updatedAt: now,
+    }).returning();
     await event(tx, run, "queued", now);
     return dto(run);
   });
@@ -232,29 +269,54 @@ export async function completeAgentRun(workerId: string, id: string, generation:
   let encoded: string;
   try { encoded = JSON.stringify(input); } catch { throw new PublicHttpError(400, "AGENT_INVALID_RESULT", "결과 형식이 올바르지 않습니다."); }
   if (!encoded || Buffer.byteLength(encoded, "utf8") > AGENT_LIMITS.resultBytes) throw new PublicHttpError(400, "AGENT_INVALID_RESULT", "결과 크기를 초과했습니다.");
-  const parsed = agentRunResultSchema.safeParse(input);
+  const parsed = agentCompletionResultSchema.safeParse(input);
   if (!parsed.success) throw new PublicHttpError(400, "AGENT_INVALID_RESULT", "결과 형식이 올바르지 않습니다.");
-  const result: AgentRunResult = parsed.data;
+  const { thinkingProposal, ...baseResult } = parsed.data;
   return locked(async (tx) => {
     const [previous] = await tx.select().from(agentRuns).where(eq(agentRuns.id, id));
-    if (previous?.status === "succeeded" && previous.workerId === workerId && previous.generation === generation && JSON.stringify(agentRunResultSchema.parse(previous.result)) === JSON.stringify(result) && JSON.stringify(previous.runtimeBinding ? agentRuntimeBindingSchema.parse(previous.runtimeBinding) : null) === JSON.stringify(binding)) return hydrated(tx, previous);
+    if (previous?.status === "succeeded" && previous.workerId === workerId && previous.generation === generation &&
+      JSON.stringify(previous.runtimeBinding ? agentRuntimeBindingSchema.parse(previous.runtimeBinding) : null) === JSON.stringify(binding)) {
+      const { thinkingProposalId, ...previousBase } = agentRunResultSchema.parse(previous.result);
+      if (JSON.stringify(previousBase) === JSON.stringify(baseResult)) {
+        if (!thinkingProposal && !thinkingProposalId) return hydrated(tx, previous);
+        if (thinkingProposal && thinkingProposalId) {
+          const [proposal] = await tx.select({ payload: thinkingProposals.payload }).from(thinkingProposals)
+            .where(and(eq(thinkingProposals.id, thinkingProposalId), eq(thinkingProposals.userId, previous.userId), eq(thinkingProposals.runId, previous.id)));
+          if (proposal && JSON.stringify(thinkingProposalPayloadSchema.parse(proposal.payload)) === JSON.stringify(thinkingProposal)) return hydrated(tx, previous);
+        }
+      }
+    }
     const run = await lease(tx, workerId, id, generation, now);
     if ((run.kind === "chat_turn") !== (binding !== null)) throw new PublicHttpError(400, "AGENT_INVALID_RUNTIME_BINDING", "대화 실행의 완료 정보를 확인해주세요.");
+    const scoped = isThinkingAgentContext(run.context);
+    if (scoped !== Boolean(thinkingProposal) || (scoped && (baseResult.recommendations.length || baseResult.sourceIds?.length || baseResult.actionIds?.length))) {
+      throw new PublicHttpError(400, "AGENT_INVALID_RESULT", "실행 범위에 맞는 제안만 저장할 수 있습니다.");
+    }
     if (run.kind === "chat_turn") {
       await claimDto(tx, run);
-      await tx.update(agentConversations).set({ runtimeHostId: workerId, runtimeThreadId: binding!.threadId, lastCommittedTurnId: binding!.turnId, runtimeUsageTotal: binding!.usageTotal ?? null, updatedAt: now }).where(and(eq(agentConversations.id, run.conversationId!), eq(agentConversations.userId, run.userId)));
+      await tx.update(agentConversations).set(scoped ? { updatedAt: now } : {
+        runtimeHostId: workerId, runtimeThreadId: binding!.threadId, lastCommittedTurnId: binding!.turnId, runtimeUsageTotal: binding!.usageTotal ?? null, updatedAt: now,
+      }).where(and(eq(agentConversations.id, run.conversationId!), eq(agentConversations.userId, run.userId)));
     }
-    const context = run.context as TodayContext;
-    const evidence = await tx.select().from(agentRunSources).where(and(eq(agentRunSources.runId, run.id), eq(agentRunSources.generation, generation)));
-    if ((result.sourceIds ?? []).some((sourceId) => !evidence.some((source) => source.sourceId === sourceId))) throw new PublicHttpError(400, "AGENT_INVALID_EVIDENCE", "조회한 출처만 사용할 수 있습니다.");
-    if (result.actionIds?.length) {
-      const actions = await tx.select({ id: agentActions.id }).from(agentActions).where(and(eq(agentActions.runId, run.id), eq(agentActions.userId, run.userId), eq(agentActions.generation, generation), inArray(agentActions.id, result.actionIds)));
-      if (actions.length !== new Set(result.actionIds).size) throw new PublicHttpError(400, "AGENT_INVALID_EVIDENCE", "이 실행에서 만든 변경안만 사용할 수 있습니다.");
-    }
-    if (run.kind === "today_digest" ? !context.freshness.complete || result.recommendations.some((item) => !context.tasks.some((task) => task.id === item.taskId)) : result.recommendations.some((item) => !evidence.some((row) => row.source.kind === "task" && row.source.id === item.taskId))) throw new PublicHttpError(400, "AGENT_INVALID_RESULT", "조회한 작업만 추천할 수 있습니다.");
-    if (result.recommendations.length) {
-      const current = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.userId, run.userId), isNull(tasks.deletedAt), inArray(tasks.id, result.recommendations.map((item) => item.taskId))));
-      if (current.length !== result.recommendations.length) throw new PublicHttpError(400, "AGENT_INVALID_RESULT", "소유한 작업만 추천할 수 있습니다.");
+    const result: AgentRunResult = baseResult;
+    if (thinkingProposal && isThinkingAgentContext(run.context)) {
+      const { scope, projectId, projectName, sources } = run.context;
+      const proposal = await saveThinkingProposal(tx, { userId: run.userId, projectId, runId: run.id,
+        context: { scope, projectId, projectName, sources }, payload: thinkingProposal, now });
+      result.thinkingProposalId = proposal.id;
+    } else {
+      const context = run.context as TodayContext;
+      const evidence = await tx.select().from(agentRunSources).where(and(eq(agentRunSources.runId, run.id), eq(agentRunSources.generation, generation)));
+      if ((result.sourceIds ?? []).some((sourceId) => !evidence.some((source) => source.sourceId === sourceId))) throw new PublicHttpError(400, "AGENT_INVALID_EVIDENCE", "조회한 출처만 사용할 수 있습니다.");
+      if (result.actionIds?.length) {
+        const actions = await tx.select({ id: agentActions.id }).from(agentActions).where(and(eq(agentActions.runId, run.id), eq(agentActions.userId, run.userId), eq(agentActions.generation, generation), inArray(agentActions.id, result.actionIds)));
+        if (actions.length !== new Set(result.actionIds).size) throw new PublicHttpError(400, "AGENT_INVALID_EVIDENCE", "이 실행에서 만든 변경안만 사용할 수 있습니다.");
+      }
+      if (run.kind === "today_digest" ? !context.freshness.complete || result.recommendations.some((item) => !context.tasks.some((task) => task.id === item.taskId)) : result.recommendations.some((item) => !evidence.some((row) => row.source.kind === "task" && row.source.id === item.taskId))) throw new PublicHttpError(400, "AGENT_INVALID_RESULT", "조회한 작업만 추천할 수 있습니다.");
+      if (result.recommendations.length) {
+        const current = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.userId, run.userId), isNull(tasks.deletedAt), inArray(tasks.id, result.recommendations.map((item) => item.taskId))));
+        if (current.length !== result.recommendations.length) throw new PublicHttpError(400, "AGENT_INVALID_RESULT", "소유한 작업만 추천할 수 있습니다.");
+      }
     }
     const [updated] = await tx.update(agentRuns).set({ status: "succeeded", result, runtimeBinding: binding, progress: progressFor(run, progressInput), finishedAt: now, leaseUntil: null, updatedAt: now }).where(eq(agentRuns.id, id)).returning();
     await event(tx, updated, "succeeded", now);

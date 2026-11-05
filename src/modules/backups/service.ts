@@ -9,6 +9,7 @@ import type { PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { validateCareerBackup } from "@/modules/backups/career";
 import { validateScenarioBackup } from "@/modules/backups/scenarios";
+import { preserveThinkingData, snapshotThinkingBackup, thinkingBackupTables, thinkingDatasetNames, validateThinkingBackup } from "@/modules/backups/thinking";
 
 import { getDb } from "@/db/client";
 import {
@@ -174,6 +175,7 @@ const learningDatasetNames = [
 ] as const;
 
 const restoreDatasetNames = [
+  ...thinkingDatasetNames,
   ...learningDatasetNames,
   ...careerDatasetNames,
   "areas",
@@ -344,6 +346,7 @@ async function buildBackupSnapshot(db: BackupTransaction, userId: string, includ
     timeZone: user.timeZone,
     dayWindow: { dayStartTime: user.dayStartTime, dayEndTime: user.dayEndTime },
     data: {
+      ...await snapshotThinkingBackup(db, userId),
       careerProfiles: await db.select().from(careerProfiles).where(eq(careerProfiles.userId, userId)),
       careerCases: await db.select().from(careerCases).where(eq(careerCases.userId, userId)),
       careerResumes: await db.select().from(careerResumes).where(eq(careerResumes.userId, userId)),
@@ -462,6 +465,8 @@ export function listBackups(userId: string, limit = 10) {
 export async function previewBackupRestore(userId: string, ciphertext: string) {
   const envelope = parseBackupEnvelope(ciphertext, userId);
   const current = await getDb().transaction((tx) => buildBackupSnapshot(tx, userId, true), { isolationLevel: "repeatable read", accessMode: "read only" });
+  const merged = preserveThinkingData(envelope.data, current.data);
+  const effectiveEnvelope = { ...envelope, data: merged.data };
   const changes = Object.fromEntries(
     restoreDatasetNames.map((name) => [
       name,
@@ -469,10 +474,10 @@ export async function previewBackupRestore(userId: string, ciphertext: string) {
         name,
         current.data[name] ?? [],
         (name === "knowledgeFavorites" || name === "knowledgeLinks") && !Object.hasOwn(envelope.data, name)
-          ? retainedKnowledgeRows(current.data[name] ?? [], envelope)
+          ? retainedKnowledgeRows(current.data[name] ?? [], effectiveEnvelope)
           : shouldPreserveCurrentDataset(name, envelope)
           ? current.data[name] ?? []
-          : envelope.data[name] ?? [],
+          : effectiveEnvelope.data[name] ?? [],
       ),
     ]),
   ) as Record<RestoreDatasetName, { create: number; update: number; delete: number; unchanged: number }>;
@@ -480,6 +485,7 @@ export async function previewBackupRestore(userId: string, ciphertext: string) {
     valid: true as const,
     sha256: sha256(ciphertext),
     currentRevision: currentBackupRevision(current, envelope),
+    thinkingPreservation: merged.preservation,
     calendarRecovery: { pausedIntentCount: (envelope.data.calendarMutationQueue ?? []).length, orphanEventCount: orphanEventIds(envelope).size },
     exportedAt: envelope.exportedAt,
     timeZone: envelope.timeZone,
@@ -538,14 +544,17 @@ export async function restoreEncryptedBackup(
   const restoresLearning = Object.hasOwn(envelope.data, "learningProfiles");
   const restoresCareer = Object.hasOwn(envelope.data, "careerProfiles");
   const restoresScenarios = Object.hasOwn(envelope.data, "ledgerScenarioWorkspaces");
+  const originalEnvelope = envelope;
   const restored = await getDb().transaction(async (tx) => {
     await tx.execute(sql`set local lock_timeout = '5s'`);
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`thinking:${userId}`}, 0))`);
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ledger-recurring:${userId}`}, 0))`);
     // Restore is rare and replaces related rows across the application. Table
     // locks also cover direct SQL, workers and imports, without requiring every
     // writer to opt into a new application lock. Reads remain available; writes
     // finish before this snapshot replacement or wait for its commit.
     const restoreTables = [
+      ...Object.values(thinkingBackupTables),
       careerProfiles, careerCases, careerResumes, careerResumeVersions, careerApplications, careerActivities, careerPublications, careerAssets,
       users, areas, projects, taskSeries, tasks, weeklyReviews, tags, taskTags,
       taskCreationRequests, goals, goalProjects, habits, habitTargets, planningApplications,
@@ -574,11 +583,18 @@ export async function restoreEncryptedBackup(
     if (processingIntent || activeCalendarOperation) {
       throw new PublicHttpError(409, "BACKUP_CALENDAR_BUSY", "캘린더 작업이 진행 중입니다. 작업이 끝난 뒤 복원 미리보기를 다시 확인해주세요.");
     }
+    const current = await buildBackupSnapshot(tx, userId, true);
     if (expectedCurrentRevision) {
-      const current = await buildBackupSnapshot(tx, userId, true);
-      if (currentBackupRevision(current, envelope) !== expectedCurrentRevision) {
+      if (currentBackupRevision(current, originalEnvelope) !== expectedCurrentRevision) {
         throw new PublicHttpError(409, "BACKUP_PREVIEW_STALE", "미리보기 이후 데이터가 변경되었습니다. 다시 미리보기를 실행하세요.");
       }
+    }
+    const merged = preserveThinkingData(originalEnvelope.data, current.data);
+    const envelope = { ...originalEnvelope, data: merged.data };
+    // All thinking rows are reinserted from the merged snapshot, including unlink
+    // tombstones and receipt history. Dependent rows go first during deletion.
+    for (const table of Object.values(thinkingBackupTables).reverse()) {
+      await tx.delete(table).where(eq(table.userId, userId));
     }
     // Older backups omit these datasets. Preserve only links to restored records,
     // because replacing their parent documents/projects cascades their removal.
@@ -792,6 +808,9 @@ export async function restoreEncryptedBackup(
     await insertRowsInBatches(tx, notionImports, importRows);
     await insertRowsInBatches(tx, blobAssets, assetRows);
     await insertRowsInBatches(tx, customEmojis, customEmojiRows);
+    for (const name of thinkingDatasetNames) {
+      await insertRowsInBatches(tx, thinkingBackupTables[name], restoreRows<(typeof thinkingBackupTables)[typeof name]["$inferInsert"]>(envelope, name));
+    }
     await insertRowsInBatches(tx, sideProjects, sideProjectRows);
     if (restoresCareer) {
       await insertRowsInBatches(tx, careerProfiles, restoreRows<typeof careerProfiles.$inferInsert>(envelope, "careerProfiles"));
@@ -877,6 +896,7 @@ function parseBackupEnvelope(ciphertext: string, expectedUserId?: string) {
   assertBackupOwnership(envelope);
   validateCareerBackup(envelope.data);
   validateScenarioBackup(envelope.data);
+  validateThinkingBackup(envelope.data);
   assertBackupRelations(envelope);
   return envelope;
 }
@@ -1082,6 +1102,7 @@ function rowKey(
   record: Record<string, unknown>,
   index: number,
 ) {
+  if (name === "thinkingThoughts") return String(record.documentId);
   if (name === "goalProjects") return `${record.goalId}:${record.projectId}`;
   if (name === "taskTags") return `${record.taskId}:${record.tagId}`;
   if (name === "ledgerSettings") return `${record.userId}:${record.key}`;

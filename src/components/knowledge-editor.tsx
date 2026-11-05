@@ -26,6 +26,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
 } from "react";
@@ -97,12 +98,18 @@ export type KnowledgeEditorProps = {
   };
   customEmojis: KnowledgeCustomEmoji[];
   onDeletedHref: string;
+  embedded?: boolean;
+  onDocumentSaved?: (document: KnowledgeEditorProps["document"]) => void;
+  onEditingDone?: () => void;
 };
 
 export function KnowledgeEditor({
   document,
   customEmojis,
   onDeletedHref,
+  embedded = false,
+  onDocumentSaved,
+  onEditingDone,
 }: KnowledgeEditorProps) {
   const router = useRouter();
   const { resolvedTheme } = useTheme();
@@ -117,6 +124,7 @@ export function KnowledgeEditor({
   const [localDraftState, setLocalDraftState] = useState<LocalDraftState>("none");
   const [draft, setDraft] = useState<KnowledgeDraft>();
   const [discardingDraft, setDiscardingDraft] = useState(false);
+  const [finishingEdit, setFinishingEdit] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [copyingConflict, setCopyingConflict] = useState(false);
   const [uploadingIcon, setUploadingIcon] = useState(false);
@@ -150,6 +158,18 @@ export function KnowledgeEditor({
   const deletingRef = useRef(false);
   const latestLocalDraftPersistenceRef = useRef<Promise<boolean>>(Promise.resolve(true));
   if (loadedDocumentRef.current.id !== document.id) loadedDocumentRef.current = document;
+  const notifyDocumentSaved = useEffectEvent((snapshot: SaveSnapshot, updatedAt: string) => {
+    onDocumentSaved?.({
+      ...document,
+      title: snapshot.title,
+      icon: snapshot.icon,
+      iconAssetId: snapshot.iconAssetId,
+      coverAssetId: snapshot.coverAssetId,
+      coverPosition: snapshot.coverPosition,
+      body: snapshot.body,
+      updatedAt,
+    });
+  });
 
   const updateSaveState = useCallback((nextState: SaveState) => {
     saveStateRef.current = nextState;
@@ -236,6 +256,7 @@ export function KnowledgeEditor({
         throw error;
       }
       baseUpdatedAtRef.current = String(result.document.updatedAt);
+      if (active) notifyDocumentSaved(snapshot, baseUpdatedAtRef.current);
       if (snapshot.revision === revisionRef.current) {
         // Assets dropped from the body are left alone. Deleting them here raced undo and
         // cut-and-paste-into-another-document, both of which destroyed the blob. They are
@@ -719,6 +740,16 @@ export function KnowledgeEditor({
     }
   }
 
+  async function finishEditing() {
+    setFinishingEdit(true);
+    enqueuePendingSave();
+    await queueRef.current?.waitForIdle();
+    if (!mountedRef.current) return;
+    setFinishingEdit(false);
+    if (saveStateRef.current === "saved") onEditingDone?.();
+    else toast.error("편집을 마치기 전에 원문 저장을 확인해주세요.");
+  }
+
   const coverUrl = coverAssetId ? `/api/v1/knowledge/assets/${coverAssetId}` : null;
 
   return (
@@ -738,7 +769,7 @@ export function KnowledgeEditor({
           }}
         />
         {coverUrl && (
-          <div className="-mx-4 -mt-3 mb-7 sm:-mx-8 sm:-mt-5">
+          <div className={embedded ? "mb-5" : "-mx-4 -mt-3 mb-7 sm:-mx-8 sm:-mt-5"}>
             <div
               className={`group relative h-48 select-none overflow-hidden rounded-xl border bg-muted sm:h-56 md:h-64 ${
                 repositioningCover
@@ -897,7 +928,12 @@ export function KnowledgeEditor({
                 </Button>
               </>
             )}
-            {!document.isHome && (
+            {onEditingDone && (
+              <Button type="button" variant="outline" size="sm" disabled={finishingEdit} onClick={() => void finishEditing()}>
+                {finishingEdit && <Loader2 className="animate-spin" />}편집 완료
+              </Button>
+            )}
+            {!embedded && !document.isHome && (
               <Button
                 type="button"
                 variant="ghost"

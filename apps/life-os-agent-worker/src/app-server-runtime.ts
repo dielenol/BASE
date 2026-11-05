@@ -1,7 +1,7 @@
 import { AppServerClient, parseAccountMode, type RpcNotification, type RpcOptions } from "./app-server-client.js";
 import { allowedTools, collectResult, OUTPUT_SCHEMA, runtimePrompt, sdkOptions, type RuntimeInput, type RuntimeEvent } from "./sdk-runtime.js";
 import { ProgressMeter, type ProgressCallback } from "./progress.js";
-import { WorkerError, type ChatRuntimeResult } from "./contracts.js";
+import { isThinkingContext, WorkerError, type ChatRuntimeResult } from "./contracts.js";
 
 class EventQueue {
   private values: RuntimeEvent[] = [];
@@ -28,7 +28,7 @@ export function runtimeConfigArgs(input: RuntimeInput): string[] {
     cli_auth_credentials_store: "file", "features.shell_tool": false, "features.shell_snapshot": false,
     project_doc_max_bytes: 0, web_search: "disabled", approval_policy: "never", sandbox_mode: "read-only",
     "mcp_servers.base.url": input.mcpUrl, "mcp_servers.base.bearer_token_env_var": "BASE_AGENT_TOOL_TOKEN",
-    "mcp_servers.base.required": true, "mcp_servers.base.enabled_tools": [...allowedTools(input.kind)],
+    "mcp_servers.base.required": true, "mcp_servers.base.enabled_tools": [...allowedTools(input.kind, input.context)],
     "mcp_servers.base.startup_timeout_sec": 10, "mcp_servers.base.tool_timeout_sec": 20,
     ...(input.authMode !== "api-key" ? { forced_login_method: "chatgpt" } : {}),
   };
@@ -67,6 +67,8 @@ export async function runAppServer(input: RuntimeInput, signal: AbortSignal,
   fixture: Partial<Pick<RpcOptions, "command" | "args" | "timeoutMs">> = {}, onProgress?: ProgressCallback): Promise<ChatRuntimeResult> {
   if (input.kind !== "chat_turn" || !input.prompt || input.prompt.length > 4000 || !input.conversationId || !input.workerId) throw new WorkerError("RUNTIME_FAILED");
   const anchor = [input.runtimeThreadId, input.lastCommittedTurnId, input.runtimeHostId];
+  const scoped = isThinkingContext(input.context);
+  if (scoped && anchor.some((entry) => entry != null)) throw new WorkerError("RUNTIME_FAILED");
   if (anchor.some((entry) => entry != null) && (!anchor.every((entry) => typeof entry === "string" && entry.length > 0) || input.runtimeHostId !== input.workerId)) throw new WorkerError("RUNTIME_FAILED");
   const meter = new ProgressMeter(onProgress);
   meter.appBaseline(input.runtimeThreadId ? input.runtimeUsageBaseline ?? null : { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0, totalTokens: 0 });
@@ -174,7 +176,7 @@ export async function runAppServer(input: RuntimeInput, signal: AbortSignal,
     const policy = { ...(input.model ? { model: input.model } : {}), cwd: process.cwd(), sandbox: "read-only", approvalPolicy: "never", config: options.codex.config };
     startingThread = true;
     const response = object(await client.call(input.runtimeThreadId ? "thread/fork" : "thread/start", {
-      ...policy, ...(input.runtimeThreadId ? { threadId: input.runtimeThreadId, lastTurnId: input.lastCommittedTurnId, excludeTurns: true } : { ephemeral: false }),
+      ...policy, ...(input.runtimeThreadId ? { threadId: input.runtimeThreadId, lastTurnId: input.lastCommittedTurnId, excludeTurns: true } : { ephemeral: scoped }),
     }));
     threadId = identifier(object(response.thread).id);
     startingThread = false;
@@ -189,7 +191,7 @@ export async function runAppServer(input: RuntimeInput, signal: AbortSignal,
       meter.modelDefault(response.model, await modelDefault(client, response.model));
     }
     if (signal.aborted) throw new WorkerError("WORKER_SHUTDOWN");
-    const collected = collectResult(queue.events(), { kind: "chat_turn", meter });
+    const collected = collectResult(queue.events(), { kind: "chat_turn", context: input.context, meter });
     void collected.catch(() => {});
     const started = object(await client.call("turn/start", {
       threadId, input: [{ type: "text", text: `${runtimePrompt(input.context, input.kind)}\n\nUser request:\n${JSON.stringify(input.prompt)}`, text_elements: [] }],

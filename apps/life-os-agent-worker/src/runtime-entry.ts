@@ -1,13 +1,10 @@
 import type { RuntimeProgress } from "./progress.js";
 import { runAppServer } from "./app-server-runtime.js";
 import { runSdk, type RuntimeInput } from "./sdk-runtime.js";
+import { readRuntimeInput } from "./runtime-input.js";
 
 async function main() {
-  let input = "";
-  for await (const chunk of process.stdin) {
-    input += String(chunk);
-    if (Buffer.byteLength(input) > 256 * 1024) throw new Error("INPUT_TOO_LARGE");
-  }
+  const input = await readRuntimeInput(process.stdin);
   const parsed = JSON.parse(input) as RuntimeInput;
   if (!parsed || typeof parsed !== "object" || typeof parsed.mcpUrl !== "string" || !Object.hasOwn(parsed, "context")) throw new Error("INVALID_INPUT");
   const stop = new AbortController();

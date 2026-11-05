@@ -3,7 +3,7 @@ import type { WorkerConfig } from "./config.js";
 import { isAuthReady } from "./auth-status.js";
 import { ControlRequestError, type ControlClient } from "./control-client.js";
 import { parseProgress, type ProgressCallback, type RuntimeProgress } from "./progress.js";
-import { WorkerError, type AgentJob, type RuntimeResult } from "./contracts.js";
+import { isThinkingContext, WorkerError, type AgentJob, type RuntimeResult } from "./contracts.js";
 import { runIsolatedProcess } from "./process-runner.js";
 import { createWakeSignal, IDLE_POLL_MS, RECOVERY_POLL_MS, type WakeSignal } from "./wake-signal.js";
 
@@ -70,7 +70,9 @@ export async function executeJob(config: WorkerConfig, client: ControlClient, jo
     enqueueProgress();
     await progressWrites;
     const { result, runtimeBinding } = "result" in output ? output : { result: output, runtimeBinding: undefined };
-    if ((job.kind === "chat_turn") !== Boolean(runtimeBinding)) throw new WorkerError("INVALID_RESULT");
+    if ((job.kind === "chat_turn") !== Boolean(runtimeBinding) || isThinkingContext(job.context) !== Boolean(result.thinkingProposal)) {
+      throw new WorkerError("INVALID_RESULT");
+    }
     heartbeatStop.abort();
     await heartbeats;
     if (abort.signal.aborted) throw abort.signal.reason;

@@ -8,7 +8,7 @@ import { agentConversations, agentRuns, agentWorkerNonces, documents, tasks, use
 import { GET as streamRun } from "@/app/api/v1/agent/runs/[id]/stream/route";
 import { decodeAgentCursor } from "@/modules/agent-conversations/cursor";
 import { createAgentConversation, getAgentConversation, listAgentConversationsPage } from "@/modules/agent-conversations/repository";
-import { AGENT_LIMITS, cancelAgentRun, claimAgentRun, completeAgentRun, createAgentChatTurn, failAgentRun, getAgentRun, updateAgentProgress } from "@/modules/agent-runs/repository";
+import { AGENT_LIMITS, cancelAgentRun, claimAgentRun, completeAgentRun, createAgentChatTurn, failAgentRun, getAgentRun, isThinkingAgentContext, updateAgentProgress } from "@/modules/agent-runs/repository";
 import { POST as controlPost } from "@/app/api/internal/agent-worker/route";
 import { POST as mcpPost } from "@/app/api/agent/mcp/route";
 import { POST as approvePost } from "@/app/api/v1/agent/actions/[id]/approve/route";
@@ -112,6 +112,7 @@ describe("global chat progress, telemetry and unlimited paged history", () => {
   });
   it("creates a context-light chat without any Calendar connection and completes without Today tools", async () => {
     const { user, run, job } = await fixture();
+    if (isThinkingAgentContext(job.context)) throw new Error("Expected ordinary chat context.");
     expect(job.context.tasks).toEqual([]);
     expect(job.context.events).toEqual([]);
     const completed = await completeAgentRun(worker, run.id, job.generation, answer, new Date(), { threadId: "first", turnId: "one" });

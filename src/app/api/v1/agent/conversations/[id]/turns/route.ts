@@ -9,7 +9,8 @@ import { requireAgentWorkerWakeConfig, scheduleAgentWorkerWake } from "@/modules
 export async function POST(request: Request, context: RouteContext<"/api/v1/agent/conversations/[id]/turns">) {
   try {
     const user = await requireAgentBrowser(request, true);
-    const input = createAgentChatTurnSchema.parse(JSON.parse(await readAgentBody(request, 20_000)));
+    // A full set of excerpt selections may exceed 64 KiB after UTF-8 encoding.
+    const input = createAgentChatTurnSchema.parse(JSON.parse(await readAgentBody(request, 196_608)));
     requireAgentWorkerWakeConfig();
     await requireBackgroundBudget();
     const run = await createAgentConversationTurn(user.id, z.uuid().parse((await context.params).id), input);

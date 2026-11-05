@@ -3,10 +3,13 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { startVisiblePolling } from "@/lib/visible-polling";
 import { ClientRequestError, getClientRequestMessage, requestJson } from "@/lib/client-request";
+import type { ThinkingContextSelection } from "@/db/schema";
 import type { AgentRunDto } from "@/modules/agent-runs/repository";
 
 type Conversation = { id: string; title: string; createdAt: string; updatedAt: string };
 type Detail = { conversation: Conversation; runs: AgentRunDto[]; olderCursor?: string | null };
+type ThinkingConversation = { thinkingProjectId: string; thinkingSelection: ThinkingContextSelection[] | null };
+const conversationsPath = "/api/v1/agent/conversations";
 const post = (body: unknown) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const isActive = (run: AgentRunDto) => run.status === "queued" || run.status === "running";
 const subscribeVisibility = (notify: () => void) => {
@@ -46,7 +49,16 @@ function mergeDetail(current: Detail | null, incoming: Detail): Detail {
   return { ...incoming, olderCursor: current.olderCursor, runs: [...runs, ...incoming.runs.filter((run) => !runs.some((item) => item.id === run.id))] };
 }
 
-export function useAgentConversation(visible: boolean, userId?: string) {
+/** The caller keys this controller by project when mounting a thinking conversation. */
+export function useAgentConversation(visible: boolean, userId?: string, thinking?: ThinkingConversation) {
+  const thinkingProjectId = thinking?.thinkingProjectId;
+  const thinkingSelection = thinking?.thinkingSelection;
+  const conversationPath = useCallback((id?: string, query?: Record<string, string>) => {
+    const params = new URLSearchParams(query);
+    if (thinkingProjectId) params.set("thinkingProjectId", thinkingProjectId);
+    const search = params.toString();
+    return `${conversationsPath}${id ? `/${id}` : ""}${search ? `?${search}` : ""}`;
+  }, [thinkingProjectId]);
   const documentVisible = useSyncExternalStore(subscribeVisibility, getVisibility, getServerVisibility);
   const canRead = visible && documentVisible;
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -64,7 +76,7 @@ export function useAgentConversation(visible: boolean, userId?: string) {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const pagination = useRef(false);
-  const storageKey = userId ? `life-os:agent-chat:v1:${userId}` : null;
+  const storageKey = userId ? `life-os:agent-chat:v1:${userId}${thinkingProjectId ? `:thinking:${thinkingProjectId}` : ""}` : null;
   const [selectedId, setSelectedId] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -78,7 +90,7 @@ export function useAgentConversation(visible: boolean, userId?: string) {
   const selected = useRef("");
   const readVersion = useRef(0);
   const mutation = useRef(false);
-  const requests = useRef(new Map<string, { prompt: string; id: string }>());
+  const requests = useRef(new Map<string, { signature: string; id: string }>());
   const active = detail?.runs.find(isActive);
   const activeId = active?.id;
   const draft = typeof drafts[selectedId] === "string" ? drafts[selectedId] : "";
@@ -124,7 +136,7 @@ export function useAgentConversation(visible: boolean, userId?: string) {
   useEffect(() => {
     if (!canRead || loaded || !storageReady) return;
     const controller = new AbortController();
-    void requestJson<{ conversations: Conversation[]; enabled: boolean; nextCursor?: string | null }>("/api/v1/agent/conversations", { signal: controller.signal })
+    void requestJson<{ conversations: Conversation[]; enabled: boolean; nextCursor?: string | null }>(conversationPath(), { signal: controller.signal })
       .then((data) => {
         if (!mounted.current || controller.signal.aborted) return;
         updateConversations(() => data.conversations);
@@ -141,13 +153,13 @@ export function useAgentConversation(visible: boolean, userId?: string) {
         if (!controller.signal.aborted && mounted.current) setError(getClientRequestMessage(cause));
       });
     return () => controller.abort();
-  }, [canRead, loaded, retryVersion, storageReady, updateConversations]);
+  }, [canRead, conversationPath, loaded, retryVersion, storageReady, updateConversations]);
 
   useEffect(() => {
     if (!canRead || !selectedId || !storageReady) return;
     const controller = new AbortController();
     const version = ++readVersion.current;
-    void requestJson<Detail>(`/api/v1/agent/conversations/${selectedId}`, { signal: controller.signal }).then((data) => {
+    void requestJson<Detail>(conversationPath(selectedId), { signal: controller.signal }).then((data) => {
       if (!controller.signal.aborted && mounted.current && selected.current === selectedId && version === readVersion.current) {
         setDetail((current) => mergeDetail(current, data));
         updateConversations((rows) => {
@@ -167,7 +179,7 @@ export function useAgentConversation(visible: boolean, userId?: string) {
       }
     });
     return () => controller.abort();
-  }, [canRead, selectedId, retryVersion, storageReady, updateConversations]);
+  }, [canRead, conversationPath, selectedId, retryVersion, storageReady, updateConversations]);
 
   useEffect(() => {
     if (!activeId || !selectedId) return;
@@ -250,7 +262,7 @@ export function useAgentConversation(visible: boolean, userId?: string) {
   }, [visible, activeId, selectedId, retryVersion]);
 
   async function change(action: "create" | "send" | "cancel") {
-    if (mutation.current || (action === "send" && (!detail || !draft.trim() || active))) return;
+    if (mutation.current || (action === "send" && (!detail || !draft.trim() || active || (thinkingProjectId && !thinkingSelection)))) return;
     mutation.current = true;
     readVersion.current++;
     setPending(true);
@@ -260,18 +272,20 @@ export function useAgentConversation(visible: boolean, userId?: string) {
     const prompt = draft.trim();
     try {
       if (action === "create") {
-        const data = await requestJson<{ conversation: Conversation }>("/api/v1/agent/conversations", post({}));
+        const data = await requestJson<{ conversation: Conversation }>(conversationsPath, post(thinkingProjectId ? { thinkingProjectId } : {}));
         if (mounted.current) {
           updateConversations((rows) => [data.conversation, ...rows]);
           choose(data.conversation.id);
         }
       } else if (action === "send") {
+        const turnInput = { prompt, ...(thinkingSelection ? { thinkingSelection } : {}) };
+        const signature = JSON.stringify(turnInput);
         let request = requests.current.get(id);
-        if (!request || request.prompt !== prompt) {
-          request = { prompt, id: crypto.randomUUID() };
+        if (!request || request.signature !== signature) {
+          request = { signature, id: crypto.randomUUID() };
           requests.current.set(id, request);
         }
-        const { run } = await requestJson<{ run: AgentRunDto }>(`/api/v1/agent/conversations/${id}/turns`, post({ requestId: request.id, prompt }));
+        const { run } = await requestJson<{ run: AgentRunDto }>(`${conversationsPath}/${id}/turns`, post({ requestId: request.id, ...turnInput }));
         if (mounted.current) {
           requests.current.delete(id);
           setDrafts((current) => current[id]?.trim() === prompt ? { ...current, [id]: "" } : current);
@@ -299,7 +313,7 @@ export function useAgentConversation(visible: boolean, userId?: string) {
     if (!nextCursor || pagination.current) return;
     pagination.current = true; setLoadingMore(true);
     try {
-      const data = await requestJson<{ conversations: Conversation[]; nextCursor: string | null }>(`/api/v1/agent/conversations?cursor=${encodeURIComponent(nextCursor)}`);
+      const data = await requestJson<{ conversations: Conversation[]; nextCursor: string | null }>(conversationPath(undefined, { cursor: nextCursor }));
       if (mounted.current) {
         updateConversations((rows) => [...rows, ...data.conversations.filter((row) => !rows.some((item) => item.id === row.id))]);
         setNextCursor(data.nextCursor === nextCursor ? null : data.nextCursor);
@@ -316,7 +330,7 @@ export function useAgentConversation(visible: boolean, userId?: string) {
     setWarnings([]);
     try {
       try {
-        await requestJson(`/api/v1/agent/conversations/${id}`, { method: "DELETE" });
+        await requestJson(conversationPath(id), { method: "DELETE" });
       } catch (cause) {
         // A retry after a lost response, or deletion in another tab, is complete.
         if (!(cause instanceof ClientRequestError) || cause.status !== 404) throw cause;
@@ -348,7 +362,7 @@ export function useAgentConversation(visible: boolean, userId?: string) {
     if (!cursor || pagination.current) return;
     pagination.current = true; setLoadingMore(true);
     try {
-      const data = await requestJson<Detail>(`/api/v1/agent/conversations/${id}?before=${encodeURIComponent(cursor)}`);
+      const data = await requestJson<Detail>(conversationPath(id, { before: cursor }));
       if (mounted.current && selected.current === id) setDetail((current) => current?.conversation.id === id ? { ...current, olderCursor: data.olderCursor === cursor ? null : data.olderCursor, runs: [...data.runs.filter((row) => !current.runs.some((item) => item.id === row.id)), ...current.runs] } : current);
     } catch (cause) { if (mounted.current && selected.current === id) setError(getClientRequestMessage(cause)); }
     finally { pagination.current = false; if (mounted.current) setLoadingMore(false); }
@@ -361,7 +375,7 @@ export function useAgentConversation(visible: boolean, userId?: string) {
   }
 
   return {
-    conversations, enabled, loaded, selectedId, detail, draft, pending, error, warnings, active, nextCursor, loadingMore,
+    conversations, enabled, loaded, selectedId, detail, draft, pending, error, warnings, active, nextCursor, loadingMore, thinkingProjectId,
     observationStopped: !!activeId && pollingStoppedId === activeId,
     loadMoreConversations, loadOlder, refreshRun, removeConversation,
     choose, change,

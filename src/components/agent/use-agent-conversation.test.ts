@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useAgentConversation } from "./use-agent-conversation";
+import type { ThinkingContextSelection } from "@/db/schema";
 
 const first = { id: "first", title: "첫 대화", createdAt: "2026-10-18", updatedAt: "2026-10-18" };
 const second = { ...first, id: "second", title: "다른 대화" };
@@ -16,6 +17,40 @@ function responses(deleteResponse: () => Promise<Response>, pageResponse?: () =>
     return Promise.resolve(Response.json({ conversation: url.endsWith(first.id) ? first : second, runs: [] }));
   });
 }
+
+it("keeps thinking conversations separate and retries only the same verified context with the same request", async () => {
+  const posts: Array<{ requestId: string; prompt: string; thinkingSelection: ThinkingContextSelection[] }> = [];
+  const fetch = vi.fn((url: string, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      posts.push(JSON.parse(init.body as string));
+      return Promise.resolve(Response.json({ error: "AGENT_WAKE_DEFERRED" }, { status: 503 }));
+    }
+    return Promise.resolve(Response.json(url.includes("/first?") ? { conversation: first, runs: [] } : { conversations: [first], enabled: true }));
+  });
+  vi.stubGlobal("fetch", fetch);
+  const selection: ThinkingContextSelection[] = [{ thoughtId: "a", revision: "first", mode: "summary" }];
+  const { result, rerender } = renderHook(({ verified }: { verified: ThinkingContextSelection[] | null }) =>
+    useAgentConversation(true, "thinking-user", { thinkingProjectId: "project", thinkingSelection: verified }),
+  { initialProps: { verified: null } as { verified: ThinkingContextSelection[] | null } });
+  await waitFor(() => expect(result.current.detail?.conversation.id).toBe(first.id));
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    "/api/v1/agent/conversations?thinkingProjectId=project",
+    "/api/v1/agent/conversations/first?thinkingProjectId=project",
+  ]);
+  act(() => result.current.setDraft("질문"));
+  await act(async () => { await result.current.change("send"); });
+  expect(posts).toHaveLength(0);
+  rerender({ verified: selection });
+  await act(async () => { await result.current.change("send"); });
+  await act(async () => { await result.current.change("send"); });
+  expect(posts[0]).toMatchObject({ prompt: "질문", thinkingSelection: selection });
+  expect(posts[1]).toEqual(posts[0]);
+  rerender({ verified: [{ ...selection[0], revision: "second" }] });
+  await act(async () => { await result.current.change("send"); });
+  expect(posts[2].requestId).not.toBe(posts[0].requestId);
+  expect(posts[2].thinkingSelection[0].revision).toBe("second");
+  expect(localStorage.getItem("life-os:agent-chat:v1:thinking-user")).toBeNull();
+});
 
 describe("conversation deletion state", () => {
   it("refreshes the server title and ordering even when a fallback poll finishes before the detail refresh", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, Check, Loader2, Pause, Plus, Save, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, Loader2, Network, Pause, Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
@@ -146,7 +146,7 @@ export function ProjectDetail({ project, areas, timeZone, sort = "priority" }: {
         description={project.description ?? "완료 기준을 설정해 프로젝트의 끝을 명확히 하세요."}
         leading={<ProjectIcon icon={icon} color={color} size="lg" />}
         guide={pageGuides.projectDetail}
-        actions={<Button variant="outline" asChild><Link href="/projects"><ArrowLeft />목록</Link></Button>}
+        actions={<><Button variant="outline" asChild><Link href="/projects"><ArrowLeft />목록</Link></Button><Button asChild><Link href={`/projects/${project.id}/thinking`} prefetch={false}><Network />생각 공간</Link></Button></>}
       />
       {reviewOverdue && (
         <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
