@@ -169,17 +169,18 @@ function ProposalChoices({ proposal, endpoint, storageKey, onApplied, onRead, on
   }
 
   if (result) {
+    const savedThoughts = thoughts.filter(({ key }) => Object.hasOwn(result.thoughtMap, key));
     return (
       <section className="min-w-0 space-y-2" aria-label="제안 저장 결과">
         <p className="flex items-start gap-1.5 text-sm font-semibold" role="status">
           <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           생각 {result.thoughtIds.length}개 · 관계 {result.relationIds.length}개 저장됨
         </p>
-        {thoughts.some(({ key, kind }) => kind === "decision" && result.thoughtMap[key]) && (
+        {savedThoughts.some(({ kind }) => kind === "decision") && (
           <p className="text-xs leading-relaxed text-muted-foreground">결정은 저장한 생각을 열어 검토한 뒤 직접 확정할 수 있습니다.</p>
         )}
         <ProposalContext context={proposal.context} />
-        {thoughts.filter(({ key }) => result.thoughtMap[key]).map(({ key, title, kind }) => (
+        {savedThoughts.map(({ key, title, kind }) => (
           <Button key={key} type="button" size="content" variant="outline" className="min-h-10 w-full justify-between gap-2 text-left" onClick={() => onRead(result.thoughtMap[key])}>
             <span className="wrap-anywhere">{title}{kind === "decision" && <span className="block text-xs text-muted-foreground">미확정 결정 보기</span>}</span><ArrowRight aria-hidden="true" />
           </Button>

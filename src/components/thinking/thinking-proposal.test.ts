@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -80,6 +80,44 @@ describe("생각 제안 검토", () => {
     expect(relation).not.toBeChecked();
     expect(relation).toBeDisabled();
     expect(screen.getByRole("button", { name: "선택한 제안 저장" })).toBeDisabled();
+  });
+
+  it("저장 결과는 객체 기본 속성과 이름이 같은 미선택 제안을 제외한다", async () => {
+    const pendingProposal: ThinkingProposal = {
+      ...proposal,
+      payload: {
+        thoughts: [
+          { key: "constructor", kind: "decision", title: "선택하지 않은 결정", content: "결정 본문", summary: "" },
+          { key: "toString", kind: "note", title: "선택하지 않은 메모", content: "메모 본문", summary: "" },
+          { key: "saved", kind: "note", title: "선택한 생각", content: "생각 본문", summary: "" },
+        ],
+        relations: [],
+      },
+    };
+    const result = { thoughtIds: ["saved-thought"], relationIds: [], thoughtMap: { saved: "saved-thought" } };
+    const onRead = vi.fn();
+    let submittedSelection: unknown;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/apply")) {
+        submittedSelection = JSON.parse(String(init?.body));
+        return Response.json({ result });
+      }
+      return Response.json({ proposal: submittedSelection ? { ...pendingProposal, status: "applied", application: result } : pendingProposal });
+    }));
+    const user = userEvent.setup();
+    render(createElement(ThinkingProposalReview, { api, proposalId: proposal.id, userId: "tester", onApplied: vi.fn(), onRead }));
+
+    await user.click(screen.getByRole("button", { name: "AI 제안 검토" }));
+    await user.click(await screen.findByRole("checkbox", { name: /선택하지 않은 결정/ }));
+    await user.click(screen.getByRole("checkbox", { name: /선택하지 않은 메모/ }));
+    await user.click(screen.getByRole("button", { name: "선택한 제안 1개 저장" }));
+
+    const receipt = within(await screen.findByRole("region", { name: "제안 저장 결과" }));
+    expect(submittedSelection).toMatchObject({ thoughtKeys: ["saved"], relationKeys: [] });
+    expect(receipt.queryByRole("button", { name: /선택하지 않은/ })).not.toBeInTheDocument();
+    expect(receipt.queryByText(/결정은 저장한 생각을 열어/)).not.toBeInTheDocument();
+    await user.click(receipt.getByRole("button", { name: "선택한 생각" }));
+    expect(onRead).toHaveBeenCalledWith("saved-thought");
   });
 
   it("저장 응답이 끊겨도 같은 요청 ID로 다시 반영하고 결정은 미확정으로 안내한다", async () => {
