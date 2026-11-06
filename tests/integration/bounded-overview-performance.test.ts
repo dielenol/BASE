@@ -150,7 +150,7 @@ describe("bounded overview reads", () => {
     ]));
     expect(baseline.rowCount).toBe(5_022);
     expect(overview.rowCount).toBe(before.rowCount);
-    expect(overview.rowCount).toBe(9); // Three schedules (including one with no job), five failures, one count row.
+    expect(overview.rowCount).toBe(8); // Three schedules and five failures sharing the aggregate counts.
     expect(overview.result.preferences.todayDigest.schedules).toEqual([
       { id: active.id, localTime: "08:00", enabled: true, onlyIfUnacknowledged: false, latestJob: summary(selected) },
       { id: canceledOnly.id, localTime: "12:00", enabled: false, onlyIfUnacknowledged: false, latestJob: summary(selectedCanceled) },
@@ -166,6 +166,46 @@ describe("bounded overview reads", () => {
       lastErrorCode: failure.lastErrorCode,
     })));
     expect(overview.result.diagnostics.recentFailures).toEqual(before.result.diagnostics.recentFailures);
+  });
+
+  it("returns zero diagnostics and no failure placeholder for an empty account", async () => {
+    const overview = await getNotificationOverview(ownerId, now);
+    expect(overview.diagnostics.jobs).toEqual({ pending: 0, overdue: 0, dead: 0, partial: 0 });
+    expect(overview.diagnostics.recentFailures).toEqual([]);
+  });
+
+  it("keeps failure counts and items consistent when a worker completes a job during the overview read", async () => {
+    const pending = job(ownerId, "concurrent-failure", { status: "pending" });
+    await getDb().insert(notificationJobs).values(pending);
+    const pool = getPool();
+    const query = pool.query;
+    let countsRead!: () => void;
+    const afterCounts = new Promise<void>((resolve) => { countsRead = resolve; });
+    const spy = vi.spyOn(pool, "query").mockImplementation(async function (...args: unknown[]) {
+      const request = args[0];
+      const text = typeof request === "string" ? request :
+        request && typeof request === "object" && "text" in request ? String(request.text) : "";
+      if (text.includes('"notification_jobs"') && text.includes("count(*) filter")) {
+        const result = await Reflect.apply(query, pool, args);
+        // A separate failure-list query would observe this newer committed state.
+        await Reflect.apply(query, pool, ["update notification_jobs set status = 'dead' where id = $1", [pending.id]]);
+        countsRead();
+        return result;
+      }
+      if (text.includes('from "notification_jobs"') && text.includes(" limit ")) await afterCounts;
+      return Reflect.apply(query, pool, args);
+    } as typeof pool.query);
+    try {
+      const overview = await getNotificationOverview(ownerId, now);
+      expect(overview.diagnostics.jobs).toMatchObject({ pending: 1, dead: 0 });
+      expect(overview.diagnostics.recentFailures).toEqual([]);
+    } finally {
+      countsRead();
+      spy.mockRestore();
+    }
+    const updated = await getNotificationOverview(ownerId, now);
+    expect(updated.diagnostics.jobs).toMatchObject({ pending: 0, dead: 1 });
+    expect(updated.diagnostics.recentFailures).toEqual([expect.objectContaining({ id: pending.id, status: "dead" })]);
   });
 });
 

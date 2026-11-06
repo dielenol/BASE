@@ -118,7 +118,32 @@ export async function getNotificationOverview(userId: string, now = new Date()) 
       desc(notificationJobs.updatedAt),
     )
     .as("latest_digest_jobs");
-  const [userRows, preferenceRows, scheduleRows, subscriptionRows, [jobCounts], recentFailures, heartbeatRows, controlRows] =
+  const jobCounts = db.select({
+    pending: sql`count(*) filter (where ${notificationJobs.status} = 'pending')`.mapWith(Number).as("pending"),
+    overdue: sql`count(*) filter (where (
+      ${notificationJobs.status} in ('pending', 'processing')
+      or (${notificationJobs.status} = 'partial' and ${notificationJobs.completedAt} is null)
+    ) and greatest(${notificationJobs.availableAt}, ${notificationJobs.scheduledAt}) < ${now}
+      and ${notificationJobs.expiresAt} > ${now})`.mapWith(Number).as("overdue"),
+    dead: sql`count(*) filter (where ${notificationJobs.status} = 'dead')`.mapWith(Number).as("dead"),
+    partial: sql`count(*) filter (where ${notificationJobs.status} = 'partial')`.mapWith(Number).as("partial"),
+  }).from(notificationJobs).where(and(
+    eq(notificationJobs.userId, userId),
+    inArray(notificationJobs.status, ["pending", "processing", "partial", "dead"]),
+  )).as("job_counts");
+  const recentFailures = db.select({
+    id: notificationJobs.id,
+    kind: notificationJobs.kind,
+    status: notificationJobs.status,
+    scheduledAt: notificationJobs.scheduledAt,
+    lastErrorCode: notificationJobs.lastErrorCode,
+    updatedAt: notificationJobs.updatedAt,
+  }).from(notificationJobs)
+    .where(and(eq(notificationJobs.userId, userId), inArray(notificationJobs.status, ["dead", "partial"])))
+    .orderBy(desc(notificationJobs.updatedAt))
+    .limit(5)
+    .as("recent_failures");
+  const [userRows, preferenceRows, scheduleRows, subscriptionRows, diagnosticsRows, heartbeatRows, controlRows] =
     await Promise.all([
       db
         .select({ timeZone: users.timeZone })
@@ -155,32 +180,25 @@ export async function getNotificationOverview(userId: string, now = new Date()) 
         ),
       db
         .select({
-          pending: sql`count(*) filter (where ${notificationJobs.status} = 'pending')`.mapWith(Number),
-          overdue: sql`count(*) filter (where (
-            ${notificationJobs.status} in ('pending', 'processing')
-            or (${notificationJobs.status} = 'partial' and ${notificationJobs.completedAt} is null)
-          ) and greatest(${notificationJobs.availableAt}, ${notificationJobs.scheduledAt}) < ${now}
-            and ${notificationJobs.expiresAt} > ${now})`.mapWith(Number),
-          dead: sql`count(*) filter (where ${notificationJobs.status} = 'dead')`.mapWith(Number),
-          partial: sql`count(*) filter (where ${notificationJobs.status} = 'partial')`.mapWith(Number),
+          jobs: {
+            pending: jobCounts.pending,
+            overdue: jobCounts.overdue,
+            dead: jobCounts.dead,
+            partial: jobCounts.partial,
+          },
+          failure: {
+            id: recentFailures.id,
+            kind: recentFailures.kind,
+            status: recentFailures.status,
+            scheduledAt: recentFailures.scheduledAt,
+            lastErrorCode: recentFailures.lastErrorCode,
+          },
         })
-        .from(notificationJobs)
-        .where(and(
-          eq(notificationJobs.userId, userId),
-          inArray(notificationJobs.status, ["pending", "processing", "partial", "dead"]),
-        )),
-      db
-        .select({
-          id: notificationJobs.id,
-          kind: notificationJobs.kind,
-          status: notificationJobs.status,
-          scheduledAt: notificationJobs.scheduledAt,
-          lastErrorCode: notificationJobs.lastErrorCode,
-        })
-        .from(notificationJobs)
-        .where(and(eq(notificationJobs.userId, userId), inArray(notificationJobs.status, ["dead", "partial"])))
-        .orderBy(desc(notificationJobs.updatedAt))
-        .limit(5),
+        // One statement keeps the counts and failures on the same DB snapshot.
+        // The aggregate always supplies one row, even without recent failures.
+        .from(jobCounts)
+        .leftJoin(recentFailures, sql`true`)
+        .orderBy(desc(recentFailures.updatedAt)),
       db
         .select()
         .from(workerHeartbeats)
@@ -253,8 +271,8 @@ export async function getNotificationOverview(userId: string, now = new Date()) 
             sourceRevision: heartbeat.sourceRevision,
           }
         : null,
-      jobs: jobCounts,
-      recentFailures,
+      jobs: diagnosticsRows[0].jobs,
+      recentFailures: diagnosticsRows.flatMap(({ failure }) => failure ? [failure] : []),
       dispatchOwner: controlRows[0]?.owner ?? "legacy",
     },
   };
