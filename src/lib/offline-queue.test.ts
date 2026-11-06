@@ -19,7 +19,9 @@ describe("offline inbox queue", () => {
     const fetchMock = vi.fn().mockResolvedValue(response("server-1"));
     vi.stubGlobal("fetch", fetchMock);
     expect(await listOfflineTasks(owner)).toHaveLength(1);
-    await expect(flushOfflineTasks(owner)).resolves.toEqual([{ queueId: item.id, task: { id: "server-1", title: "작업" } }]);
+    await expect(flushOfflineTasks(owner)).resolves.toEqual({
+      synced: [{ queueId: item.id, task: { id: "server-1", title: "작업" } }], sessionExpired: false,
+    });
     expect(fetchMock).toHaveBeenCalledWith("/api/v1/tasks", expect.objectContaining({
       headers: { "content-type": "application/json", "x-life-os-user-id": owner },
       body: JSON.stringify({ title: "작업", status: "inbox", clientRequestId: item.id }),
@@ -32,10 +34,10 @@ describe("offline inbox queue", () => {
     const item = await queueInboxTask(owner, "불확실한 저장");
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response("{}", { status: 201 })).mockResolvedValueOnce(response("saved", "불확실한 저장"));
     vi.stubGlobal("fetch", fetchMock);
-    expect(await flushOfflineTasks(owner)).toEqual([]);
+    expect((await flushOfflineTasks(owner)).synced).toEqual([]);
     expect(await listOfflineTasks(owner)).toEqual([expect.objectContaining({ id: item.id, attempts: 1, state: "queued" })]);
     await retryOfflineTask(owner, item.id);
-    expect(await flushOfflineTasks(owner)).toHaveLength(1);
+    expect((await flushOfflineTasks(owner)).synced).toHaveLength(1);
     expect(fetchMock.mock.calls[0][1].body).toEqual(fetchMock.mock.calls[1][1].body);
   });
 
@@ -54,7 +56,7 @@ describe("offline inbox queue", () => {
         : response("server-2");
     });
     vi.stubGlobal("fetch", fetchMock);
-    expect(await flushOfflineTasks(owner)).toHaveLength(1);
+    expect((await flushOfflineTasks(owner)).synced).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(await listOfflineTasks(owner)).toEqual([expect.objectContaining({ id: first.id, state: "failed", lastError: "충돌" })]);
     await discardOfflineTask("other", first.id);
@@ -75,7 +77,7 @@ describe("offline inbox queue", () => {
       titles.push(payload.title);
       return response(payload.clientRequestId, payload.title);
     }));
-    expect(await flushOfflineTasks(owner)).toHaveLength(2);
+    expect((await flushOfflineTasks(owner)).synced).toHaveLength(2);
     expect(titles).toEqual(["먼저 저장", "나중 저장"]);
   });
 
@@ -84,7 +86,7 @@ describe("offline inbox queue", () => {
     await queueInboxTask(owner, "두번째 작업");
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
     vi.stubGlobal("fetch", fetchMock);
-    await flushOfflineTasks(owner);
+    expect((await flushOfflineTasks(owner)).sessionExpired).toBe(true);
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(await listOfflineTasks(owner)).toEqual([expect.objectContaining({ state: "failed", lastError: expect.stringContaining("원래 계정") }), expect.objectContaining({ state: "queued" })]);
   });
@@ -121,7 +123,7 @@ describe("offline inbox queue", () => {
     const first = flushOfflineTasks(owner);
     expect(flushOfflineTasks(owner)).toBe(first);
     release(response("one"));
-    expect(await first).toHaveLength(1);
+    expect((await first).synced).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
@@ -131,7 +133,7 @@ describe("offline inbox queue", () => {
     db.close();
     const fetchMock = vi.fn().mockResolvedValue(response("legacy"));
     vi.stubGlobal("fetch", fetchMock);
-    expect(await flushOfflineTasks(owner)).toEqual([]);
+    expect((await flushOfflineTasks(owner)).synced).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await listLegacyOfflineTasks()).toHaveLength(1);
     await adoptLegacyOfflineTask(owner, "old");
@@ -161,7 +163,7 @@ describe("offline inbox queue", () => {
     // Wait for the request to install its abort listener.
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
     cancelOfflineSync(owner);
-    expect(await flush).toEqual([]);
+    expect((await flush).synced).toEqual([]);
     expect(await listOfflineTasks(owner)).toHaveLength(1);
   });
 
