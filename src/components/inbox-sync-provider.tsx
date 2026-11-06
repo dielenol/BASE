@@ -36,6 +36,8 @@ type InboxSyncContextValue = {
 };
 const InboxSyncContext = createContext<InboxSyncContextValue | null>(null);
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+const INITIAL_STORAGE_RETRY_MS = 2_000;
+const MAX_STORAGE_RETRY_MS = 60_000;
 type SyncSession = {
   settle: () => Promise<OfflineInboxTask[] | undefined>;
   retry: () => Promise<OfflineInboxTask[] | undefined>;
@@ -60,6 +62,7 @@ function InboxSyncSession({ userId, children }: { userId: string; children: Reac
     let latestRecovery: { startedAt: number } | undefined;
     let refreshNeeded = false;
     let timer: number | undefined;
+    let storageRetryDelay = INITIAL_STORAGE_RETRY_MS;
     let running: Promise<OfflineInboxTask[] | undefined> | undefined;
     let requested = false;
 
@@ -75,8 +78,42 @@ function InboxSyncSession({ userId, children }: { userId: string; children: Reac
         ];
         return sameTasks(current, next, samePendingTask) ? current : next;
       });
-      setStorageError(null);
       return queued;
+    }
+
+    async function reconcileQueue() {
+      const queued = await loadQueue();
+      const now = Date.now();
+      const retryDue = nextRetryAt(queued) <= now;
+      if (stopped || sessionExpired || !navigator.onLine || !retryDue) return queued;
+
+      setPendingTasks((current) => current.map((task) => task.state === "queued" && (task.nextAttemptAt ?? 0) <= now
+        ? { ...task, state: "syncing" } : task));
+      const recoveryAtStart = latestRecovery;
+      const result = await flushOfflineTasks(userId);
+      if (stopped) return queued;
+      sessionExpired ||= result.sessionExpired && recoveryAtStart === latestRecovery;
+      if (result.synced.length) {
+        refreshNeeded = true;
+        const byId = new Map(result.synced.map((item) => [item.queueId, item.task]));
+        setPendingTasks((current) => current.map((task) => {
+          const saved = byId.get(task.clientId);
+          return saved ? { ...task, title: saved.title, state: "refreshing", serverId: saved.id } : task;
+        }));
+      }
+      return loadQueue();
+    }
+
+    function handleStorageFailure(error: unknown): never {
+      if (!stopped) {
+        setStorageError(error instanceof Error ? error.message : "기기 저장소를 읽지 못했습니다. 저장소 접근을 허용한 뒤 다시 시도하세요.");
+        if (navigator.onLine) {
+          // A failed read leaves the queue unknown and can consume its only wakeup.
+          timer = window.setTimeout(safelySynchronize, storageRetryDelay);
+          storageRetryDelay = Math.min(storageRetryDelay * 2, MAX_STORAGE_RETRY_MS);
+        }
+      }
+      throw error;
     }
 
     function requestSync() {
@@ -89,27 +126,11 @@ function InboxSyncSession({ userId, children }: { userId: string; children: Reac
         try {
           while (requested && !stopped) {
             requested = false;
-            queued = await loadQueue();
-            const now = Date.now();
-            if (!stopped && !sessionExpired && navigator.onLine && nextRetryAt(queued) <= now) {
-              setPendingTasks((current) => current.map((task) => task.state === "queued" && (task.nextAttemptAt ?? 0) <= now
-                ? { ...task, state: "syncing" } : task));
-              const recoveryAtStart = latestRecovery;
-              const result = await flushOfflineTasks(userId);
-              if (stopped) return;
-              sessionExpired ||= result.sessionExpired && recoveryAtStart === latestRecovery;
-              if (result.synced.length) {
-                refreshNeeded = true;
-                const byId = new Map(result.synced.map((item) => [item.queueId, item.task]));
-                setPendingTasks((current) => current.map((task) => {
-                  const saved = byId.get(task.clientId);
-                  return saved ? { ...task, title: saved.title, state: "refreshing", serverId: saved.id } : task;
-                }));
-              }
-              queued = await loadQueue();
-            }
+            queued = await reconcileQueue().catch(handleStorageFailure);
           }
           if (stopped) return;
+          setStorageError(null);
+          storageRetryDelay = INITIAL_STORAGE_RETRY_MS;
           if (navigator.onLine) {
             if (refreshNeeded && document.visibilityState === "visible") {
               refreshNeeded = false;
@@ -123,9 +144,6 @@ function InboxSyncSession({ userId, children }: { userId: string; children: Reac
             }
           }
           return queued;
-        } catch (error: unknown) {
-          if (!stopped) setStorageError(error instanceof Error ? error.message : "기기 저장소를 읽지 못했습니다. 저장소 접근을 허용한 뒤 다시 시도하세요.");
-          throw error;
         } finally {
           running = undefined;
         }
@@ -215,7 +233,10 @@ function InboxSyncSession({ userId, children }: { userId: string; children: Reac
   const retryTask = useCallback(async (id: string) => { await retryOfflineTask(userId, id); await session.current?.retry(); }, [userId]);
   const retryAll = useCallback(async () => { await retryOfflineTask(userId); await session.current?.retry(); }, [userId]);
   const discardTask = useCallback(async (id: string) => { await discardOfflineTask(userId, id); await session.current?.settle(); }, [userId]);
-  const adoptLegacyTask = useCallback(async (id: string) => { await adoptLegacyOfflineTask(userId, id); await session.current?.settle(); }, [userId]);
+  const adoptLegacyTask = useCallback(async (id: string) => {
+    await adoptLegacyOfflineTask(userId, id);
+    await session.current?.retry();
+  }, [userId]);
   const discardLegacyTask = useCallback(async (id: string) => { await discardLegacyOfflineTask(id); await session.current?.settle(); }, []);
   const pauseSync = useCallback(() => { session.current?.stop(); }, []);
   const value = useMemo<InboxSyncContextValue>(() => ({

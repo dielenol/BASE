@@ -34,6 +34,14 @@ async function waitForWork(assertion: () => void) {
   await act(async () => { await vi.waitFor(assertion, { interval: 10 }); });
 }
 
+function failQueueReads(shouldFail: () => boolean) {
+  const getAll = IDBObjectStore.prototype.getAll;
+  vi.spyOn(IDBObjectStore.prototype, "getAll").mockImplementation(function (this: IDBObjectStore, ...args) {
+    if (this.name === "user-outbox" && shouldFail()) throw new DOMException("일시적인 저장소 오류", "UnknownError");
+    return getAll.apply(this, args);
+  });
+}
+
 describe("account-aware InboxSyncProvider", () => {
   it("persists before POST and retains the same key after an ambiguous response", async () => {
     const calls: Array<{ title: string; clientRequestId: string }> = [];
@@ -116,6 +124,63 @@ describe("account-aware InboxSyncProvider", () => {
     await act(async () => { await vi.waitFor(async () => expect((await listOfflineTasks("one"))[0].state).toBe("failed")); });
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("recovers from a failed read at a stored deadline without a new sync event", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(savedTask("saved", "저장소 오류 뒤 동기화할 작업"));
+    vi.stubGlobal("fetch", fetchMock);
+    await queueInboxTask("one", "저장소 오류 뒤 동기화할 작업");
+    await flushOfflineTasks("one");
+    const [{ nextAttemptAt }] = await listOfflineTasks("one");
+    const shouldFail = vi.fn().mockReturnValue(false);
+    failQueueReads(shouldFail);
+    render(provider("one"));
+    await waitForWork(() => expect(vi.getTimerCount()).toBe(1));
+
+    shouldFail.mockReturnValueOnce(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(nextAttemptAt! - Date.now()); });
+    await waitForWork(() => expect(shouldFail).toHaveBeenCalledTimes(2));
+    expect(context.storageError).toContain("저장소");
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_010); });
+    await waitForWork(() => expect(router.refresh).toHaveBeenCalledOnce());
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(context.storageError).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(await listOfflineTasks("one")).toEqual([]);
+  });
+
+  it("backs off repeated storage failures and clears recovery on disconnect", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    const shouldFail = vi.fn(() => true);
+    failQueueReads(shouldFail);
+    render(provider("one"));
+    await waitForWork(() => expect(shouldFail).toHaveBeenCalledOnce());
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(shouldFail).toHaveBeenCalledOnce();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_010); });
+    await waitForWork(() => expect(shouldFail).toHaveBeenCalledTimes(2));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(shouldFail).toHaveBeenCalledTimes(2);
+
+    online.mockReturnValue(false);
+    act(() => window.dispatchEvent(new Event("offline")));
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(shouldFail).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+
+    shouldFail.mockReturnValue(false);
+    online.mockReturnValue(true);
+    act(() => window.dispatchEvent(new Event("online")));
+    await waitForWork(() => expect(shouldFail).toHaveBeenCalledTimes(3));
+    expect(context.storageError).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -229,6 +294,33 @@ describe("account-aware InboxSyncProvider", () => {
     await act(async () => { await context.retryAll(); });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(await listOfflineTasks("one")).toEqual([]);
+  });
+
+  it("resumes an explicitly adopted legacy task after reauthentication", async () => {
+    const db = await openDB("life-os-offline", 1, {
+      upgrade(database) { database.createObjectStore("outbox", { keyPath: "id" }); },
+    });
+    await db.add("outbox", {
+      id: "legacy", type: "task", createdAt: "2026-11-01T00:00:00.000Z",
+      payload: { title: "이전 버전에 저장한 작업", status: "inbox" },
+    });
+    db.close();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(savedTask("legacy-saved", "이전 버전에 저장한 작업"));
+    vi.stubGlobal("fetch", fetchMock);
+    render(provider("one"));
+    await act(async () => { expect(await context.captureTask("인증에 실패한 작업")).toMatchObject({ outcome: "failed" }); });
+    expect(context.legacyTasks).toHaveLength(1);
+
+    await act(async () => { await context.adoptLegacyTask("legacy"); });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ title: "이전 버전에 저장한 작업" });
+    expect(context.legacyTasks).toEqual([]);
+    expect(await listOfflineTasks("one")).toEqual([expect.objectContaining({
+      payload: expect.objectContaining({ title: "인증에 실패한 작업" }), state: "failed",
+    })]);
   });
 
   it("resumes on a deliberate capture after reauthentication and ignores an older denial from another tab", async () => {
