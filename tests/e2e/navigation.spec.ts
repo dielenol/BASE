@@ -354,11 +354,12 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
       await expect(settings.getByRole("link", { name: "백업", exact: true })).toHaveAttribute("aria-current", "page");
       await expect(settings.getByRole("link", { name: "백업", exact: true })).toBeFocused();
       await expect(settings.getByRole("link", { name: "백업", exact: true })).toBeInViewport({ ratio: 1 });
-      const settingsGeometry = await settings.getByRole("link").evaluateAll((links) => links.map((link) => ({
+      // Focus and viewport checks can finish before the sheet's opening transform.
+      await expect.poll(() => settings.getByRole("link").evaluateAll((links) => links.map((link) => ({
+        label: link.textContent,
         height: link.getBoundingClientRect().height,
         fits: link.scrollWidth <= link.clientWidth,
-      })));
-      expect(settingsGeometry.every(({ height, fits }) => height >= 44 && fits)).toBe(true);
+      })).filter(({ height, fits }) => height < 44 || !fits))).toEqual([]);
       await expect(menu.getByRole("button", { name: "로그아웃" })).toBeInViewport();
       expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
       await devicePage.screenshot({ path: testInfo.outputPath(`navigation-fold-${profile}-settings.png`) });
