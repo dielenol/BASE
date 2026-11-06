@@ -3,7 +3,7 @@ import "server-only";
 import { addDays, format, parseISO } from "date-fns";
 import { and, asc, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 
-import { getDb, getPool } from "@/db/client";
+import { getDb, getPool, withReadSnapshot } from "@/db/client";
 import {
   areas,
   projects,
@@ -122,7 +122,7 @@ export async function listTasks(
   return listTasksPrepared(userId, input, { now, timeZone });
 }
 
-async function listTasksPrepared(
+function taskReadSelection(
   userId: string,
   input: ListTasksInput,
   { now, timeZone }: PreparedTaskRead,
@@ -212,7 +212,19 @@ async function listTasksPrepared(
         : sort === "due" ? [asc(tasks.dueOn)]
           : sort === "created" ? [desc(tasks.createdAt)]
             : [sql`case when ${tasks.status} = 'done' then 1 else 0 end`, desc(tasks.priority), asc(tasks.plannedOn), asc(tasks.dueOn)];
-  const query = getDb()
+  return { conditions, orderBy: [...orderBy, desc(tasks.createdAt), asc(tasks.id)] };
+}
+
+async function listTasksPrepared(
+  userId: string,
+  input: ListTasksInput,
+  prepared: PreparedTaskRead,
+  database: ReturnType<typeof getDb> | RepositoryTransaction = getDb(),
+  selectedIds?: string[],
+) {
+  if (selectedIds?.length === 0) return [];
+  const { conditions, orderBy } = taskReadSelection(userId, input, prepared);
+  const query = database
     .select(taskSummaryColumns)
     .from(tasks)
     .leftJoin(taskSeries, and(
@@ -221,16 +233,41 @@ async function listTasksPrepared(
     ))
     .leftJoin(projects, eq(tasks.projectId, projects.id))
     .leftJoin(areas, eq(tasks.areaId, areas.id))
-    .where(and(...conditions))
-    .orderBy(...orderBy, desc(tasks.createdAt), asc(tasks.id));
+    .where(and(...conditions, selectedIds ? sql`${tasks.id} = any(${sql.param(selectedIds)}::uuid[])` : undefined))
+    .orderBy(...orderBy);
   const rows = await (input.limit === undefined ? query : query.limit(input.limit));
-  return rows.map((task) => withTaskMetadata(task, timeZone));
+  return rows.map((task) => withTaskMetadata(task, prepared.timeZone));
 }
 
 export async function listTaskPage(userId: string, input: ListTasksInput & { page?: number; pageSize?: number; includeAllIds?: boolean }, now = new Date()) {
-  const rows = await listTasks(userId, { ...input, limit: undefined }, now);
-  const result = paginateTaskBranches(rows, input.page, input.pageSize ?? 50);
-  return { ...result, allTaskIds: input.includeAllIds ? rows.map((task) => task.id) : undefined, hierarchyContext: await getTaskHierarchyContext(userId, result.tasks) };
+  await ensureRecurringTasksPrepared(userId, now);
+  const prepared = { now, timeZone: await getUserTimeZone(userId) };
+  const pageSize = input.pageSize ?? 50;
+  // Small accounts need no extra query. Reuse a bounded full projection rather
+  // than adding a transaction and extra round trips to the common small read.
+  const eagerLimit = Math.max(100, pageSize);
+  const probe = await listTasksPrepared(userId, { ...input, limit: eagerLimit + 1 }, prepared);
+  if (probe.length <= eagerLimit) {
+    const page = paginateTaskBranches(probe, input.page, pageSize);
+    return { ...page, allTaskIds: input.includeAllIds ? probe.map((task) => task.id) : undefined, hierarchyContext: await getTaskHierarchyContext(userId, page.tasks) };
+  }
+  const { conditions, orderBy } = taskReadSelection(userId, input, prepared);
+  // Branch selection needs the complete hierarchy, but only the selected page
+  // needs notes, joined labels and recurrence metadata. Keep both reads on one
+  // snapshot so concurrent edits cannot split or move a branch between them.
+  const result = await withReadSnapshot(async (tx) => {
+    const identities = await tx.select({ id: tasks.id, parentTaskId: tasks.parentTaskId })
+      .from(tasks).where(and(...conditions)).orderBy(...orderBy);
+    const page = paginateTaskBranches(identities, input.page, pageSize);
+    const selected = await listTasksPrepared(userId, { ...input, limit: undefined }, prepared, tx, page.tasks.map((task) => task.id));
+    const byId = new Map(selected.map((task) => [task.id, task]));
+    return {
+      ...page,
+      tasks: page.tasks.map((task) => byId.get(task.id)!),
+      allTaskIds: input.includeAllIds ? identities.map((task) => task.id) : undefined,
+    };
+  });
+  return { ...result, hierarchyContext: await getTaskHierarchyContext(userId, result.tasks) };
 }
 
 export async function listSchedulableTasks(

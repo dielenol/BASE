@@ -6,6 +6,7 @@ import * as schema from "@/db/schema";
 import { RequestContextPool } from "@/db/request-context-pool";
 
 type Database = NodePgDatabase<typeof schema>;
+type DatabaseTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 function isLoopbackDatabase(connectionString: string) {
   try {
@@ -86,4 +87,22 @@ export function getDb() {
   globalForDatabase.lifeOsDb = db;
 
   return db;
+}
+
+/** Release the checkout even if Drizzle's BEGIN fails before its own finally. */
+export async function withReadSnapshot<T>(read: (tx: DatabaseTransaction) => Promise<T>): Promise<T> {
+  const client = await getPool().connect();
+  let connectionError: Error | undefined;
+  const onError = (error: Error) => { connectionError = error; };
+  // Like Pool.query, retain an error listener while the client is checked out.
+  client.on("error", onError);
+  try {
+    return await drizzle(client, { schema }).transaction(read, {
+      isolationLevel: "repeatable read",
+      accessMode: "read only",
+    });
+  } finally {
+    client.removeListener("error", onError);
+    client.release(connectionError);
+  }
 }

@@ -10,24 +10,54 @@ type Database = ReturnType<typeof getDb>;
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 function notFound() { return new PublicHttpError(404, "GOAL_NOT_FOUND", "목표를 찾을 수 없습니다."); }
 
-export async function listGoals(userId: string): Promise<GoalSummary[]> {
-  const rows = await getDb().select({ goal: goals, areaName: areas.name }).from(goals)
-    .leftJoin(areas, and(eq(areas.id, goals.areaId), eq(areas.userId, userId)))
-    .where(and(eq(goals.userId, userId), isNull(goals.deletedAt))).orderBy(asc(goals.createdAt));
-  const links = rows.length ? await getDb().select({ goalId: goalProjects.goalId, id: projects.id, name: projects.name })
-    .from(goalProjects).innerJoin(projects, and(eq(projects.id, goalProjects.projectId), eq(projects.userId, userId), isNull(projects.deletedAt)))
-    .where(inArray(goalProjects.goalId, rows.map(({ goal }) => goal.id))).orderBy(asc(projects.name)) : [];
-  return rows.map(({ goal, areaName }) => ({
+function selectGoalRows(userId: string) {
+  return getDb().select({ goal: goals, areaName: areas.name }).from(goals)
+    .leftJoin(areas, and(eq(areas.id, goals.areaId), eq(areas.userId, userId)));
+}
+
+function selectGoalProjectRows(userId: string) {
+  return getDb().select({ goalId: goalProjects.goalId, id: projects.id, name: projects.name })
+    .from(goalProjects).innerJoin(projects, and(eq(projects.id, goalProjects.projectId), eq(projects.userId, userId), isNull(projects.deletedAt)));
+}
+
+function toGoalSummary(
+  { goal, areaName }: { goal: typeof goals.$inferSelect; areaName: string | null },
+  linkedProjects: GoalSummary["projects"],
+): GoalSummary {
+  return {
     id: goal.id, title: goal.title, description: goal.description, areaId: goal.areaId, areaName,
     dueOn: goal.dueOn, progressPercent: goal.progressPercent, status: goal.status as GoalSummary["status"],
-    projects: links.filter((link) => link.goalId === goal.id).map(({ id, name }) => ({ id, name })),
-  }));
+    projects: linkedProjects,
+  };
 }
-export async function getGoal(userId: string, goalId: string) {
-  const goal = (await listGoals(userId)).find((row) => row.id === goalId);
-  if (!goal) throw notFound();
-  return goal;
+
+export async function listGoals(userId: string): Promise<GoalSummary[]> {
+  const rows = await selectGoalRows(userId)
+    .where(and(eq(goals.userId, userId), isNull(goals.deletedAt))).orderBy(asc(goals.createdAt));
+  if (rows.length === 0) return [];
+
+  const links = await selectGoalProjectRows(userId)
+    .where(inArray(goalProjects.goalId, rows.map(({ goal }) => goal.id))).orderBy(asc(projects.name));
+  const projectsByGoal = new Map<string, GoalSummary["projects"]>();
+  for (const { goalId, id, name } of links) {
+    const linkedProjects = projectsByGoal.get(goalId);
+    if (linkedProjects) linkedProjects.push({ id, name });
+    else projectsByGoal.set(goalId, [{ id, name }]);
+  }
+  return rows.map((row) => toGoalSummary(row, projectsByGoal.get(row.goal.id) ?? []));
 }
+
+export async function getGoal(userId: string, goalId: string): Promise<GoalSummary> {
+  // Keep the same exact match against the canonical IDs returned by PostgreSQL.
+  if (goalId.length !== 36 || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(goalId)) throw notFound();
+  const [row] = await selectGoalRows(userId)
+    .where(and(eq(goals.id, goalId), eq(goals.userId, userId), isNull(goals.deletedAt))).limit(1);
+  if (!row) throw notFound();
+  const links = await selectGoalProjectRows(userId)
+    .where(eq(goalProjects.goalId, goalId)).orderBy(asc(projects.name));
+  return toGoalSummary(row, links.map(({ id, name }) => ({ id, name })));
+}
+
 async function assertReferences(tx: Transaction, userId: string, input: UpdateGoalInput) {
   if (input.areaId) {
     const [area] = await tx.select({ id: areas.id }).from(areas).where(and(eq(areas.id, input.areaId), eq(areas.userId, userId), isNull(areas.archivedAt))).limit(1);

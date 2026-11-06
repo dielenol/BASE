@@ -96,7 +96,29 @@ const RESCHEDULABLE_STATUSES = ["pending", "processing", "partial", "dead"] as c
 
 export async function getNotificationOverview(userId: string, now = new Date()) {
   const db = getDb();
-  const [userRows, preferenceRows, scheduleRows, subscriptionRows, jobRows, heartbeatRows, controlRows] =
+  // A canceled job is representative only when its schedule has no other jobs.
+  const latestDigestJobs = db.selectDistinctOn([notificationJobs.sourceId], {
+    sourceId: notificationJobs.sourceId,
+    id: notificationJobs.id,
+    status: notificationJobs.status,
+    scheduledAt: notificationJobs.scheduledAt,
+    completedAt: notificationJobs.completedAt,
+    lastErrorCode: notificationJobs.lastErrorCode,
+  })
+    .from(notificationJobs)
+    .innerJoin(todayDigestSchedules, and(
+      eq(todayDigestSchedules.id, notificationJobs.sourceId),
+      eq(todayDigestSchedules.userId, notificationJobs.userId),
+    ))
+    .where(and(eq(notificationJobs.userId, userId), eq(notificationJobs.kind, "today_digest")))
+    .orderBy(
+      asc(notificationJobs.sourceId),
+      desc(sql`${notificationJobs.status} <> 'canceled'`),
+      desc(notificationJobs.scheduledAt),
+      desc(notificationJobs.updatedAt),
+    )
+    .as("latest_digest_jobs");
+  const [userRows, preferenceRows, scheduleRows, subscriptionRows, [jobCounts], recentFailures, heartbeatRows, controlRows] =
     await Promise.all([
       db
         .select({ timeZone: users.timeZone })
@@ -108,8 +130,18 @@ export async function getNotificationOverview(userId: string, now = new Date()) 
         .from(notificationPreferences)
         .where(eq(notificationPreferences.userId, userId)),
       db
-        .select()
+        .select({
+          schedule: todayDigestSchedules,
+          latestJob: {
+            id: latestDigestJobs.id,
+            status: latestDigestJobs.status,
+            scheduledAt: latestDigestJobs.scheduledAt,
+            completedAt: latestDigestJobs.completedAt,
+            lastErrorCode: latestDigestJobs.lastErrorCode,
+          },
+        })
         .from(todayDigestSchedules)
+        .leftJoin(latestDigestJobs, eq(latestDigestJobs.sourceId, todayDigestSchedules.id))
         .where(eq(todayDigestSchedules.userId, userId))
         .orderBy(asc(todayDigestSchedules.localTime), asc(todayDigestSchedules.id)),
       db
@@ -123,19 +155,32 @@ export async function getNotificationOverview(userId: string, now = new Date()) 
         ),
       db
         .select({
-          id: notificationJobs.id,
-          kind: notificationJobs.kind,
-          sourceId: notificationJobs.sourceId,
-          status: notificationJobs.status,
-          scheduledAt: notificationJobs.scheduledAt,
-          expiresAt: notificationJobs.expiresAt,
-          availableAt: notificationJobs.availableAt,
-          completedAt: notificationJobs.completedAt,
-          lastErrorCode: notificationJobs.lastErrorCode,
-          updatedAt: notificationJobs.updatedAt,
+          pending: sql`count(*) filter (where ${notificationJobs.status} = 'pending')`.mapWith(Number),
+          overdue: sql`count(*) filter (where (
+            ${notificationJobs.status} in ('pending', 'processing')
+            or (${notificationJobs.status} = 'partial' and ${notificationJobs.completedAt} is null)
+          ) and greatest(${notificationJobs.availableAt}, ${notificationJobs.scheduledAt}) < ${now}
+            and ${notificationJobs.expiresAt} > ${now})`.mapWith(Number),
+          dead: sql`count(*) filter (where ${notificationJobs.status} = 'dead')`.mapWith(Number),
+          partial: sql`count(*) filter (where ${notificationJobs.status} = 'partial')`.mapWith(Number),
         })
         .from(notificationJobs)
-        .where(eq(notificationJobs.userId, userId)),
+        .where(and(
+          eq(notificationJobs.userId, userId),
+          inArray(notificationJobs.status, ["pending", "processing", "partial", "dead"]),
+        )),
+      db
+        .select({
+          id: notificationJobs.id,
+          kind: notificationJobs.kind,
+          status: notificationJobs.status,
+          scheduledAt: notificationJobs.scheduledAt,
+          lastErrorCode: notificationJobs.lastErrorCode,
+        })
+        .from(notificationJobs)
+        .where(and(eq(notificationJobs.userId, userId), inArray(notificationJobs.status, ["dead", "partial"])))
+        .orderBy(desc(notificationJobs.updatedAt))
+        .limit(5),
       db
         .select()
         .from(workerHeartbeats)
@@ -165,60 +210,19 @@ export async function getNotificationOverview(userId: string, now = new Date()) 
     (row) => row.kind === "time_block_reminder",
   );
   const heartbeat = heartbeatRows[0] ?? null;
-  const digestJobsBySchedule = new Map<string, (typeof jobRows)[number]>();
-  for (const job of jobRows) {
-    if (job.kind !== "today_digest" || !job.sourceId) continue;
-    const previous = digestJobsBySchedule.get(job.sourceId);
-    const jobIsActive = job.status !== "canceled";
-    const previousIsActive = previous ? previous.status !== "canceled" : false;
-    if (
-      !previous
-      || (jobIsActive && !previousIsActive)
-      || (jobIsActive === previousIsActive && job.scheduledAt > previous.scheduledAt)
-      || (
-        jobIsActive === previousIsActive
-        && job.scheduledAt.getTime() === previous.scheduledAt.getTime()
-        && job.updatedAt > previous.updatedAt
-      )
-    ) {
-      digestJobsBySchedule.set(job.sourceId, job);
-    }
-  }
-  const recentFailures = jobRows
-    .filter((job) => job.status === "dead" || job.status === "partial")
-    .sort((left, right) => right.updatedAt.getTime() - left.updatedAt.getTime())
-    .slice(0, 5)
-    .map(({ id, kind, status, scheduledAt, lastErrorCode }) => ({
-      id,
-      kind,
-      status,
-      scheduledAt,
-      lastErrorCode,
-    }));
 
   return {
     preferences: {
       todayDigest: {
         enabled: todayDigest?.enabled ?? true,
         localTime: todayDigest?.localTime ?? DEFAULT_TODAY_DIGEST_LOCAL_TIME,
-        schedules: scheduleRows.map((schedule) => {
-          const latestJob = digestJobsBySchedule.get(schedule.id);
-          return {
-            id: schedule.id,
-            localTime: schedule.localTime,
-            enabled: schedule.enabled,
-            onlyIfUnacknowledged: schedule.onlyIfUnacknowledged,
-            latestJob: latestJob
-              ? {
-                  id: latestJob.id,
-                  status: latestJob.status,
-                  scheduledAt: latestJob.scheduledAt,
-                  completedAt: latestJob.completedAt,
-                  lastErrorCode: latestJob.lastErrorCode,
-                }
-              : null,
-          };
-        }),
+        schedules: scheduleRows.map(({ schedule, latestJob }) => ({
+          id: schedule.id,
+          localTime: schedule.localTime,
+          enabled: schedule.enabled,
+          onlyIfUnacknowledged: schedule.onlyIfUnacknowledged,
+          latestJob,
+        })),
         todayAcknowledgedAt: acknowledgement?.acknowledgedAt ?? null,
         todayLocalDate,
       },
@@ -249,21 +253,7 @@ export async function getNotificationOverview(userId: string, now = new Date()) 
             sourceRevision: heartbeat.sourceRevision,
           }
         : null,
-      jobs: {
-        pending: jobRows.filter((job) => job.status === "pending").length,
-        overdue: jobRows.filter(
-          (job) =>
-            (
-              job.status === "pending" ||
-              job.status === "processing" ||
-              (job.status === "partial" && job.completedAt === null)
-            ) &&
-            (job.availableAt > job.scheduledAt ? job.availableAt : job.scheduledAt) < now &&
-            job.expiresAt > now,
-        ).length,
-        dead: jobRows.filter((job) => job.status === "dead").length,
-        partial: jobRows.filter((job) => job.status === "partial").length,
-      },
+      jobs: jobCounts,
       recentFailures,
       dispatchOwner: controlRows[0]?.owner ?? "legacy",
     },

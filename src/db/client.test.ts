@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 
-import { attachPoolErrorLogging, getPool, resolveDatabaseConnectionString } from "@/db/client";
+import { attachPoolErrorLogging, getPool, resolveDatabaseConnectionString, withReadSnapshot } from "@/db/client";
 import { RequestContextPool } from "@/db/request-context-pool";
 
 describe("resolveDatabaseConnectionString", () => {
@@ -45,6 +45,27 @@ describe("attachPoolErrorLogging", () => {
 
     error.mockRestore();
   });
+});
+
+it("releases a snapshot checkout when BEGIN fails before the transaction body starts", async () => {
+  const previousPool = Reflect.get(globalThis, "lifeOsPool");
+  const failure = new Error("connection terminated during BEGIN");
+  const client = Object.assign(new EventEmitter(), {
+    query: vi.fn().mockImplementation(async () => { client.emit("error", failure); throw failure; }),
+    release: vi.fn(),
+  });
+  const read = vi.fn();
+  Reflect.set(globalThis, "lifeOsPool", { connect: vi.fn().mockResolvedValue(client) });
+  try {
+    await expect(withReadSnapshot(read)).rejects.toMatchObject({ cause: failure });
+    expect(read).not.toHaveBeenCalled();
+    expect(client.release).toHaveBeenCalledOnce();
+    expect(client.release).toHaveBeenCalledWith(failure);
+    expect(client.listenerCount("error")).toBe(0);
+  } finally {
+    if (previousPool === undefined) Reflect.deleteProperty(globalThis, "lifeOsPool");
+    else Reflect.set(globalThis, "lifeOsPool", previousPool);
+  }
 });
 
 describe("production database pool cleanup", () => {
