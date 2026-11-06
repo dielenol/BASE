@@ -49,6 +49,8 @@ const thoughtRevision = sql<string>`md5(concat(${documentRevision}, ':', ${think
 export const thoughtFields = {
   id: documents.id,
   title: documents.title,
+  icon: documents.icon,
+  iconAssetId: documents.iconAssetId,
   kind: thinkingThoughts.kind,
   summary: thinkingThoughts.summary,
   revision: thoughtRevision,
@@ -71,6 +73,8 @@ export function toThinkingThought(row: ThoughtRow): ThinkingThought {
   return {
     id: row.id,
     title: row.title,
+    icon: row.icon,
+    iconAssetId: row.iconAssetId,
     kind: row.kind,
     summary: row.summary,
     revision: row.revision,

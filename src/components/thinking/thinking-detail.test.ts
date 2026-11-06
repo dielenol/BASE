@@ -30,6 +30,8 @@ const detail: ThinkingDetailData = {
   thought: {
     id: "decision",
     title: "관찰 결과로 남긴 결정",
+    icon: null,
+    iconAssetId: null,
     kind: "decision",
     summary: "관찰 요약",
     revision: "a".repeat(32),

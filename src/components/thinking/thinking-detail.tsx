@@ -113,7 +113,7 @@ export function ThinkingDetail({ api, workspace, detail, userId, timeZone, editi
       <Button type="button" variant="ghost" size="content" className="-ml-1 mb-2 px-1.5 text-muted-foreground @[40rem]/thinking:hidden" onClick={onClose}><ChevronLeft aria-hidden="true" />생각 목록</Button>
       <header className="min-w-0 space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <ThoughtLabel thought={thought} />
+          <ThoughtLabel thought={{ ...thought, icon: document.icon, iconAssetId: document.iconAssetId }} />
           {shared && <Badge variant="outline"><Link2 aria-hidden="true" />공유 원본</Badge>}
         </div>
         <div className={editing ? "sr-only" : "flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1"}>

@@ -34,6 +34,8 @@ it("원문을 고치고 결정을 철회한 뒤에도 확정 당시 본문, 요�
     thought: {
       id: "decision",
       title: "수정된 결정",
+      icon: null,
+      iconAssetId: null,
       kind: "decision",
       summary: "수정된 원문의 요약",
       revision: "b".repeat(32),

@@ -4,11 +4,12 @@ import { ImagePlus, Loader2, SmilePlus, Trash2, X } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { KnowledgeIcon } from "@/components/knowledge-icon";
+import { KNOWLEDGE_ICON_PRESETS, isKnowledgeIconPresetValue } from "@/components/knowledge-icon-catalog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
-const COMMON_ICONS = [
+const COMMON_EMOJI = [
   "📄", "📝", "📌", "⭐", "💡", "📚", "🗂️", "🔖",
   "🎮", "🕹️", "🏝️", "⚔️", "🛡️", "🗺️", "🏆", "🧪",
   "🔧", "💻", "🧭", "📊", "✅", "🚧", "🔥", "✨",
@@ -39,19 +40,31 @@ export function KnowledgeIconPicker({
 }) {
   const [internalValue, setInternalValue] = useState(defaultValue ?? null);
   const [open, setOpen] = useState(false);
+  const [isEditingText, setIsEditingText] = useState(false);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const controlled = value !== undefined;
   const currentValue = controlled ? value : internalValue;
+  const activeValue = imageAssetId ? null : currentValue;
 
   function updateValue(nextValue: string | null) {
     if (!controlled) setInternalValue(nextValue);
     onValueChange?.(nextValue);
   }
 
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen);
+    if (!nextOpen) setIsEditingText(false);
+  }
+
+  function selectIcon(icon: string) {
+    updateValue(icon);
+    handleOpenChange(false);
+  }
+
   return (
     <>
       {name && <input type="hidden" name={name} value={currentValue ?? ""} />}
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover open={open} onOpenChange={handleOpenChange}>
         <PopoverTrigger asChild>
           <Button
             type="button"
@@ -72,9 +85,14 @@ export function KnowledgeIconPicker({
             )}
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-72 p-3">
+        <PopoverContent
+          align="start"
+          collisionPadding={8}
+          aria-label={label}
+          className="block max-h-(--radix-popover-content-available-height) w-[min(24rem,calc(100vw-1rem))] space-y-3 overflow-y-auto overscroll-contain p-3"
+        >
           {onImageUpload && (
-            <div className="mb-3 border-b pb-3">
+            <div className="border-b pb-3">
               <input
                 ref={imageInputRef}
                 type="file"
@@ -118,27 +136,52 @@ export function KnowledgeIconPicker({
               </p>
             </div>
           )}
-          <div className="grid grid-cols-8 gap-1" aria-label="추천 아이콘">
-            {COMMON_ICONS.map((icon) => (
-              <button
-                key={icon}
-                type="button"
-                className="grid size-8 place-items-center rounded-md text-lg hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                disabled={uploadingImage}
-                onClick={() => {
-                  updateValue(icon);
-                  setOpen(false);
-                }}
-                aria-label={`${icon} 아이콘 선택`}
-              >
-                {icon}
-              </button>
-            ))}
-          </div>
-          <div className="mt-3 flex items-center gap-2 border-t pt-3">
+          <fieldset disabled={uploadingImage}>
+            <legend className="mb-1 text-xs font-medium text-muted-foreground">아이콘</legend>
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(3rem,1fr))] gap-1">
+              {KNOWLEDGE_ICON_PRESETS.map(({ value, label, Icon }) => (
+                <Button
+                  key={value}
+                  type="button"
+                  size="content"
+                  variant={activeValue === value ? "secondary" : "ghost"}
+                  className="min-h-12 flex-col gap-0.5 px-1 py-1 text-center text-xs leading-tight break-keep aria-pressed:border-border"
+                  aria-label={`${label} 아이콘 선택`}
+                  aria-pressed={activeValue === value}
+                  onClick={() => selectIcon(value)}
+                >
+                  <Icon className="size-[18px]" strokeWidth={1.8} aria-hidden="true" />
+                  {label}
+                </Button>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset disabled={uploadingImage} className="border-t pt-3">
+            <legend className="text-xs font-medium text-muted-foreground">이모지</legend>
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(2.75rem,1fr))] gap-1">
+              {COMMON_EMOJI.map((emoji) => (
+                <Button
+                  key={emoji}
+                  type="button"
+                  size="icon"
+                  variant={activeValue === emoji ? "secondary" : "ghost"}
+                  className="w-full text-lg aria-pressed:border-border"
+                  aria-label={`${emoji} 아이콘 선택`}
+                  aria-pressed={activeValue === emoji}
+                  onClick={() => selectIcon(emoji)}
+                >
+                  {emoji}
+                </Button>
+              ))}
+            </div>
+          </fieldset>
+          <div className="flex items-center gap-2 border-t pt-3">
             <Input
-              value={currentValue ?? ""}
-              onChange={(event) => updateValue(event.target.value.slice(0, 16) || null)}
+              value={!isEditingText && isKnowledgeIconPresetValue(currentValue) ? "" : (currentValue ?? "")}
+              onChange={(event) => {
+                setIsEditingText(true);
+                updateValue(event.target.value.slice(0, 16) || null);
+              }}
               aria-label="아이콘 직접 입력"
               placeholder={placeholder}
               maxLength={16}

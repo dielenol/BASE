@@ -89,9 +89,13 @@ describe("project thinking workspace", () => {
     await linkThinkingDocument(owner, first.id, original.id);
     expect((await getThinkingDetail(owner, first.id, original.id)).links).toHaveLength(2);
     expect((await getThinkingDetail(owner, first.id, original.id)).events.filter(({ type }) => type === "project_linked")).toHaveLength(2);
-    await updateDocument(owner, original.id, { title: "수정한 원본", body: page("수정한 본문"), baseUpdatedAt: original.updatedAt.toISOString() });
-    expect((await getThinkingWorkspace(owner, second.id)).thoughts).toEqual([expect.objectContaining({ id: original.id, title: "수정한 원본", revision: expect.not.stringMatching(linked.revision) })]);
-    expect((await getThinkingDetail(owner, first.id, original.id)).fullText).toBe("수정한 본문");
+    await updateDocument(owner, original.id, { title: "수정한 원본", icon: "svg:book", body: page("수정한 본문"), baseUpdatedAt: original.updatedAt.toISOString() });
+    expect((await getThinkingWorkspace(owner, second.id)).thoughts).toEqual([expect.objectContaining({ id: original.id, title: "수정한 원본", icon: "svg:book", iconAssetId: null, revision: expect.not.stringMatching(linked.revision) })]);
+    expect(await getThinkingDetail(owner, first.id, original.id)).toMatchObject({
+      fullText: "수정한 본문",
+      thought: { icon: "svg:book", iconAssetId: null },
+      document: { icon: "svg:book", iconAssetId: null },
+    });
 
     const neighbor = await createThinkingThought(owner, first.id, { title: "근처 생각", kind: "note" });
     const relation = await createThinkingRelation(owner, first.id, { fromThoughtId: original.id, toThoughtId: neighbor.id, kind: "related" });

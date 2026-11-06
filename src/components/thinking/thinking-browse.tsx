@@ -3,7 +3,7 @@
 import { ArrowRight, BookOpen, ChevronRight, Network } from "lucide-react";
 import { useState } from "react";
 
-import { Badge } from "@/components/ui/badge";
+import { KnowledgeIcon } from "@/components/knowledge-icon";
 import { Button } from "@/components/ui/button";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { cn } from "@/lib/utils";
@@ -19,11 +19,18 @@ type BrowseProps = {
   onSelect: (id: string) => void;
 };
 
-export function ThoughtLabel({ thought }: { thought: Pick<Thought, "kind" | "decisionStatus"> }) {
+export function ThoughtLabel({ thought }: { thought: Pick<Thought, "kind" | "decisionStatus" | "icon" | "iconAssetId"> }) {
   const { icon: Icon, label } = thoughtKinds[thought.kind];
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-medium text-muted-foreground">
-      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+      <span className="max-w-full wrap-anywhere">
+        <KnowledgeIcon
+          text={thought.icon}
+          assetId={thought.iconAssetId}
+          className="size-4 shrink-0"
+          fallback={<Icon aria-hidden="true" className="size-4 shrink-0" />}
+        />
+      </span>
       <span>{label}</span>
       {thought.kind === "decision" && <span>· {thought.decisionStatus === "confirmed" ? "확정" : "미확정"}</span>}
     </span>
@@ -117,7 +124,7 @@ export function ThinkingExplorer({ workspace, selectedId, onSelect, onRead }: Br
       </section>
       <section aria-label="선택한 생각" className="min-w-0 space-y-4 rounded-xl border bg-card p-4">
         <div aria-live="polite" className="space-y-2">
-          <Badge variant="secondary">{thoughtKinds[preview.kind].label}</Badge>
+          <ThoughtLabel thought={preview} />
           <h2 className="wrap-anywhere font-heading text-base leading-snug font-semibold">{preview.title}</h2>
           <p className="line-clamp-4 wrap-anywhere text-sm leading-relaxed text-muted-foreground">
             {preview.summary || "원문을 열어 생각의 내용을 읽을 수 있습니다."}

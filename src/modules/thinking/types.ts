@@ -33,6 +33,8 @@ export type ThinkingProject = {
 export type ThinkingThought = {
   id: string;
   title: string;
+  icon: string | null;
+  iconAssetId: string | null;
   kind: ThoughtKind;
   summary: string;
   revision: string;
