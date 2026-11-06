@@ -254,7 +254,7 @@ describe("account-aware InboxSyncProvider", () => {
     act(() => release(savedTask("first", "첫 작업")));
     await waitFor(() => expect(screen.getByText("두번째 작업:refreshing")).toBeInTheDocument());
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(router.refresh).toHaveBeenCalledOnce();
+    await waitForWork(() => expect(router.refresh).toHaveBeenCalledOnce());
   });
 
   it.each(["sign-out", "unmount"])("clears the deadline and listeners on %s", async (action) => {
