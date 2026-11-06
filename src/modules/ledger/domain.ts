@@ -358,12 +358,14 @@ export const EMPTY_LEDGER_STATE: LedgerState = {
   classificationSuggestions: [],
 };
 
+const wonFormatter = new Intl.NumberFormat("ko-KR", {
+  style: "currency",
+  currency: "KRW",
+  maximumFractionDigits: 0,
+});
+
 export function formatCurrency(amount: number) {
-  return new Intl.NumberFormat("ko-KR", {
-    style: "currency",
-    currency: "KRW",
-    maximumFractionDigits: 0,
-  }).format(Math.round(amount));
+  return wonFormatter.format(Math.round(amount));
 }
 
 export function normalizePaymentMethod(value: unknown): EntryPaymentMethod | undefined {

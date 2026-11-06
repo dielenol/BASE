@@ -1,3 +1,4 @@
+import { formatZonedDate } from "@/lib/date-formatters";
 import { zonedDateTimeToUtc } from "@/lib/time-zone";
 
 export const recurrenceFrequencies = ["daily", "weekly", "monthly"] as const;
@@ -48,7 +49,7 @@ export function endsOnFromRrule(rrule: string, timeZone: string) {
     /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/,
     "$1-$2-$3T$4:$5:$6Z",
   );
-  return dateKeyInTimeZone(new Date(iso), timeZone);
+  return formatZonedDate(new Date(iso), timeZone);
 }
 
 export function buildSeriesRrule(
@@ -116,7 +117,7 @@ export function getCarryoverDays(input: {
   timeZone: string;
 }) {
   if (!input.seriesOccurrenceAt || !input.plannedOn) return 0;
-  const occurrenceOn = dateKeyInTimeZone(
+  const occurrenceOn = formatZonedDate(
     new Date(input.seriesOccurrenceAt),
     input.timeZone,
   );
@@ -128,13 +129,4 @@ export function getCarryoverDays(input: {
 function dateKeyParts(dateKey: string): [number, number, number] {
   const [year, month, day] = dateKey.split("-").map(Number);
   return [year, month - 1, day];
-}
-
-function dateKeyInTimeZone(value: Date, timeZone: string) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(value);
 }

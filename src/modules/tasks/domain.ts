@@ -1,5 +1,6 @@
 import { addDays } from "date-fns";
 
+import { formatZonedDate } from "@/lib/date-formatters";
 import type { CreateTaskInput } from "@/modules/tasks/schemas";
 
 type TaskStatus = CreateTaskInput["status"];
@@ -27,12 +28,7 @@ export function taskCompletionPatch(status: TaskStatus, now = new Date()) {
 }
 
 export function getDateKey(date = new Date(), timeZone = "Asia/Seoul") {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
+  return formatZonedDate(date, timeZone);
 }
 
 export function getUpcomingDateKey(date = new Date(), days = 7, timeZone = "Asia/Seoul") {

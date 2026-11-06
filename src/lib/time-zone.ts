@@ -1,3 +1,5 @@
+import { getZonedDateTimeParts } from "./date-formatters";
+
 export function zonedDateTimeToUtc(
   dateKey: string,
   time: string,
@@ -7,22 +9,11 @@ export function zonedDateTimeToUtc(
   const [hour = 0, minute = 0, second = 0] = time.split(":").map(Number);
   const target = Date.UTC(year, month - 1, day, hour, minute, second);
   let candidate = target;
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  });
 
   // Iteration handles offset changes close to daylight-saving boundaries.
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const parts = Object.fromEntries(
-      formatter
-        .formatToParts(new Date(candidate))
+      getZonedDateTimeParts(new Date(candidate), timeZone)
         .filter((part) => part.type !== "literal")
         .map((part) => [part.type, Number(part.value)]),
     );
