@@ -1,15 +1,21 @@
 "use client";
 
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ExpandIcon, MessageCircleIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { LazyLoadBoundary } from "@/components/ui/lazy-load-boundary";
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { usesHeaderActions } from "@/lib/shell-actions";
-import { ConversationAgent } from "./conversation-agent";
 import { useAgentConversation, type AgentConversationController } from "./use-agent-conversation";
+
+const ConversationAgent = dynamic(
+  () => import("./conversation-agent").then((module) => module.ConversationAgent),
+  { loading: () => <p role="status" className="p-1 text-sm text-muted-foreground">대화 화면을 불러오는 중…</p> },
+);
 
 type AgentChatState = {
   controller: AgentConversationController;
@@ -75,7 +81,9 @@ export function AgentChatLauncher() {
         </PopoverHeader>
         <Button aria-label="대화 닫기" size="icon-sm" variant="ghost" className="absolute top-3 right-3" onClick={() => setPanelOpen(false)}><XIcon /></Button>
         <div className="flex min-h-0 flex-1 flex-col p-3">
-          <ConversationAgent controller={controller} layout="panel" onNavigate={() => setPanelOpen(false)} />
+          <LazyLoadBoundary label="BASE와 대화">
+            <ConversationAgent controller={controller} layout="panel" onNavigate={() => setPanelOpen(false)} />
+          </LazyLoadBoundary>
         </div>
       </PopoverContent>
     </Popover>
@@ -87,7 +95,9 @@ export function AgentChatPage() {
   if (!page) return null;
   return (
     <section aria-label="BASE와 대화" className="flex h-[calc(100dvh-18rem)] min-h-[26rem] min-w-0 flex-col rounded-2xl border bg-card p-4 shadow-sm lg:h-[calc(100dvh-16rem)] lg:p-5">
-      <ConversationAgent controller={controller} />
+      <LazyLoadBoundary label="BASE와 대화">
+        <ConversationAgent controller={controller} />
+      </LazyLoadBoundary>
     </section>
   );
 }
