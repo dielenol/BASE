@@ -20,6 +20,7 @@ describe("navigation destinations", () => {
     ["/tasks", "/tasks?view=invalid", "전체"],
     ["/calendar", "/calendar?date=2026-09-22", "주"],
     ["/calendar", "/calendar?date=2026-09-22&view=month", "월"],
+    ["/ledger", "/ledger/reports", "공유 가계부"],
     ["/projects", "/projects?attention=review&q=work", "검토 필요"],
     ["/projects", "/projects/a-project", "전체 프로젝트"],
     ["/knowledge", "/knowledge?scope=general", "일반 문서"],

@@ -2034,6 +2034,20 @@ export const ledgerScenarioWorkspaces = pgTable("ledger_scenario_workspaces", {
   check("ledger_scenario_workspaces_scenarios_check", sql`jsonb_typeof(${table.scenarios}) = 'array' and jsonb_array_length(${table.scenarios}) <= 2`),
 ]);
 
+export const ledgerMonthlyReports = pgTable("ledger_monthly_reports", {
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  month: text("month").notNull(),
+  content: jsonb("content").$type<unknown>().notNull(),
+  revision: integer("revision").default(1).notNull(),
+  revisionToken: uuid("revision_token").defaultRandom().notNull(),
+  ...timestamps,
+}, (table) => [
+  primaryKey({ columns: [table.userId, table.month] }),
+  check("ledger_monthly_reports_month_check", sql`${table.month} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' and substring(${table.month}, 1, 4)::integer between 1900 and 9998`),
+  check("ledger_monthly_reports_revision_check", sql`${table.revision} > 0`),
+  check("ledger_monthly_reports_content_check", sql`jsonb_typeof(${table.content}) = 'object' and ${table.content}->>'month' is not null and ${table.content}->>'month' = ${table.month}`),
+]);
+
 // A thought is a view over one knowledge document, independent of its project memberships.
 export const thinkingThoughts = pgTable("thinking_thoughts", {
   documentId: uuid("document_id").primaryKey().references(() => documents.id, { onDelete: "cascade" }),

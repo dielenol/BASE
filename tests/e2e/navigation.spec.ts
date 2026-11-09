@@ -223,7 +223,7 @@ test("opens subpages in the sidebar and keeps deep destinations visible", async 
   await navigation.getByRole("link", { name: "가계", exact: true }).click();
   const ledger = navigation.getByRole("list", { name: "가계 하위 페이지" });
   await expect(learning).toHaveCount(0);
-  await expect(ledger.getByRole("link")).toHaveText(["원장·분석", "고정 항목", "대출", "신용카드", "가용현금"]);
+  await expect(ledger.getByRole("link")).toHaveText(["원장·분석", "고정 항목", "대출", "신용카드", "가용현금", "공유 가계부"]);
   await ledger.getByRole("link", { name: "신용카드", exact: true }).click();
   await expect(page).toHaveURL(/\/ledger\/cards$/);
   await expect(navigation.locator('a[aria-current="page"]')).toHaveText("신용카드");

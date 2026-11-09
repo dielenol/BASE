@@ -78,6 +78,7 @@ export const ledgerNavigation = [
   { href: "/ledger/loans", label: "대출", icon: Landmark },
   { href: "/ledger/cards", label: "신용카드", icon: CreditCard },
   { href: "/ledger/cashflow", label: "가용현금", icon: CalendarRange },
+  { href: "/ledger/reports", label: "공유 가계부", icon: ClipboardCheck },
 ] as const satisfies readonly NavigationDestination[];
 
 export const taskNavigation = [

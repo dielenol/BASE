@@ -246,6 +246,13 @@
       "when": 1793847765313,
       "tag": "0034_thinking_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1794191372712,
+      "tag": "0035_ledger_monthly_reports",
+      "breakpoints": true
     }
   ]
 }

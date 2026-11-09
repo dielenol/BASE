@@ -8,6 +8,7 @@ import { and, desc, eq, getTableColumns, getTableName, gt, inArray, sql } from "
 import type { PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { validateCareerBackup } from "@/modules/backups/career";
+import { validateMonthlyReportBackup } from "@/modules/backups/monthly-reports";
 import { validateScenarioBackup } from "@/modules/backups/scenarios";
 import { preserveThinkingData, snapshotThinkingBackup, thinkingBackupTables, thinkingDatasetNames, validateThinkingBackup } from "@/modules/backups/thinking";
 
@@ -49,6 +50,7 @@ import {
   ledgerDuplicateCandidates,
   ledgerEntries,
   ledgerImportTombstones,
+  ledgerMonthlyReports,
   ledgerSettings,
   ledgerScenarioWorkspaces,
   notificationJobs,
@@ -201,6 +203,7 @@ const restoreDatasetNames = [
   "ledgerEntries",
   "ledgerSettings",
   "ledgerScenarioWorkspaces",
+  "ledgerMonthlyReports",
   "cardSyncs",
   "ledgerImportTombstones",
   "ledgerDuplicateCandidates",
@@ -392,6 +395,7 @@ async function buildBackupSnapshot(db: BackupTransaction, userId: string, includ
       ledgerEntries: ledgerEntryRows,
       ledgerSettings: ledgerSettingRows,
       ledgerScenarioWorkspaces: await db.select().from(ledgerScenarioWorkspaces).where(eq(ledgerScenarioWorkspaces.userId, userId)),
+      ledgerMonthlyReports: await db.select().from(ledgerMonthlyReports).where(eq(ledgerMonthlyReports.userId, userId)),
       cardSyncs: cardSyncRows,
       ledgerImportTombstones: ledgerImportTombstoneRows,
       ledgerDuplicateCandidates: ledgerDuplicateCandidateRows,
@@ -507,7 +511,7 @@ function shouldPreserveCurrentDataset(
   name: RestoreDatasetName,
   envelope: BackupEnvelope,
 ) {
-  if (name.startsWith("learning") || name.startsWith("career") || name === "weeklyReviews" || name === "ledgerScenarioWorkspaces") {
+  if (name.startsWith("learning") || name.startsWith("career") || name === "weeklyReviews" || name === "ledgerScenarioWorkspaces" || name === "ledgerMonthlyReports") {
     return !Object.hasOwn(envelope.data, name);
   }
   return (
@@ -544,6 +548,7 @@ export async function restoreEncryptedBackup(
   const restoresLearning = Object.hasOwn(envelope.data, "learningProfiles");
   const restoresCareer = Object.hasOwn(envelope.data, "careerProfiles");
   const restoresScenarios = Object.hasOwn(envelope.data, "ledgerScenarioWorkspaces");
+  const restoresMonthlyReports = Object.hasOwn(envelope.data, "ledgerMonthlyReports");
   const originalEnvelope = envelope;
   const restored = await getDb().transaction(async (tx) => {
     await tx.execute(sql`set local lock_timeout = '5s'`);
@@ -563,6 +568,7 @@ export async function restoreEncryptedBackup(
       notificationJobs, notificationJobDeliveries, creditCards, ledgerEntries,
       ledgerSettings, cardSyncs, ledgerImportTombstones, ledgerDuplicateCandidates,
       ...(restoresScenarios ? [ledgerScenarioWorkspaces] : []),
+      ...(restoresMonthlyReports ? [ledgerMonthlyReports] : []),
       ledgerClassificationHistory, availableItems, games, documents,
       knowledgeFavorites, knowledgeLinks, collections, collectionRecords,
       notionImports, blobAssets, customEmojis, sideProjects,
@@ -685,6 +691,9 @@ export async function restoreEncryptedBackup(
     if (restoresScenarios) {
       await tx.delete(ledgerScenarioWorkspaces).where(eq(ledgerScenarioWorkspaces.userId, userId));
     }
+    if (restoresMonthlyReports) {
+      await tx.delete(ledgerMonthlyReports).where(eq(ledgerMonthlyReports.userId, userId));
+    }
     await tx.delete(cardSyncs).where(eq(cardSyncs.userId, userId));
     await tx.delete(creditCards).where(eq(creditCards.userId, userId));
     await tx.delete(sideProjects).where(eq(sideProjects.userId, userId));
@@ -794,6 +803,11 @@ export async function restoreEncryptedBackup(
         .map((row) => ({ ...row, revisionToken: randomUUID() }));
       await insertRowsInBatches(tx, ledgerScenarioWorkspaces, scenarioRows);
     }
+    if (restoresMonthlyReports) {
+      const reportRows = restoreRows<typeof ledgerMonthlyReports.$inferInsert>(envelope, "ledgerMonthlyReports")
+        .map((row) => ({ ...row, revisionToken: randomUUID() }));
+      await insertRowsInBatches(tx, ledgerMonthlyReports, reportRows);
+    }
     await insertRowsInBatches(tx, cardSyncs, cardSyncRows);
     await insertRowsInBatches(tx, ledgerImportTombstones, ledgerImportTombstoneRows);
     await insertRowsInBatches(tx, ledgerDuplicateCandidates, ledgerDuplicateCandidateRows);
@@ -896,6 +910,7 @@ function parseBackupEnvelope(ciphertext: string, expectedUserId?: string) {
   assertBackupOwnership(envelope);
   validateCareerBackup(envelope.data);
   validateScenarioBackup(envelope.data);
+  validateMonthlyReportBackup(envelope.data);
   validateThinkingBackup(envelope.data);
   assertBackupRelations(envelope);
   return envelope;
@@ -1107,6 +1122,7 @@ function rowKey(
   if (name === "taskTags") return `${record.taskId}:${record.tagId}`;
   if (name === "ledgerSettings") return `${record.userId}:${record.key}`;
   if (name === "ledgerScenarioWorkspaces") return String(record.userId);
+  if (name === "ledgerMonthlyReports") return `${record.userId}:${record.month}`;
   if (name === "notificationPreferences") return `${record.userId}:${record.kind}`;
   if (name === "knowledgeFavorites") return `${record.userId}:${record.documentId}`;
   if (typeof record.id === "string") return record.id;
