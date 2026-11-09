@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LedgerMonthlyReports } from "@/components/ledger-monthly-reports";
 import { createDefaultReport } from "@/modules/ledger/report-domain";
-import { forgetReportDraft } from "@/modules/ledger/report-drafts";
+import { forgetReportDraft, rememberReportDraft } from "@/modules/ledger/report-drafts";
 import type { MonthlyLedgerReport, MonthlyLedgerReportContent } from "@/modules/ledger/report-types";
 
 const { push, toast, downloadReportImage, downloadReportSpreadsheet, copyReportText } = vi.hoisted(() => ({
@@ -22,10 +22,10 @@ function compactReport(month = "2026-11"): MonthlyLedgerReportContent {
   const report = createDefaultReport(month);
   return { ...report, rows: report.rows.slice(0, 1) };
 }
-function persisted(content: MonthlyLedgerReportContent = createDefaultReport("2026-11")): MonthlyLedgerReport {
+function persisted(content: MonthlyLedgerReportContent = compactReport()): MonthlyLedgerReport {
   return { ...content, revision: 2, revisionToken: token, updatedAt: `${today}T00:00:00.000Z` };
 }
-function renderReports(reports: MonthlyLedgerReport[] = []) {
+function renderReports(reports: MonthlyLedgerReport[] = [persisted()]) {
   return render(createElement(LedgerMonthlyReports, { initialData: { reports }, today, userId: "test-owner" }));
 }
 function jsonResponse(data: unknown, status = 200) {
@@ -93,22 +93,32 @@ describe("LedgerMonthlyReports", () => {
     const first = renderReports();
     fireEvent.change(screen.getByLabelText("1번 상세내역"), { target: { value: "계정별 비공개 초안" } });
     first.unmount();
-    const other = render(createElement(LedgerMonthlyReports, { initialData: { reports: [] }, today, userId: "other-owner" }));
+    const other = render(createElement(LedgerMonthlyReports, { initialData: { reports: [persisted()] }, today, userId: "other-owner" }));
     expect(screen.getByLabelText("1번 상세내역")).toHaveValue("");
     other.unmount();
     renderReports();
     expect(screen.getByLabelText("1번 상세내역")).toHaveValue("계정별 비공개 초안");
   });
 
-  it("starts independently at zero and saves only the selected monthly report with optimistic revision", async () => {
+  it("starts an independent new report at zero with all 15 default categories", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    renderReports([]);
+    expect(screen.getByLabelText("급여 (원)")).toHaveValue("0");
+    expect(screen.getByLabelText("15번 항목")).toHaveValue("기타");
+    expect(screen.getByLabelText("15번 금액")).toHaveValue("0");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("saves only the selected unsaved monthly report with a null first-save revision", async () => {
     const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
       const body = JSON.parse(String(init.body));
       return jsonResponse({ report: persisted(body.report) });
     });
     vi.stubGlobal("fetch", fetchMock);
-    renderReports();
+    rememberReportDraft("test-owner", { reports: [], selectedMonth: "2026-11", draft: compactReport(), amountDrafts: {}, statusReset: false });
+    renderReports([]);
     expect(screen.getByLabelText("급여 (원)")).toHaveValue("0");
-    expect(screen.getByLabelText("15번 항목")).toHaveValue("기타");
     fireEvent.change(screen.getByLabelText("급여 (원)"), { target: { value: "3000000" } });
     fireEvent.change(screen.getByLabelText("1번 금액"), { target: { value: "450000" } });
     fireEvent.click(screen.getByRole("button", { name: "장부 저장" }));
@@ -124,7 +134,7 @@ describe("LedgerMonthlyReports", () => {
 
   it("preserves input after failed save and keeps the selected month until discard is confirmed", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({}, 500)));
-    renderReports();
+    renderReports([persisted(), persisted(compactReport("2026-10"))]);
     fireEvent.change(screen.getByLabelText("1번 상세내역"), { target: { value: "유지할 작성 내용" } });
     fireEvent.click(screen.getByRole("button", { name: "장부 저장" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("공유 장부를 저장하지 못했습니다."));
@@ -152,7 +162,7 @@ describe("LedgerMonthlyReports", () => {
   it("clears both completion dates on content edits and allows independent manual rechecks", async () => {
     const fetchMock = vi.fn(async (_url: string, init: RequestInit) => jsonResponse({ report: persisted(JSON.parse(String(init.body)).report) }));
     vi.stubGlobal("fetch", fetchMock);
-    renderReports([persisted({ ...createDefaultReport("2026-11"), settledOn: "2026-11-05", sharedOn: "2026-11-06" })]);
+    renderReports([persisted({ ...compactReport(), settledOn: "2026-11-05", sharedOn: "2026-11-06" })]);
     expect(screen.getByRole("checkbox", { name: "정산 완료" })).toBeChecked();
     fireEvent.change(screen.getByLabelText("1번 금액"), { target: { value: "10000" } });
     expect(screen.getByRole("checkbox", { name: "정산 완료" })).not.toBeChecked();
@@ -186,7 +196,7 @@ describe("LedgerMonthlyReports", () => {
   });
 
   it("retains conflict draft until confirmed reload succeeds", async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({}, 409)).mockResolvedValueOnce(jsonResponse({ reports: [persisted({ ...createDefaultReport("2026-11"), salary: 7000000 })] }));
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({}, 409)).mockResolvedValueOnce(jsonResponse({ reports: [persisted({ ...compactReport(), salary: 7000000 })] }));
     vi.stubGlobal("fetch", fetchMock);
     renderReports([persisted()]);
     fireEvent.change(screen.getByLabelText("급여 (원)"), { target: { value: "3000000" } });
@@ -200,7 +210,7 @@ describe("LedgerMonthlyReports", () => {
   });
 
   it("guards dirty drafts on internal links and blocks invalid amount exports", () => {
-    render(createElement("div", null, createElement("a", { href: "/ledger/recurring?view=fixed" }, "고정 항목"), createElement(LedgerMonthlyReports, { initialData: { reports: [] }, today, userId: "test-owner" })));
+    render(createElement("div", null, createElement("a", { href: "/ledger/recurring?view=fixed" }, "고정 항목"), createElement(LedgerMonthlyReports, { initialData: { reports: [persisted()] }, today, userId: "test-owner" })));
     fireEvent.change(screen.getByLabelText("1번 금액"), { target: { value: "" } });
     expect(screen.getByRole("button", { name: "장부 저장" })).toBeDisabled();
     expect(fireEvent.click(screen.getByRole("link", { name: "고정 항목" }))).toBe(false);
