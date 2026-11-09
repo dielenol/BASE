@@ -18,6 +18,10 @@ vi.mock("@/components/page-header", () => ({ PageHeader: ({ actions }: { actions
 vi.mock("@/modules/ledger/report-export", () => ({ downloadReportImage, downloadReportSpreadsheet, copyReportText }));
 const today = "2026-11-09";
 const token = "d253f014-8c90-4d3d-9fb8-8c611719b668";
+function compactReport(month = "2026-11"): MonthlyLedgerReportContent {
+  const report = createDefaultReport(month);
+  return { ...report, rows: report.rows.slice(0, 1) };
+}
 function persisted(content: MonthlyLedgerReportContent = createDefaultReport("2026-11")): MonthlyLedgerReport {
   return { ...content, revision: 2, revisionToken: token, updatedAt: `${today}T00:00:00.000Z` };
 }
@@ -39,11 +43,12 @@ describe("LedgerMonthlyReports", () => {
   it("restores unsaved input after a route remount with its original revision and clears it after saving", async () => {
     const fetchMock = vi.fn(async (_url: string, init: RequestInit) => jsonResponse({ report: persisted(JSON.parse(String(init.body)).report) }));
     vi.stubGlobal("fetch", fetchMock);
-    const first = renderReports([persisted()]);
+    const original = compactReport();
+    const first = renderReports([persisted(original)]);
     fireEvent.change(screen.getByLabelText("1번 상세내역"), { target: { value: "이동 전 입력" } });
     fireEvent.change(screen.getByLabelText("1번 금액"), { target: { value: "" } });
     first.unmount();
-    const second = renderReports([{ ...persisted(), revision: 3, revisionToken: "c61accdb-11d3-43af-8547-d518cad9d73d" }]);
+    const second = renderReports([{ ...persisted(original), revision: 3, revisionToken: "c61accdb-11d3-43af-8547-d518cad9d73d" }]);
     expect(screen.getByLabelText("1번 상세내역")).toHaveValue("이동 전 입력");
     expect(screen.getByLabelText("1번 금액")).toHaveValue("");
     expect(screen.getByText("작성 중이던 내용을 복원했습니다")).toBeInTheDocument();
@@ -51,21 +56,32 @@ describe("LedgerMonthlyReports", () => {
     fireEvent.click(screen.getByRole("button", { name: "작성 내용 저장" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledOnce());
     expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toMatchObject({ expectedRevision: 2, expectedRevisionToken: token });
-    fireEvent.change(screen.getByLabelText("1번 상세내역"), { target: { value: "저장 후 새 편집" } });
-    expect(screen.queryByText("작성 중이던 내용을 복원했습니다")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "작성 내용 저장" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
     second.unmount();
-    renderReports([persisted()]);
+    renderReports([persisted(original)]);
     expect(screen.getByLabelText("1번 상세내역")).toHaveValue("");
     expect(screen.queryByText("작성 중이던 내용을 복원했습니다")).not.toBeInTheDocument();
   });
 
-  it("dismisses the restored notice when the draft is discarded before editing another month", () => {
-    const first = renderReports();
+  it("keeps the restored notice dismissed when editing again after a successful save", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => jsonResponse({ report: persisted(JSON.parse(String(init.body)).report) })));
+    const reports = [persisted(compactReport())];
+    const first = renderReports(reports);
     fireEvent.change(screen.getByLabelText("1번 상세내역"), { target: { value: "복원할 초안" } });
     first.unmount();
-    renderReports();
+    renderReports(reports);
+    expect(screen.getByText("작성 중이던 내용을 복원했습니다")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "작성 내용 저장" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledOnce());
+    fireEvent.change(screen.getByLabelText("1번 상세내역"), { target: { value: "저장 후 새 편집" } });
+    expect(screen.queryByText("작성 중이던 내용을 복원했습니다")).not.toBeInTheDocument();
+  });
+
+  it("dismisses the restored notice when the draft is discarded before editing another month", () => {
+    const reports = [persisted(compactReport()), persisted(compactReport("2026-10"))];
+    const first = renderReports(reports);
+    fireEvent.change(screen.getByLabelText("1번 상세내역"), { target: { value: "복원할 초안" } });
+    first.unmount();
+    renderReports(reports);
     expect(screen.getByText("작성 중이던 내용을 복원했습니다")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "이전 달" }));
     fireEvent.click(screen.getByRole("button", { name: "변경 버리기" }));
