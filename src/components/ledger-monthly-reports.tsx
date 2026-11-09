@@ -40,6 +40,7 @@ function validAmount(value: string) { return /^\d+$/.test(value) && Number.isSaf
 export function LedgerMonthlyReports({ initialData, today, userId }: { initialData: ReportPageData; today: string; userId: string }) {
   const router = useRouter();
   const [restoredDraft] = useState(() => readReportDraft(userId));
+  const [showRestoredNotice, setShowRestoredNotice] = useState(!!restoredDraft);
   const [reports, setReports] = useState(restoredDraft?.reports ?? initialData.reports);
   const [selectedMonth, setSelectedMonth] = useState(restoredDraft?.selectedMonth ?? today.slice(0, 7));
   const [draft, setDraft] = useState<MonthlyLedgerReportContent>(() => {
@@ -103,6 +104,7 @@ export function LedgerMonthlyReports({ initialData, today, userId }: { initialDa
     setDraft(report ? contentOf(report) : createDefaultReport(month));
     setAmountDrafts({});
     setStatusReset(false);
+    setShowRestoredNotice(false);
     setError(null);
     setConflict(false);
   }
@@ -143,6 +145,7 @@ export function LedgerMonthlyReports({ initialData, today, userId }: { initialDa
       setAmountDrafts({});
       setConflict(false);
       setStatusReset(false);
+      setShowRestoredNotice(false);
       toast.success("월별 공유 장부를 저장했습니다.");
     } catch (cause) {
       setConflict(cause instanceof ClientRequestError && cause.status === 409);
@@ -208,7 +211,7 @@ export function LedgerMonthlyReports({ initialData, today, userId }: { initialDa
     </Card>
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{monthName(selectedMonth)} 장부</h2><Badge variant={dirty ? "secondary" : "outline"}>{dirty ? "저장하지 않은 변경" : saved ? "저장됨" : "새 장부"}</Badge></div><div className="flex flex-wrap gap-2"><Button size="content" variant="outline" disabled={pending || selectedMonth === "1900-01"} onClick={() => requestMonth(shiftReportMonth(selectedMonth, -1))}><ChevronLeft />이전 달</Button><Button size="content" variant="outline" disabled={pending} onClick={() => requestMonth(today.slice(0, 7))}>이번 달</Button><Button size="content" variant="outline" disabled={pending || selectedMonth === "9998-12"} onClick={() => requestMonth(shiftReportMonth(selectedMonth, 1))}>다음 달<ChevronRight /></Button></div></div>
     {error && <Alert variant="destructive" role="alert" className="mb-5"><AlertTitle>장부를 확인해주세요</AlertTitle><AlertDescription>{error}{conflict && <Button variant="outline" size="content" disabled={pending} className="mt-2" onClick={() => setConfirmation({ kind: "reload" })}>저장된 장부 다시 불러오기</Button>}</AlertDescription></Alert>}
-    {restoredDraft && dirty && <Alert role="status" className="mb-5"><AlertTitle>작성 중이던 내용을 복원했습니다</AlertTitle><AlertDescription>페이지를 이동하기 전의 미저장 내용입니다. 확인한 뒤 장부를 저장해주세요.</AlertDescription></Alert>}
+    {showRestoredNotice && dirty && <Alert role="status" className="mb-5"><AlertTitle>작성 중이던 내용을 복원했습니다</AlertTitle><AlertDescription>페이지를 이동하기 전의 미저장 내용입니다. 확인한 뒤 장부를 저장해주세요.</AlertDescription></Alert>}
     <Tabs defaultValue="edit">
       <TabsList aria-label="공유 장부 보기" className="mb-3 w-full group-data-horizontal/tabs:h-auto"><TabsTrigger value="edit" className="min-h-10 whitespace-normal">장부 작성</TabsTrigger><TabsTrigger value="preview" className="min-h-10 whitespace-normal">공유 미리보기</TabsTrigger></TabsList>
       <TabsContent value="edit" className="space-y-5">

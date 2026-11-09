@@ -51,9 +51,25 @@ describe("LedgerMonthlyReports", () => {
     fireEvent.click(screen.getByRole("button", { name: "작성 내용 저장" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledOnce());
     expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toMatchObject({ expectedRevision: 2, expectedRevisionToken: token });
+    fireEvent.change(screen.getByLabelText("1번 상세내역"), { target: { value: "저장 후 새 편집" } });
+    expect(screen.queryByText("작성 중이던 내용을 복원했습니다")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "작성 내용 저장" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
     second.unmount();
     renderReports([persisted()]);
     expect(screen.getByLabelText("1번 상세내역")).toHaveValue("");
+    expect(screen.queryByText("작성 중이던 내용을 복원했습니다")).not.toBeInTheDocument();
+  });
+
+  it("dismisses the restored notice when the draft is discarded before editing another month", () => {
+    const first = renderReports();
+    fireEvent.change(screen.getByLabelText("1번 상세내역"), { target: { value: "복원할 초안" } });
+    first.unmount();
+    renderReports();
+    expect(screen.getByText("작성 중이던 내용을 복원했습니다")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "이전 달" }));
+    fireEvent.click(screen.getByRole("button", { name: "변경 버리기" }));
+    fireEvent.change(screen.getByLabelText("1번 상세내역"), { target: { value: "다른 달의 새 편집" } });
     expect(screen.queryByText("작성 중이던 내용을 복원했습니다")).not.toBeInTheDocument();
   });
 
