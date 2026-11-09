@@ -96,17 +96,47 @@ export function ThinkingExplorer({ workspace, selectedId, onSelect, onRead }: Br
             </div>
           )}
         </div>
-        <div className={cn("grid items-center gap-3 pt-4", neighbors.length > 0 && "@[40rem]/thinking:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] @[40rem]/thinking:gap-5")}>
-          <div className="min-w-0 space-y-1.5">
-            <span className="text-xs font-medium text-muted-foreground">중심 생각</span>
+        <div className={cn("grid items-center pt-10", neighbors.length > 0 ? "gap-10 @[40rem]/thinking:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] @[40rem]/thinking:gap-12" : "gap-3")}>
+          <div data-thinking-anchor className="relative min-w-0">
+            <span className="absolute bottom-full mb-2 text-xs font-medium text-muted-foreground">중심 생각</span>
             <ThoughtNode thought={anchor} selected={preview.id === anchor.id} onSelect={() => onSelect(anchor.id)} />
+            {neighbors.length > 0 && (
+              <span
+                aria-hidden="true"
+                data-thinking-root-connector
+                className="pointer-events-none absolute top-full left-3 h-10 w-[1.5px] bg-muted-foreground/50 @[40rem]/thinking:top-1/2 @[40rem]/thinking:left-full @[40rem]/thinking:h-[1.5px] @[40rem]/thinking:w-6 @[40rem]/thinking:-translate-y-1/2"
+              />
+            )}
           </div>
           {neighbors.length > 0 ? (
-            <ul aria-label="중심 생각에 연결된 생각" className="ml-2 grid min-w-0 gap-3 border-l pl-3 @[40rem]/thinking:ml-0">
-              {neighbors.map(({ relation, thought, fromAnchor }) => (
-                <li key={relation.id} className="relative min-w-0 space-y-1.5 before:absolute before:top-4 before:-left-3 before:w-3 before:border-t">
-                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <ArrowRight aria-hidden="true" className={cn("size-3 shrink-0", !fromAnchor && "rotate-180")} />
+            <ul aria-label="중심 생각에 연결된 생각" className="ml-3 grid min-w-0 gap-10 pl-6 @[40rem]/thinking:ml-0 @[40rem]/thinking:pl-0">
+              {neighbors.map(({ relation, thought, fromAnchor }, index) => (
+                <li key={relation.id} data-thinking-branch className="relative min-w-0">
+                  <span
+                    aria-hidden="true"
+                    data-thinking-branch-stem
+                    className={cn(
+                      "pointer-events-none absolute top-0 -bottom-10 -left-6 w-[1.5px] bg-muted-foreground/50",
+                      index === 0 && "@[40rem]/thinking:top-1/2",
+                      index === neighbors.length - 1 && "bottom-1/2",
+                    )}
+                  />
+                  <svg
+                    aria-hidden="true"
+                    data-thinking-branch-arrow
+                    data-direction={fromAnchor ? "outgoing" : "incoming"}
+                    viewBox="0 0 24 10"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="pointer-events-none absolute top-1/2 -left-6 h-2.5 w-6 -translate-y-1/2 text-muted-foreground/50"
+                  >
+                    <path d="M0 5H24" />
+                    <path d={fromAnchor ? "m19 1 4 4-4 4" : "m5 1-4 4 4 4"} />
+                  </svg>
+                  <span className="absolute bottom-full mb-2 text-xs text-muted-foreground">
                     <span className="sr-only">{fromAnchor ? "중심에서 이 생각으로 " : "이 생각에서 중심으로 "}</span>
                     {relationKinds[relation.kind]}
                   </span>
