@@ -126,6 +126,8 @@ function copyFinancialState(state: LedgerState): LedgerState {
   return {
     ...structuredClone(EMPTY_LEDGER_STATE),
     cashReserve: state.cashReserve,
+    // Part of the baseline: the comparison must match what the available-cash screen shows.
+    cashflowExclusions: [...(state.cashflowExclusions ?? [])].sort(),
     creditCards: state.creditCards.map((card) => ({ id: card.id, name: card.name,
       importAccounts: structuredClone(card.importAccounts ?? []),
       statementClosingDay: card.statementClosingDay, paymentDay: card.paymentDay })),

@@ -4,7 +4,7 @@ import { PublicHttpError } from "@/lib/errors";
 import { dateKeySchema } from "@/lib/validation";
 import { CATEGORIES, PAYMENT_METHODS } from "@/modules/ledger/domain";
 import { getRollingYearEnd, getScenarioEntries } from "@/modules/ledger/scenarios";
-import { availableItemSchema, classificationRuleSchema, ledgerEntrySchema, merchantAliasSchema, monthlyLedgerBudgetSchema } from "@/modules/ledger/schemas";
+import { availableItemSchema, cashflowExclusionKeysSchema, classificationRuleSchema, ledgerEntrySchema, merchantAliasSchema, monthlyLedgerBudgetSchema } from "@/modules/ledger/schemas";
 import type { ExpenseScenario, ScenarioBaseline } from "@/modules/ledger/scenario-types";
 
 const idSchema = z.string().trim().min(1).max(200);
@@ -70,6 +70,8 @@ export const scenarioBaselineSchema = z.object({
     budgetExcludedCategories: z.array(z.enum(CATEGORIES)),
     monthlyBudgets: z.record(z.string(), monthlyLedgerBudgetSchema).optional(),
     cashReserve: z.number().int().nonnegative(),
+    // Absent on snapshots captured before exclusions existed.
+    cashflowExclusions: cashflowExclusionKeysSchema.optional(),
     cardSyncs: jsonRecords,
     classificationRules: z.array(classificationRuleSchema),
     merchantAliases: z.array(merchantAliasSchema),

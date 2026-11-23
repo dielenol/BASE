@@ -3,10 +3,10 @@ import { eq, inArray } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getDb, getPool } from "@/db/client";
 import { availableItems, ledgerEntries, users } from "@/db/schema";
-import { normalizeAvailableItems, buildCashflowProjection } from "@/modules/ledger/cashflow";
+import { CASHFLOW_EXCLUSION_LIMIT, normalizeAvailableItems, buildCashflowProjection, getLedgerCashflowSourceId } from "@/modules/ledger/cashflow";
 import { EMPTY_LEDGER_STATE, getLedgerBudget, getOccurrences, type LedgerEntry } from "@/modules/ledger/domain";
 import { saveRecurringLink } from "@/modules/ledger/recurring-links";
-import { changeLedgerRecurringOccurrence, createLedgerEntry, deleteAvailableItem, deleteLedgerEntry, readAvailableItems, readLedgerState, replaceAvailableItems, resolveAvailableItem, saveAvailableItem, saveLedgerSettings, searchLedgerEntries, updateLedgerEntriesBulk, updateLedgerEntry } from "@/modules/ledger/repository";
+import { changeLedgerRecurringOccurrence, createLedgerEntry, deleteAvailableItem, deleteLedgerEntry, readAvailableItems, readLedgerState, replaceAvailableItems, resolveAvailableItem, saveAvailableItem, saveLedgerSettings, searchLedgerEntries, updateCashflowExclusions, updateLedgerEntriesBulk, updateLedgerEntry } from "@/modules/ledger/repository";
 
 let ownerId: string;
 let strangerId: string;
@@ -144,6 +144,37 @@ describe("ledger safety and history improvements", () => {
     expect(getLedgerBudget(saved, "2026-09").budgets.기타).toBe(100_000);
     expect(getLedgerBudget(saved, "2026-10").budgets.기타).toBe(120_000);
     expect((await readLedgerState(strangerId, { includeClassificationSuggestions: false })).monthlyBudgets).toEqual({});
+  });
+
+  it("keeps concurrent cash-flow exclusions per owner without changing the ledger or other settings", async () => {
+    const actual = await createLedgerEntry(ownerId, entry());
+    const excluded = getLedgerCashflowSourceId(actual.id, "2026-09-15");
+    const others = ["2026-09-16", "2026-09-17", "2026-09-18"].map((date) => getLedgerCashflowSourceId("other", date));
+    // The first writers race on a settings row that does not exist yet.
+    await Promise.all([excluded, ...others].map((key) => updateCashflowExclusions(ownerId, { add: [key], remove: [] }, "2026-09-01")));
+    expect((await state()).cashflowExclusions).toEqual([excluded, ...others].sort());
+    expect((await readLedgerState(strangerId, { includeClassificationSuggestions: false })).cashflowExclusions).toEqual([]);
+
+    await saveLedgerSettings(ownerId, { cashReserve: 500_000, budgets: EMPTY_LEDGER_STATE.budgets, budgetExcludedCategories: [], classificationRules: [], merchantAliases: [] });
+    expect(await updateCashflowExclusions(ownerId, { add: [], remove: others }, "2026-09-01")).toEqual([excluded]);
+    const saved = await state();
+    expect(saved).toMatchObject({ cashReserve: 500_000, cashflowExclusions: [excluded] });
+    expect(saved.entries[0]).toMatchObject({ id: actual.id, amount: 100_000, aggregationStatus: "included" });
+    const projection = buildCashflowProjection({ state: saved, items: [], startDate: "2026-09-01", endDate: "2026-09-30" });
+    expect(projection.rows).toEqual([]);
+    expect(projection.excludedRows.map((row) => row.sourceId)).toEqual([excluded]);
+    expect(projection.summary.finalCashBalance).toBe(500_000);
+
+    // A change that would pass the limit is refused as a whole and leaves the saved list alone.
+    const tooMany = Array.from({ length: CASHFLOW_EXCLUSION_LIMIT }, (_, index) => getLedgerCashflowSourceId(`bulk-${index}`, "2026-09-20"));
+    await expect(updateCashflowExclusions(ownerId, { add: tooMany, remove: [] }, "2026-09-01")).rejects.toMatchObject({ status: 422, code: "CASHFLOW_EXCLUSION_LIMIT" });
+    expect((await state()).cashflowExclusions).toEqual([excluded]);
+
+    // An occurrence older than the retention window is dropped with the next change.
+    expect(await updateCashflowExclusions(ownerId, { add: [getLedgerCashflowSourceId("new", "2028-01-10")], remove: [] }, "2028-01-01"))
+      .toEqual([getLedgerCashflowSourceId("new", "2028-01-10")]);
+    expect(await updateCashflowExclusions(ownerId, null, "2028-01-01")).toEqual([]);
+    expect((await state()).cashflowExclusions).toEqual([]);
   });
 
   it("searches all history with literal wildcards, total counts and stable pages without owner leakage", async () => {

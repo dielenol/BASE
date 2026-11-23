@@ -177,4 +177,23 @@ describe("expense scenario calculations", () => {
     expect(isScenarioBaselineStale(baseline, createScenarioBaseline(state, [], "2026-07-15"))).toBe(true);
     expect(buildScenarioComparison(baseline, [...createDefaultScenarios(), { id: "third", name: "세 번째", overrides: [] }])).toHaveLength(3);
   });
+
+  it("freezes the available-cash exclusions into the baseline and compares every alternative without them", () => {
+    const excluded = "ledger-subscription-2026-07-15";
+    const state = { ...ledger([recurring()]), cashflowExclusions: [excluded] };
+    const baseline = createScenarioBaseline(state, [], "2026-07-14", "saved");
+    state.cashflowExclusions.push("ledger-subscription-2026-08-15");
+
+    expect(baseline.state.cashflowExclusions).toEqual([excluded]);
+    for (const result of buildScenarioComparison(baseline, createDefaultScenarios())) {
+      expect(result.projection.excludedRows.map((row) => row.sourceId)).toEqual([excluded]);
+      // Eleven of the twelve monthly charges remain in the comparison year.
+      expect(result.projection.summary.finalCashBalance).toBe(1_000 - 11 * 100);
+    }
+    expect(isScenarioBaselineStale(baseline, createScenarioBaseline(state, [], "2026-07-14"))).toBe(true);
+    expect(isScenarioBaselineStale(
+      createScenarioBaseline(ledger([recurring()]), [], "2026-07-14"),
+      createScenarioBaseline({ ...ledger([recurring()]), cashflowExclusions: [] }, [], "2026-07-14"),
+    )).toBe(false);
+  });
 });

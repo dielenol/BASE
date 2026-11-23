@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, CreditCard, Landmark, Loader2, Pencil, Plus, Trash2, TrendingUp, WalletCards } from "lucide-react";
+import { CalendarDays, ChevronDown, CreditCard, Landmark, Loader2, Pencil, Plus, Trash2, TrendingUp, WalletCards } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useTransition, type MouseEventHandler, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -33,11 +33,20 @@ import { Textarea } from "@/components/ui/textarea";
 import { pageGuides } from "@/content/page-guides";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import {
+  applyCashflowExclusionChange,
   buildCashflowCalendarDays,
   buildCashflowProjection,
+  buildCashflowTableLines,
+  getCardPaymentGroupInclusion,
+  getCashflowExclusionChange,
+  isCashflowExclusionRetained,
+  isPlannedCashflowRow,
   type AvailableItem,
-  type PlannedCashflowRow,
+  type CashflowCardPaymentGroupLine,
+  type CashflowTableLine,
+  type CashflowTableRowLine,
   normalizeAvailableItems,
+  normalizeCashflowExclusions,
 } from "@/modules/ledger/cashflow";
 import {
   CATEGORIES,
@@ -60,6 +69,10 @@ type LedgerCashflowPlannerProps = {
 
 type AvailableResponse = { items: Parameters<typeof normalizeAvailableItems>[0]; entry?: LedgerEntry };
 type ResolutionInput = { action: "cancel" } | { action: "link"; entryId: string } | { action: "convert"; category: Category; account: string; date: string; amount: number };
+type ExclusionChange = { add: string[]; remove: string[] };
+type PendingExclusionChange = { id: number; change: ExclusionChange | null };
+
+const EXCLUSION_SAVE_ERROR = "제외 설정을 저장하지 못했습니다.";
 
 const CASHFLOW_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
 
@@ -82,6 +95,23 @@ export function LedgerCashflowPlanner({
   const [savingOpeningBalance, setSavingOpeningBalance] = useState(false);
   const [includeLedger, setIncludeLedger] = useState(true);
   const [includeVariable, setIncludeVariable] = useState(true);
+  // The list the server last confirmed, plus the changes still being saved. A failed change is
+  // simply dropped, so the screen can never keep a state the server did not accept.
+  const [confirmedExclusions, setConfirmedExclusions] = useState(() => state.cashflowExclusions ?? []);
+  const [pendingExclusionChanges, setPendingExclusionChanges] = useState<PendingExclusionChange[]>([]);
+  const exclusions = useMemo(
+    () => pendingExclusionChanges.reduce<string[]>(
+      (current, { change }) => change ? applyCashflowExclusionChange(current, change, today) : [],
+      confirmedExclusions,
+    ),
+    [confirmedExclusions, pendingExclusionChanges, today],
+  );
+  // Saves run one at a time so the server applies rapid toggles in the order they were made.
+  const exclusionSaves = useRef({ queue: Promise.resolve(), nextId: 0, waiting: 0, saved: false });
+  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set());
+  const [resetExclusionsOpen, setResetExclusionsOpen] = useState(false);
+  const resetExclusionsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const tableRegionRef = useRef<HTMLDivElement | null>(null);
   const [editingItem, setEditingItem] = useState<AvailableItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AvailableItem | null>(null);
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -96,16 +126,30 @@ export function LedgerCashflowPlanner({
       openingBalance,
       includeLedger,
       includeVariableEntries: includeVariable,
+      excludedSourceIds: exclusions,
     }),
-    [endDate, includeLedger, includeVariable, items, openingBalance, startDate, currentState],
+    [endDate, exclusions, includeLedger, includeVariable, items, openingBalance, startDate, currentState],
   );
   const {
     rows,
+    excludedRows,
+    pendingCardPayments,
+    excludedPendingCardPayments,
     summary,
     startDate: normalizedStart,
     endDate: normalizedEnd,
     openingCardOutstanding,
   } = projection;
+  const tableLines = useMemo(() => buildCashflowTableLines(rows, excludedRows), [excludedRows, rows]);
+  // Charges paid after the end date have no row in the range, yet they lower available cash.
+  const pendingLines = useMemo(
+    () => buildCashflowTableLines(pendingCardPayments, excludedPendingCardPayments),
+    [excludedPendingCardPayments, pendingCardPayments],
+  );
+  const excludedInRange = useMemo(
+    () => new Set([...excludedRows, ...excludedPendingCardPayments].map((row) => row.sourceId)).size,
+    [excludedPendingCardPayments, excludedRows],
+  );
   const calendarDays = useMemo(
     () => buildCashflowCalendarDays(
       rows,
@@ -145,6 +189,97 @@ export function LedgerCashflowPlanner({
 
   function resolveItem(item: AvailableItem, input: ResolutionInput) {
     persist(`/api/v1/ledger/available/${encodeURIComponent(item.id)}`, "PATCH", input, input.action === "cancel" ? "계획을 취소했습니다." : "실제 거래로 반영했습니다. 예정 금액은 중복 집계하지 않습니다.", () => { setResolutionTarget(null); setDeleteTarget(null); });
+  }
+
+  /** `null` clears every saved exclusion. The projection updates at once and is saved in order. */
+  function changeExclusions(requested: ExclusionChange | null) {
+    const shown = new Set(exclusions);
+    const change = requested && {
+      add: requested.add.filter((key) => !shown.has(key)),
+      remove: requested.remove.filter((key) => shown.has(key)),
+    };
+    if (change?.add.some((key) => !isCashflowExclusionRetained(key, today))) {
+      // The server drops such keys again, so the checkbox would silently not move.
+      toast.error("1년 넘게 지난 항목은 계산 제외를 저장할 수 없습니다.");
+      return;
+    }
+    if (change ? change.add.length + change.remove.length === 0 : exclusions.length === 0) return;
+
+    const saves = exclusionSaves.current;
+    const id = saves.nextId += 1;
+    saves.waiting += 1;
+    setPendingExclusionChanges((current) => [...current, { id, change }]);
+    saves.queue = saves.queue.then(async () => {
+      try {
+        const payload = await requestJson<{ exclusions?: unknown } | null>(
+          "/api/v1/ledger/cashflow-exclusions",
+          change
+            ? { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(change) }
+            : { method: "DELETE" },
+          EXCLUSION_SAVE_ERROR,
+        );
+        // The server's list is the truth; it also carries changes made in another tab.
+        setConfirmedExclusions((current) => Array.isArray(payload?.exclusions)
+          ? normalizeCashflowExclusions(payload.exclusions)
+          : change ? applyCashflowExclusionChange(current, change, today) : []);
+        saves.saved = true;
+      } catch (error) {
+        toast.error(getClientRequestMessage(error, EXCLUSION_SAVE_ERROR));
+      } finally {
+        setPendingExclusionChanges((current) => current.filter((pendingChange) => pendingChange.id !== id));
+        saves.waiting -= 1;
+        if (saves.waiting === 0 && saves.saved) {
+          saves.saved = false;
+          // Other screens and a later Back navigation must not reuse the previous projection.
+          router.refresh();
+        }
+      }
+    });
+  }
+
+  /** `afterHorizon` lines are paid after the end date, so they carry no balance of the range. */
+  function renderLines(lines: CashflowTableLine[], afterHorizon: boolean) {
+    const renderRow = (rowLine: CashflowTableRowLine, nested = false) => {
+      const { row } = rowLine;
+      const findItem = () => items.find((candidate) => candidate.id === row.sourceId);
+      return (
+        <CashflowTableRow
+          key={rowLine.key}
+          line={rowLine}
+          nested={nested}
+          afterHorizon={afterHorizon}
+          pending={pending}
+          onIncludedChange={(included) => changeExclusions(getCashflowExclusionChange([row], included))}
+          onResolve={() => { const item = findItem(); if (item) setResolutionTarget(item); }}
+          onEdit={() => { const item = findItem(); if (item) setEditingItem(item); }}
+          onDelete={(event) => removeItem(row.sourceId, event.currentTarget)}
+        />
+      );
+    };
+    return lines.flatMap((line) => {
+      if (line.type === "row") return [renderRow(line)];
+      const expanded = expandedGroups.has(line.key);
+      return [
+        <CashflowCardPaymentGroupRow
+          key={line.key}
+          line={line}
+          expanded={expanded}
+          afterHorizon={afterHorizon}
+          onExpandedChange={(next) => setGroupExpanded(line.key, next)}
+          onIncludedChange={(included) => changeExclusions(getCashflowExclusionChange(line.children.map((child) => child.row), included))}
+        />,
+        ...(expanded ? line.children.map((child) => renderRow(child, true)) : []),
+      ];
+    });
+  }
+
+  function setGroupExpanded(key: string, expanded: boolean) {
+    setExpandedGroups((current) => {
+      const next = new Set(current);
+      if (expanded) next.add(key);
+      else next.delete(key);
+      return next;
+    });
   }
 
   async function persistOpeningBalance() {
@@ -279,12 +414,50 @@ export function LedgerCashflowPlanner({
           </CardContent>
         </Card>
         <Card>
-          <CardHeader><CardTitle>계산표</CardTitle><CardDescription>{rows.length}개 현금 흐름 · 현금성 지출 {formatCurrency(summary.cashExpense)} · 카드 사용 {formatCurrency(summary.cardExpense)}</CardDescription></CardHeader>
+          <CardHeader>
+            <CardTitle>계산표</CardTitle>
+            <CardDescription>
+              {rows.length}개 현금 흐름 · 현금성 지출 {formatCurrency(summary.cashExpense)} · 카드 사용 {formatCurrency(summary.cardExpense)} · 원장에서 온 항목은 체크를 끄면 이 계산에서만 빠집니다.
+            </CardDescription>
+          </CardHeader>
           <CardContent>
-            <Table>
-              <TableHeader><TableRow><TableHead>반영일</TableHead><TableHead>항목</TableHead><TableHead>구분</TableHead><TableHead>수단</TableHead><TableHead className="text-right">금액</TableHead><TableHead className="text-right">보유현금</TableHead><TableHead className="text-right">가용현금</TableHead><TableHead /></TableRow></TableHeader>
-              <TableBody>{rows.length === 0 ? <TableRow><TableCell colSpan={8} className="h-32 text-center text-muted-foreground">계산할 예정 항목이 없습니다.</TableCell></TableRow> : rows.map((row) => <CashflowTableRow key={row.id} row={row} pending={pending} onResolve={() => { const item = items.find((candidate) => candidate.id === row.sourceId); if (item) setResolutionTarget(item); }} onEdit={() => { const item = items.find((candidate) => candidate.id === row.sourceId); if (item) setEditingItem(item); }} onDelete={(event) => removeItem(row.sourceId, event.currentTarget)} />)}</TableBody>
-            </Table>
+            {exclusions.length > 0 && (
+              <div data-cashflow-exclusion-summary className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-muted/50 px-3 py-2 text-sm">
+                <p className="min-w-0 leading-6">
+                  {excludedInRange > 0
+                    ? <>이 기간의 원장 항목 <span className="font-medium tabular-nums">{excludedInRange}건</span>을 계산에서 제외했습니다.</>
+                    : "이 기간에는 제외한 원장 항목이 없습니다."}
+                  {exclusions.length !== excludedInRange && <span className="tabular-nums"> 저장된 제외는 모두 {exclusions.length}건입니다.</span>}
+                  <span className="text-muted-foreground"> 원장의 집계와 통계는 그대로입니다.</span>
+                </p>
+                <Button ref={resetExclusionsTriggerRef} variant="outline" size="sm" disabled={pendingExclusionChanges.length > 0} onClick={() => setResetExclusionsOpen(true)}>
+                  {pendingExclusionChanges.length > 0 && <Loader2 className="animate-spin" />}제외 초기화
+                </Button>
+              </div>
+            )}
+            <div ref={tableRegionRef} tabIndex={-1} role="group" aria-label="가용현금 계산표" className="@container outline-none">
+              <Table>
+                <TableHeader><TableRow><TableHead className="w-8"><span className="sr-only">계산 포함</span></TableHead><TableHead>반영일</TableHead><TableHead>항목</TableHead><TableHead>구분</TableHead><TableHead>수단</TableHead><TableHead className="text-right">금액</TableHead><TableHead className="text-right">보유현금</TableHead><TableHead className="text-right">가용현금</TableHead><TableHead /></TableRow></TableHeader>
+                <TableBody>
+                  {tableLines.length === 0 && pendingLines.length === 0 && (
+                    <TableRow><TableCell colSpan={9} className="h-32 text-center text-muted-foreground">계산할 예정 항목이 없습니다.</TableCell></TableRow>
+                  )}
+                  {renderLines(tableLines, false)}
+                  {pendingLines.length > 0 && (
+                    <TableRow data-cashflow-after-horizon className="hover:bg-transparent">
+                      <TableCell colSpan={9} className="bg-muted/50 py-2.5 text-xs text-muted-foreground">
+                        {/* The table scrolls sideways on narrow screens; the note stays inside the visible width (100cqw). */}
+                        <p className="sticky left-2 inline-block max-w-[calc(100cqw-1rem)] break-keep whitespace-normal">
+                          <span className="font-medium text-foreground">기간 이후 카드 결제</span>
+                          {" · "}{normalizedEnd} 뒤에 빠져나가는 미결제 카드 {formatCurrency(summary.finalCardOutstanding)}입니다. 보유현금은 줄지 않지만 가용현금에서는 이미 뺐습니다.
+                        </p>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  {renderLines(pendingLines, true)}
+                </TableBody>
+              </Table>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -316,6 +489,25 @@ export function LedgerCashflowPlanner({
             >
               {pending ? <><Loader2 className="animate-spin" />처리 중</> : "계획 취소"}
             </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={resetExclusionsOpen} onOpenChange={setResetExclusionsOpen}>
+        {/* Clearing removes the banner and its trigger, so focus needs somewhere to return to. */}
+        <AlertDialogContent onCloseAutoFocus={(event) => {
+          if (resetExclusionsTriggerRef.current?.isConnected) return;
+          event.preventDefault();
+          tableRegionRef.current?.focus();
+        }}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>제외한 항목을 모두 다시 포함할까요?</AlertDialogTitle>
+            <AlertDialogDescription>
+              저장된 제외 {exclusions.length}건을 해제해 가용현금 계산에 다시 반영합니다. 원장의 거래는 바뀌지 않습니다.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>취소</AlertDialogCancel>
+            <AlertDialogAction onClick={() => changeExclusions(null)}>모두 포함</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -449,13 +641,131 @@ function AvailableItemDialog({ creditCards, today, item, trigger, open, onOpenCh
   );
 }
 
-function CashflowTableRow({ row, onEdit, onDelete, onResolve, pending }: { row: PlannedCashflowRow; pending: boolean; onEdit: () => void; onDelete: MouseEventHandler<HTMLButtonElement>; onResolve: () => void }) {
-  const cardSchedule = row.paymentMethod === "credit-card"
-    ? row.creditCardName && row.cardStatementClosingDay
-      ? `${row.creditCardName} · 마감 ${row.cardStatementClosingDay}일 · 결제 ${row.cardPaymentDay ?? DEFAULT_CARD_PAYMENT_DAY}일`
-      : `직접 설정 · 결제 ${row.cardPaymentDay ?? DEFAULT_CARD_PAYMENT_DAY}일`
-    : null;
-  return <TableRow><TableCell>{row.date}</TableCell><TableCell><p className="max-w-52 truncate font-medium">{row.name}</p><p className="max-w-52 truncate text-xs text-muted-foreground">{row.detail}</p></TableCell><TableCell><div className="flex flex-wrap gap-1"><Badge variant="outline">{row.sourceLabel}</Badge><Badge variant="secondary">{row.eventLabel}</Badge></div></TableCell><TableCell><p>{PAYMENT_METHOD_LABELS[row.paymentMethod]}</p>{cardSchedule ? <p className="mt-0.5 max-w-48 text-xs text-muted-foreground">{cardSchedule}</p> : null}</TableCell><TableCell className={`text-right tabular-nums ${row.displayImpact < 0 ? "text-destructive" : "text-emerald-600"}`}>{row.displayImpact > 0 ? "+" : ""}{formatCurrency(row.displayImpact)}</TableCell><TableCell className={`text-right font-medium tabular-nums ${row.runningCashBalance < 0 ? "text-destructive" : ""}`}>{formatCurrency(row.runningCashBalance)}</TableCell><TableCell className={`text-right font-medium tabular-nums ${row.runningAvailableBalance < 0 ? "text-destructive" : ""}`}>{formatCurrency(row.runningAvailableBalance)}</TableCell><TableCell>{row.source === "manual" && <div className="flex items-center"><Button variant="outline" size="sm" disabled={pending} onClick={onResolve} aria-label={`${row.name} 실제 거래 처리`}>거래 처리</Button><Button variant="ghost" size="icon-sm" disabled={pending} aria-label={`${row.name} 수정`} onClick={onEdit}><Pencil /></Button><Button variant="ghost" size="icon-sm" disabled={pending} aria-label={`${row.name} 계획 취소`} onClick={onDelete}><Trash2 /></Button></div>}</TableCell></TableRow>;
+// Table cells do not wrap, so a long card name must wrap here instead of running into the amount.
+// `w-max` keeps the natural width up to the cap; without it a scrolling table squeezes the text.
+// Lines break between words, and only a name with no space in it breaks inside the word.
+const CARD_SCHEDULE_CLASS = "mt-0.5 w-max max-w-48 break-keep whitespace-normal text-xs text-muted-foreground [overflow-wrap:anywhere]";
+
+function formatCardSchedule(card: { creditCardName?: string; cardStatementClosingDay?: number; cardPaymentDay?: number | null }) {
+  const paymentDay = card.cardPaymentDay ?? DEFAULT_CARD_PAYMENT_DAY;
+  return card.creditCardName && card.cardStatementClosingDay
+    ? `${card.creditCardName} · 마감 ${card.cardStatementClosingDay}일 · 결제 ${paymentDay}일`
+    : `직접 설정 · 결제 ${paymentDay}일`;
+}
+
+/** A line without a balance says why: it is left out, or it is paid after the end date. */
+function BalanceCell({ kind, value, excluded }: { kind: "cash" | "available"; value: number | null; excluded: boolean }) {
+  return (
+    <TableCell data-cashflow-balance={kind} className={`text-right font-medium tabular-nums ${value !== null && value < 0 ? "text-destructive" : ""}`}>
+      {value === null
+        ? <><span aria-hidden="true">—</span><span className="sr-only">{excluded ? "계산 제외" : "기간 이후 결제"}</span></>
+        : formatCurrency(value)}
+    </TableCell>
+  );
+}
+
+function CashflowTableRow({ line, nested, afterHorizon, onIncludedChange, onEdit, onDelete, onResolve, pending }: { line: CashflowTableRowLine; nested: boolean; afterHorizon: boolean; pending: boolean; onIncludedChange: (included: boolean) => void; onEdit: () => void; onDelete: MouseEventHandler<HTMLButtonElement>; onResolve: () => void }) {
+  const { row, excluded } = line;
+  const balances = !afterHorizon && isPlannedCashflowRow(row) ? row : null;
+  const amountTone = excluded ? "line-through" : row.displayImpact < 0 ? "text-destructive" : "text-emerald-600";
+  return (
+    <TableRow data-cashflow-row={row.id} data-cashflow-excluded={excluded || undefined} className={excluded ? "text-muted-foreground" : undefined}>
+      <TableCell>
+        {row.source === "ledger" && (
+          <Checkbox
+            checked={!excluded}
+            onCheckedChange={(value) => onIncludedChange(value === true)}
+            aria-label={`${row.name} ${row.occurrenceDate} ${row.eventLabel} 계산 포함`}
+          />
+        )}
+      </TableCell>
+      <TableCell>{row.date}</TableCell>
+      {/* The indent comes out of the text width so expanding a statement never widens the table. */}
+      <TableCell className={nested ? "pl-8" : undefined}>
+        <p className={`${nested ? "max-w-46" : "max-w-52"} truncate font-medium`}>{row.name}</p>
+        <p className={`${nested ? "max-w-46" : "max-w-52"} truncate text-xs text-muted-foreground`}>{row.detail}</p>
+      </TableCell>
+      <TableCell>
+        <div className="flex flex-wrap gap-1">
+          <Badge variant="outline">{row.sourceLabel}</Badge>
+          <Badge variant="secondary">{row.eventLabel}</Badge>
+          {excluded && <Badge variant="outline">계산 제외</Badge>}
+        </div>
+      </TableCell>
+      <TableCell>
+        <p>{PAYMENT_METHOD_LABELS[row.paymentMethod]}</p>
+        {row.paymentMethod === "credit-card" ? <p className={CARD_SCHEDULE_CLASS}>{formatCardSchedule(row)}</p> : null}
+      </TableCell>
+      <TableCell className={`text-right tabular-nums ${amountTone}`}>{row.displayImpact > 0 ? "+" : ""}{formatCurrency(row.displayImpact)}</TableCell>
+      <BalanceCell kind="cash" value={balances?.runningCashBalance ?? null} excluded={excluded} />
+      <BalanceCell kind="available" value={balances?.runningAvailableBalance ?? null} excluded={excluded} />
+      <TableCell>
+        {row.source === "manual" && (
+          <div className="flex items-center">
+            <Button variant="outline" size="sm" disabled={pending} onClick={onResolve} aria-label={`${row.name} 실제 거래 처리`}>거래 처리</Button>
+            <Button variant="ghost" size="icon-sm" disabled={pending} aria-label={`${row.name} 수정`} onClick={onEdit}><Pencil /></Button>
+            <Button variant="ghost" size="icon-sm" disabled={pending} aria-label={`${row.name} 계획 취소`} onClick={onDelete}><Trash2 /></Button>
+          </div>
+        )}
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function CashflowCardPaymentGroupRow({ line, expanded, afterHorizon, onExpandedChange, onIncludedChange }: { line: CashflowCardPaymentGroupLine; expanded: boolean; afterHorizon: boolean; onExpandedChange: (expanded: boolean) => void; onIncludedChange: (included: boolean) => void }) {
+  const inclusion = getCardPaymentGroupInclusion(line);
+  const title = `${line.creditCardName ?? line.cardAccount ?? "카드 미지정"} 결제`;
+  const allExcluded = line.excludedCount === line.children.length;
+  const amount = allExcluded ? line.excludedAmount : line.includedAmount;
+  return (
+    <TableRow data-cashflow-group={line.key} className={allExcluded ? "text-muted-foreground" : undefined}>
+      <TableCell>
+        {inclusion !== null && (
+          <Checkbox
+            checked={inclusion}
+            onCheckedChange={(value) => onIncludedChange(value === true)}
+            aria-label={`${line.date} ${title} ${line.children.length}건 계산 포함`}
+          />
+        )}
+      </TableCell>
+      <TableCell>{line.date}</TableCell>
+      <TableCell>
+        <Button
+          type="button"
+          variant="ghost"
+          size="content"
+          className="-ml-2 max-w-54 justify-start gap-1.5 px-2 py-1 text-left"
+          aria-expanded={expanded}
+          aria-label={`${line.date} ${title} 내역`}
+          onClick={() => onExpandedChange(!expanded)}
+        >
+          <ChevronDown aria-hidden="true" className={`text-muted-foreground transition-transform ${expanded ? "" : "-rotate-90"}`} />
+          <span className="truncate">{title}</span>
+        </Button>
+        <p className="pl-5.5 text-xs text-muted-foreground">
+          {line.children.length}건{line.excludedCount > 0 ? ` · 제외 ${line.excludedCount}건 ${formatCurrency(line.excludedAmount)}` : ""}
+        </p>
+      </TableCell>
+      <TableCell>
+        <div className="flex flex-wrap gap-1">
+          <Badge variant="outline">묶음</Badge>
+          <Badge variant="secondary">카드 결제</Badge>
+          {allExcluded && <Badge variant="outline">계산 제외</Badge>}
+        </div>
+      </TableCell>
+      <TableCell>
+        <p>{PAYMENT_METHOD_LABELS["credit-card"]}</p>
+        <p className={CARD_SCHEDULE_CLASS}>{formatCardSchedule(line)}</p>
+      </TableCell>
+      <TableCell className={`text-right tabular-nums ${allExcluded ? "line-through" : "text-destructive"}`}>
+        {/* A zero total must not read as "-₩0". */}
+        {formatCurrency(amount === 0 ? 0 : -amount)}
+      </TableCell>
+      <BalanceCell kind="cash" value={afterHorizon ? null : line.runningCashBalance} excluded={allExcluded} />
+      <BalanceCell kind="available" value={afterHorizon ? null : line.runningAvailableBalance} excluded={allExcluded} />
+      <TableCell />
+    </TableRow>
+  );
 }
 
 function SummaryMetric({ icon: Icon, label, value, detail }: { icon: typeof CalendarDays; label: string; value: number; detail?: string }) {

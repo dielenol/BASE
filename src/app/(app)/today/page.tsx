@@ -195,7 +195,7 @@ async function loadTodayLedger(userId: string, todayKey: string) {
   ]);
   const analytics = buildLedgerAnalytics(ledgerState, getAccountingMonthKey(todayKey));
   const endDate = getMonthEnd(getAccountingMonthKey(todayKey));
-  const { summary } = buildCashflowProjection({
+  const { summary, excludedRows, excludedPendingCardPayments } = buildCashflowProjection({
     state: ledgerState,
     items: normalizeAvailableItems(available, todayKey),
     startDate: todayKey,
@@ -203,7 +203,10 @@ async function loadTodayLedger(userId: string, todayKey: string) {
     includeVariableEntries: true,
   });
 
-  return { analytics, endDate, summary };
+  // The figure follows the exclusions saved on the available-cash screen, so say so here.
+  // Charges paid after the month end have no row in the range but still change the figure.
+  const excludedCount = new Set([...excludedRows, ...excludedPendingCardPayments].map((row) => row.sourceId)).size;
+  return { analytics, endDate, summary, excludedCount };
 }
 
 async function TodayStats({
@@ -215,7 +218,7 @@ async function TodayStats({
   calendarPromise: ReturnType<typeof loadTodayCalendar>;
   ledgerPromise: ReturnType<typeof loadTodayLedger>;
 }) {
-  const [{ todayTaskTotal, completedTaskTotal }, { events, health }, { analytics, endDate, summary }] = await Promise.all([
+  const [{ todayTaskTotal, completedTaskTotal }, { events, health }, { analytics, endDate, summary, excludedCount }] = await Promise.all([
     tasksPromise,
     calendarPromise,
     ledgerPromise,
@@ -248,7 +251,7 @@ async function TodayStats({
         icon={Landmark}
         label="회계월 말 보유현금"
         value={formatCurrency(summary.finalCashBalance)}
-        note={`카드 반영 가용 ${formatCurrency(summary.finalAvailableBalance)} · ${endDate} 기준`}
+        note={`카드 반영 가용 ${formatCurrency(summary.finalAvailableBalance)} · ${endDate} 기준${excludedCount > 0 ? ` · 원장 ${excludedCount}건 제외` : ""}`}
       />
     </div>
   );

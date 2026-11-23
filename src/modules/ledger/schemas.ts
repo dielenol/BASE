@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { dateKeySchema } from "@/lib/validation";
+import { CASHFLOW_EXCLUSION_LIMIT, isCashflowExclusionKey } from "@/modules/ledger/cashflow";
 import { CREDIT_CARD_CATALOG } from "@/modules/ledger/credit-card-catalog";
 import { MAX_LOAN_PAYMENT_MONTHS } from "@/modules/ledger/loan-calculations";
 import { loanPrepaymentSchema } from "@/modules/ledger/loan-prepayments";
@@ -120,6 +121,19 @@ export const ledgerSettingsSchema = z.object({
 });
 
 export const ledgerCashReserveSchema = ledgerSettingsSchema.pick({ cashReserve: true });
+
+export const cashflowExclusionKeysSchema = z
+  .array(z.string().refine(isCashflowExclusionKey, "원장에서 온 계산 항목만 제외할 수 있습니다."))
+  .max(CASHFLOW_EXCLUSION_LIMIT);
+export const cashflowExclusionChangeSchema = z.object({
+  add: cashflowExclusionKeysSchema.default([]),
+  remove: cashflowExclusionKeysSchema.default([]),
+}).strict()
+  .refine((change) => change.add.length + change.remove.length > 0, "변경할 항목을 선택해주세요.")
+  .refine((change) => {
+    const removed = new Set(change.remove);
+    return !change.add.some((key) => removed.has(key));
+  }, "같은 항목을 동시에 제외하고 포함할 수 없습니다.");
 export const ledgerSettingsUpdateSchema = ledgerSettingsSchema.extend({
   budgetMonth: ledgerBudgetMonthSchema.optional(),
   cashReserve: ledgerSettingsSchema.shape.cashReserve.optional(),

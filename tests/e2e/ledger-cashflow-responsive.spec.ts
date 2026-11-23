@@ -203,8 +203,8 @@ test("uses a registered card billing cycle for fixed items and available cash", 
     await expect(paymentRow).toContainText(cardName);
     await expect(paymentRow).toContainText(`마감 ${statementClosingDay}일`);
 
-    const heldCash = parseCurrency(await chargeRow.locator("td").nth(5).innerText());
-    const availableCash = parseCurrency(await chargeRow.locator("td").nth(6).innerText());
+    const heldCash = parseCurrency(await chargeRow.locator('[data-cashflow-balance="cash"]').innerText());
+    const availableCash = parseCurrency(await chargeRow.locator('[data-cashflow-balance="available"]').innerText());
     expect(heldCash - availableCash).toBeGreaterThanOrEqual(amount);
   } finally {
     if (!entryId) {
@@ -235,6 +235,115 @@ test("uses a registered card billing cycle for fixed items and available cash", 
       );
       expect(cleanupResponse.status()).toBe(200);
     }
+  }
+});
+
+test("excludes a whole card statement from available cash and keeps the choice after reload", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "The persistence flow only needs one browser project.");
+
+  const stamp = Date.now();
+  const cardName = `E2E_EXCLUDE_CARD_${stamp}`;
+  const titles = [`E2E_EXCLUDE_A_${stamp}`, `E2E_EXCLUDE_B_${stamp}`];
+  const amounts = [11_000, 22_000];
+  const occurrenceDate = addDateKeyDays(getSeoulDateKey(), 1);
+  const paymentDate = addDateKeyDays(occurrenceDate, 7);
+  const entryIds: string[] = [];
+  let creditCardId: string | undefined;
+  const isExclusionSave = (method: string) => (response: { url(): string; request(): { method(): string } }) => (
+    new URL(response.url()).pathname === "/api/v1/ledger/cashflow-exclusions" && response.request().method() === method
+  );
+  const openStatementRange = async () => {
+    await page.goto("/ledger/cashflow");
+    await page.getByLabel("종료일").click();
+    await selectCalendarDate(page, paymentDate);
+  };
+  const cardPaymentTotal = async () => parseCurrency(
+    (await page.locator('[data-summary-metric="카드 결제 예정"]').innerText()).match(/[−-]?₩[\d,]+/)?.[0] ?? "",
+  );
+
+  try {
+    const cardResponse = await page.request.post("/api/v1/ledger/credit-cards", {
+      data: { name: cardName, statementClosingDay: Number(occurrenceDate.slice(8, 10)), paymentDay: Number(paymentDate.slice(8, 10)) },
+    });
+    expect(cardResponse.status()).toBe(201);
+    creditCardId = (await cardResponse.json() as { creditCard: { id: string } }).creditCard.id;
+    for (const [index, title] of titles.entries()) {
+      const response = await page.request.post("/api/v1/ledger", {
+        data: {
+          title, amount: amounts[index], kind: "expense", cadence: "variable", category: "기타", date: occurrenceDate,
+          repeat: "none", account: cardName, settled: false, paymentMethod: "credit-card", creditCardId,
+        },
+      });
+      expect(response.status()).toBe(201);
+      entryIds.push((await response.json() as { entry: { id: string } }).entry.id);
+    }
+
+    await openStatementRange();
+    const statement = page.locator("[data-cashflow-group]").filter({ hasText: cardName });
+    const statementCheckbox = statement.getByRole("checkbox");
+    await expect(statement).toContainText(paymentDate);
+    await expect(statement).toContainText("2건");
+    await expect(statement).toContainText("33,000");
+    await expect(statementCheckbox).toBeChecked();
+    // The card name has no space to break at; it must wrap instead of running into the amount.
+    expect(await statement.locator("td").evaluateAll((cells) => cells.every((cell) => {
+      const box = cell.getBoundingClientRect();
+      return [...cell.querySelectorAll("p, span:not(.sr-only), button")].every((child) => {
+        const rect = child.getBoundingClientRect();
+        return rect.width === 0 || (rect.left >= box.left - 0.5 && rect.right <= box.right + 0.5);
+      });
+    }))).toBe(true);
+    // The statement replaces its two payment lines until it is expanded.
+    await expect(page.locator("tbody tr").filter({ hasText: titles[0] })).toHaveCount(1);
+    const totalBefore = await cardPaymentTotal();
+
+    const saved = page.waitForResponse(isExclusionSave("PATCH"));
+    await statementCheckbox.click();
+    expect((await saved).status()).toBe(200);
+    await expect(statementCheckbox).not.toBeChecked();
+    await expect(statement).toContainText("제외 2건");
+    await expect.poll(cardPaymentTotal).toBe(totalBefore - 33_000);
+    await expect(page.locator("[data-cashflow-exclusion-summary]")).toContainText("계산에서 제외했습니다");
+    await expect(page.locator("tbody tr[data-cashflow-excluded]").filter({ hasText: titles[0] })).toHaveCount(1);
+
+    await openStatementRange();
+    await expect(statementCheckbox).not.toBeChecked();
+    await expect.poll(cardPaymentTotal).toBe(totalBefore - 33_000);
+    const ledgerResponse = await page.request.get("/api/v1/ledger");
+    const ledger = await ledgerResponse.json() as { state: { entries: Array<{ id: string; aggregationStatus?: string | null }> } };
+    expect(ledger.state.entries.filter((entry) => entryIds.includes(entry.id)).map((entry) => entry.aggregationStatus))
+      .toEqual(["included", "included"]);
+
+    await page.getByRole("button", { name: `${paymentDate} ${cardName} 결제 내역` }).click();
+    const firstPayment = page.locator("tbody tr[data-cashflow-row]").filter({ hasText: titles[0] }).filter({ hasText: "카드 결제" });
+    await expect(firstPayment).toContainText("계산 제외");
+    const included = page.waitForResponse(isExclusionSave("PATCH"));
+    await firstPayment.getByRole("checkbox").click();
+    expect((await included).status()).toBe(200);
+    await expect(statementCheckbox).toHaveAttribute("aria-checked", "mixed");
+    await expect.poll(cardPaymentTotal).toBe(totalBefore - 22_000);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    // Galaxy Z Fold cover and main screens: the banner wraps and the table scrolls on its own.
+    const exclusionSummary = page.locator("[data-cashflow-exclusion-summary]");
+    for (const viewport of [{ width: 344, height: 882 }, { width: 768, height: 884 }]) {
+      await page.setViewportSize(viewport);
+      await expect(exclusionSummary.getByRole("button", { name: "제외 초기화" })).toBeVisible();
+      expect(await exclusionSummary.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const button = element.querySelector("button")!.getBoundingClientRect();
+        return button.left >= box.left - 0.5 && button.right <= box.right + 0.5 && button.bottom <= box.bottom + 0.5;
+      })).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    }
+  } finally {
+    if (entryIds.length > 0) {
+      await page.request.patch("/api/v1/ledger/cashflow-exclusions", {
+        data: { add: [], remove: entryIds.map((id) => `ledger-${id}-${occurrenceDate}`) },
+      });
+    }
+    for (const id of entryIds) expect((await page.request.delete(`/api/v1/ledger/${id}`)).status()).toBe(200);
+    if (creditCardId) expect((await page.request.delete(`/api/v1/ledger/credit-cards/${creditCardId}`)).status()).toBe(200);
   }
 });
 

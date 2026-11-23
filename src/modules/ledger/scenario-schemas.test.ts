@@ -17,6 +17,19 @@ describe("scenario input boundary", () => {
     expect(scenarioBaselineSchema.safeParse(baseline).success).toBe(true);
   });
 
+  it("restores saved exclusions with a snapshot and rejects anything that is not a ledger occurrence", () => {
+    const withExclusions = (cashflowExclusions: unknown) => ({ ...baseline, state: { ...baseline.state, cashflowExclusions } });
+    const restored = scenarioBaselineSchema.parse(withExclusions(["ledger-rent-2026-11-01"]));
+
+    expect(restored.state.cashflowExclusions).toEqual(["ledger-rent-2026-11-01"]);
+    // Snapshots captured before exclusions existed carry no list at all.
+    const legacyState: Partial<typeof baseline.state> = { ...baseline.state };
+    delete legacyState.cashflowExclusions;
+    expect(scenarioBaselineSchema.safeParse({ ...baseline, state: legacyState }).success).toBe(true);
+    expect(scenarioBaselineSchema.safeParse(withExclusions(["available-plan"])).success).toBe(false);
+    expect(scenarioBaselineSchema.safeParse(withExclusions("ledger-rent-2026-11-01")).success).toBe(false);
+  });
+
   it.each([
     { ...input, baseline },
     { ...input, userId: "forged" },

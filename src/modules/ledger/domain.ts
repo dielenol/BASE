@@ -263,6 +263,8 @@ export type LedgerState = {
   budgetExcludedCategories: Category[];
   monthlyBudgets?: Record<string, MonthlyLedgerBudget>;
   cashReserve: number;
+  /** Ledger occurrences left out of the available-cash projection; never of ledger totals. */
+  cashflowExclusions?: string[];
   cardSyncs: CardSyncRecord[];
   classificationRules: ClassificationRule[];
   merchantAliases: MerchantAlias[];

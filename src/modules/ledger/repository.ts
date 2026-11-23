@@ -17,6 +17,11 @@ import {
   ledgerSettings,
 } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
+import {
+  CASHFLOW_EXCLUSION_LIMIT,
+  applyCashflowExclusionChange,
+  normalizeCashflowExclusions,
+} from "@/modules/ledger/cashflow";
 import { CREDIT_CARD_CATALOG } from "@/modules/ledger/credit-card-catalog";
 import { normalizeLoanEntryInput } from "@/modules/ledger/entry-consistency";
 import { loanPrepaymentSchema, prepareLoanPrepayment, type LoanPrepaymentInput } from "@/modules/ledger/loan-prepayments";
@@ -66,6 +71,8 @@ import type {
   LedgerImportReconciliation,
   LedgerImportSource,
 } from "@/modules/ledger/imports";
+
+const CASHFLOW_EXCLUSIONS_SETTING_KEY = "cashflowExclusions";
 
 type ReadLedgerStateOptions = {
   includeImportReview?: boolean;
@@ -191,6 +198,7 @@ export async function readLedgerState(
     entries,
     creditCards: creditCardRows.map(toDomainCreditCard),
     cashReserve: typeof settings.cashReserve === "number" ? settings.cashReserve : 0,
+    cashflowExclusions: normalizeCashflowExclusions(settings[CASHFLOW_EXCLUSIONS_SETTING_KEY]),
     budgets: { ...DEFAULT_BUDGETS, ...objectValue(settings.budgets) } as Record<Category, number>,
     monthlyBudgets: Object.fromEntries(settingRows.flatMap((row) => {
       if (!/^budget:\d{4}-(0[1-9]|1[0-2])$/.test(row.key)) return [];
@@ -527,6 +535,43 @@ export async function saveLedgerCashReserve(userId: string, cashReserve: number)
       set: { value: cashReserve, updatedAt: new Date() },
     });
   return cashReserve;
+}
+
+/**
+ * Applies a delta instead of replacing the list, so two tabs excluding different rows both
+ * keep their change. `null` clears every saved exclusion.
+ */
+export async function updateCashflowExclusions(
+  userId: string,
+  change: { add: readonly string[]; remove: readonly string[] } | null,
+  today: string,
+) {
+  return getDb().transaction(async (tx) => {
+    // The settings row may not exist yet, so a row lock cannot serialize the first writers.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ledger-cashflow-exclusions:${userId}`}, 0))`);
+    const [row] = await tx
+      .select({ value: ledgerSettings.value })
+      .from(ledgerSettings)
+      .where(and(eq(ledgerSettings.userId, userId), eq(ledgerSettings.key, CASHFLOW_EXCLUSIONS_SETTING_KEY)));
+    const exclusions = change
+      ? applyCashflowExclusionChange(normalizeCashflowExclusions(row?.value), change, today)
+      : [];
+    if (exclusions.length > CASHFLOW_EXCLUSION_LIMIT) {
+      throw new PublicHttpError(
+        422,
+        "CASHFLOW_EXCLUSION_LIMIT",
+        `계산에서 제외할 수 있는 항목은 최대 ${CASHFLOW_EXCLUSION_LIMIT.toLocaleString("ko-KR")}건입니다. 제외를 초기화한 뒤 다시 선택해주세요.`,
+      );
+    }
+    await tx
+      .insert(ledgerSettings)
+      .values({ userId, key: CASHFLOW_EXCLUSIONS_SETTING_KEY, value: exclusions })
+      .onConflictDoUpdate({
+        target: [ledgerSettings.userId, ledgerSettings.key],
+        set: { value: exclusions, updatedAt: new Date() },
+      });
+    return exclusions;
+  });
 }
 
 export async function findExistingLedgerSourceKeys(userId: string, sourceKeys: string[]) {

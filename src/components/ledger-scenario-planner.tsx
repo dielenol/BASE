@@ -165,7 +165,7 @@ export function LedgerScenarioPlanner({ initialData, today }: { initialData: Sce
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2"><p className="font-medium">공통 계산 기준</p><Badge variant={dirty ? "secondary" : "outline"}>{dirty ? "저장하지 않은 변경" : "저장됨"}</Badge></div>
           <p className="text-sm tabular-nums">{baseline.startDate} ~ {baseline.endDate} · 기초 현금 {formatCurrency(baseline.openingBalance)}</p>
-          <p className="max-w-2xl text-xs leading-5 text-muted-foreground">등록된 일정 기준 · 회계월은 전월 14일~당월 13일 · 미등록 생활비와 해지 위약금은 제외됩니다. 기초 현금은 가용현금 화면에서 관리합니다.</p>
+          <p className="max-w-2xl text-xs leading-5 text-muted-foreground">등록된 일정 기준 · 회계월은 전월 14일~당월 13일 · 미등록 생활비와 해지 위약금은 제외됩니다. 기초 현금과 계산에서 제외할 원장 항목은 가용현금 화면에서 관리합니다.</p>
         </div>
         <Button variant="outline" size="content" disabled={pending || invalid} onClick={() => setConfirmation("refresh")}><RefreshCw />최신 원장으로 다시 비교</Button>
       </CardContent>
