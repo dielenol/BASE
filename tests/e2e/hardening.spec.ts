@@ -716,7 +716,7 @@ test("keeps destructive confirmation recoverable and keyboard accessible", async
 
 test("keeps the cashflow opening balance after reloads and stale settings saves", async ({ page }) => {
   await page.goto("/ledger/cashflow");
-  const openingBalance = page.getByLabel("기초 현금");
+  const openingBalance = page.getByLabel("기초 현금", { exact: true });
   const original = Number((await openingBalance.inputValue()).replaceAll(",", ""));
   const next = original === 987_654 ? 876_543 : 987_654;
   const staleSettingsPage = await page.context().newPage();
@@ -736,7 +736,7 @@ test("keeps the cashflow opening balance after reloads and stale settings saves"
     expect(response.ok()).toBe(true);
 
     await page.reload();
-    await expect(page.getByLabel("기초 현금")).toHaveValue(next.toLocaleString("en-US"));
+    await expect(page.getByLabel("기초 현금", { exact: true })).toHaveValue(next.toLocaleString("en-US"));
 
     const staleSaveResponsePromise = staleSettingsPage.waitForResponse(
       (response) => response.url().endsWith("/api/v1/ledger/settings")
@@ -747,7 +747,7 @@ test("keeps the cashflow opening balance after reloads and stale settings saves"
     expect(staleSaveResponse.ok()).toBe(true);
 
     await page.reload();
-    await expect(page.getByLabel("기초 현금")).toHaveValue(next.toLocaleString("en-US"));
+    await expect(page.getByLabel("기초 현금", { exact: true })).toHaveValue(next.toLocaleString("en-US"));
   } finally {
     await staleSettingsPage.close();
     const restore = await page.request.patch("/api/v1/ledger/settings", {
@@ -773,7 +773,7 @@ test.describe("cashflow network recovery", () => {
     });
 
     await page.goto("/ledger/cashflow");
-    const openingBalance = page.getByLabel("기초 현금");
+    const openingBalance = page.getByLabel("기초 현금", { exact: true });
     const original = Number((await openingBalance.inputValue()).replaceAll(",", ""));
     const next = original === 765_432 ? 654_321 : 765_432;
 
@@ -797,7 +797,7 @@ test.describe("cashflow network recovery", () => {
       expect(retryResponse.ok()).toBe(true);
 
       await page.reload();
-      await expect(page.getByLabel("기초 현금")).toHaveValue(next.toLocaleString("en-US"));
+      await expect(page.getByLabel("기초 현금", { exact: true })).toHaveValue(next.toLocaleString("en-US"));
     } finally {
       const restore = await page.request.patch("/api/v1/ledger/settings", {
         data: { cashReserve: original },

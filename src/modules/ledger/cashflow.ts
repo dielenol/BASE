@@ -31,6 +31,14 @@ export type CashflowEventType = "transaction" | "card-charge" | "card-payment";
 /** A charge is paid at most two statement cycles later, so earlier charges cannot be outstanding. */
 const CARD_LOOKBACK_DAYS = 62;
 
+/**
+ * What a ledger occurrence is to the projection. Every occurrence has exactly one kind, so the
+ * kinds can be switched on and off without one switch silently overriding another:
+ * a subscription charged to a card is `fixed`, and `card` holds only ordinary card spending.
+ */
+export const LEDGER_CASHFLOW_KINDS = ["fixed", "loan", "card", "one-off"] as const;
+export type LedgerCashflowKind = (typeof LEDGER_CASHFLOW_KINDS)[number];
+
 export type CashflowRow = AvailableItem & {
   contractualDate?: string;
   scheduledDate?: string;
@@ -51,6 +59,8 @@ export type CashflowRow = AvailableItem & {
   cardAccount?: string;
   /** Every saved key that keeps this ledger occurrence out of the projection. */
   exclusionKeys?: string[];
+  /** Absent on manual plans. */
+  ledgerKind?: LedgerCashflowKind;
 };
 
 export type PlannedCashflowRow = CashflowRow & {
@@ -103,6 +113,8 @@ export type CashflowCardPaymentGroupLine = {
   cardStatementClosingDay?: number;
   cardAccount?: string;
   cardPaymentDay: number;
+  /** Charge dates this statement bills; unknown for a card without a registered closing day. */
+  usagePeriod: { startDate: string; endDate: string } | null;
   children: CashflowTableRowLine[];
   includedAmount: number;
   excludedAmount: number;
@@ -177,6 +189,7 @@ type CashflowSourceItem = AvailableItem & {
   cardStatementClosingDay?: number;
   cardAccount?: string;
   exclusionKeys?: string[];
+  ledgerKind?: LedgerCashflowKind;
 };
 
 export function normalizeAvailableItems(
@@ -221,6 +234,7 @@ export function buildCashflowProjection({
   openingBalance = state.cashReserve,
   includeLedger = true,
   includeVariableEntries = true,
+  includedLedgerKinds = LEDGER_CASHFLOW_KINDS,
   recurringOverrides = [],
   excludedSourceIds = state.cashflowExclusions ?? [],
 }: {
@@ -231,6 +245,8 @@ export function buildCashflowProjection({
   openingBalance?: number;
   includeLedger?: boolean;
   includeVariableEntries?: boolean;
+  /** A what-if filter of the screen; unlike an exclusion it is never saved. */
+  includedLedgerKinds?: readonly LedgerCashflowKind[];
   recurringOverrides?: readonly ScenarioOverride[];
   /** Defaults to the saved exclusions so every consumer of a ledger state agrees. */
   excludedSourceIds?: readonly string[];
@@ -245,7 +261,7 @@ export function buildCashflowProjection({
         includeVariableEntries,
         recurringOverrides,
         normalizedStart,
-      )
+      ).filter((item) => item.ledgerKind !== undefined && includedLedgerKinds.includes(item.ledgerKind))
     : [];
   const excluded = new Set(excludedSourceIds);
   const isExcluded = (item: CashflowSourceItem) => (item.exclusionKeys ?? [item.id]).some((key) => excluded.has(key));
@@ -282,6 +298,44 @@ export function buildCashflowTableLines(
   rows: readonly (CashflowRow | PlannedCashflowRow)[],
   excludedRows: readonly CashflowRow[],
 ): CashflowTableLine[] {
+  // A statement of a single charge reads better as that charge's own row.
+  return groupCardPayments(rows, excludedRows).map((line) =>
+    line.type === "card-payment-group" && line.children.length === 1 ? line.children[0] : line);
+}
+
+/** Every card statement in these rows, including one that holds a single charge. */
+export function buildCardStatements(
+  rows: readonly (CashflowRow | PlannedCashflowRow)[],
+  excludedRows: readonly CashflowRow[],
+): CashflowCardPaymentGroupLine[] {
+  return groupCardPayments(rows, excludedRows)
+    .filter((line): line is CashflowCardPaymentGroupLine => line.type === "card-payment-group");
+}
+
+/**
+ * The charge dates a statement bills: from the day after the previous closing day to its own
+ * closing day. A card closing on the 13th and paid on the 25th bills the 14th to the 13th.
+ *
+ * Only the latest cycle is returned. When the closing and payment days are both 28 or later
+ * (28/29 up to 30/31), a short month can put two cycles on one payment date; no real card is
+ * set up that way, so the earlier cycle is left out of the label.
+ */
+export function getCardStatementPeriod(paymentDate: string, paymentDay: number, statementClosingDay: number) {
+  const paymentMonth = paymentDate.slice(0, 7);
+  // The closing day is in the payment month or, when it is not before the payment day, earlier.
+  for (let monthsBack = 0; monthsBack <= 2; monthsBack += 1) {
+    const closingDate = getClampedMonthDate(addMonths(paymentMonth, -monthsBack), statementClosingDay);
+    if (getCardPaymentDate(closingDate, paymentDay, statementClosingDay) !== paymentDate) continue;
+    const previousClosingDate = getClampedMonthDate(addMonths(closingDate.slice(0, 7), -1), statementClosingDay);
+    return { startDate: addDays(previousClosingDate, 1), endDate: closingDate };
+  }
+  return null;
+}
+
+function groupCardPayments(
+  rows: readonly (CashflowRow | PlannedCashflowRow)[],
+  excludedRows: readonly CashflowRow[],
+): CashflowTableLine[] {
   const merged: CashflowTableRowLine[] = [
     ...rows.map((row) => ({ type: "row" as const, key: row.id, row, excluded: false })),
     ...excludedRows.map((row) => ({ type: "row" as const, key: row.id, row, excluded: true })),
@@ -301,14 +355,11 @@ export function buildCashflowTableLines(
       merged[end].row.date === first.row.date && getCardPaymentGroupKey(merged[end].row) === groupKey) end += 1;
     const children = merged.slice(index, end);
     index = end;
-    if (children.length === 1) {
-      lines.push(first);
-      continue;
-    }
     const included = children.filter((child) => !child.excluded);
     const excludedChildren = children.filter((child) => child.excluded);
     const lastIncluded = included.at(-1)?.row;
     const closing = lastIncluded && isPlannedCashflowRow(lastIncluded) ? lastIncluded : null;
+    const cardPaymentDay = normalizeCardPaymentDay(first.row.cardPaymentDay) ?? DEFAULT_CARD_PAYMENT_DAY;
     lines.push({
       type: "card-payment-group",
       key: `card-payment-group:${first.row.date}:${groupKey}`,
@@ -316,7 +367,10 @@ export function buildCashflowTableLines(
       creditCardName: first.row.creditCardName,
       cardStatementClosingDay: first.row.cardStatementClosingDay,
       cardAccount: first.row.cardAccount,
-      cardPaymentDay: normalizeCardPaymentDay(first.row.cardPaymentDay) ?? DEFAULT_CARD_PAYMENT_DAY,
+      cardPaymentDay,
+      usagePeriod: first.row.cardStatementClosingDay
+        ? getCardStatementPeriod(first.row.date, cardPaymentDay, first.row.cardStatementClosingDay)
+        : null,
       children,
       includedAmount: included.reduce((sum, child) => sum + child.row.amount, 0),
       excludedAmount: excludedChildren.reduce((sum, child) => sum + child.row.amount, 0),
@@ -489,6 +543,7 @@ function buildLedgerSourceItems(
   recurringOverrides: readonly ScenarioOverride[],
   projectionStartDate: string,
 ): CashflowSourceItem[] {
+  const entriesById = new Map(state.entries.map((entry) => [entry.id, entry]));
   return getOccurrences(state.entries, startDate, endDate, state.creditCards)
     .filter((entry) => getEntryAggregationStatus(entry) === "included")
     .filter(
@@ -518,8 +573,18 @@ function buildLedgerSourceItems(
       const creditCard = getEntryCreditCard(entry, state.creditCards);
       const id = getLedgerCashflowSourceId(entry.sourceId, entry.occurrenceDate);
       const paymentMethod = getEntryPaymentMethod(entry);
+      // A real transaction matched to a schedule stands in for that occurrence, so it keeps the
+      // schedule's kind: a loan payment stays a loan payment whatever its own category says.
+      const schedule = entry.recurringSourceId ? entriesById.get(entry.recurringSourceId) : undefined;
+      const isLoan = Boolean(entry.loanPrepaymentId) ||
+        [entry, schedule].some((item) => item !== undefined && (Boolean(item.loan) || item.category === "대출"));
+      const isFixed = schedule !== undefined || entry.repeat !== "none" || entry.cadence === "fixed";
+      // A refund entered on a card is money in on its own day, not card spending.
+      const ledgerKind: LedgerCashflowKind = isLoan ? "loan" : isFixed ? "fixed"
+        : paymentMethod === "credit-card" && entry.kind !== "income" ? "card" : "one-off";
       return [{
         id,
+        ledgerKind,
         // A real transaction matched to a schedule replaces that occurrence. An exclusion saved
         // for the scheduled occurrence must keep holding, not lapse when the statement is synced.
         exclusionKeys: entry.recurringSourceId && entry.scheduledDate
@@ -542,12 +607,7 @@ function buildLedgerSourceItems(
           : paymentMethod === "credit-card" ? { cardAccount: entry.account } : {}),
         ...(entry.memo ? { memo: entry.memo } : {}),
         source: "ledger" as const,
-        sourceLabel:
-          entry.loan || entry.category === "대출"
-            ? "대출"
-            : entry.repeat !== "none" || entry.cadence === "fixed"
-              ? "고정"
-              : "원장",
+        sourceLabel: ledgerKind === "loan" ? "대출" : ledgerKind === "fixed" ? "고정" : "원장",
         detail: `${entry.category} · ${entry.account}`,
       }];
     });

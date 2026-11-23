@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
+import { HelpHint } from "@/components/ui/help-hint";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -34,7 +35,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { pageGuides } from "@/content/page-guides";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import {
+  LEDGER_CASHFLOW_KINDS,
   applyCashflowExclusionChange,
+  buildCardStatements,
   buildCashflowCalendarDays,
   buildCashflowProjection,
   buildCashflowTableLines,
@@ -46,6 +49,7 @@ import {
   type CashflowCardPaymentGroupLine,
   type CashflowTableLine,
   type CashflowTableRowLine,
+  type LedgerCashflowKind,
   normalizeAvailableItems,
   normalizeCashflowExclusions,
 } from "@/modules/ledger/cashflow";
@@ -74,6 +78,28 @@ type ExclusionChange = { add: string[]; remove: string[] };
 type PendingExclusionChange = { id: number; change: ExclusionChange | null };
 
 const EXCLUSION_SAVE_ERROR = "제외 설정을 저장하지 못했습니다.";
+/** A long horizon has a statement per card and month; the rest stays behind "더 보기". */
+const VISIBLE_STATEMENT_LIMIT = 6;
+
+/** One switch per kind of ledger occurrence; every occurrence belongs to exactly one of them. */
+const LEDGER_KIND_OPTIONS: Record<LedgerCashflowKind, { label: string; help: string }> = {
+  fixed: {
+    label: "고정 수입·지출",
+    help: "고정 항목에 등록한 반복 수입·지출입니다. 급여, 월세, 구독료 같은 것입니다. 카드로 내는 고정비도 여기에 속하며 카드 결제일에 보유현금에서 빠집니다.",
+  },
+  loan: {
+    label: "대출 납입",
+    help: "대출에 등록한 정기 납입과 중도상환, 그리고 분류가 대출인 거래입니다.",
+  },
+  card: {
+    label: "카드 사용분",
+    help: "원장에 있는 일반 카드 지출입니다. 동기화한 승인 내역, 직접 입력한 카드 거래, 할부 회차가 해당합니다. 쓴 날 가용현금이 줄고 카드 결제일에 보유현금이 줄어듭니다. 결제분 단위로 고르려면 아래 '카드 결제분'을 쓰세요.",
+  },
+  "one-off": {
+    label: "그 밖의 1회 거래",
+    help: "반복되지 않는 현금·계좌 거래 중 날짜가 시작일이거나 그 뒤인 것입니다. 미리 적어 둔 다음 주 경조사비 같은 것입니다. 시작일보다 앞선 현금·계좌 거래는 기초 현금에 이미 들어 있다고 보고 계산하지 않습니다.",
+  },
+};
 
 const CASHFLOW_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
 
@@ -94,8 +120,9 @@ export function LedgerCashflowPlanner({
   const [openingBalance, setOpeningBalance] = useState(state.cashReserve);
   const savedOpeningBalanceRef = useRef(state.cashReserve);
   const [savingOpeningBalance, setSavingOpeningBalance] = useState(false);
-  const [includeLedger, setIncludeLedger] = useState(true);
-  const [includeVariable, setIncludeVariable] = useState(true);
+  // A what-if filter of this screen only; per-item and per-statement exclusions are what is saved.
+  const [includedKinds, setIncludedKinds] = useState<readonly LedgerCashflowKind[]>(LEDGER_CASHFLOW_KINDS);
+  const [showAllStatements, setShowAllStatements] = useState(false);
   // The list the server last confirmed, plus the changes still being saved. A failed change is
   // simply dropped, so the screen can never keep a state the server did not accept.
   const [confirmedExclusions, setConfirmedExclusions] = useState(() => state.cashflowExclusions ?? []);
@@ -125,11 +152,10 @@ export function LedgerCashflowPlanner({
       startDate,
       endDate,
       openingBalance,
-      includeLedger,
-      includeVariableEntries: includeVariable,
+      includedLedgerKinds: includedKinds,
       excludedSourceIds: exclusions,
     }),
-    [endDate, exclusions, includeLedger, includeVariable, items, openingBalance, startDate, currentState],
+    [endDate, exclusions, includedKinds, items, openingBalance, startDate, currentState],
   );
   const {
     rows,
@@ -147,9 +173,31 @@ export function LedgerCashflowPlanner({
     () => buildCashflowTableLines(pendingCardPayments, excludedPendingCardPayments),
     [excludedPendingCardPayments, pendingCardPayments],
   );
+  // What is saved must not depend on the kind switches, which only filter this view. So the
+  // statement list and the count of exclusions read every kind: switching a statement off
+  // always takes out the whole statement, including charges of a kind that is hidden now.
+  const everyKind = includedKinds.length === LEDGER_CASHFLOW_KINDS.length;
+  const wholeProjection = useMemo(
+    () => everyKind ? projection : buildCashflowProjection({
+      state: currentState, items, startDate, endDate, openingBalance, excludedSourceIds: exclusions,
+    }),
+    [currentState, endDate, everyKind, exclusions, items, openingBalance, projection, startDate],
+  );
+  // Listed up front so a whole month's card bill can be taken out without looking for its row.
+  // A statement made of manual plans only has nothing to exclude, so it is not listed.
+  const cardStatements = useMemo(
+    () => [
+      ...buildCardStatements(wholeProjection.rows, wholeProjection.excludedRows).map((statement) => ({ statement, afterHorizon: false })),
+      ...buildCardStatements(wholeProjection.pendingCardPayments, wholeProjection.excludedPendingCardPayments).map((statement) => ({ statement, afterHorizon: true })),
+    ].flatMap((item) => {
+      const inclusion = getCardPaymentGroupInclusion(item.statement);
+      return inclusion === null ? [] : [{ ...item, inclusion }];
+    }),
+    [wholeProjection],
+  );
   const excludedInRange = useMemo(
-    () => new Set([...excludedRows, ...excludedPendingCardPayments].map((row) => row.sourceId)).size,
-    [excludedPendingCardPayments, excludedRows],
+    () => new Set([...wholeProjection.excludedRows, ...wholeProjection.excludedPendingCardPayments].map((row) => row.sourceId)).size,
+    [wholeProjection],
   );
   const calendarDays = useMemo(
     () => buildCashflowCalendarDays(
@@ -338,12 +386,97 @@ export function LedgerCashflowPlanner({
         actions={<><Button variant="outline" asChild><IntentPrefetchLink href="/ledger/cashflow/scenarios">시나리오 비교</IntentPrefetchLink></Button><Button disabled={pending} onClick={() => setAddingItem(true)}><Plus />예정 항목</Button></>}
       />
       <Card className="mb-4">
-        <CardContent className="grid gap-3 pt-0 sm:grid-cols-2 lg:grid-cols-5">
-          <Field label="시작일" id="cashflow-start"><DatePicker id="cashflow-start" value={startDate} onValueChange={setStartDate} required /></Field>
-          <Field label="종료일" id="cashflow-end"><DatePicker id="cashflow-end" value={endDate} onValueChange={setEndDate} required /></Field>
-          <Field label="기초 현금" id="cashflow-opening"><Input id="cashflow-opening" type="number" min="0" step="1" value={openingBalance} disabled={savingOpeningBalance} onChange={(event) => setOpeningBalance(Number(event.target.value))} onBlur={() => void persistOpeningBalance()} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></Field>
-          <label className="flex items-end gap-2 pb-1 text-sm"><Checkbox checked={includeLedger} onCheckedChange={(value) => setIncludeLedger(value === true)} />원장 일정 포함</label>
-          <label className="flex items-end gap-2 pb-1 text-sm"><Checkbox checked={includeVariable} disabled={!includeLedger} onCheckedChange={(value) => setIncludeVariable(value === true)} />1회·변동 포함</label>
+        <CardContent className="space-y-5 pt-0">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field
+              label="시작일"
+              id="cashflow-start"
+              help="계산을 시작하는 날입니다. 이날보다 앞선 현금·계좌 거래는 기초 현금에 이미 들어 있다고 보고, 아직 결제되지 않은 카드 사용분만 미결제 카드로 가져옵니다. 이날 날짜의 거래는 계산에 넣습니다."
+            >
+              <DatePicker id="cashflow-start" value={startDate} onValueChange={setStartDate} required />
+            </Field>
+            <Field
+              label="종료일"
+              id="cashflow-end"
+              help="이날까지의 잔액 흐름을 계산합니다. 기본값은 이번 회계월 말(13일)입니다. 이날 뒤에 결제되는 카드 사용분은 표 아래 '기간 이후 카드 결제'에 따로 나옵니다."
+            >
+              <DatePicker id="cashflow-end" value={endDate} onValueChange={setEndDate} required />
+            </Field>
+            <Field
+              label="기초 현금"
+              id="cashflow-opening"
+              help="시작일에 가지고 있는 현금·통장 잔액입니다. 직접 입력하며 입력한 값은 저장됩니다. 통장 동기화 잔액을 자동으로 가져오지는 않습니다."
+            >
+              <Input id="cashflow-opening" type="number" min="0" step="1" value={openingBalance} disabled={savingOpeningBalance} onChange={(event) => setOpeningBalance(Number(event.target.value))} onBlur={() => void persistOpeningBalance()} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+            </Field>
+          </div>
+
+          <div role="group" aria-labelledby="cashflow-ledger-kinds" data-cashflow-ledger-kinds>
+            <div className="flex items-center gap-0.5">
+              <p id="cashflow-ledger-kinds" className="text-sm font-medium">계산에 넣을 원장 항목</p>
+              <HelpHint label="계산에 넣을 원장 항목">
+                원장에서 자동으로 읽어 오는 항목을 종류별로 넣거나 뺍니다. 직접 추가한 예정 항목은 항상 계산에 들어갑니다. 여기서 끈 종류는 이 화면에서만 빠지고 저장되지 않습니다.
+              </HelpHint>
+            </div>
+            <div className="mt-1 grid gap-x-6 sm:grid-cols-2 xl:grid-cols-4">
+              {LEDGER_CASHFLOW_KINDS.map((kind) => (
+                <div key={kind} className="flex items-center gap-0.5">
+                  <label className="flex min-h-10 items-center gap-2 text-sm sm:min-h-8">
+                    <Checkbox
+                      checked={includedKinds.includes(kind)}
+                      onCheckedChange={(value) => setIncludedKinds((current) =>
+                        LEDGER_CASHFLOW_KINDS.filter((item) => item === kind ? value === true : current.includes(item)))}
+                    />
+                    {LEDGER_KIND_OPTIONS[kind].label}
+                  </label>
+                  <HelpHint label={LEDGER_KIND_OPTIONS[kind].label}>{LEDGER_KIND_OPTIONS[kind].help}</HelpHint>
+                </div>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">이 선택은 지금 화면의 계산에만 적용되고 저장되지 않습니다.</p>
+          </div>
+
+          {cardStatements.length > 0 && (
+            <div role="group" aria-labelledby="cashflow-card-statements" data-cashflow-card-statements>
+              <div className="flex items-center gap-0.5">
+                <p id="cashflow-card-statements" className="text-sm font-medium">카드 결제분</p>
+                <HelpHint label="카드 결제분">
+                  카드 한 장이 한 번의 결제일에 청구하는 사용분 묶음입니다. 마감이 13일이고 결제일이 25일인 카드라면 전월 14일~당월 13일 사용분이 25일에 빠집니다. 체크를 끄면 지금 그 결제분에 들어 있는 사용분이 모두 계산에서 빠집니다. 그 뒤에 동기화로 새로 들어온 사용분은 다시 끄기 전까지 계산에 들어갑니다. 건별로 고르려면 아래 계산표에서 결제분을 펼치세요.
+                </HelpHint>
+              </div>
+              <ul id="cashflow-card-statement-list" className="mt-1 grid gap-x-6 lg:grid-cols-2">
+                {(showAllStatements ? cardStatements : cardStatements.slice(0, VISIBLE_STATEMENT_LIMIT)).map(({ statement, afterHorizon, inclusion }) => (
+                  <li key={statement.key} data-cashflow-statement={statement.key} className="min-w-0">
+                    <label className="flex min-h-10 items-center gap-2 py-1 text-sm sm:min-h-8">
+                      <Checkbox
+                        checked={inclusion}
+                        onCheckedChange={(value) => changeExclusions(getCashflowExclusionChange(statement.children.map((child) => child.row), value === true))}
+                      />
+                      <span className="min-w-0 break-keep [overflow-wrap:anywhere]">
+                        <span className="font-medium">{getStatementTitle(statement)}</span>
+                        <span className="text-muted-foreground"> · {formatShortDate(statement.date)} 결제 · {describeStatementUsage(statement)} · {describeStatementTotal(statement)}</span>
+                        {afterHorizon && <>{" "}<Badge variant="outline" className="align-middle">기간 이후</Badge></>}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              {cardStatements.length > VISIBLE_STATEMENT_LIMIT && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="-ml-2.5"
+                  aria-expanded={showAllStatements}
+                  aria-controls="cashflow-card-statement-list"
+                  onClick={() => setShowAllStatements((shown) => !shown)}
+                >
+                  {showAllStatements ? "결제분 접기" : `결제분 ${cardStatements.length - VISIBLE_STATEMENT_LIMIT}개 더 보기`}
+                </Button>
+              )}
+              <p className="mt-1 text-xs text-muted-foreground">결제분을 끄면 저장되어 다음 방문과 오늘 화면에도 그대로 적용됩니다. 원장의 집계는 바뀌지 않습니다.</p>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -718,7 +851,7 @@ function CashflowTableRow({ line, nested, afterHorizon, onIncludedChange, onEdit
 
 function CashflowCardPaymentGroupRow({ line, expanded, afterHorizon, onExpandedChange, onIncludedChange }: { line: CashflowCardPaymentGroupLine; expanded: boolean; afterHorizon: boolean; onExpandedChange: (expanded: boolean) => void; onIncludedChange: (included: boolean) => void }) {
   const inclusion = getCardPaymentGroupInclusion(line);
-  const title = `${line.creditCardName ?? line.cardAccount ?? "카드 미지정"} 결제`;
+  const title = `${getStatementTitle(line)} 결제`;
   const allExcluded = line.excludedCount === line.children.length;
   const amount = allExcluded ? line.excludedAmount : line.includedAmount;
   return (
@@ -776,8 +909,44 @@ function SummaryMetric({ icon: Icon, label, value, detail }: { icon: typeof Cale
   return <Card data-summary-metric={label}><CardContent className="flex items-center justify-between gap-3"><div className="min-w-0"><p className="text-xs text-muted-foreground">{label}</p><p className={`mt-1 break-words text-lg font-semibold tabular-nums ${value < 0 ? "text-destructive" : ""}`}>{formatCurrency(value)}</p>{detail ? <p className="mt-1 text-[11px] text-muted-foreground">{detail}</p> : null}</div><Icon className="size-5 shrink-0 text-muted-foreground" /></CardContent></Card>;
 }
 
-function Field({ label, id, children }: { label: string; id: string; children: ReactNode }) {
-  return <div className="space-y-2"><Label htmlFor={id}>{label}</Label>{children}</div>;
+function Field({ label, id, help, children }: { label: string; id: string; help?: string; children: ReactNode }) {
+  if (!help) return <div className="space-y-2"><Label htmlFor={id}>{label}</Label>{children}</div>;
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-0.5">
+        <Label htmlFor={id}>{label}</Label>
+        <HelpHint label={label}>{help}</HelpHint>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** A registered card's name, else the statement account it was imported under. */
+function getStatementTitle(statement: CashflowCardPaymentGroupLine) {
+  return statement.creditCardName ?? statement.cardAccount ?? "카드 미지정";
+}
+
+function formatShortDate(date: string) {
+  const [, month, day] = date.split("-").map(Number);
+  return `${month}/${day}`;
+}
+
+/** The billing period when the card's closing day is known, otherwise the dates actually charged. */
+function describeStatementUsage(statement: CashflowCardPaymentGroupLine) {
+  if (statement.usagePeriod) {
+    return `${formatShortDate(statement.usagePeriod.startDate)}~${formatShortDate(statement.usagePeriod.endDate)} 사용분`;
+  }
+  const dates = statement.children.map((child) => child.row.occurrenceDate).sort();
+  const first = dates[0];
+  const last = dates[dates.length - 1];
+  return first === last ? `${formatShortDate(first)} 사용` : `${formatShortDate(first)}~${formatShortDate(last)} 사용`;
+}
+
+function describeStatementTotal(statement: CashflowCardPaymentGroupLine) {
+  const total = `${statement.children.length}건 ${formatCurrency(statement.includedAmount + statement.excludedAmount)}`;
+  const partlyExcluded = statement.excludedCount > 0 && statement.excludedCount < statement.children.length;
+  return partlyExcluded ? `${total} (제외 ${statement.excludedCount}건 ${formatCurrency(statement.excludedAmount)})` : total;
 }
 
 function AvailableResolutionDialog({ item, entries, items, pending, onOpenChange, onResolve }: { item: AvailableItem; entries: LedgerEntry[]; items: AvailableItem[]; pending: boolean; onOpenChange: (open: boolean) => void; onResolve: (input: ResolutionInput) => void }) {

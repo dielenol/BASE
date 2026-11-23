@@ -191,7 +191,7 @@ test("uses a registered card billing cycle for fixed items and available cash", 
     await page.getByRole("navigation", { name: "가계부 메뉴" })
       .getByRole("link", { name: "가용현금" })
       .click();
-    await page.getByLabel("종료일").click();
+    await page.getByLabel("종료일", { exact: true }).click();
     await selectCalendarDate(page, paymentDate);
 
     const matchingRows = page.locator("tbody tr").filter({ hasText: title });
@@ -254,7 +254,7 @@ test("excludes a whole card statement from available cash and keeps the choice a
   );
   const openStatementRange = async () => {
     await page.goto("/ledger/cashflow");
-    await page.getByLabel("종료일").click();
+    await page.getByLabel("종료일", { exact: true }).click();
     await selectCalendarDate(page, paymentDate);
   };
   const cardPaymentTotal = async () => parseCurrency(
@@ -293,6 +293,20 @@ test("excludes a whole card statement from available cash and keeps the choice a
         return rect.width === 0 || (rect.left >= box.left - 0.5 && rect.right <= box.right + 0.5);
       });
     }))).toBe(true);
+    // The same statement is offered up front with its billing period, and the kind switch
+    // hides ordinary card spending without saving anything.
+    const listedStatement = page.locator("[data-cashflow-statement]").filter({ hasText: cardName });
+    await expect(listedStatement).toContainText("2건");
+    await expect(listedStatement).toContainText("사용분");
+    await expect(listedStatement.getByRole("checkbox")).toBeChecked();
+    const cardKind = page.getByRole("checkbox", { name: "카드 사용분", exact: true });
+    await cardKind.click();
+    await expect(statement).toHaveCount(0);
+    await cardKind.click();
+    await expect(statement).toHaveCount(1);
+    await page.getByRole("button", { name: "카드 사용분 도움말", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "카드 사용분 도움말" })).toContainText("카드 결제일에 보유현금이 줄어듭니다");
+    await page.keyboard.press("Escape");
     // The statement replaces its two payment lines until it is expanded.
     await expect(page.locator("tbody tr").filter({ hasText: titles[0] })).toHaveCount(1);
     const totalBefore = await cardPaymentTotal();
@@ -333,6 +347,14 @@ test("excludes a whole card statement from available cash and keeps the choice a
         const box = element.getBoundingClientRect();
         const button = element.querySelector("button")!.getBoundingClientRect();
         return button.left >= box.left - 0.5 && button.right <= box.right + 0.5 && button.bottom <= box.bottom + 0.5;
+      })).toBe(true);
+      // The card name has no space to break at; in the statement list it must wrap, not be cut off.
+      expect(await listedStatement.evaluate((element) => {
+        const box = element.closest("[data-cashflow-card-statements]")!.getBoundingClientRect();
+        return [...element.querySelectorAll("span")].every((child) => {
+          const rect = child.getBoundingClientRect();
+          return rect.width === 0 || (rect.left >= box.left - 0.5 && rect.right <= box.right + 0.5);
+        });
       })).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     }

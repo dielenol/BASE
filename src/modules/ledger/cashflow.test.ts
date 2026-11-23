@@ -5,9 +5,11 @@ import {
   applyCashflowExclusionChange,
   buildCashflowCalendarDays,
   buildCashflowProjection,
+  buildCardStatements,
   buildCashflowTableLines,
   getCardPaymentDate,
   getCardPaymentGroupInclusion,
+  getCardStatementPeriod,
   getCashflowExclusionChange,
   getLedgerCashflowSourceId,
   isCashflowExclusionKey,
@@ -585,5 +587,136 @@ describe("ledger cashflow table lines", () => {
     expect(statement.children).toHaveLength(2);
     expect(getCardPaymentGroupInclusion(statement)).toBeNull();
     expect(getCashflowExclusionChange(statement.children.map((child) => child.row), false)).toEqual({ add: [], remove: [] });
+  });
+});
+
+describe("ledger cashflow kinds", () => {
+  const rent: LedgerEntry = {
+    id: "rent", title: "월세", amount: 500_000, kind: "expense", cadence: "fixed", category: "공용 고정지출",
+    date: "2026-01-10", repeat: "monthly", occurrenceDay: 10, account: "계좌", settled: false,
+    paymentMethod: "bank-account", aggregationStatus: "included",
+  };
+  const subscription: LedgerEntry = {
+    id: "subscription", title: "구독", amount: 9_000, kind: "expense", cadence: "fixed", category: "개인 고정지출",
+    date: "2026-01-20", repeat: "monthly", occurrenceDay: 20, account: cardA.name, settled: false,
+    paymentMethod: "credit-card", creditCardId: cardA.id, aggregationStatus: "included",
+  };
+  const loan: LedgerEntry = { ...rent, id: "loan", title: "대출 이자", amount: 70_000, category: "대출", occurrenceDay: 15, date: "2026-01-15" };
+  const transfer: LedgerEntry = {
+    id: "gift", title: "경조사비", amount: 100_000, kind: "expense", cadence: "variable", category: "경조사/개인선물",
+    date: "2026-08-20", repeat: "none", account: "계좌", settled: false, paymentMethod: "bank-account", aggregationStatus: "included",
+  };
+  const installment = cardCharge("laptop", "2026-07-07", 1_200_000, { installment: { totalAmount: 1_200_000, totalMonths: 12 } });
+  const entries = [rent, subscription, loan, transfer, cardCharge("a", "2026-07-05", 10_000), installment];
+  const manual: AvailableItem = { id: "plan", date: "2026-08-25", name: "수동 계획", amount: 5_000, kind: "expense", paymentMethod: "cash" };
+  const project = (includedLedgerKinds?: ("fixed" | "loan" | "card" | "one-off")[]) => buildCashflowProjection({
+    state: { ...EMPTY_LEDGER_STATE, cashReserve: 3_000_000, creditCards: [cardA], entries },
+    items: [manual], startDate: "2026-08-01", endDate: "2026-08-31",
+    ...(includedLedgerKinds ? { includedLedgerKinds } : {}),
+  });
+  const kindsOf = (projection: ReturnType<typeof project>) =>
+    [...new Set(projection.rows.map((row) => `${row.ledgerKind ?? "manual"}:${row.name}`))].sort();
+
+  it("gives every ledger occurrence exactly one kind", () => {
+    expect(kindsOf(project())).toEqual([
+      // A subscription charged to a card is a fixed item; an instalment is ordinary card spending.
+      "card:사용 a", "card:사용 laptop", "fixed:구독", "fixed:월세", "loan:대출 이자", "manual:수동 계획", "one-off:경조사비",
+    ]);
+  });
+
+  it("drops only the kinds that are switched off and always keeps manual plans", () => {
+    expect(kindsOf(project(["fixed", "loan", "one-off"]))).toEqual([
+      "fixed:구독", "fixed:월세", "loan:대출 이자", "manual:수동 계획", "one-off:경조사비",
+    ]);
+    expect(kindsOf(project(["card"]))).toEqual(["card:사용 a", "card:사용 laptop", "manual:수동 계획"]);
+    const none = project([]);
+    expect(kindsOf(none)).toEqual(["manual:수동 계획"]);
+    expect(none.openingCardOutstanding).toBe(0);
+    expect(none.summary.finalCashBalance).toBe(2_995_000);
+    // The July charge and the July instalment are unpaid at the start; the August instalment is charged later.
+    expect(project(["card"]).openingCardOutstanding).toBe(10_000 + 100_000);
+    expect(project(["fixed"]).openingCardOutstanding).toBe(9_000);
+  });
+
+  it("keeps the kind of the schedule for a real transaction that was matched to it", () => {
+    // The bank statement categorised the loan withdrawal as "기타"; it is still the loan payment.
+    const withdrawal: LedgerEntry = {
+      ...transfer, id: "withdrawal", title: "은행 출금", category: "기타", date: "2026-08-17", amount: 70_500, settled: true,
+      source: "kb-bank", recurringEntryId: loan.id, recurringOccurrenceDate: "2026-08-15", recurringDecision: "matched",
+    };
+    // A repeating entry may be marked variable; its matched month must not turn into a one-off.
+    const utilities: LedgerEntry = { ...rent, id: "utilities", title: "관리비", cadence: "variable", occurrenceDay: 22, date: "2026-01-22" };
+    const paidUtilities: LedgerEntry = {
+      ...transfer, id: "paid-utilities", title: "관리비 납부", date: "2026-08-22", amount: 91_000, settled: true,
+      recurringEntryId: utilities.id, recurringOccurrenceDate: "2026-08-22", recurringDecision: "matched",
+    };
+    const projection = buildCashflowProjection({
+      state: { ...EMPTY_LEDGER_STATE, cashReserve: 1_000_000, entries: [loan, withdrawal, utilities, paidUtilities] },
+      items: [], startDate: "2026-08-01", endDate: "2026-08-31",
+    });
+
+    expect(projection.rows.map((row) => [row.name, row.ledgerKind, row.sourceLabel, row.amount])).toEqual([
+      ["은행 출금", "loan", "대출", 70_500],
+      ["관리비 납부", "fixed", "고정", 91_000],
+    ]);
+  });
+
+  it("treats a loan prepayment as a loan payment and card income as a one-off receipt", () => {
+    const prepaid: LedgerEntry = {
+      ...rent, id: "mortgage", title: "주택대출", category: "기타", amount: 100_000,
+      loan: { loanKind: "amortized", principalAmount: 5_000_000, annualInterestRate: 0, monthlyPaymentAmount: 100_000,
+        prepayments: [{ id: "early", date: "2026-08-12", principalAmount: 300_000, interestAmount: 0, feeAmount: 0 }] },
+    };
+    const refund = cardCharge("refund", "2026-08-09", 12_000, { kind: "income", title: "카드 환급" });
+    const projection = buildCashflowProjection({
+      state: { ...EMPTY_LEDGER_STATE, cashReserve: 1_000_000, creditCards: [cardA], entries: [prepaid, refund] },
+      items: [], startDate: "2026-08-01", endDate: "2026-08-31",
+    });
+    const kindOf = (name: string) => projection.rows.find((row) => row.name === name)?.ledgerKind;
+
+    expect(kindOf("주택대출 중도상환")).toBe("loan");
+    expect(kindOf("카드 환급")).toBe("one-off");
+    expect(projection.rows.find((row) => row.name === "카드 환급")).toMatchObject({ eventType: "transaction", cashImpact: 12_000 });
+  });
+});
+
+describe("card statements", () => {
+  it("derives the billing period of a statement from the card's closing and payment days", () => {
+    // Closes on the 13th, paid on the 25th: the 14th of the previous month to the 13th.
+    expect(getCardStatementPeriod("2026-11-25", 25, 13)).toEqual({ startDate: "2026-10-14", endDate: "2026-11-13" });
+    expect(getCardStatementPeriod("2026-12-14", 14, 31)).toEqual({ startDate: "2026-11-01", endDate: "2026-11-30" });
+    expect(getCardStatementPeriod("2026-12-05", 5, 20)).toEqual({ startDate: "2026-10-21", endDate: "2026-11-20" });
+    expect(getCardStatementPeriod("2026-08-10", 10, 10)).toEqual({ startDate: "2026-06-11", endDate: "2026-07-10" });
+    expect(getCardStatementPeriod("2026-03-14", 14, 31)).toEqual({ startDate: "2026-02-01", endDate: "2026-02-28" });
+    // Not a payment date of this card.
+    expect(getCardStatementPeriod("2026-12-15", 14, 31)).toBeNull();
+  });
+
+  it("covers every charge that is billed on the statement and nothing else", () => {
+    const period = getCardStatementPeriod("2026-11-25", 25, 13)!;
+    expect(getCardPaymentDate(period.startDate, 25, 13)).toBe("2026-11-25");
+    expect(getCardPaymentDate(period.endDate, 25, 13)).toBe("2026-11-25");
+    expect(getCardPaymentDate("2026-10-13", 25, 13)).toBe("2026-10-25");
+    expect(getCardPaymentDate("2026-11-14", 25, 13)).toBe("2026-12-25");
+  });
+
+  it("lists statements of a single charge too and leaves the period unknown without a closing day", () => {
+    const entries = [
+      cardCharge("a1", "2026-07-05", 10_000), cardCharge("a2", "2026-07-06", 20_000),
+      cardCharge("b1", "2026-07-08", 7_000, { account: cardB.name, creditCardId: cardB.id }),
+      cardCharge("u1", "2026-07-20", 3_000, { account: "기타카드", creditCardId: null, cardPaymentDay: 14 }),
+    ];
+    const projection = august(entries, [getLedgerCashflowSourceId("b1", "2026-07-08")]);
+    const statements = buildCardStatements(projection.rows, projection.excludedRows);
+
+    expect(statements.map((statement) => [statement.creditCardName ?? statement.cardAccount, statement.children.length, statement.usagePeriod])).toEqual([
+      ["가 카드", 2, { startDate: "2026-07-01", endDate: "2026-07-31" }],
+      ["나 카드", 1, { startDate: "2026-07-01", endDate: "2026-07-31" }],
+      ["기타카드", 1, null],
+    ]);
+    expect(statements.map(getCardPaymentGroupInclusion)).toEqual([true, false, true]);
+    // The table still shows a single charge as its own row.
+    expect(buildCashflowTableLines(projection.rows, projection.excludedRows).map((line) => line.type))
+      .toEqual(["card-payment-group", "row", "row"]);
   });
 });
