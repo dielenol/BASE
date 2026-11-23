@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { getNextKoreanBankingDay } from "../../src/lib/korean-business-day";
 import { addMonths, getAccountingMonthKey, type LedgerEntry } from "../../src/modules/ledger/domain";
 
 test.use({ isMobile: true, hasTouch: true, deviceScaleFactor: 2.625 });
@@ -51,7 +52,14 @@ test("reflects an unlinked loan paid from another account and persists manual ov
     await page.goto("/ledger/loans");
     await page.reload();
     const card = page.getByRole("main").locator('[data-slot="card"]').filter({ has: page.getByText(title, { exact: true }) });
-    const scheduledStatus = `${Number(calendarMonth.slice(5, 7))}월 1일 납입 반영(일정 기준)`;
+    const contractualDate = `${calendarMonth}-01`;
+    const paymentDate = getNextKoreanBankingDay(contractualDate);
+    const weekday = paymentDate !== contractualDate
+      ? `(${new Intl.DateTimeFormat("ko-KR", { timeZone: "UTC", weekday: "short" }).format(new Date(`${paymentDate}T00:00:00Z`))})`
+      : "";
+    const paymentLabel = `${Number(paymentDate.slice(5, 7))}월 ${Number(paymentDate.slice(8))}일${weekday}`;
+    const scheduleState = paymentDate <= today ? "납입 반영(일정 기준)" : "납입 예정";
+    const scheduledStatus = `${paymentLabel} ${scheduleState}`;
     await expect(card.getByText(scheduledStatus, { exact: true })).toBeVisible();
     expect((await savedLoan()).loan?.paidPaymentCount).toBeUndefined();
     await card.getByRole("button", { name: new RegExp(title), expanded: false }).click();
@@ -69,9 +77,9 @@ test("reflects an unlinked loan paid from another account and persists manual ov
     }
 
     for (const [count, status] of [
-      ["0", "납입 확인 필요"],
+      ["0", paymentDate <= today ? "납입 확인 필요" : "납입 예정"],
       ["2", "납입 확인"],
-      ["", "납입 반영(일정 기준)"],
+      ["", scheduleState],
     ]) {
       await card.getByRole("button", { name: "수정", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "대출 수정" });
@@ -83,7 +91,7 @@ test("reflects an unlinked loan paid from another account and persists manual ov
       expect((await updated).status()).toBe(200);
       await expect(dialog).toBeHidden();
       await page.reload();
-      await expect(card.getByText(`${Number(calendarMonth.slice(5, 7))}월 1일 ${status}`, { exact: true })).toBeVisible();
+      await expect(card.getByText(`${paymentLabel} ${status}`, { exact: true })).toBeVisible();
       expect((await savedLoan()).loan?.paidPaymentCount).toBe(count === "" ? undefined : Number(count));
     }
     expect(pageErrors).toEqual([]);

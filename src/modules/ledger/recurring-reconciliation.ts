@@ -13,8 +13,12 @@ export type RecurringReview = {
   candidates: LedgerOccurrence[];
 };
 
+export function getRecurringOccurrenceDate(entry: LedgerOccurrence) {
+  return entry.contractualDate ?? entry.occurrenceDate;
+}
+
 export function recurringOccurrenceKey(entry: LedgerOccurrence) {
-  return `${entry.sourceId}:${entry.occurrenceDate}`;
+  return `${entry.sourceId}:${getRecurringOccurrenceDate(entry)}`;
 }
 
 function merchantName(entry: LedgerOccurrence) {
@@ -37,12 +41,21 @@ export function canLinkRecurringOccurrence(scheduled: LedgerOccurrence, actual: 
     (actual.aggregationStatus ?? "included") === "included" &&
     (!paymentMethod(scheduled) || !paymentMethod(actual) || paymentMethod(scheduled) === paymentMethod(actual)) &&
     (!scheduled.creditCardId || !actual.creditCardId || scheduled.creditCardId === actual.creditCardId) &&
-    Math.abs(Date.parse(scheduled.occurrenceDate) - Date.parse(actual.occurrenceDate)) <= RECURRING_MATCH_WINDOW_DAYS * 86_400_000;
+    (withinMatchWindow(scheduled.occurrenceDate, actual.occurrenceDate) ||
+      // Persisted decisions keep their contractual identity and legacy date window.
+      ((actual.recurringDecision === "matched" || actual.recurringDecision === "separate") &&
+        actual.recurringEntryId === scheduled.sourceId &&
+        actual.recurringOccurrenceDate === getRecurringOccurrenceDate(scheduled) &&
+        withinMatchWindow(getRecurringOccurrenceDate(scheduled), actual.occurrenceDate)));
+}
+
+function withinMatchWindow(scheduledDate: string, actualDate: string) {
+  return Math.abs(Date.parse(scheduledDate) - Date.parse(actualDate)) <= RECURRING_MATCH_WINDOW_DAYS * 86_400_000;
 }
 
 function isSeparate(scheduled: LedgerOccurrence, actual: LedgerOccurrence) {
   return actual.recurringDecision === "separate" && actual.recurringEntryId === scheduled.sourceId &&
-    actual.recurringOccurrenceDate === scheduled.occurrenceDate;
+    actual.recurringOccurrenceDate === getRecurringOccurrenceDate(scheduled);
 }
 
 /** Match one real transaction to one scheduled occurrence; never discard source records. */
@@ -62,7 +75,7 @@ export function reconcileRecurringOccurrences(occurrences: LedgerOccurrence[]) {
   for (const actual of actuals) {
     if (actual.recurringDecision !== "matched") continue;
     const scheduled = schedules.find((item) => item.sourceId === actual.recurringEntryId &&
-      item.occurrenceDate === actual.recurringOccurrenceDate);
+      getRecurringOccurrenceDate(item) === actual.recurringOccurrenceDate);
     if (scheduled && !matchedSchedules.has(recurringOccurrenceKey(scheduled)) &&
       canLinkRecurringOccurrence(scheduled, actual)) match(scheduled, actual, false);
   }
@@ -70,9 +83,12 @@ export function reconcileRecurringOccurrences(occurrences: LedgerOccurrence[]) {
   const exactPairs = schedules.filter((item) => !matchedSchedules.has(recurringOccurrenceKey(item)))
     .flatMap((scheduled) => actuals.filter((actual) => !matchedActuals.has(actual.sourceId) &&
       actual.recurringDecision !== "matched" && !isSeparate(scheduled, actual) &&
-      canLinkRecurringOccurrence(scheduled, actual) &&
+      (canLinkRecurringOccurrence(scheduled, actual) ||
+        // Old exact-date transactions still identify the same installment after a roll.
+        (actual.occurrenceDate === getRecurringOccurrenceDate(scheduled) &&
+          canLinkRecurringOccurrence({ ...scheduled, occurrenceDate: getRecurringOccurrenceDate(scheduled) }, actual))) &&
       !!paymentMethod(scheduled) && paymentMethod(scheduled) === paymentMethod(actual) &&
-      scheduled.occurrenceDate === actual.occurrenceDate && scheduled.amount === actual.amount &&
+      (scheduled.occurrenceDate === actual.occurrenceDate || getRecurringOccurrenceDate(scheduled) === actual.occurrenceDate) && scheduled.amount === actual.amount &&
       !!merchantName(scheduled) && merchantName(scheduled) === merchantName(actual))
       .map((actual) => ({ scheduled, actual })));
   for (const pair of exactPairs) {
@@ -111,6 +127,7 @@ export function reconcileRecurringOccurrences(occurrences: LedgerOccurrence[]) {
         cadence: linked.scheduled.cadence,
         recurringSourceId: linked.scheduled.sourceId,
         scheduledDate: linked.scheduled.occurrenceDate,
+        contractualDate: linked.scheduled.contractualDate,
         creditCardId: entry.creditCardId ?? (entry.cardPaymentDay == null ? linked.scheduled.creditCardId : null),
         recurringMatch: linked.automatic ? "automatic" as const : "manual" as const,
       };

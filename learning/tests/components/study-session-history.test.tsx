@@ -45,6 +45,26 @@ describe("learning study history controls", () => {
     expect(data.get("durationMinutes")).toBe("25");
   });
 
+  it("links a language-week record to its week page and labels the activity in language terms", async () => {
+    const languageRecord = { ...record, id: "9b1a2d3e-4f50-4a6b-8c7d-0e1f2a3b4c5d", durationMinutes: 35, activityType: "theory", note: "영어 1주차 · 첫 문장", source: "manual" as const, lessonId: "language-english-week-1" };
+    render(<StudySessionHistory rows={[languageRecord, { ...record, lessonId: null }]} page={1} pageCount={1} total={2} today="2026-09-22" />);
+    expect(screen.getByRole("link", { name: "영어 1주차" })).toHaveAttribute("href", "/learning/languages/english/1");
+    expect(screen.getByText("개념·예문")).toBeVisible();
+    expect(screen.getByText("독립 실습")).toBeVisible();
+    expect(screen.queryByText("이론")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "2026-09-20 35분 기록 수정" }));
+    expect(screen.getByRole("combobox", { name: "활동" })).toHaveTextContent("개념·예문");
+  });
+
+  it("falls back to the generic label for a language-week record whose activity has no language wording", async () => {
+    const projectRecord = { ...record, id: "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f", durationMinutes: 50, activityType: "project", note: "일본어 2주차 · 앱으로 연습", source: "manual" as const, lessonId: "language-japanese-week-2" };
+    render(<StudySessionHistory rows={[projectRecord]} page={1} pageCount={1} total={1} today="2026-09-22" />);
+    expect(screen.getByText("앱 구현")).toBeVisible();
+    expect(screen.queryByText("project")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "2026-09-20 50분 기록 수정" }));
+    expect(screen.getByRole("combobox", { name: "활동" })).toHaveTextContent("앱 구현");
+  });
+
   it("requires the visible deletion confirmation and retains an action failure", async () => {
     vi.mocked(deleteStudySessionAction).mockResolvedValue({ status: "error", message: "기록이 변경되었습니다." });
     render(<StudySessionHistory rows={[record]} page={1} pageCount={1} total={1} today="2026-09-22" />);

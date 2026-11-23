@@ -16,6 +16,7 @@ const roots: string[] = [];
 async function workspace() { const root = await mkdtemp(join(tmpdir(), "appserver-test-")); roots.push(root); return root; }
 afterEach(async () => { vi.unstubAllEnvs(); await Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true }))); });
 const output = { summary: "오늘의 추천", recommendations: [], safetyWarnings: [], sourceIds: [], actionIds: [] };
+const thinkingProposal = { thoughts: [{ key: "idea-1", title: "새 가설", kind: "question", summary: "", content: "다른 가능성은?" }], relations: [] };
 const input: RuntimeInput = { authMode: "chatgpt", kind: "chat_turn", workerId: "worker-a", conversationId: "conversation-a", prompt: "오늘 계획을 설명해줘", context: { tasks: [] }, mcpUrl: "https://base.example/api/agent/mcp" };
 
 interface SettingsFixture {
@@ -72,7 +73,7 @@ function fixture(log: string, mode = "success", settings: SettingsFixture = {}) 
         const last={inputTokens:20,cachedInputTokens:0,outputTokens:5,reasoningOutputTokens:1,totalTokens:25};
         notify('thread/tokenUsage/updated',{threadId,turnId,tokenUsage:{total,last,modelContextWindow:200000}});
       }
-      for(const name of mode==='ordinary'?[]:['get_today_context','propose_plan'])notify('item/completed',{threadId,turnId,item:{id:name,type:'mcpToolCall',server:'base',tool:name,status:mode==='tool-failure'?'failed':'completed',arguments:{},result:{content:[],structuredContent:{ok:true}},error:mode==='tool-failure'?{message:'raw secret'}:null}});
+      for(const name of mode==='ordinary'?[]:mode==='thinking'?['propose_thinking']:['get_today_context','propose_plan'])notify('item/completed',{threadId,turnId,item:{id:name,type:'mcpToolCall',server:'base',tool:name,status:mode==='tool-failure'?'failed':'completed',arguments:{},result:{content:[],structuredContent:mode==='thinking'?{thinkingProposal:${JSON.stringify(thinkingProposal)}}:{ok:true}},error:mode==='tool-failure'?{message:'raw secret'}:null}});
       notify('item/completed',{threadId,turnId,item:{id:'message',type:'agentMessage',text:${JSON.stringify(JSON.stringify(output))}}});
       notify('turn/completed',{threadId,turn:{id:turnId,status:mode==='interrupted'?'interrupted':'completed',error:null,startedAt:1800000000,completedAt:1800000001,durationMs:1234}});
     }else if(r.method==='turn/interrupt'){res({});}
@@ -88,6 +89,23 @@ async function environment(root: string) {
 async function requests(log: string): Promise<{ method: string; params?: Record<string, unknown> }[]> { return (await readFile(log, "utf8")).trim().split("\n").map((line) => JSON.parse(line)); }
 
 describe("app-server chat adapter", () => {
+  it("uses a fresh ephemeral turn, forwards a thinking draft from MCP, and rejects ordinary tools", async () => {
+    const root = await workspace(); await environment(root); const log = join(root, "thinking");
+    const scoped = { ...input, context: { scope: "thinking", projectId: "project", projectName: "실험",
+      sources: [{ thoughtId: "source", text: "선택한 문단" }], unrelated: "범위 밖 문단" } };
+    const result = await runAppServer(scoped, new AbortController().signal, fixture(log, "thinking"));
+    expect(result.result).toEqual({ ...output, thinkingProposal });
+    expect(runtimeConfigArgs(scoped)).toContain('mcp_servers.base.enabled_tools=["propose_thinking"]');
+    const sent = await requests(log);
+    expect(sent.find((item) => item.method === "thread/start")?.params).toMatchObject({ ephemeral: true });
+    expect(sent.some((item) => item.method === "thread/fork")).toBe(false);
+    expect(JSON.stringify(sent)).toContain("선택한 문단");
+    expect(JSON.stringify(sent)).not.toContain("범위 밖 문단");
+    await expect(runAppServer(scoped, new AbortController().signal, fixture(join(root, "forbidden-tools")))).rejects.toThrow("RUNTIME_FAILED");
+    await expect(runAppServer(scoped, new AbortController().signal, fixture(join(root, "missing-proposal"), "ordinary"))).rejects.toThrow("RUNTIME_FAILED");
+    await expect(runAppServer({ ...scoped, runtimeThreadId: "private-earlier-turn", runtimeHostId: input.workerId, lastCommittedTurnId: "old-turn" },
+      new AbortController().signal, fixture(join(root, "no-fork"), "thinking"))).rejects.toThrow("RUNTIME_FAILED");
+  });
   it("starts a new thread, enforces policy, and submits only the validated result and binding", async () => {
     const root = await workspace(); await environment(root); const log = join(root, "requests");
     const result = await runAppServer(input, new AbortController().signal, fixture(log));

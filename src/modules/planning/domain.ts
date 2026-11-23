@@ -1,4 +1,5 @@
 import { addDays, differenceInCalendarDays, format, parseISO, startOfWeek } from "date-fns";
+import { getZonedDateTimeParts } from "@/lib/date-formatters";
 import { startOfZonedDay } from "@/lib/time-zone";
 import { getDateKey } from "@/modules/tasks/domain";
 import { buildFreeTimeSlots, eventOccursOnDay, getRemainingPlanningWindow } from "@/modules/calendar/layout";
@@ -79,12 +80,15 @@ export function planningUtcRange(period: { start: string; end: string }, timeZon
 }
 
 export function eligiblePlanningTasks(tasks: PlanningTask[], projects: ReadonlyArray<{ id: string; status: string; deletedAt: Date | null }>) {
-  return tasks.filter((task) => !task.projectId || projects.some((project) => project.id === task.projectId && !project.deletedAt && !["completed", "archived"].includes(project.status)));
+  const eligibleProjectIds = new Set(projects
+    .filter((project) => !project.deletedAt && project.status !== "completed" && project.status !== "archived")
+    .map((project) => project.id));
+  return tasks.filter((task) => !task.projectId || eligibleProjectIds.has(task.projectId));
 }
 
 function wallClockIntervalInstant(value: Date | string, day: string, timeZone: string) {
   const instant = new Date(value);
-  const parts = new Intl.DateTimeFormat("en-GB", { timeZone, hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(instant);
+  const parts = getZonedDateTimeParts(instant, timeZone);
   const part = (name: string) => Number(parts.find((item) => item.type === name)!.value);
   const minutes = differenceInCalendarDays(parseISO(getDateKey(instant, timeZone)), parseISO(day)) * 1440 + part("hour") * 60 + part("minute") + part("second") / 60;
   return new Date(startOfZonedDay(day, timeZone).getTime() + minutes * 60_000);

@@ -38,7 +38,7 @@ export default defineConfig({
   workers: 1,
   retries: process.env.CI ? 1 : 0,
   // Bound a complete standalone CI run too; the workflow shares this budget across scopes.
-  globalTimeout: process.env.CI ? 40 * 60_000 : undefined,
+  globalTimeout: process.env.CI ? 60 * 60_000 : undefined,
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: {
     baseURL,

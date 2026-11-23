@@ -980,7 +980,10 @@ export class PostgresNotificationStore implements NotificationStore {
              or (status = 'partial' and completed_at is null)
            ) and greatest(scheduled_at, available_at) < $1
          ) as "oldestOverdueAt"
-       from notification_jobs`,
+       from notification_jobs
+       where status in ('pending', 'processing')
+          or (status = 'partial' and completed_at is null)
+          or (status = 'dead' and completed_at >= $1::timestamptz - interval '180 days')`,
       [now, NOTIFICATION_DISPATCH_CONTROL_ID],
     );
     const row = result.rows[0];

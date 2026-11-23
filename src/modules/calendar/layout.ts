@@ -1,5 +1,6 @@
 import { addDays, format, parseISO } from "date-fns";
 
+import { getZonedDateTimeParts } from "@/lib/date-formatters";
 import { zonedDateTimeToUtc } from "@/lib/time-zone";
 
 type CalendarInterval = {
@@ -37,7 +38,7 @@ export function getRemainingPlanningWindow(
   const toMinute = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
   const configuredStart = toMinute(startTime);
   const endMinute = toMinute(endTime);
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(now);
+  const parts = getZonedDateTimeParts(now, timeZone);
   const part = (name: string) => parts.find((item) => item.type === name)!.value;
   const nowDay = `${part("year")}-${part("month")}-${part("day")}`;
   const nowMinute = Number(part("hour")) * 60 + Number(part("minute")) + (Number(part("second")) + now.getMilliseconds() / 1000) / 60;

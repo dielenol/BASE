@@ -98,7 +98,7 @@ describe("MobileNavigation", () => {
     const menu = within(screen.getByRole("dialog", { name: "BASE 메뉴" }));
     expect(menu.getByRole("button", { name: "학습 하위 메뉴" })).toHaveAttribute("aria-expanded", "true");
     const children = within(menu.getByRole("list", { name: "학습 하위 페이지" }));
-    expect(children.getAllByRole("link")).toHaveLength(10);
+    expect(children.getAllByRole("link")).toHaveLength(11);
     expect(menu.getAllByRole("link", { current: "page" })).toEqual([children.getByRole("link", { name: "과제" })]);
     expect(children.getByRole("link", { name: "과제" })).toHaveFocus();
     fireEvent.click(children.getByRole("link", { name: "학습 설정" }));

@@ -2,6 +2,7 @@ import { relations, sql } from "drizzle-orm";
 import type { AgentRunStatus, AgentRunResult, AgentEventCode, AgentIntegrationScope, AgentProposalStatus, AgentRunKind, AgentRuntimeBinding } from "./agent-types.js";
 import type { CareerProfileContent, CareerCaseContent, CareerSource, ResumeContent, CareerSubmission, CareerPublicationContent, CareerApplicationStage, CareerApplicationOutcome } from "./career-types.js";
 import type { LearningAssignmentSpec, LearningCompetencyAssessment, LearningFeedbackReport } from "./learning-types.js";
+import type { ThoughtKind, ThoughtRelationKind, ThinkingSourceSnapshot, ThinkingContext, ThinkingProposalPayload, ThinkingApplicationResult } from "./thinking-types.js";
 import {
   AnyPgColumn,
   boolean,
@@ -1890,6 +1891,8 @@ export const agentConversations = pgTable("agent_conversations", {
   id: uuid("id").defaultRandom().primaryKey(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   title: text("title").notNull(),
+  // Retain the scope after project deletion; never promote it to an unrestricted chat.
+  thinkingProjectId: uuid("thinking_project_id"),
   runtimeHostId: text("runtime_host_id"),
   runtimeThreadId: text("runtime_thread_id"),
   lastCommittedTurnId: text("last_committed_turn_id"),
@@ -2029,4 +2032,119 @@ export const ledgerScenarioWorkspaces = pgTable("ledger_scenario_workspaces", {
   check("ledger_scenario_workspaces_revision_check", sql`${table.revision} > 0`),
   check("ledger_scenario_workspaces_baseline_check", sql`jsonb_typeof(${table.baseline}) = 'object'`),
   check("ledger_scenario_workspaces_scenarios_check", sql`jsonb_typeof(${table.scenarios}) = 'array' and jsonb_array_length(${table.scenarios}) <= 2`),
+]);
+
+export const ledgerMonthlyReports = pgTable("ledger_monthly_reports", {
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  month: text("month").notNull(),
+  content: jsonb("content").$type<unknown>().notNull(),
+  revision: integer("revision").default(1).notNull(),
+  revisionToken: uuid("revision_token").defaultRandom().notNull(),
+  ...timestamps,
+}, (table) => [
+  primaryKey({ columns: [table.userId, table.month] }),
+  check("ledger_monthly_reports_month_check", sql`${table.month} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' and substring(${table.month}, 1, 4)::integer between 1900 and 9998`),
+  check("ledger_monthly_reports_revision_check", sql`${table.revision} > 0`),
+  check("ledger_monthly_reports_content_check", sql`jsonb_typeof(${table.content}) = 'object' and ${table.content}->>'month' is not null and ${table.content}->>'month' = ${table.month}`),
+]);
+
+// A thought is a view over one knowledge document, independent of its project memberships.
+export const thinkingThoughts = pgTable("thinking_thoughts", {
+  documentId: uuid("document_id").primaryKey().references(() => documents.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<ThoughtKind>().default("note").notNull(),
+  summary: text("summary").default("").notNull(),
+  decisionStatus: text("decision_status").$type<"unconfirmed" | "confirmed">().default("unconfirmed").notNull(),
+  confirmedDocumentRevision: text("confirmed_document_revision"),
+  revision: integer("revision").default(1).notNull(),
+  ...timestamps,
+}, (table) => [
+  uniqueIndex("thinking_thoughts_owner_unique").on(table.documentId, table.userId),
+  index("thinking_thoughts_user_updated_idx").on(table.userId, table.updatedAt),
+  check("thinking_thoughts_kind_check", sql`${table.kind} in ('note','question','evidence','decision')`),
+  check("thinking_thoughts_decision_check", sql`${table.decisionStatus} in ('unconfirmed','confirmed') and (${table.decisionStatus} <> 'confirmed' or ${table.confirmedDocumentRevision} is not null)`),
+  check("thinking_thoughts_revision_check", sql`${table.revision} > 0`),
+]);
+
+export const thinkingProjectLinks = pgTable("thinking_project_links", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  thoughtId: uuid("thought_id").notNull(),
+  projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  ...timestamps,
+}, (table) => [
+  foreignKey({ columns: [table.thoughtId, table.userId], foreignColumns: [thinkingThoughts.documentId, thinkingThoughts.userId], name: "thinking_links_thought_owner_fk" }).onDelete("cascade"),
+  uniqueIndex("thinking_links_membership_unique").on(table.userId, table.thoughtId, table.projectId),
+  index("thinking_links_project_idx").on(table.userId, table.projectId),
+]);
+
+export const thinkingRelations = pgTable("thinking_relations", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+  fromThoughtId: uuid("from_thought_id").notNull(),
+  toThoughtId: uuid("to_thought_id").notNull(),
+  kind: text("kind").$type<ThoughtRelationKind>().notNull(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  ...timestamps,
+}, (table) => [
+  foreignKey({ columns: [table.fromThoughtId, table.userId], foreignColumns: [thinkingThoughts.documentId, thinkingThoughts.userId], name: "thinking_relations_from_owner_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.toThoughtId, table.userId], foreignColumns: [thinkingThoughts.documentId, thinkingThoughts.userId], name: "thinking_relations_to_owner_fk" }).onDelete("cascade"),
+  uniqueIndex("thinking_relations_edge_unique").on(table.userId, table.projectId, table.fromThoughtId, table.toThoughtId, table.kind),
+  check("thinking_relations_self_check", sql`${table.fromThoughtId} <> ${table.toThoughtId}`),
+  check("thinking_relations_kind_check", sql`${table.kind} in ('related','supports','challenges','extends','questions')`),
+]);
+
+export const thinkingSources = pgTable("thinking_sources", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  thoughtId: uuid("thought_id").notNull(),
+  snapshot: jsonb("snapshot").$type<ThinkingSourceSnapshot>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.thoughtId, table.userId], foreignColumns: [thinkingThoughts.documentId, thinkingThoughts.userId], name: "thinking_sources_thought_owner_fk" }).onDelete("cascade"),
+  index("thinking_sources_thought_idx").on(table.userId, table.thoughtId),
+]);
+
+// Snapshots and receipts must outlive conversation cleanup and source detachment.
+export const thinkingEvents = pgTable("thinking_events", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  thoughtId: uuid("thought_id"),
+  projectId: uuid("project_id"),
+  type: text("type").notNull(),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [index("thinking_events_thought_idx").on(table.userId, table.thoughtId, table.createdAt)]);
+
+export const thinkingProposals = pgTable("thinking_proposals", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  projectId: uuid("project_id").notNull(),
+  runId: uuid("run_id").notNull(),
+  context: jsonb("context").$type<ThinkingContext>().notNull(),
+  payload: jsonb("payload").$type<ThinkingProposalPayload>().notNull(),
+  payloadHash: text("payload_hash").notNull(),
+  status: text("status").$type<"pending" | "applied">().default("pending").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("thinking_proposals_run_unique").on(table.runId),
+  uniqueIndex("thinking_proposals_owner_unique").on(table.id, table.userId),
+  index("thinking_proposals_project_idx").on(table.userId, table.projectId),
+  check("thinking_proposals_status_check", sql`${table.status} in ('pending','applied')`),
+]);
+
+export const thinkingApplications = pgTable("thinking_applications", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  proposalId: uuid("proposal_id").notNull(),
+  requestId: uuid("request_id").notNull(),
+  selectionHash: text("selection_hash").notNull(),
+  result: jsonb("result").$type<ThinkingApplicationResult>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.proposalId, table.userId], foreignColumns: [thinkingProposals.id, thinkingProposals.userId], name: "thinking_applications_proposal_owner_fk" }).onDelete("cascade"),
+  uniqueIndex("thinking_applications_request_unique").on(table.userId, table.requestId),
+  uniqueIndex("thinking_applications_proposal_unique").on(table.proposalId),
 ]);

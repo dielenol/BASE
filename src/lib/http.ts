@@ -29,11 +29,22 @@ export function jsonError(error: unknown) {
   }
 
   console.error("Life OS request failed", {
-    name: error instanceof Error ? error.name : "UnknownError",
-    message: error instanceof Error ? error.message : "Unknown request failure",
+    name: error instanceof Error ? error.constructor.name : "UnknownError",
+    // Database messages contain SQL and bound values, including private originals.
+    // Keep only the machine code; neither message/detail nor cause is log-safe.
+    code: databaseErrorCode(error),
   });
 
   return Response.json({ error: "INTERNAL_ERROR" }, { status: 500 });
+}
+
+function databaseErrorCode(error: unknown): string | undefined {
+  let cause = error;
+  for (let depth = 0; depth < 5 && cause && typeof cause === "object"; depth++) {
+    if ("code" in cause && typeof cause.code === "string" && /^[0-9A-Z]{5}$/.test(cause.code)) return cause.code;
+    cause = "cause" in cause ? cause.cause : undefined;
+  }
+  return undefined;
 }
 
 export function assertCronAuthorization(request: Request) {

@@ -42,9 +42,15 @@ export function LedgerLoanPrepaymentDialog({ entry, today }: { entry: LedgerEntr
         interestAmount: Number(interest), feeAmount: Number(fee), repaymentMethod: method, recordExpense,
       }, today);
       const updated = { ...entry, loan: { ...entry.loan!, prepayments: [...(entry.loan?.prepayments ?? []), prepayment] } };
+      const nextMonth = addMonths(date.slice(0, 7), 1);
+      const nextPayments = [date.slice(0, 7), nextMonth]
+        .flatMap((month) => {
+          const payment = getLoanMonthlyPayment(updated, month, date);
+          return payment?.dueDate.startsWith(nextMonth) ? [payment] : [];
+        });
       preview = {
         remaining: buildLoanSummary(updated, date)?.remainingPrincipal ?? 0,
-        nextAmount: getLoanMonthlyPayment(updated, addMonths(date.slice(0, 7), 1), date)?.totalAmount ?? null,
+        nextAmount: nextPayments.length ? nextPayments.reduce((sum, payment) => sum + payment.totalAmount, 0) : null,
       };
     } catch (failure) {
       validationMessage = failure instanceof ZodError ? failure.issues[0]?.message ?? "입력한 상환 정보를 확인해주세요." : failure instanceof Error ? failure.message : "입력한 상환 정보를 확인해주세요.";

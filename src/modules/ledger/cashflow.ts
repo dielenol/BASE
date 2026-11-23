@@ -32,6 +32,8 @@ export type CashflowEventType = "transaction" | "card-charge" | "card-payment";
 const CARD_LOOKBACK_DAYS = 62;
 
 export type CashflowRow = AvailableItem & {
+  contractualDate?: string;
+  scheduledDate?: string;
   sourceId: string;
   occurrenceDate: string;
   source: "ledger" | "manual";
@@ -166,6 +168,8 @@ export function getCashflowExclusionChange(
 }
 
 type CashflowSourceItem = AvailableItem & {
+  contractualDate?: string;
+  scheduledDate?: string;
   source: CashflowRow["source"];
   sourceLabel: string;
   detail: string;
@@ -522,6 +526,8 @@ function buildLedgerSourceItems(
           ? [id, getLedgerCashflowSourceId(entry.recurringSourceId, entry.scheduledDate)]
           : [id],
         date: entry.occurrenceDate,
+        contractualDate: entry.contractualDate,
+        scheduledDate: entry.scheduledDate,
         name: entry.title,
         amount: Math.max(0, Math.round(entry.amount)),
         kind: entry.kind === "income" ? "income" : "expense",

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { getNextKoreanBankingDay } from "../../src/lib/korean-business-day";
 import { getAccountingMonthKey, type LedgerEntry, type LedgerOccurrence } from "../../src/modules/ledger/domain";
 
 // One browser exercises the explicit Fold cover/main matrix and persisted flow.
@@ -8,6 +9,10 @@ test("reconciles a loan occurrence with its actual withdrawal and restores the p
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date());
   const day = Number(today.slice(8, 10));
   const month = getAccountingMonthKey(today);
+  const weekday = new Intl.DateTimeFormat("ko-KR", { weekday: "short", timeZone: "Asia/Seoul" })
+    .format(new Date(`${today}T12:00:00+09:00`));
+  // Holiday-adjusted installments retain their weekday even when the actual withdrawal is earlier.
+  const paymentDateLabel = `${Number(today.slice(5, 7))}월 ${day}일${getNextKoreanBankingDay(today) === today ? "" : `(${weekday})`}`;
   const title = `E2E_RECURRING_${Date.now()}`;
   const actualTitle = `${title}_출금`;
   const ids: string[] = [];
@@ -66,10 +71,12 @@ test("reconciles a loan occurrence with its actual withdrawal and restores the p
 
     await page.goto("/ledger/loans");
     const loanCard = page.locator('[data-slot="card"]').filter({ has: page.getByText(title, { exact: true }) });
-    await expect(loanCard.getByText(`${Number(today.slice(5, 7))}월 ${day}일 납입 확인`, { exact: true })).toBeVisible();
+    await expect(loanCard.getByText(`${paymentDateLabel} 납입 확인`, { exact: true })).toBeVisible();
     await expect(loanCard.getByText("월 ₩103,001", { exact: true })).toBeVisible();
     await loanCard.getByRole("button", { name: new RegExp(title), expanded: false }).click();
     await expect(loanCard.getByText(/실제 거래 ₩103,001가 연결되었습니다/)).toBeVisible();
+    await loanCard.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("recurring-loan-linked.png"), fullPage: true });
 
     await page.goto(`/ledger?month=${month}`);
     const unlink = page.getByRole("button", { name: new RegExp(`${title} .*${actualTitle} .*연결 해제$`) });

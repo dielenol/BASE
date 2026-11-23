@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { WorkerConfig } from "./config.js";
 import { PostgresNotificationStore, type ClaimedJob } from "./database.js";
@@ -903,4 +903,49 @@ it("blocks send-time reminder context for paused, conflicted and orphan calendar
     await admin.query(`update time_blocks set sync_state = 'failed' where id = $1`, [block]);
     expect(await store.loadTimeBlockContext(claimed)).toMatchObject({ enabled: false });
   } finally { await admin.query(`delete from users where id = $1`, [owner]); }
+});
+
+
+it("keeps queue metrics unchanged while excluding completed history from the aggregate scan", async () => {
+  const owner = randomUUID();
+  await admin.query("insert into users(id,email) values($1,$2)", [owner, `queue-metrics-${owner}@life-os.test`]);
+  const before = await store.getQueueMetrics(now);
+  try {
+    await admin.query(`insert into notification_jobs(user_id, kind, schedule_key, source_type, scheduled_at, available_at, expires_at, status, completed_at)
+      select $1, 'test', 'metrics-history:' || n, 'test', $2::timestamptz - interval '1 year',
+        $2::timestamptz - interval '1 year', $2::timestamptz - interval '364 days',
+        (case n % 5 when 0 then 'sent' when 1 then 'skipped' when 2 then 'canceled' when 3 then 'partial' else 'dead' end)::notification_job_status,
+        $2::timestamptz - interval '1 year'
+      from generate_series(1, 10000) n`, [owner, now]);
+    expect(await store.getQueueMetrics(now)).toEqual(before);
+    await admin.query(`insert into notification_jobs(user_id, kind, schedule_key, source_type, scheduled_at, available_at, expires_at, status, completed_at)
+      values ($1, 'test', 'metrics-due', 'test', $2::timestamptz - interval '1 hour', $2::timestamptz - interval '1 hour', $2::timestamptz + interval '1 hour', 'pending', null),
+        ($1, 'test', 'metrics-retry', 'test', $2::timestamptz - interval '1 hour', $2::timestamptz + interval '1 hour', $2::timestamptz + interval '2 hours', 'partial', null),
+        ($1, 'test', 'metrics-dead-boundary', 'test', $2::timestamptz - interval '181 days', $2::timestamptz - interval '181 days', $2::timestamptz - interval '180 days', 'dead', $2::timestamptz - interval '180 days')`, [owner, now]);
+    const spy = vi.spyOn(Pool.prototype, "query");
+    let query: string;
+    let actual: Awaited<ReturnType<typeof store.getQueueMetrics>>;
+    try {
+      actual = await store.getQueueMetrics(now);
+      const calls: readonly (readonly unknown[])[] = spy.mock.calls;
+      query = String(calls[0][0]);
+    } finally { spy.mockRestore(); }
+    expect(actual.pending).toBe(before.pending + 2);
+    expect(actual.recoveryNeeded).toBe(before.recoveryNeeded + 2);
+    expect(actual.overdue).toBe(before.overdue + 1);
+    expect(actual.dead).toBe(before.dead + 1);
+    // Compare the public result with the former unfiltered aggregate, including
+    // retry timestamps, the 180-day dead boundary, and completed partial jobs.
+    const unfiltered = query.slice(0, query.lastIndexOf("\n       where status in"));
+    expect(unfiltered.length).toBeGreaterThan(100);
+    const baseline = await admin.query(unfiltered, [now, "notifications"]);
+    const current = await admin.query(query, [now, "notifications"]);
+    expect(current.rows).toEqual(baseline.rows);
+    await admin.query("analyze notification_jobs");
+    const plans = await Promise.all([unfiltered, query].map(async (text) => {
+      const result = await admin.query(`explain (analyze, buffers, format json) ${text}`, [now, "notifications"]);
+      return result.rows[0]["QUERY PLAN"][0];
+    }));
+    console.info("queue_metrics_performance", { historyJobs: 10000, baseline: plans[0], optimized: plans[1] });
+  } finally { await admin.query("delete from users where id=$1", [owner]); }
 });

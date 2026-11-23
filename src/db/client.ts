@@ -1,10 +1,12 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { attachDatabasePool } from "@vercel/functions/db-connections";
-import { Pool } from "pg";
+import type { Pool } from "pg";
 
 import * as schema from "@/db/schema";
+import { RequestContextPool } from "@/db/request-context-pool";
 
 type Database = NodePgDatabase<typeof schema>;
+type DatabaseTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 function isLoopbackDatabase(connectionString: string) {
   try {
@@ -59,10 +61,11 @@ export function getPool() {
     throw new Error("DATABASE_URL is not configured.");
   }
 
-  const pool = new Pool({
+  const pool = new RequestContextPool({
     connectionString: resolveDatabaseConnectionString(connectionString),
     max: process.env.NODE_ENV === "production" ? 5 : 10,
-    idleTimeoutMillis: 20_000,
+    // Vercel keeps release waitUntil work alive for this timeout plus 100ms.
+    idleTimeoutMillis: process.env.NODE_ENV === "production" ? 6_000 : 20_000,
     connectionTimeoutMillis: 10_000,
   });
 
@@ -84,4 +87,22 @@ export function getDb() {
   globalForDatabase.lifeOsDb = db;
 
   return db;
+}
+
+/** Release the checkout even if Drizzle's BEGIN fails before its own finally. */
+export async function withReadSnapshot<T>(read: (tx: DatabaseTransaction) => Promise<T>): Promise<T> {
+  const client = await getPool().connect();
+  let connectionError: Error | undefined;
+  const onError = (error: Error) => { connectionError = error; };
+  // Like Pool.query, retain an error listener while the client is checked out.
+  client.on("error", onError);
+  try {
+    return await drizzle(client, { schema }).transaction(read, {
+      isolationLevel: "repeatable read",
+      accessMode: "read only",
+    });
+  } finally {
+    client.removeListener("error", onError);
+    client.release(connectionError);
+  }
 }

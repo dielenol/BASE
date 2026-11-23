@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { devices, expect, test } from "@playwright/test";
 
-const learningLabels = ["학습 홈", "시작 준비", "커리큘럼", "코딩 테스트", "용어 회상", "과제", "이직 준비", "컴퓨터 하드웨어", "주간 회고", "학습 설정"];
+const learningLabels = ["학습 홈", "시작 준비", "커리큘럼", "코딩 테스트", "언어 학습", "용어 회상", "과제", "이직 준비", "컴퓨터 하드웨어", "주간 회고", "학습 설정"];
 
 for (const initialScrollY of [0, 316]) {
   test(`keeps the security deep link visible while connection reads are delayed from scrollY=${initialScrollY}`, async ({ page }, testInfo) => {
@@ -208,7 +208,7 @@ test("opens subpages in the sidebar and keeps deep destinations visible", async 
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(learning).toHaveCount(0);
   await toggle.press("Space");
-  await expect(learning.getByRole("link")).toHaveCount(10);
+  await expect(learning.getByRole("link")).toHaveCount(11);
 
   await page.goto("/learning/learn/semantic-html");
   await expect(navigation.locator('a[aria-current="page"]')).toHaveText("커리큘럼");
@@ -223,7 +223,7 @@ test("opens subpages in the sidebar and keeps deep destinations visible", async 
   await navigation.getByRole("link", { name: "가계", exact: true }).click();
   const ledger = navigation.getByRole("list", { name: "가계 하위 페이지" });
   await expect(learning).toHaveCount(0);
-  await expect(ledger.getByRole("link")).toHaveText(["원장·분석", "고정 항목", "대출", "신용카드", "가용현금"]);
+  await expect(ledger.getByRole("link")).toHaveText(["원장·분석", "고정 항목", "대출", "신용카드", "가용현금", "공유 가계부"]);
   await ledger.getByRole("link", { name: "신용카드", exact: true }).click();
   await expect(page).toHaveURL(/\/ledger\/cards$/);
   await expect(navigation.locator('a[aria-current="page"]')).toHaveText("신용카드");
@@ -276,19 +276,17 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
         const region = menu.getByRole("region", { name: label });
         await expect(region.getByRole("heading", { name: label })).toBeVisible();
         await expect(region.locator("a:not(li a)")).toHaveText([...links]);
-        const geometry = await region.evaluate((element) => {
+        // Wait for the sheet transform to settle before measuring touch targets.
+        await expect.poll(() => region.evaluate((element) => {
           const heading = element.querySelector("h3")!.getBoundingClientRect();
           const [first, second] = [...element.querySelector(".grid")!.children].map((tile) => tile.getBoundingClientRect());
           const links = [...element.querySelectorAll("a")].map((link) => link.getBoundingClientRect());
           return {
             aligned: Math.abs(first.top - second.top) < 1 && Math.abs(heading.left - first.left) < 1,
-            touchHeight: Math.min(...links.map((link) => link.height)),
+            touchSize: links.every((link) => link.height >= 44),
             separated: first.right <= second.left,
           };
-        });
-        expect(geometry.aligned).toBe(true);
-        expect(geometry.touchHeight).toBeGreaterThanOrEqual(44);
-        expect(geometry.separated).toBe(true);
+        })).toEqual({ aligned: true, touchSize: true, separated: true });
       }
       await expect(menu.locator("a:not(li a)")).toHaveCount(18);
       await expect(menu.getByRole("link", { name: "설정", exact: true })).toBeInViewport();
@@ -356,11 +354,12 @@ test("groups the more menu on Galaxy Fold cover and main screens", async ({ brow
       await expect(settings.getByRole("link", { name: "백업", exact: true })).toHaveAttribute("aria-current", "page");
       await expect(settings.getByRole("link", { name: "백업", exact: true })).toBeFocused();
       await expect(settings.getByRole("link", { name: "백업", exact: true })).toBeInViewport({ ratio: 1 });
-      const settingsGeometry = await settings.getByRole("link").evaluateAll((links) => links.map((link) => ({
+      // Focus and viewport checks can finish before the sheet's opening transform.
+      await expect.poll(() => settings.getByRole("link").evaluateAll((links) => links.map((link) => ({
+        label: link.textContent,
         height: link.getBoundingClientRect().height,
         fits: link.scrollWidth <= link.clientWidth,
-      })));
-      expect(settingsGeometry.every(({ height, fits }) => height >= 44 && fits)).toBe(true);
+      })).filter(({ height, fits }) => height < 44 || !fits))).toEqual([]);
       await expect(menu.getByRole("button", { name: "로그아웃" })).toBeInViewport();
       expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
       await devicePage.screenshot({ path: testInfo.outputPath(`navigation-fold-${profile}-settings.png`) });

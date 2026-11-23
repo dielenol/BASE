@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createElement as h } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -40,6 +41,33 @@ describe("QuickAdd", () => {
     expect(trigger).toHaveTextContent("빠르게 추가");
     expect(trigger).not.toHaveAttribute("data-quick-add");
     expect(trigger).not.toHaveClass("fixed");
+  });
+
+  it.each(["/games/workspaces/arknights", "/learning/languages/english/1"])("moves the same trigger into %s header and keeps dialog focus and drafts", async (pathname) => {
+    const user = userEvent.setup();
+    const view = render(h(QuickAdd));
+    const trigger = screen.getByRole("button", { name: "인박스에 빠르게 추가" });
+    expect(trigger).toHaveClass("fixed");
+
+    route.pathname = pathname;
+    view.rerender(h(QuickAdd));
+    expect(screen.getByRole("button", { name: "인박스에 빠르게 추가" })).toBe(trigger);
+    expect(trigger).not.toHaveClass("fixed");
+    expect(trigger).not.toHaveClass("hidden");
+    expect(trigger).toHaveClass("size-10", "shrink-0", "lg:hidden");
+    await user.click(trigger);
+    await user.type(screen.getByRole("textbox", { name: "작업 제목" }), "명일방주 작업 초안");
+    expect(trigger).not.toHaveClass("opacity-0");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+
+    route.pathname = pathname === "/games/workspaces/arknights" ? `${pathname}/settings` : "/learning/languages-other";
+    view.rerender(h(QuickAdd));
+    expect(screen.getByRole("button", { name: "인박스에 빠르게 추가" })).toBe(trigger);
+    expect(trigger).toHaveClass("fixed");
+    await user.click(trigger);
+    expect(screen.getByRole("textbox", { name: "작업 제목" })).toHaveValue("명일방주 작업 초안");
   });
 
   it("captures into the inbox from the toolbar dialog", () => {

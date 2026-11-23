@@ -8,6 +8,8 @@ export const runtime = "nodejs";
 export const maxDuration = 30;
 
 export async function GET(request: Request, context: RouteContext<"/api/v1/agent/runs/[id]/stream">) {
+  // Leave room for Vercel pool-release cleanup within the 30-second invocation.
+  const until = Date.now() + 20_000;
   try {
     const user = await requireAgentBrowser(request);
     const id = z.uuid().parse((await context.params).id);
@@ -19,9 +21,8 @@ export async function GET(request: Request, context: RouteContext<"/api/v1/agent
     if (request.signal.aborted) stop.abort();
     const body = new ReadableStream<Uint8Array>({
       async start(controller) {
-        const until = Date.now() + 25_000;
         let expired = false;
-        const expiry = setTimeout(() => { expired = true; stop.abort(); }, 25_000);
+        const expiry = setTimeout(() => { expired = true; stop.abort(); }, Math.max(0, until - Date.now()));
         const read = () => new Promise<AgentRunDto>((resolve, reject) => {
           const cancelled = () => reject(new Error("STREAM_STOPPED"));
           stop.signal.addEventListener("abort", cancelled, { once: true });
@@ -32,7 +33,7 @@ export async function GET(request: Request, context: RouteContext<"/api/v1/agent
         let run: AgentRunDto = initial;
         let revision = "";
         try {
-          while (!stop.signal.aborted) {
+          while (!stop.signal.aborted && Date.now() < until) {
             const key = `${run.generation}:${run.status}:${run.progress?.revision ?? 0}`;
             const changed = revision !== key;
             if (changed) {

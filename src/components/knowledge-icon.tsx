@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { getKnowledgeIconPreset } from "@/components/knowledge-icon-catalog";
 import { cn } from "@/lib/utils";
 
 export function KnowledgeIcon({
@@ -23,6 +24,19 @@ export function KnowledgeIcon({
         alt={alt}
         className={cn("inline-block shrink-0 object-contain", className)}
         draggable={false}
+      />
+    );
+  }
+  const preset = getKnowledgeIconPreset(text);
+  if (preset) {
+    return (
+      <preset.Icon
+        aria-hidden={!alt}
+        aria-label={alt || undefined}
+        role={alt ? "img" : undefined}
+        data-knowledge-icon={preset.value}
+        className={cn("inline-block size-4 shrink-0", className)}
+        strokeWidth={1.8}
       />
     );
   }

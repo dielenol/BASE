@@ -7,12 +7,17 @@ describe("명조 수치 도구", () => {
     expect(result.score).toBeCloseTo(32.4);
     expect(result.missing).toContain("공격력 (%)");
     expect(result.terms.find((term) => term.key === "atkPercent")?.value).toBe(0);
-    expect(ECHO_STATS).toHaveLength(9);
+    expect(ECHO_STATS).toHaveLength(13);
     expect(WUWA_UTILITY.tables?.map((table) => table.key)).toEqual(["echoCandidates", "statTargets"]);
   });
   it("사용자 가중치·0 가중치·고정 공격력을 그대로 적용한다", () => {
     expect(scoreEcho({ critRate: "8", critDamage: "20", atkPercent: "10", flatAtk: "50" }, { weight_critRate: "0", weight_critDamage: "0.5", weight_atkPercent: "3", weight_flatAtk: "0.1" }).score).toBe(45);
     expect(scoreEcho({}, {}).score).toBe(0);
+  });
+  it("HP·방어력 옵션을 보존하고 선택한 가중치로 비교한다", () => {
+    const echo = { hpPercent: "10", flatHp: "400", defPercent: "12", flatDef: "50" };
+    expect(scoreEcho(echo, {}).score).toBe(0);
+    expect(scoreEcho(echo, { weight_hpPercent: "2", weight_flatHp: "0.01", weight_defPercent: "1", weight_flatDef: "0.1" }).score).toBe(41);
   });
   it.each(["abc", "-1", "NaN", "Infinity", "0x10", "1e999"])('%s 수치를 0으로 숨기지 않는다', (value) => {
     expect(scoreEcho({ critRate: value }, {}).score).toBeUndefined();

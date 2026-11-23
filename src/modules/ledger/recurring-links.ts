@@ -5,7 +5,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { ledgerEntries } from "@/db/schema";
 import { PublicHttpError } from "@/lib/errors";
-import { getRawOccurrences } from "@/modules/ledger/domain";
+import { getLedgerReconciliation, getRawOccurrenceByIdentity, getRawOccurrences, getRecurringOccurrenceDate } from "@/modules/ledger/domain";
 import { canLinkRecurringOccurrence } from "@/modules/ledger/recurring-reconciliation";
 import { readLedgerState } from "@/modules/ledger/repository";
 
@@ -29,9 +29,16 @@ export async function saveRecurringLink(userId: string, input: {
         throw new PublicHttpError(409, "RECURRING_LINK_CHANGED", "연결이 변경되었습니다. 새로고침 후 다시 확인해주세요.");
       }
     } else {
-      const [scheduled] = getRawOccurrences([recurringEntry], input.occurrenceDate, input.occurrenceDate, state.creditCards);
+      const scheduled = getRawOccurrenceByIdentity(recurringEntry, input.occurrenceDate, state.creditCards);
       const [actual] = getRawOccurrences([actualEntry], actualEntry.date, actualEntry.date, state.creditCards);
-      if (!scheduled || !actual || !canLinkRecurringOccurrence(scheduled, actual)) {
+      const canLink = scheduled && actual && canLinkRecurringOccurrence(scheduled, actual);
+      // Long closures can put a legacy exact automatic match outside seven days.
+      // Only the server-confirmed current pair may use this exception to separate.
+      const canSeparateAutomatic = !canLink && scheduled && actual && input.decision === "separate" &&
+        getLedgerReconciliation(state.entries, scheduled.occurrenceDate, scheduled.occurrenceDate, state.creditCards)
+          .matches.some((match) => match.automatic && match.scheduled.sourceId === scheduled.sourceId &&
+            getRecurringOccurrenceDate(match.scheduled) === input.occurrenceDate && match.actual.sourceId === actual.sourceId);
+      if (!canLink && !canSeparateAutomatic) {
         throw new PublicHttpError(400, "INVALID_RECURRING_LINK", "같은 구분·결제수단의 확정 거래를 발생일 전후 7일 안에서 연결해주세요.");
       }
       if (actualEntry.recurringDecision === "matched" &&

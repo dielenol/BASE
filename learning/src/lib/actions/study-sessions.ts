@@ -37,4 +37,7 @@ export async function deleteStudySessionAction(_previous: ActionState, formData:
 
 function revalidateStudyHistory() {
   for (const path of ["/learning", "/learning/review", "/today", "/review"]) revalidatePath(path);
+  // Language hub, roadmap and week pages all read the linked study rows.
+  // Layout paths follow the route file structure, including the `(app)` route group.
+  revalidatePath("/(app)/learning/languages", "layout");
 }

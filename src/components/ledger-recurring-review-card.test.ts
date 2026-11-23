@@ -65,6 +65,21 @@ afterEach(() => {
 });
 
 describe("LedgerRecurringReviewCard", () => {
+  it("posts the contractual identity while displaying the rolled loan date", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(successResponse());
+    vi.stubGlobal("fetch", fetchMock);
+    const loan: LedgerEntry = { ...scheduled, category: "대출", date: "2026-08-15", occurrenceDay: 15,
+      loan: { loanKind: "amortized", repaymentMethod: "equal-principal", principalAmount: 900_000,
+        annualInterestRate: 0, totalPaymentMonths: 3, monthlyPaymentAmount: 300_000, paymentDay: 15 } };
+    renderCard([loan, { ...actual, date: "2026-08-18", amount: 310_000 }]);
+    expect(screen.getByText("기준 8월 15일(토) · 휴일 조정")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /실제 거래로 연결$/ }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toMatchObject({
+      recurringEntryId: scheduled.id, occurrenceDate: "2026-08-15", decision: "matched",
+    });
+  });
+
   it("shows the scheduled and actual details and posts the selected occurrence IDs", async () => {
     const fetchMock = vi.fn().mockResolvedValue(successResponse());
     vi.stubGlobal("fetch", fetchMock);

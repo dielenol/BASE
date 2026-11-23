@@ -6,6 +6,7 @@ const DATABASE = "life-os-offline";
 const LEGACY_STORE = "outbox";
 const STORE = "user-outbox";
 const MAX_AUTOMATIC_ATTEMPTS = 5;
+const CHANGE_CHANNEL = "life-os-offline-queue";
 
 export type OfflineInboxTask = {
   id: string;
@@ -20,9 +21,52 @@ export type OfflineInboxTask = {
 };
 export type LegacyOfflineTask = { id: string; type: "task"; createdAt: string; payload: { title: string; status: "inbox" } };
 export type SyncedOfflineTask = { queueId: string; task: { id: string; title: string } };
+type OfflineFlushResult = { synced: SyncedOfflineTask[]; sessionExpired: boolean };
+type QueueChange =
+  | { type: "write"; userId?: string; legacy?: true }
+  | { type: "flush"; userId: string; saved: boolean; sessionExpiredAt?: number };
+type QueueListener = (change: QueueChange, remote: boolean) => void;
 
-const activeFlushes = new Map<string, Promise<SyncedOfflineTask[]>>();
+const activeFlushes = new Map<string, Promise<OfflineFlushResult>>();
 const controllers = new Map<string, AbortController>();
+const queueListeners = new Set<QueueListener>();
+let queueChannel: BroadcastChannel | undefined;
+
+function openQueueChannel() {
+  if (typeof window !== "undefined" && typeof BroadcastChannel !== "undefined") {
+    try { return new BroadcastChannel(CHANGE_CHANNEL); }
+    catch { /* Foreground and online events still recover missed changes. */ }
+  }
+}
+
+export function subscribeOfflineQueue(userId: string, onChange: QueueListener) {
+  const listener: QueueListener = (change, remote) => {
+    if (change.userId === userId || (change.type === "write" && change.legacy)) onChange(change, remote);
+  };
+  queueListeners.add(listener);
+  if (!queueChannel) {
+    queueChannel = openQueueChannel();
+    queueChannel?.addEventListener("message", (event: MessageEvent<QueueChange>) => {
+      if (event.data?.type !== "write" && event.data?.type !== "flush") return;
+      for (const listener of queueListeners) listener(event.data, true);
+    });
+  }
+  return () => {
+    queueListeners.delete(listener);
+    if (queueListeners.size === 0) {
+      queueChannel?.close();
+      queueChannel = undefined;
+    }
+  };
+}
+
+function publishQueueChange(change: QueueChange) {
+  for (const listener of queueListeners) listener(change, false);
+  const channel = queueChannel ?? openQueueChannel();
+  try { channel?.postMessage(change); }
+  catch { /* The durable write already succeeded. */ }
+  finally { if (channel !== queueChannel) channel?.close(); }
+}
 
 async function getOfflineDb() {
   let blocked = false;
@@ -55,6 +99,7 @@ export async function queueInboxTask(userId: string, title: string, id = crypto.
     payload: { title, status: "inbox", clientRequestId: id }, attempts: 0, state: "queued",
   };
   try { await db.add(STORE, item); } finally { db.close(); }
+  publishQueueChange({ type: "write", userId });
   return item;
 }
 
@@ -89,17 +134,20 @@ export async function adoptLegacyOfflineTask(userId: string, legacyId: string) {
     }
     await tx.done;
   } finally { db.close(); }
+  publishQueueChange({ type: "write", userId, legacy: true });
 }
 
 export async function discardLegacyOfflineTask(id: string) {
   const db = await getOfflineDb();
   try { await db.delete(LEGACY_STORE, id); } finally { db.close(); }
+  publishQueueChange({ type: "write", legacy: true });
 }
 
 export async function discardOfflineTask(userId: string, id: string) {
   requireOwner(userId);
   const db = await getOfflineDb();
   try { await db.delete(STORE, [userId, id]); } finally { db.close(); }
+  publishQueueChange({ type: "write", userId });
 }
 
 export async function retryOfflineTask(userId: string, id?: string) {
@@ -115,6 +163,7 @@ export async function retryOfflineTask(userId: string, id?: string) {
     }
     await tx.done;
   } finally { db.close(); }
+  publishQueueChange({ type: "write", userId });
 }
 
 /** Abort requests before the session changes; unresolved rows stay attached to their owner. */
@@ -132,7 +181,10 @@ export function flushOfflineTasks(userId: string) {
       return await navigator.locks.request(`life-os-outbox:${userId}`, { signal: controller.signal }, run);
     }
     return run();
-  })().finally(() => { activeFlushes.delete(userId); controllers.delete(userId); });
+  })().catch((error: unknown) => {
+    if (controller.signal.aborted) return { synced: [], sessionExpired: false };
+    throw error;
+  }).finally(() => { activeFlushes.delete(userId); controllers.delete(userId); });
   activeFlushes.set(userId, promise);
   return promise;
 }
@@ -141,10 +193,13 @@ async function runOfflineTaskFlush(userId: string, signal: AbortSignal) {
   const items = await listOfflineTasks(userId);
   const db = await getOfflineDb();
   const synced: SyncedOfflineTask[] = [];
+  let changed = false;
+  let sessionExpiredAt: number | undefined;
   try {
     for (const item of items) {
       if (signal.aborted) break;
-      if (item.state === "failed" || (item.nextAttemptAt ?? 0) > Date.now()) continue;
+      const attemptedAt = Date.now();
+      if (item.state === "failed" || (item.nextAttemptAt ?? 0) > attemptedAt) continue;
       try {
         const response = await fetch("/api/v1/tasks", {
           method: "POST", headers: { "content-type": "application/json", "x-life-os-user-id": userId },
@@ -152,25 +207,34 @@ async function runOfflineTaskFlush(userId: string, signal: AbortSignal) {
         });
         if (!response.ok) {
           const message = await responseError(response);
-          await recordFailure(item, message, response.status >= 500 || [408, 429].includes(response.status));
+          changed = await recordFailure(item, message, response.status >= 500 || [408, 429].includes(response.status)) || changed;
           // An expired/changed account must not replay any more work in this batch.
-          if (response.status === 401 || response.status === 403) break;
+          if (response.status === 401 || response.status === 403) {
+            sessionExpiredAt = attemptedAt;
+            break;
+          }
           continue;
         }
         const payload = await response.json() as { task?: { id?: unknown; title?: unknown } };
         if (typeof payload.task?.id !== "string" || typeof payload.task.title !== "string") {
-          await recordFailure(item, "서버 저장 결과를 확인하지 못했습니다. 같은 요청으로 다시 확인합니다.", true);
+          changed = await recordFailure(item, "서버 저장 결과를 확인하지 못했습니다. 같은 요청으로 다시 확인합니다.", true) || changed;
           continue;
         }
         await db.delete(STORE, [userId, item.id]);
+        changed = true;
         synced.push({ queueId: item.id, task: { id: payload.task.id, title: payload.task.title } });
       } catch {
         if (signal.aborted) break;
-        await recordFailure(item, "연결을 확인하지 못했습니다.", true);
+        changed = await recordFailure(item, "연결을 확인하지 못했습니다.", true) || changed;
       }
     }
-  } finally { db.close(); }
-  return synced;
+  } finally {
+    db.close();
+    if (changed || sessionExpiredAt !== undefined) {
+      publishQueueChange({ type: "flush", userId, saved: synced.length > 0, sessionExpiredAt });
+    }
+  }
+  return { synced, sessionExpired: sessionExpiredAt !== undefined };
 }
 
 async function recordFailure(item: OfflineInboxTask, lastError: string, retryable: boolean) {
@@ -187,6 +251,7 @@ async function recordFailure(item: OfflineInboxTask, lastError: string, retryabl
       });
     }
     await tx.done;
+    return Boolean(current);
   } finally { db.close(); }
 }
 

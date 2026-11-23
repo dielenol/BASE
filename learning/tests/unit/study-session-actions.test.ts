@@ -28,6 +28,13 @@ describe("study session actions", () => {
     expect(updateStudySession).toHaveBeenCalledWith("authenticated-owner", expect.objectContaining({ sessionId: expect.any(String) }), { studiedOn: "2026-09-20", durationMinutes: 25, activityType: "practice", note: "실제 공부한 시간" });
   });
 
+  it("never forwards a lesson id when correcting a record", async () => {
+    const result = await updateStudySessionAction(initialActionState, form({ lessonId: "language-english-week-2" }));
+    expect(result.status).toBe("success");
+    expect(updateStudySession).toHaveBeenCalledWith("authenticated-owner", expect.anything(), { studiedOn: "2026-09-20", durationMinutes: 25, activityType: "practice", note: "실제 공부한 시간" });
+    expect(vi.mocked(updateStudySession).mock.calls[0][2]).not.toHaveProperty("lessonId");
+  });
+
   it("rejects a future owner-local date before writing", async () => {
     const result = await updateStudySessionAction(initialActionState, form({ studiedOn: "2026-09-21" }));
     expect(result).toMatchObject({ status: "error", message: "학습 날짜는 오늘 이전으로 선택하세요." });

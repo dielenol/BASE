@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { CreditCardSelect } from "@/components/credit-card-select";
 import { LedgerLoanPrepaymentDialog, LoanPrepaymentHistory } from "@/components/ledger-loan-prepayment-dialog";
+import { LedgerLoanDateNote, formatLoanDateWithWeekday } from "@/components/ledger-loan-date-note";
 import { LedgerEntryDialog } from "@/components/ledger-entry-dialog";
 import { LedgerCardMonthlyOverview } from "@/components/ledger-card-monthly-overview";
 import { PageHeader } from "@/components/page-header";
@@ -38,12 +39,14 @@ import {
   DEFAULT_CARD_PAYMENT_DAY,
   LOAN_REPAYMENT_METHOD_LABELS,
   PAYMENT_METHOD_LABELS,
+  addMonths,
   buildLoanSummary,
   formatCurrency,
   getEntryCardPaymentDay,
   getEntryCreditCard,
   getEntryPaymentMethod,
   getLedgerReconciliation,
+  getRecurringOccurrenceDate,
   getLoanMonthlyPayment,
   type LedgerEntry,
   type LedgerState,
@@ -185,23 +188,30 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
   const monthName = `${Number(monthKey.slice(5, 7))}월`;
   const loanItems = useMemo(
     () => {
-      const lastDay = new Date(Number(monthKey.slice(0, 4)), Number(monthKey.slice(5, 7)), 0).getDate();
-      const { matches } = getLedgerReconciliation(state.entries, `${monthKey}-01`, `${monthKey}-${lastDay}`, state.creditCards);
+      const contractMonths = [addMonths(monthKey, -1), monthKey, addMonths(monthKey, 1)];
+      const [lastYear, lastMonth] = contractMonths[2].split("-").map(Number);
+      const lastDay = new Date(lastYear, lastMonth, 0).getDate();
+      const { matches } = getLedgerReconciliation(state.entries,
+        `${contractMonths[0]}-01`, `${contractMonths[2]}-${lastDay}`, state.creditCards);
       return state.entries.flatMap((entry) => {
         const summary = buildLoanSummary(entry, today);
-        const confirmed = matches.find((match) => match.scheduled.sourceId === entry.id &&
-          match.scheduled.occurrenceDate.startsWith(monthKey));
-        return summary
-          ? [{ entry, summary, monthlyPayment: getLoanMonthlyPayment(entry, monthKey, today,
-            confirmed ? { date: confirmed.actual.occurrenceDate, amount: confirmed.actual.amount } : undefined) }]
-          : [];
+        if (!summary) return [];
+        const payments = contractMonths.flatMap((contractMonth) => {
+          const confirmed = matches.find((match) => match.scheduled.sourceId === entry.id &&
+            getRecurringOccurrenceDate(match.scheduled).startsWith(contractMonth));
+          const payment = getLoanMonthlyPayment(entry, contractMonth, today,
+            confirmed ? { date: confirmed.actual.occurrenceDate, amount: confirmed.actual.amount } : undefined);
+          return payment ? [payment] : [];
+        }).sort((left, right) => (left.actualDate ?? left.dueDate).localeCompare(right.actualDate ?? right.dueDate));
+        return [{ entry, summary,
+          monthlyPayments: payments.filter((payment) => (payment.actualDate ?? payment.dueDate).startsWith(monthKey)),
+          nextPayment: payments.find((payment) => (payment.actualDate ?? payment.dueDate).slice(0, 7) > monthKey),
+        }];
       });
     },
     [monthKey, state.entries, state.creditCards, today],
   );
-  const monthlyPayments = loanItems.flatMap(({ monthlyPayment }) =>
-    monthlyPayment ? [monthlyPayment] : []
-  );
+  const monthlyPayments = loanItems.flatMap((item) => item.monthlyPayments);
   const monthlyPrincipal = monthlyPayments.reduce(
     (sum, payment) => sum + payment.principalAmount,
     0,
@@ -213,16 +223,18 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
   const monthlyPrepayments = loanItems.flatMap(({ entry }) => (entry.loan?.prepayments ?? []).map((event) => ({ ...event, loanTitle: entry.title, loanId: entry.id }))).filter((event) => event.date.startsWith(monthKey));
   const prepaymentPrincipal = monthlyPrepayments.reduce((sum, event) => sum + event.principalAmount, 0);
   const prepaymentCosts = monthlyPrepayments.reduce((sum, event) => sum + event.interestAmount + event.feeAmount, 0);
-  const paymentItems: LoanPlanItem[] = loanItems.flatMap(({ entry, monthlyPayment }) => monthlyPayment ? [{
-    id: entry.id,
+  const paymentItems: LoanPlanItem[] = loanItems.flatMap(({ entry, monthlyPayments }) => monthlyPayments.map((monthlyPayment) => ({
+    id: `${entry.id}:${monthlyPayment.contractualDate}`,
     title: entry.title,
     date: monthlyPayment.actualDate ?? monthlyPayment.dueDate,
+    contractualDate: monthlyPayment.contractualDate,
+    scheduledDate: monthlyPayment.dueDate,
     kind: "regular" as const,
     principalAmount: monthlyPayment.principalAmount,
     interestAmount: monthlyPayment.interestAmount,
     feeAmount: 0,
     actual: Boolean(monthlyPayment.actualDate),
-  }] : []);
+  })));
   const prepaymentItems: LoanPlanItem[] = monthlyPrepayments.map((event) => ({
     id: `${event.loanId}-${event.id}`,
     title: event.loanTitle,
@@ -238,6 +250,16 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
   );
   const totalPaidPrincipal = loanItems.reduce(
     (sum, { summary }) => sum + summary.paidPrincipal,
+    0,
+  );
+  const totalRemainingPrincipal = loanItems.reduce(
+    (sum, { summary }) => sum + summary.remainingPrincipal,
+    0,
+  );
+  const totalRemainingInterest = loanItems.some(
+    ({ summary }) => summary.remainingPrincipal > 0 && summary.remainingInterestAmount === null,
+  ) ? null : loanItems.reduce(
+    (sum, { summary }) => sum + (summary.remainingInterestAmount ?? 0),
     0,
   );
   const overallRepaymentRate = totalPrincipal > 0 ? totalPaidPrincipal / totalPrincipal : 0;
@@ -300,7 +322,7 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                   />
                   <LoanPlanMetric label={`${monthName} 원금`} value={monthlyPrincipal} metric="principal" items={paymentItems} />
                   <LoanPlanMetric label={`${monthName} 이자`} value={monthlyInterest} metric="interest" items={paymentItems} />
-                  <div className="rounded-lg bg-muted p-3">
+                  <div role="group" aria-label="전체 상환 현황" className="rounded-lg bg-muted p-3">
                     <p className="text-xs text-muted-foreground">전체 상환율</p>
                     <p className="mt-1 font-semibold tabular-nums">
                       {formatRepaymentRate(overallRepaymentRate)}
@@ -308,6 +330,16 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       {formatCurrency(totalPaidPrincipal)} / {formatCurrency(totalPrincipal)}
                     </p>
+                    <dl className="mt-2 space-y-1 text-[11px] text-muted-foreground">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                        <dt>남은 원금</dt>
+                        <dd className="tabular-nums">{formatCurrency(totalRemainingPrincipal)}</dd>
+                      </div>
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                        <dt>남은 이자</dt>
+                        <dd className="tabular-nums">{totalRemainingInterest === null ? "산정 불가" : formatCurrency(totalRemainingInterest)}</dd>
+                      </div>
+                    </dl>
                     <Progress
                       aria-label="전체 대출 상환율"
                       className="mt-2"
@@ -316,10 +348,10 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                   </div>
                 </CardContent>
                 {monthlyPrepayments.length > 0 && <div className="grid gap-3 px-6 pb-3 sm:grid-cols-2"><LoanPlanMetric label={`${monthName} 중도상환 원금`} value={prepaymentPrincipal} metric="principal" items={prepaymentItems} /><LoanPlanMetric label={`${monthName} 중도상환 이자·수수료`} value={prepaymentCosts} metric="costs" items={prepaymentItems} /></div>}
-                <p className="px-6 pb-6 text-xs text-muted-foreground">납입일이 되면 계좌 연동 없이 일정 기준으로 자동 반영합니다. 직접 입력한 납입 회차나 연결한 실제 거래가 있으면 해당 정보를 우선합니다. 원금·이자 배분과 일정 기준 상환율은 추정치입니다.</p>
+                <p className="px-6 pb-6 text-xs text-muted-foreground">기준일이 주말·공휴일이면 다음 은행 영업일에 납입 예정액과 가용현금을 반영합니다. 조정된 납입일이 되면 일정 기준으로 자동 반영하며, 직접 입력한 납입 회차나 연결한 실제 거래를 우선합니다. 원금·이자 배분과 일정 기준 상환율은 추정치입니다.</p>
               </Card>
               <div className="grid gap-4 lg:grid-cols-2">
-                {loanItems.map(({ entry, summary, monthlyPayment }) => {
+                {loanItems.map(({ entry, summary, monthlyPayments, nextPayment }) => {
                   const active = !entry.endDate || entry.endDate >= today;
                   const completed = summary.remainingPrincipal === 0;
                   const hasPrepayments = Boolean(entry.loan?.prepayments?.length);
@@ -382,13 +414,27 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                           aria-label={`${entry.title} 상환율`}
                           value={(summary.repaymentRate ?? 0) * 100}
                         />
-                        <div className="flex flex-wrap items-start justify-between gap-3 text-xs">
-                          <span className={`min-w-0 ${monthlyPayment ? monthlyPayment.isPaid ? "font-medium text-emerald-700 dark:text-emerald-300" : "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground"}`}>
-                            {monthlyPayment
-                              ? `${formatPaymentDate(monthlyPayment.actualDate ?? monthlyPayment.dueDate)} ${loanPaymentStatus(monthlyPayment, today)}`
-                              : `${monthName} 납입 없음`}
-                          </span>
-                          {monthlyPayment ? (
+                        {monthlyPayments.length === 0 ? (
+                          <div className="text-xs text-muted-foreground">
+                            <p>{monthName} 납입 없음</p>
+                            {nextPayment ? (
+                              <div className="mt-2">
+                                <p>다음 납입 {formatLoanDateWithWeekday(nextPayment.actualDate ?? nextPayment.dueDate)}</p>
+                                <LedgerLoanDateNote contractualDate={nextPayment.contractualDate} paymentDate={nextPayment.actualDate ?? nextPayment.dueDate} scheduledDate={nextPayment.dueDate} />
+                              </div>
+                            ) : completed ? <p className="mt-1">향후 납입 없음</p> : null}
+                          </div>
+                        ) : monthlyPayments.map((monthlyPayment) => (
+                        <div key={monthlyPayment.contractualDate} className="flex flex-wrap items-start justify-between gap-3 text-xs">
+                          <div className="min-w-0">
+                            <p className={monthlyPayment.isPaid ? "font-medium text-emerald-700 dark:text-emerald-300" : "font-medium text-amber-700 dark:text-amber-300"}>
+                              {monthlyPayment.contractualDate !== monthlyPayment.dueDate
+                                ? formatLoanDateWithWeekday(monthlyPayment.actualDate ?? monthlyPayment.dueDate)
+                                : formatPaymentDate(monthlyPayment.actualDate ?? monthlyPayment.dueDate)} {loanPaymentStatus(monthlyPayment, today)}
+                            </p>
+                            <LedgerLoanDateNote contractualDate={monthlyPayment.contractualDate} paymentDate={monthlyPayment.actualDate ?? monthlyPayment.dueDate} scheduledDate={monthlyPayment.dueDate} />
+                            {monthlyPayments.length > 1 ? <p className="mt-1 text-muted-foreground">{Number(monthlyPayment.monthKey.slice(5))}월분{monthlyPayment.installmentNumber ? ` · ${monthlyPayment.installmentNumber}회차` : ""}</p> : null}
+                          </div>
                             <div role="group" aria-label={`${entry.title} 월 납입금`} className="ml-auto min-w-0 max-w-full text-right text-muted-foreground">
                               <p className="break-all tabular-nums">월 {formatCurrency(monthlyPayment.totalAmount)}</p>
                               <p className="mt-1 flex flex-wrap justify-end gap-x-2 gap-y-1 text-[11px] tabular-nums">
@@ -397,15 +443,17 @@ export function LedgerLoanManager({ state, today }: { state: LedgerState; today:
                                 <span>· 추정</span>
                               </p>
                             </div>
-                          ) : completed ? <span className="text-muted-foreground">향후 납입 없음</span> : null}
                         </div>
+                        ))}
                         {expanded ? (
-                          <LoanMonthlyPaymentDetail
-                            id={detailId}
+                          <div id={detailId} className="space-y-3">
+                          {(monthlyPayments.length ? monthlyPayments : [null]).map((payment) => <LoanMonthlyPaymentDetail
+                            key={payment?.contractualDate ?? "empty"}
                             monthName={monthName}
-                            payment={monthlyPayment}
+                            payment={payment}
                             today={today}
-                          />
+                          />)}
+                          </div>
                         ) : null}
                         <LoanPrepaymentHistory entry={entry} />
                         <div className="flex flex-wrap justify-end gap-1">
@@ -799,27 +847,26 @@ function calculateLoan(principal: number, annualRate: number, months: number, me
 }
 
 function LoanMonthlyPaymentDetail({
-  id,
   monthName,
   payment,
   today,
 }: {
-  id: string;
   monthName: string;
   payment: LoanMonthlyPayment | null;
   today: string;
 }) {
   return (
-    <div id={id} className="rounded-lg bg-muted/50 p-3">
+    <div className="rounded-lg bg-muted/50 p-3">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="font-medium">{monthName} 납입 상세</p>
           {payment ? (
             <p className="mt-1 text-xs text-muted-foreground">
-              {formatPaymentDate(payment.dueDate)}
+              {formatPaymentDate(payment.actualDate ?? payment.dueDate)}
               {payment.installmentNumber === null
                 ? " · 월 이자/납입"
                 : ` · ${payment.installmentNumber}회차`}
+              <LedgerLoanDateNote contractualDate={payment.contractualDate} paymentDate={payment.actualDate ?? payment.dueDate} scheduledDate={payment.dueDate} />
             </p>
           ) : null}
         </div>
@@ -912,6 +959,8 @@ type LoanPlanItem = {
   id: string;
   title: string;
   date: string;
+  contractualDate?: string;
+  scheduledDate?: string;
   kind: "regular" | "prepayment";
   principalAmount: number;
   interestAmount: number;
@@ -962,6 +1011,7 @@ function LoanPlanMetric({ label, value, metric, items }: {
                     <div key={item.id} role="group" aria-label={`${item.title} ${item.date}`} className="min-w-0 rounded-lg border p-3">
                       <p className="font-medium [overflow-wrap:anywhere]">{item.title}</p>
                       <p className="mt-1 text-xs text-muted-foreground">{formatPaymentDate(item.date)}{item.actual ? " · 실제 거래 연결" : ""}</p>
+                      <LedgerLoanDateNote contractualDate={item.contractualDate} paymentDate={item.date} scheduledDate={item.scheduledDate} />
                       <p className="mt-2 break-all font-semibold tabular-nums" aria-label="포함 금액">{formatCurrency(loanPlanItemAmount(item, metric))}</p>
                       {metric === "total" || metric === "costs" ? (
                         <dl className="mt-2 space-y-1 text-xs text-muted-foreground">

@@ -531,16 +531,19 @@ export async function updateDocument(
   return transaction ? apply(transaction) : getDb().transaction(apply);
 }
 
-export async function deleteDocument(userId: string, documentId: string) {
-  const current = await getKnowledgeDocument(userId, documentId);
+export async function deleteDocument(userId: string, documentId: string, transaction?: KnowledgeTransaction) {
+  const database = transaction ?? getDb();
+  const [current] = await database.select({ gameId: documents.gameId, isHome: documents.isHome })
+    .from(documents)
+    .where(and(eq(documents.userId, userId), eq(documents.id, documentId), isNull(documents.deletedAt)));
   if (!current) throw new PublicHttpError(404, "DOCUMENT_NOT_FOUND", "문서를 찾을 수 없습니다.");
   if (current.isHome) {
     throw new PublicHttpError(409, "HOME_DOCUMENT_REQUIRED", "게임 메인 페이지는 삭제할 수 없습니다.");
   }
-  const scoped = await listScopedDocuments(userId, current.gameId);
+  const scoped = await listScopedDocuments(userId, current.gameId, false, transaction);
   const ids = collectSubtreeIds(scoped, documentId);
   const deletedAt = new Date();
-  await getDb()
+  await database
     .update(documents)
     .set({ deletedAt, updatedAt: deletedAt })
     .where(and(eq(documents.userId, userId), inArray(documents.id, ids)));
@@ -755,8 +758,8 @@ type DocumentTreeRow = {
   [key: string]: unknown;
 };
 
-function listScopedDocuments(userId: string, gameId: string | null, includeDeleted = false) {
-  return getDb()
+function listScopedDocuments(userId: string, gameId: string | null, includeDeleted = false, transaction?: KnowledgeTransaction) {
+  return (transaction ?? getDb())
     .select({
       id: documents.id,
       gameId: documents.gameId,

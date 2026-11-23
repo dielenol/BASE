@@ -33,6 +33,19 @@ async function openDialog(saved = entry) {
 }
 
 describe("loan prepayment dialog", () => {
+  it("previews both installments when a postponed month-end payment settles next month", async () => {
+    render(createElement(LedgerLoanPrepaymentDialog, {
+      entry: { ...entry, date: "2026-02-01", occurrenceDay: 28,
+        loan: { ...entry.loan!, principalAmount: 300_000, totalPaymentMonths: 3, paymentDay: 28 } },
+      today: "2026-02-27",
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "중도상환" }));
+    const dialog = await screen.findByRole("dialog", { name: "중도상환 기록" });
+    fireEvent.change(within(dialog).getByLabelText("상환 원금"), { target: { value: "60000" } });
+    expect(within(dialog).getByText("다음 달 납입 예상").parentElement).toHaveTextContent("₩160,000");
+    expect(within(dialog).getByRole("button", { name: "중도상환 저장" })).toBeEnabled();
+  });
+
   it("previews reduced monthly payments and retries the same event after a network failure", async () => {
     const fetchMock = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(new Response("{}"));
     vi.stubGlobal("fetch", fetchMock);

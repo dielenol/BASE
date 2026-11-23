@@ -22,6 +22,11 @@ export interface AgentResult {
   safetyWarnings: string[];
   sourceIds?: string[];
   actionIds?: string[];
+  /** An MCP draft forwarded to the server, never accepted from model JSON. */
+  thinkingProposal?: Record<string, unknown>;
+}
+export function isThinkingContext(context: unknown): context is Record<string, unknown> {
+  return Boolean(context && typeof context === "object" && "scope" in context && context.scope === "thinking");
 }
 
 export interface RuntimeBinding { threadId: string; turnId: string; usageTotal?: TokenUsage }
@@ -37,7 +42,7 @@ export function parseRuntimeResult(value: unknown): RuntimeResult {
       !("threadId" in binding) || typeof binding.threadId !== "string" || !binding.threadId || binding.threadId.length > 200 ||
       !("turnId" in binding) || typeof binding.turnId !== "string" || !binding.turnId || binding.turnId.length > 200)) throw new WorkerError("INVALID_RESULT");
     if (binding && "usageTotal" in binding) parseUsage(binding.usageTotal);
-    return { result: parseResult(value.result), ...(binding ? { runtimeBinding: binding as RuntimeBinding } : {}), ...("progress" in value ? { progress: parseProgress(value.progress) } : {}) };
+    return { result: parseResult(value.result, true), ...(binding ? { runtimeBinding: binding as RuntimeBinding } : {}), ...("progress" in value ? { progress: parseProgress(value.progress) } : {}) };
   }
   return parseResult(value);
 }
@@ -48,14 +53,21 @@ export class WorkerError extends Error {
   constructor(readonly code: ErrorCode) { super(code); }
 }
 
-export function parseResult(value: unknown): AgentResult {
+export function parseResult(value: unknown, allowThinkingProposal = false): AgentResult {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new WorkerError("INVALID_RESULT");
   const object = value as Record<string, unknown>;
   const text = (entry: unknown, max: number) => typeof entry === "string" && entry.trim().length > 0 && entry.length <= max;
-  if (Object.keys(object).some((key) => !["summary", "recommendations", "safetyWarnings", "sourceIds", "actionIds"].includes(key)) ||
+  const keys = ["summary", "recommendations", "safetyWarnings", "sourceIds", "actionIds"];
+  if (allowThinkingProposal) keys.push("thinkingProposal");
+  if (Object.keys(object).some((key) => !keys.includes(key)) ||
     !text(object.summary, 4000) || !Array.isArray(object.recommendations) || object.recommendations.length > 3 ||
     !Array.isArray(object.safetyWarnings) || object.safetyWarnings.length > 10 || object.safetyWarnings.some((entry) => !text(entry, 1000))) {
     throw new WorkerError("INVALID_RESULT");
+  }
+  if (Object.hasOwn(object, "thinkingProposal")) {
+    parseThinkingProposal(object.thinkingProposal);
+    if ((object.recommendations as unknown[]).length || (object.sourceIds as unknown[] | undefined)?.length || (object.actionIds as unknown[] | undefined)?.length ||
+      Buffer.byteLength(JSON.stringify(value), "utf8") > 65_536) throw new WorkerError("INVALID_RESULT");
   }
   for (const [key, maxItems, maxLength] of [["sourceIds", 40, 250], ["actionIds", 8, 200]] as const) {
     const entries = object[key] === undefined ? [] : object[key];
@@ -68,6 +80,15 @@ export function parseResult(value: unknown): AgentResult {
     ids.add(entry.taskId);
   }
   return { ...object, sourceIds: object.sourceIds ?? [], actionIds: object.actionIds ?? [] } as unknown as AgentResult;
+}
+
+export function parseThinkingProposal(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+    !("thoughts" in value) || !Array.isArray(value.thoughts) ||
+    !("relations" in value) || !Array.isArray(value.relations) ||
+    Buffer.byteLength(JSON.stringify(value), "utf8") > 65_536) throw new WorkerError("INVALID_RESULT");
+  // Exact validation belongs to the same server schema that defines the MCP tool.
+  return value as Record<string, unknown>;
 }
 
 export function parseJob(value: unknown, baseUrl: string): AgentJob {

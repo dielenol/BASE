@@ -6,6 +6,9 @@ const allItems: NavigationItem[] = [...navigationShortcuts, ...getNavigationGrou
 
 describe("navigation destinations", () => {
   it.each([
+    ["/learning", "/learning/languages", "언어 학습"],
+    ["/learning", "/learning/languages/english/1", "언어 학습"],
+    ["/learning", "/learning/languages/japanese/24", "언어 학습"],
     ["/career", "/career", "개요"],
     ["/career", "/career?tab=profile", "경력 자료"],
     ["/career", "/career?tab=resumes", "이력서"],
@@ -17,6 +20,7 @@ describe("navigation destinations", () => {
     ["/tasks", "/tasks?view=invalid", "전체"],
     ["/calendar", "/calendar?date=2026-09-22", "주"],
     ["/calendar", "/calendar?date=2026-09-22&view=month", "월"],
+    ["/ledger", "/ledger/reports", "공유 가계부"],
     ["/projects", "/projects?attention=review&q=work", "검토 필요"],
     ["/projects", "/projects/a-project", "전체 프로젝트"],
     ["/knowledge", "/knowledge?scope=general", "일반 문서"],

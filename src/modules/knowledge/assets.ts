@@ -6,7 +6,7 @@ import { del, put } from "@vercel/blob";
 import { and, asc, eq, like, lt, sql } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
-import { blobAssets, customEmojis, documents, games } from "@/db/schema";
+import { blobAssets, customEmojis, documents, games, thinkingEvents, thinkingSources, thinkingProposals } from "@/db/schema";
 import { requireEnv } from "@/lib/env";
 import { PublicHttpError } from "@/lib/errors";
 
@@ -127,6 +127,9 @@ export function listKnowledgeAssetCleanupCandidates({
           where ${customEmojis.userId} = ${blobAssets.userId}
             and ${customEmojis.assetId} = ${blobAssets.id}
         )`,
+        sql<boolean>`not exists (select 1 from ${thinkingEvents} where ${thinkingEvents.userId} = ${blobAssets.userId} and ${thinkingEvents.payload}::text like ('%' || ${blobAssets.id}::text || '%'))`,
+        sql<boolean>`not exists (select 1 from ${thinkingSources} where ${thinkingSources.userId} = ${blobAssets.userId} and ${thinkingSources.snapshot}::text like ('%' || ${blobAssets.id}::text || '%'))`,
+        sql<boolean>`not exists (select 1 from ${thinkingProposals} where ${thinkingProposals.userId} = ${blobAssets.userId} and (${thinkingProposals.context}::text || ${thinkingProposals.payload}::text) like ('%' || ${blobAssets.id}::text || '%'))`,
       ),
     )
     .orderBy(asc(blobAssets.createdAt))
@@ -134,7 +137,7 @@ export function listKnowledgeAssetCleanupCandidates({
 }
 
 export async function isKnowledgeAssetReferenced(userId: string, assetId: string) {
-  const [documentIcon, documentCover, gameIcon, gameCover, documentBody, customEmoji] = await Promise.all([
+  const [documentIcon, documentCover, gameIcon, gameCover, documentBody, customEmoji, thoughtEvent, thoughtSource, thoughtProposal] = await Promise.all([
     getDb()
       .select({ id: documents.id })
       .from(documents)
@@ -170,6 +173,9 @@ export async function isKnowledgeAssetReferenced(userId: string, assetId: string
       .from(customEmojis)
       .where(and(eq(customEmojis.userId, userId), eq(customEmojis.assetId, assetId)))
       .limit(1),
+    getDb().select({ id: thinkingEvents.id }).from(thinkingEvents).where(and(eq(thinkingEvents.userId, userId), sql<boolean>`${thinkingEvents.payload}::text like ${`%${assetId}%`}`)).limit(1),
+    getDb().select({ id: thinkingSources.id }).from(thinkingSources).where(and(eq(thinkingSources.userId, userId), sql<boolean>`${thinkingSources.snapshot}::text like ${`%${assetId}%`}`)).limit(1),
+    getDb().select({ id: thinkingProposals.id }).from(thinkingProposals).where(and(eq(thinkingProposals.userId, userId), sql<boolean>`(${thinkingProposals.context}::text || ${thinkingProposals.payload}::text) like ${`%${assetId}%`}`)).limit(1),
   ]);
   return Boolean(
     documentIcon[0]
@@ -177,7 +183,8 @@ export async function isKnowledgeAssetReferenced(userId: string, assetId: string
       || gameIcon[0]
       || gameCover[0]
       || documentBody[0]
-      || customEmoji[0],
+      || customEmoji[0]
+      || thoughtEvent[0] || thoughtSource[0] || thoughtProposal[0],
   );
 }
 

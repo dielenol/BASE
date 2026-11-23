@@ -17,6 +17,7 @@ import { useId, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { LedgerEntryDialog } from "@/components/ledger-entry-dialog";
+import { LedgerLoanDateNote } from "@/components/ledger-loan-date-note";
 import { LedgerCardAssignButton } from "@/components/ledger-card-assign-button";
 import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { PendingLinkIndicator } from "@/components/pending-link-indicator";
@@ -351,6 +352,7 @@ function LedgerRow({ entry, sourceEntry, creditCards, selected, onSelectedChange
       >
         <span className="line-clamp-2 break-words text-sm font-medium sm:block sm:truncate">{entry.title}</span>
         <span className="mt-0.5 block truncate text-xs text-muted-foreground">{entry.occurrenceDate} · {entry.category} · {card?.name ?? entry.account}{card && card.name !== entry.account ? ` · ${entry.account}` : ""}</span>
+        <LedgerLoanDateNote contractualDate={entry.contractualDate} paymentDate={entry.occurrenceDate} scheduledDate={entry.scheduledDate} />
       </Button>
       <div className="col-start-2 row-start-2 min-w-0 shrink-0 pl-1 text-left sm:pl-0 sm:text-right"><p className="break-words text-sm font-semibold tabular-nums"><span className="sr-only">{entry.kind === "income" ? "수입 " : "지출 "}</span>{formatCurrency(entry.amount)}</p>{entry.recurringMatch ? <Badge variant="outline" className="mt-1">반복 연결</Badge> : entry.repeat !== "none" ? <Badge variant="outline" className="mt-1">미연결 예정</Badge> : null}{status !== "included" && <Badge variant={status === "review" ? "destructive" : "outline"} className="mt-1">{AGGREGATION_STATUS_LABELS[status]}</Badge>}</div>
       <Button
@@ -366,7 +368,7 @@ function LedgerRow({ entry, sourceEntry, creditCards, selected, onSelectedChange
       {editorOpen && sourceEntry && (
         <LedgerEntryDialog
           entry={sourceEntry}
-          occurrenceDate={entry.occurrenceDate}
+          occurrenceDate={entry.contractualDate ?? entry.occurrenceDate}
           creditCards={creditCards}
           trigger={null}
           open

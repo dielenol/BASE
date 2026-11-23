@@ -21,6 +21,7 @@ import {
   Image,
   Inbox,
   Landmark,
+  Languages,
   LayoutDashboard,
   ListTodo,
   Map,
@@ -62,6 +63,7 @@ export const learningNavigation = [
   { href: "/learning/start", label: "시작 준비", icon: Rocket, activePaths: ["/learning/diagnostic"] },
   { href: "/learning/roadmap", label: "커리큘럼", icon: Map, activePaths: ["/learning/learn", "/learning/workshops", "/learning/practice"] },
   { href: "/learning/coding-tests", label: "코딩 테스트", icon: Code2 },
+  { href: "/learning/languages", label: "언어 학습", icon: Languages },
   { href: "/learning/glossary", label: "용어 회상", icon: BookOpenText },
   { href: "/learning/assignments", label: "과제", icon: ClipboardCheck },
   { href: "/learning/career", label: "이직 준비", icon: Briefcase },
@@ -76,6 +78,7 @@ export const ledgerNavigation = [
   { href: "/ledger/loans", label: "대출", icon: Landmark },
   { href: "/ledger/cards", label: "신용카드", icon: CreditCard },
   { href: "/ledger/cashflow", label: "가용현금", icon: CalendarRange },
+  { href: "/ledger/reports", label: "공유 가계부", icon: ClipboardCheck },
 ] as const satisfies readonly NavigationDestination[];
 
 export const taskNavigation = [

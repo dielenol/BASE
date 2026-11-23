@@ -471,6 +471,97 @@ function visualFixture(): ArknightsAccountState {
   return state;
 }
 
+test("today connects owned portraits and unfinished preparation to the original note without account writes", async ({ page, browser, request }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Explicit desktop and Galaxy Fold contexts run once");
+  test.setTimeout(180_000);
+  const original = await readAccount(request);
+  const fixture = visualFixture();
+  for (const operator of ARKNIGHTS_CATALOG.operators.filter((item) => !fixture.roster[item.id]).slice(0, 3)) {
+    fixture.roster[operator.id] = createEmptyOperatorProgress();
+  }
+  const input = createEmptyGameRecord(GAME_PROFILES.find((item) => item.key === "arknights")!);
+  input.title = `오늘 화면 준비 목록 ${Date.now()}`;
+  input.tables.goals = [
+    { target: "이미 끝낸 준비", state: "완료" },
+    { target: "다음 육성을 위한 스킬개론과 상위 재료를 확인하고 현재 창고 보유량에 맞춰 합성 순서 정리", state: "필요" },
+    { target: "주간 임무 보상 수령 확인", state: "필요" },
+  ];
+  let note: GameRecord | undefined;
+  try {
+    await writeAccount(request, fixture, original.updatedAt);
+    const created = await request.post(notesUrl, { data: input });
+    expect(created.status(), await created.text()).toBe(201);
+    note = ((await created.json()) as { record: GameRecord }).record;
+    await page.goto(workspaceUrl);
+    const storageState = await page.context().storageState();
+    const profiles = [
+      { name: "desktop-1280", options: { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 } },
+      { name: "web-559", options: { viewport: { width: 559, height: 900 }, deviceScaleFactor: 1 } },
+      { name: "web-560", options: { viewport: { width: 560, height: 900 }, deviceScaleFactor: 1 } },
+      { name: "fold-cover-344", options: { ...devices["Galaxy Z Fold 7 Cover"], viewport: { width: 344, height: 882 }, screen: { width: 344, height: 882 }, deviceScaleFactor: 1 } },
+      { name: "fold-main-690", options: { ...devices["Galaxy Z Fold 7"], viewport: { width: 690, height: 829 }, screen: { width: 690, height: 829 }, deviceScaleFactor: 1 } },
+    ];
+    for (const profile of profiles) {
+      const context = await browser.newContext({ ...profile.options, baseURL: testInfo.project.use.baseURL, storageState });
+      try {
+        const view = await context.newPage();
+        let writes = 0;
+        view.on("request", (entry) => { if (["POST", "PUT", "PATCH", "DELETE"].includes(entry.method()) && new URL(entry.url()).pathname.startsWith("/api/v1/")) writes += 1; });
+        await view.goto(workspaceUrl);
+        expect(await view.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual(profile.options.viewport);
+        const panel = currentPanel(view);
+        const portraits = panel.getByRole("list", { name: "등록한 보유 오퍼레이터", exact: true });
+        await expect(portraits.getByRole("button")).toHaveCount(profile.options.viewport.width < 560 ? 3 : 6);
+        await expect(portraits.getByRole("button", { name: /E2 Lv.60/ }).first()).toBeVisible();
+        await assertLayout(view);
+        await capture(view, testInfo, `${profile.name}-today-overview`);
+        const preparations = panel.locator("section").filter({ has: view.getByRole("heading", { name: "이어서 할 준비", exact: true }) });
+        await expect(preparations).toContainText("1 / 3개 완료");
+        await expect(preparations.getByText("이미 끝낸 준비", { exact: true })).toHaveCount(0);
+        const target = preparations.getByRole("link", { name: `${input.tables.goals[1].target} ${input.title}`, exact: true });
+        await expect(target).toHaveAttribute("href", `${workspaceUrl}?recordId=${note.id}`);
+        await preparations.scrollIntoViewIfNeeded();
+        expect(await target.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          return element.scrollWidth <= element.clientWidth && [...element.querySelectorAll("span")].every((span) => {
+            const label = span.getBoundingClientRect();
+            return label.left >= box.left && label.right <= box.right + 1 && label.top >= box.top && label.bottom <= box.bottom + 1;
+          });
+        })).toBe(true);
+        await capture(view, testInfo, `${profile.name}-today-preparations`);
+        expect(writes).toBe(0);
+        await target.click();
+        await expect(tabs(view).getByRole("tab", { name: "공략노트", exact: true })).toHaveAttribute("aria-selected", "true");
+        await expect(view).toHaveURL(new RegExp(`recordId=${note.id}`));
+        await expect(panel.getByRole("heading", { name: input.title, exact: true })).toBeVisible();
+        expect(writes).toBe(0);
+      } finally { await context.close(); }
+    }
+    expect((await readAccount(request)).state).toEqual(fixture);
+    // A checklist link stays inside the workspace even when account edits are unsaved.
+    await page.goto(workspaceUrl);
+    await openTab(page, "미래시");
+    const orundum = currentPanel(page).getByLabel("보유 합성옥", { exact: true });
+    await orundum.fill("18600");
+    await expect(hub(page).getByRole("button", { name: "변경사항 저장", exact: true })).toBeEnabled();
+    await openTab(page, "오늘");
+    await currentPanel(page).getByRole("link", { name: `${input.tables.goals[1].target} ${input.title}`, exact: true }).click();
+    await expect(tabs(page).getByRole("tab", { name: "공략노트", exact: true })).toHaveAttribute("aria-selected", "true");
+    await openTab(page, "미래시");
+    await expect(currentPanel(page).getByLabel("보유 합성옥", { exact: true })).toHaveValue("18,600");
+    expect((await readAccount(request)).state.budget.orundum).toBe(18000);
+    await hub(page).getByRole("button", { name: "저장한 내용 불러오기", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "불러오기", exact: true }).click();
+    await expect(hub(page).getByRole("button", { name: "변경사항 저장", exact: true })).toBeDisabled();
+  } finally {
+    if (note) {
+      const removed = await request.delete(`${notesUrl}/${note.id}`, { data: { expectedUpdatedAt: note.updatedAt } });
+      expect(removed.ok(), await removed.text()).toBe(true);
+    }
+    await restoreAccount(request, original);
+  }
+});
+
 test("captures populated Arknights tabs and editors at desktop and Galaxy Fold cover/main viewports", async ({ page, browser, request }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Explicit Galaxy Fold touch contexts supply the device matrix");
   test.setTimeout(240_000);
@@ -620,6 +711,78 @@ test("keeps lower panels and dialog actions reachable on Galaxy Fold screens", a
         await recruitment.evaluate((element) => { element.scrollTop = element.scrollHeight; });
         await expect(recruitment.getByText(/채용 후보는 한국 서버 스냅샷 기준/)).toBeInViewport();
         await capture(view, testInfo, `${name}-recruitment-bottom`);
+      } finally { await context.close(); }
+    }
+  } finally { await restoreAccount(request, original); }
+});
+
+test("keeps workspace launchers in the header without covering the account", async ({ page, browser, request }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Explicit web and Fold contexts run once");
+  test.setTimeout(180_000);
+  const original = await readAccount(request);
+  try {
+    await writeAccount(request, visualFixture(), original.updatedAt);
+    await page.goto(workspaceUrl);
+    const storageState = await page.context().storageState();
+    const profiles = [
+      { name: "fold-cover-344", device: devices["Galaxy Z Fold 7 Cover"], viewport: { width: 344, height: 882 } },
+      { name: "fold-main-690", device: devices["Galaxy Z Fold 7"], viewport: { width: 690, height: 829 } },
+      ...[479, 639, 1023, 1024, 1280].map((width) => ({ name: `web-${width}`, device: {}, viewport: { width, height: 900 } })),
+    ];
+    for (const { name, device, viewport } of profiles) {
+      const context = await browser.newContext({ ...device, viewport, screen: viewport, deviceScaleFactor: 1, baseURL: testInfo.project.use.baseURL, storageState });
+      try {
+        const view = await context.newPage();
+        await view.route("**/api/v1/agent/conversations", (route) => route.fulfill({ json: { conversations: [], enabled: true } }));
+        await view.goto(workspaceUrl);
+        expect(await view.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual(viewport);
+        const chat = view.getByRole("button", { name: "BASE와 대화 열기", exact: true });
+        const quick = view.getByRole("button", { name: "인박스에 빠르게 추가", exact: true });
+        for (const control of [chat, quick]) {
+          await expect(control).toHaveCount(1);
+          await control.click({ trial: true });
+          // A floating button can be clickable while still obscuring account values.
+          // Require each complete touch target to remain inside the actual header.
+          expect(await control.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            const header = element.closest("header")?.getBoundingClientRect();
+            return !!header && box.top >= header.top && box.bottom <= header.bottom && box.left >= header.left && box.right <= header.right;
+          })).toBe(true);
+        }
+        await assertLayout(view);
+        await capture(view, testInfo, `${name}-toolbar-entry`);
+        if (name.startsWith("fold") || name === "web-1024") {
+          await chat.click();
+          const conversation = view.getByRole("dialog", { name: "BASE와 대화", exact: true });
+          await assertDialogFits(view, conversation);
+          const triggerBox = await chat.boundingBox();
+          const panelBox = await conversation.boundingBox();
+          expect(panelBox!.y).toBeGreaterThanOrEqual(triggerBox!.y + triggerBox!.height);
+          await capture(view, testInfo, `${name}-toolbar-chat`);
+          await conversation.getByRole("button", { name: "대화 닫기", exact: true }).click();
+          await expect(chat).toBeFocused();
+        }
+        if (name.startsWith("fold")) {
+          await quick.click();
+          const dialog = view.getByRole("dialog", { name: "인박스 빠른 추가", exact: true });
+          await assertDialogFits(view, dialog);
+          await capture(view, testInfo, `${name}-toolbar-quick-add`);
+          await closeDialog(dialog);
+          await expect(quick).toBeFocused();
+          await currentPanel(view).getByRole("button", { name: "오퍼레이터 검색", exact: true }).scrollIntoViewIfNeeded();
+          await currentPanel(view).getByRole("button", { name: "오퍼레이터 검색", exact: true }).click({ trial: true });
+          await currentPanel(view).getByRole("button", { name: "오퍼레이터 검색", exact: true }).evaluate((element) => scrollTo(0, scrollY + element.getBoundingClientRect().top - 80));
+          expect(await view.evaluate(() => scrollY)).toBeGreaterThan(100);
+          await capture(view, testInfo, `${name}-toolbar-scrolled`);
+          await view.getByRole("link", { name: "BASE 홈", exact: true }).click();
+          await expect(view).toHaveURL(/\/today$/);
+          await expect(view.locator("[data-today-stats]")).toBeVisible();
+          for (const control of [chat, quick]) {
+            await control.click({ trial: true });
+            expect(await control.evaluate((element) => getComputedStyle(element).position)).toBe("fixed");
+          }
+          await capture(view, testInfo, `${name}-other-page-launchers`);
+        }
       } finally { await context.close(); }
     }
   } finally { await restoreAccount(request, original); }

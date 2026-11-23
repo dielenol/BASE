@@ -65,13 +65,14 @@ beforeAll(() => {
 afterEach(cleanup);
 
 describe("Life OS learning UI integration", () => {
-  it("keeps ten section destinations and expands the mobile menu without another main or login", () => {
+  it("keeps all section destinations including languages and expands the mobile menu", () => {
     const { container } = render(h(LearningNavigation));
     const toggle = screen.getByRole("button", { name: "학습 메뉴" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getAllByRole("link")).toHaveLength(10);
+    expect(screen.getAllByRole("link")).toHaveLength(11);
+    expect(screen.getByRole("link", { name: "언어 학습" })).toHaveAttribute("href", "/learning/languages");
     expect(screen.getByRole("link", { name: "커리큘럼" })).toHaveAttribute(
       "aria-current",
       "page",

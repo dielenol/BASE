@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { CreditCardSelect } from "@/components/credit-card-select";
 import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
+import { LedgerLoanDateNote } from "@/components/ledger-loan-date-note";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PageHeader } from "@/components/page-header";
 import {
@@ -679,7 +680,10 @@ function CashflowTableRow({ line, nested, afterHorizon, onIncludedChange, onEdit
           />
         )}
       </TableCell>
-      <TableCell>{row.date}</TableCell>
+      <TableCell data-cashflow-cell="date">
+        {row.date}
+        {row.eventType === "transaction" ? <LedgerLoanDateNote contractualDate={row.contractualDate} paymentDate={row.date} scheduledDate={row.scheduledDate} /> : null}
+      </TableCell>
       {/* The indent comes out of the text width so expanding a statement never widens the table. */}
       <TableCell className={nested ? "pl-8" : undefined}>
         <p className={`${nested ? "max-w-46" : "max-w-52"} truncate font-medium`}>{row.name}</p>
@@ -696,7 +700,7 @@ function CashflowTableRow({ line, nested, afterHorizon, onIncludedChange, onEdit
         <p>{PAYMENT_METHOD_LABELS[row.paymentMethod]}</p>
         {row.paymentMethod === "credit-card" ? <p className={CARD_SCHEDULE_CLASS}>{formatCardSchedule(row)}</p> : null}
       </TableCell>
-      <TableCell className={`text-right tabular-nums ${amountTone}`}>{row.displayImpact > 0 ? "+" : ""}{formatCurrency(row.displayImpact)}</TableCell>
+      <TableCell data-cashflow-cell="amount" className={`text-right tabular-nums ${amountTone}`}>{row.displayImpact > 0 ? "+" : ""}{formatCurrency(row.displayImpact)}</TableCell>
       <BalanceCell kind="cash" value={balances?.runningCashBalance ?? null} excluded={excluded} />
       <BalanceCell kind="available" value={balances?.runningAvailableBalance ?? null} excluded={excluded} />
       <TableCell>
@@ -728,7 +732,7 @@ function CashflowCardPaymentGroupRow({ line, expanded, afterHorizon, onExpandedC
           />
         )}
       </TableCell>
-      <TableCell>{line.date}</TableCell>
+      <TableCell data-cashflow-cell="date">{line.date}</TableCell>
       <TableCell>
         <Button
           type="button"
@@ -757,7 +761,7 @@ function CashflowCardPaymentGroupRow({ line, expanded, afterHorizon, onExpandedC
         <p>{PAYMENT_METHOD_LABELS["credit-card"]}</p>
         <p className={CARD_SCHEDULE_CLASS}>{formatCardSchedule(line)}</p>
       </TableCell>
-      <TableCell className={`text-right tabular-nums ${allExcluded ? "line-through" : "text-destructive"}`}>
+      <TableCell data-cashflow-cell="amount" className={`text-right tabular-nums ${allExcluded ? "line-through" : "text-destructive"}`}>
         {/* A zero total must not read as "-₩0". */}
         {formatCurrency(amount === 0 ? 0 : -amount)}
       </TableCell>

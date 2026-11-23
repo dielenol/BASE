@@ -35,9 +35,13 @@ test("keeps project bulk controls inside the task card at intermediate desktop w
   try {
     await page.setViewportSize({ width: 1408, height: 1000 });
     await page.goto(`/projects/${project.id}`);
-    await page.getByLabel(`${taskTitle} 일괄 작업 선택`).click();
+    // The streamed response can retain a hidden project card outside the rendered main.
+    const projectTasks = page.getByRole("main").locator("[data-project-tasks]");
+    const selection = projectTasks.getByRole("checkbox", { name: `${taskTitle} 일괄 작업 선택`, exact: true });
+    await expect(selection).toHaveCount(1);
+    await selection.check();
 
-    const bulkControls = page.getByRole("button", { name: "일괄 적용", exact: true })
+    const bulkControls = projectTasks.getByRole("button", { name: "일괄 적용", exact: true })
       .locator("..").locator("..");
     await expect(bulkControls).toBeVisible();
 
