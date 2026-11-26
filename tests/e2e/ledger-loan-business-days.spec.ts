@@ -13,6 +13,19 @@ for (const profile of profiles) test.describe(`loan banking dates ${profile.name
 
   test("keeps basis and effective dates aligned across loans, ledger and cashflow without double charging", async ({ page }, testInfo) => {
     test.setTimeout(150_000);
+    if (profile.mobile) {
+      // Android Chromium's ICU returns e.g. "01" even when asked for a numeric lunar month.
+      await page.addInitScript(() => {
+        Intl.DateTimeFormat = new Proxy(Intl.DateTimeFormat, {
+          construct(target, args) {
+            const [locales, options] = args;
+            return options?.calendar === "dangi"
+              ? new target(locales, { ...options, month: "2-digit", day: "2-digit" })
+              : new target(locales, options);
+          },
+        });
+      });
+    }
     const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date());
     const month = today.slice(0, 7);
     const contractualDate = Array.from({ length: 21 }, (_, index) => `${month}-${String(index + 1).padStart(2, "0")}`)
@@ -39,8 +52,10 @@ for (const profile of profiles) test.describe(`loan banking dates ${profile.name
       ids.push(loanId);
 
       for (const viewport of profile.viewports) {
-        await page.goto("/ledger/loans");
+        await page.goto("/ledger");
         await setViewport(page, viewport);
+        await expect(page.getByRole("heading", { name: "가계", exact: true })).toBeVisible();
+        await page.getByRole("navigation", { name: "가계부 메뉴" }).getByRole("link", { name: "대출", exact: true }).click();
         await hideDevIndicator(page);
         const card = page.getByRole("main").locator('[data-slot="card"]').filter({ has: page.getByText(title, { exact: true }) });
         const status = effectiveDate <= today ? "납입 반영(일정 기준)" : "납입 예정";

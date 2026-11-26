@@ -1,8 +1,26 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { getNextKoreanBankingDay, isKoreanBankingDay } from "@/lib/korean-business-day";
 
 describe("Korean banking business days", () => {
+  it("keeps lunar holidays and substitutes when the device falls back to the Gregorian calendar", async () => {
+    const DateTimeFormat = Intl.DateTimeFormat;
+    const formatter = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (locales, options) {
+      return options?.calendar === "dangi"
+        ? new DateTimeFormat("en-US", { ...options, calendar: "gregory" })
+        : new DateTimeFormat(locales, options);
+    });
+    try {
+      vi.resetModules();
+      const { getNextKoreanBankingDay } = await import("./korean-business-day");
+      expect(getNextKoreanBankingDay("2026-02-16")).toBe("2026-02-19");
+      expect(getNextKoreanBankingDay("2026-05-25")).toBe("2026-05-26");
+      expect(getNextKoreanBankingDay("2026-09-24")).toBe("2026-09-28");
+    } finally {
+      formatter.mockRestore();
+    }
+  });
+
   it.each([
     ["2026-01-30", "2026-01-30"],
     ["2026-01-31", "2026-02-02"],

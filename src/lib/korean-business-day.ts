@@ -1,3 +1,5 @@
+import lunarHolidays from "./korean-lunar-holidays.json" with { type: "json" };
+
 const DAY_MS = 86_400_000;
 const holidaysByYear = new Map<number, ReadonlySet<string>>();
 
@@ -56,19 +58,6 @@ function getYearHolidays(year: number): ReadonlySet<string> {
   const cached = holidaysByYear.get(year);
   if (cached) return cached;
 
-  // Dangi is the Korean lunar calendar, unlike the Chinese calendar. Numeric
-  // English month parts distinguish a leap month (e.g. "4bis") from regular "4".
-  const lunar = new Intl.DateTimeFormat("en-US-u-ca-dangi", {
-    calendar: "dangi",
-    numberingSystem: "latn",
-    timeZone: "Asia/Seoul",
-    month: "numeric",
-    day: "numeric",
-  });
-  if (lunar.resolvedOptions().calendar !== "dangi") {
-    throw new Error("Korean banking holidays require Intl dangi calendar support");
-  }
-
   const y = String(year).padStart(4, "0");
   const holidays: Holiday[] = [];
   const add = (monthDay: string, substitute: Holiday["substitute"] = null) => {
@@ -90,28 +79,18 @@ function getYearHolidays(year: number): ReadonlySet<string> {
   // May 1 was already a bank holiday before it became a public holiday in 2026.
   if (year >= 2026) add("05-01", "weekend");
 
-  let lunarHolidayCount = 0;
-  const cursor = parseDate(`${y}-01-01`);
-  while (cursor.getUTCFullYear() === year) {
-    const parts = lunar.formatToParts(cursor);
-    const month = parts.find((part) => part.type === "month")?.value;
-    const day = Number(parts.find((part) => part.type === "day")?.value);
-    const date = dateKey(cursor);
-    if ((month === "1" && day === 1) || (month === "8" && day === 15)) {
-      holidays.push({
-        dates: [moveDate(date, -1), date, moveDate(date, 1)],
-        substitute: year >= 2014 ? "sunday" : null,
-      });
-      lunarHolidayCount++;
-    } else if (month === "4" && day === 8) {
-      holidays.push({ dates: [date], substitute: year >= 2023 ? "weekend" : null });
-      lunarHolidayCount++;
-    }
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-  }
-  if (lunarHolidayCount !== 3) {
-    throw new Error(`Unable to resolve Korean lunar holidays for ${year}`);
-  }
+  // The table starts at year 0001 and is shared by clients and the server.
+  const [seollal, buddhasBirthday, chuseok] = lunarHolidays.patterns[lunarHolidays.years[year - 1]];
+  const addFestival = (monthDay: string) => {
+    const date = `${y}-${monthDay}`;
+    holidays.push({
+      dates: [moveDate(date, -1), date, moveDate(date, 1)],
+      substitute: year >= 2014 ? "sunday" : null,
+    });
+  };
+  addFestival(seollal);
+  add(buddhasBirthday, year >= 2023 ? "weekend" : null);
+  addFestival(chuseok);
 
   const publicHolidays = new Set(holidays.flatMap((holiday) => holiday.dates));
   const result = new Set(publicHolidays);
