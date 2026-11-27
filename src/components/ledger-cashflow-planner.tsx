@@ -32,6 +32,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { pageGuides } from "@/content/page-guides";
 import { getClientRequestMessage, requestJson } from "@/lib/client-request";
 import {
@@ -377,7 +378,7 @@ export function LedgerCashflowPlanner({
   }
 
   return (
-    <>
+    <TooltipProvider>
       <PageHeader
         eyebrow="가계 · 현금흐름"
         title="가용현금"
@@ -645,7 +646,7 @@ export function LedgerCashflowPlanner({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </TooltipProvider>
   );
 }
 

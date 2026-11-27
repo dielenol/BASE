@@ -1,42 +1,66 @@
 /** @vitest-environment jsdom */
 
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createElement as h } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HelpHint } from "@/components/ui/help-hint";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
-afterEach(cleanup);
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+const description = "쓴 날 가용현금이 줄고 결제일에 보유현금이 줄어듭니다.";
+function renderHint() {
+  render(h(TooltipProvider, null, h(HelpHint, { label: "카드 사용분", children: description })));
+  return screen.getByRole("button", { name: "카드 사용분 도움말" });
+}
 
 describe("HelpHint", () => {
-  it("names what it explains and shows the explanation only while it is open", async () => {
+  it("explains the control on hover without requiring or pinning a mouse click", async () => {
     const user = userEvent.setup();
-    render(h(HelpHint, { label: "카드 사용분", children: "쓴 날 가용현금이 줄고 결제일에 보유현금이 줄어듭니다." }));
+    const trigger = renderHint();
 
-    const trigger = screen.getByRole("button", { name: "카드 사용분 도움말" });
-    expect(trigger).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText(/결제일에 보유현금이/)).not.toBeInTheDocument();
-
-    await user.click(trigger);
-    expect(trigger).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("dialog", { name: "카드 사용분 도움말" }))
-      .toHaveTextContent("쓴 날 가용현금이 줄고 결제일에 보유현금이 줄어듭니다.");
+    fireEvent.pointerDown(trigger, { pointerType: "mouse" });
+    fireEvent.pointerUp(trigger, { pointerType: "mouse" });
+    fireEvent.click(trigger, { detail: 1 });
+    expect(trigger).not.toHaveAccessibleDescription();
+    await user.hover(trigger);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(description);
+    expect(trigger).toHaveAccessibleDescription(description);
+    expect(trigger).not.toHaveFocus();
   });
 
-  it("opens from the keyboard and returns focus to the question mark when dismissed", async () => {
+  it("opens on keyboard focus and dismisses with Escape without moving focus", async () => {
     const user = userEvent.setup();
-    render(h(HelpHint, { label: "대출 납입", children: "정기 납입과 중도상환입니다." }));
+    const trigger = renderHint();
 
     await user.tab();
-    const trigger = screen.getByRole("button", { name: "대출 납입 도움말" });
     expect(trigger).toHaveFocus();
-    await user.keyboard("{Enter}");
-    expect(screen.getByRole("dialog", { name: "대출 납입 도움말" })).toBeInTheDocument();
+    expect(trigger).toHaveAccessibleDescription(description);
 
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(trigger).toHaveAccessibleDescription(description);
+    await user.tab();
+    expect(trigger).not.toHaveAccessibleDescription();
+  });
+
+  it("still describes keyboard focus after a touch gesture is cancelled", async () => {
+    const user = userEvent.setup();
+    const trigger = renderHint();
+    fireEvent.pointerDown(trigger, { pointerType: "touch" });
+    fireEvent.pointerCancel(trigger, { pointerType: "touch" });
+    expect(trigger).not.toHaveAccessibleDescription();
+
+    await user.tab();
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAccessibleDescription(description);
   });
 });

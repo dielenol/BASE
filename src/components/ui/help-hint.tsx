@@ -4,13 +4,9 @@ import type { ComponentProps, ReactNode } from "react"
 import { CircleHelp } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { HelpTooltip } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
-/**
- * A "?" beside a control that explains it on demand. It opens on click, tap and keyboard,
- * which a hover tooltip cannot do on a touch screen.
- */
 function HelpHint({
   label,
   children,
@@ -21,11 +17,13 @@ function HelpHint({
   label: string
   children: ReactNode
   className?: string
-  align?: ComponentProps<typeof PopoverContent>["align"]
+  align?: ComponentProps<typeof HelpTooltip>["align"]
 }) {
   return (
-    <Popover>
-      <PopoverTrigger asChild>
+    <HelpTooltip
+      align={align}
+      className="z-[80] w-72 max-w-[calc(100vw-2rem)] py-2 text-sm leading-6 text-pretty break-keep"
+      trigger={
         <Button
           type="button"
           variant="ghost"
@@ -36,15 +34,10 @@ function HelpHint({
         >
           <CircleHelp aria-hidden="true" />
         </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align={align}
-        aria-label={`${label} 도움말`}
-        className="w-72 max-w-[calc(100vw-2rem)] text-sm leading-6 text-pretty break-keep"
-      >
-        {children}
-      </PopoverContent>
-    </Popover>
+      }
+    >
+      {children}
+    </HelpTooltip>
   )
 }
 

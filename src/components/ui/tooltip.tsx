@@ -54,4 +54,40 @@ function TooltipContent({
   )
 }
 
-export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger }
+function HelpTooltip({
+  trigger,
+  children,
+  ...contentProps
+}: React.ComponentProps<typeof TooltipContent> & { trigger: React.ReactElement }) {
+  const [open, setOpen] = React.useState(false)
+  const nextTouchOpen = React.useRef<boolean | null>(null)
+
+  return (
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger
+        asChild
+        onPointerDown={(event) => {
+          // The outside press can dismiss the tooltip before click. Capture the intended toggle now.
+          nextTouchOpen.current = event.pointerType === "touch" ? !open : null
+          // Leave keyboard focus available even when a touch turns into a scroll and gets cancelled.
+          if (nextTouchOpen.current !== null) event.preventDefault()
+        }}
+        onPointerCancel={() => { nextTouchOpen.current = null }}
+        onClick={(event) => {
+          const next = nextTouchOpen.current
+          nextTouchOpen.current = null
+          if (next === null && event.detail !== 0) return
+          event.preventDefault()
+          setOpen(next ?? true)
+        }}
+      >
+        {trigger}
+      </TooltipTrigger>
+      <TooltipContent sideOffset={6} collisionPadding={12} {...contentProps}>
+        {children}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+export { HelpTooltip, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger }

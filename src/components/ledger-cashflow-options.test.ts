@@ -144,12 +144,13 @@ describe("available-cash options", () => {
     expect(within(statements()).getByRole("button", { name: "결제분 접기" })).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("explains an option from the question mark beside it", () => {
+  it("explains an option on hover without changing the adjacent checkbox", async () => {
     renderPlanner();
 
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "그 밖의 1회 거래 도움말" }));
-    expect(screen.getByRole("dialog", { name: "그 밖의 1회 거래 도움말" })).toHaveTextContent("반복되지 않는 현금·계좌 거래 중 날짜가 시작일이거나 그 뒤인 것입니다.");
+    const hint = screen.getByRole("button", { name: "그 밖의 1회 거래 도움말" });
+    fireEvent.pointerMove(hint, { pointerType: "mouse" });
+    await waitFor(() => expect(hint).toHaveAccessibleDescription(/반복되지 않는 현금·계좌 거래/));
+    expect(kind("그 밖의 1회 거래")).toBeChecked();
     for (const label of ["시작일", "종료일", "기초 현금", "계산에 넣을 원장 항목", "고정 수입·지출", "대출 납입", "카드 사용분", "카드 결제분"]) {
       expect(screen.getByRole("button", { name: `${label} 도움말` })).toBeInTheDocument();
     }

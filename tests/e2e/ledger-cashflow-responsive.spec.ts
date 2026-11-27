@@ -6,6 +6,49 @@ const viewports = [
   { name: "Galaxy Z Fold main", width: 768, height: 884, scrollsCalendar: true },
 ] as const;
 
+test("explains available-cash options on hover, keyboard focus and touch", async ({ page }, testInfo) => {
+  const touch = testInfo.project.use.hasTouch === true;
+  const sizes = viewports.filter((viewport) => touch === (viewport.name !== "desktop"));
+  const hint = page.getByRole("button", { name: "카드 사용분 도움말" });
+  const option = page.getByRole("checkbox", { name: "카드 사용분", exact: true });
+  const tooltip = page.locator('[data-slot="tooltip-content"]');
+  const description = /카드 결제일에 보유현금이 줄어듭니다/;
+
+  for (const { width, height } of sizes) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/ledger/cashflow");
+    expect(await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual({ width, height });
+    await expect(option).toBeChecked();
+    await hint.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    if (touch) await hint.tap();
+    else await hint.hover();
+    await expect(hint).toHaveAccessibleDescription(description);
+    await expect(tooltip).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath(`cashflow-help-${width}.png`), animations: "disabled", scale: "css" });
+
+    if (touch) {
+      await hint.tap();
+      await expect(tooltip).toHaveCount(0);
+      await hint.tap();
+      await expect(hint).toHaveAccessibleDescription(description);
+      await page.getByText("계산에 넣을 원장 항목", { exact: true }).tap();
+    } else {
+      await tooltip.hover();
+      await expect(tooltip).toBeVisible();
+      await page.getByText("계산에 넣을 원장 항목", { exact: true }).hover();
+      await expect(tooltip).toHaveCount(0);
+      await option.focus();
+      await page.keyboard.press("Tab");
+      await expect(hint).toBeFocused();
+      await expect(hint).toHaveAccessibleDescription(description);
+      await page.keyboard.press("Escape");
+      await expect(hint).toBeFocused();
+    }
+    await expect(tooltip).toHaveCount(0);
+    await expect(option).toBeChecked();
+  }
+});
+
 test("keeps the available-cash calendar and header actions readable across responsive layouts", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "One browser covers the explicit viewport matrix.");
 
@@ -304,8 +347,9 @@ test("excludes a whole card statement from available cash and keeps the choice a
     await expect(statement).toHaveCount(0);
     await cardKind.click();
     await expect(statement).toHaveCount(1);
-    await page.getByRole("button", { name: "카드 사용분 도움말", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "카드 사용분 도움말" })).toContainText("카드 결제일에 보유현금이 줄어듭니다");
+    const cardHelp = page.getByRole("button", { name: "카드 사용분 도움말", exact: true });
+    await cardHelp.hover();
+    await expect(cardHelp).toHaveAccessibleDescription(/카드 결제일에 보유현금이 줄어듭니다/);
     await page.keyboard.press("Escape");
     // The statement replaces its two payment lines until it is expanded.
     await expect(page.locator("tbody tr").filter({ hasText: titles[0] })).toHaveCount(1);
@@ -342,6 +386,7 @@ test("excludes a whole card statement from available cash and keeps the choice a
     const exclusionSummary = page.locator("[data-cashflow-exclusion-summary]");
     for (const viewport of [{ width: 344, height: 882 }, { width: 768, height: 884 }]) {
       await page.setViewportSize(viewport);
+      await expect.poll(() => page.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual(viewport);
       await expect(exclusionSummary.getByRole("button", { name: "제외 초기화" })).toBeVisible();
       expect(await exclusionSummary.evaluate((element) => {
         const box = element.getBoundingClientRect();
@@ -356,7 +401,15 @@ test("excludes a whole card statement from available cash and keeps the choice a
           return rect.width === 0 || (rect.left >= box.left - 0.5 && rect.right <= box.right + 0.5);
         });
       })).toBe(true);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const statementHelp = page.getByRole("button", { name: "카드 결제분 도움말", exact: true });
+      await statementHelp.evaluate((element) => element.scrollIntoView({ block: "center" }));
+      await statementHelp.hover();
+      await expect(statementHelp).toHaveAccessibleDescription(/계산표에서 결제분을 펼치세요/);
+      await expect(page.locator('[data-slot="tooltip-content"]')).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: testInfo.outputPath(`statement-help-${viewport.width}.png`), scale: "css", animations: "disabled" });
+      await page.keyboard.press("Escape");
+      await expect(statementCheckbox).toHaveAttribute("aria-checked", "mixed");
     }
   } finally {
     if (entryIds.length > 0) {
